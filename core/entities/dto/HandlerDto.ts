@@ -13,6 +13,7 @@ import type {
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   IssueNumber,
+  ItemStateVo,
   KanbanStatus,
   LabelName,
   Nullable,
@@ -178,6 +179,13 @@ export interface EvaluateGateContextDto {
   /** デフォルトブランチ（version 昇格時の tag ブランチ作成元 / base 切替可否判定）。 */
   readonly defaultBranch?: BranchName;
   readonly runUrl?: TextVo;
+}
+
+/** EvaluateGateHandler の最新状態スナップショット。 */
+export interface EvaluateGateLatestStateDto {
+  readonly pullRequestState: ItemStateVo;
+  readonly pullRequestLabels: readonly LabelName[];
+  readonly linkedIssue: Nullable<IssueContextDto>;
 }
 
 /** EvaluateGateHandler の実行結果。 */

@@ -99,6 +99,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
+import type { EvaluateGateReloadableContext } from "../../handler/interfaces/IEvaluateGateHandler.ts";
 import type {
   ImplementContextDto,
   ImplementReloadableContext,
@@ -1313,7 +1314,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       linkedIssueComments,
     };
   }
-  async loadEvaluateGateContext(): Promise<EvaluateGateContextDto> {
+  async loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     const repo = this.repo(),
       ev = this.readEventPayload(),
       config = await this.loadPrStageConfig(repo, ev),
@@ -1326,6 +1327,19 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       config,
       defaultBranch,
       runUrl: new TextVo(this.runUrl(repo)),
+      reloadLatestState: async () => {
+        const [pr, linked] = await Promise.all([
+          this.prApi.get(repo, b.pr.pullRequestNumber),
+          b.pr.linkedIssueNumber
+            ? this.fetchIssue(repo, b.pr.linkedIssueNumber)
+            : null,
+        ]);
+        return {
+          pullRequestState: pr.state,
+          pullRequestLabels: pr.labels,
+          linkedIssue: linked?.dto ?? null,
+        };
+      },
     };
   }
   async loadRevisePrContext(): Promise<

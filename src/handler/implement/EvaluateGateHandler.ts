@@ -20,6 +20,7 @@ import {
 } from "../../../core/entities/utility/index.ts";
 import {
   EvaluateGateOutcomeVo,
+  ItemStateVo,
   KanbanStatus,
   type LabelName,
   TextVo,
@@ -38,7 +39,10 @@ import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresent
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
-import type { IEvaluateGateHandler } from "../interfaces/IEvaluateGateHandler.ts";
+import type {
+  EvaluateGateReloadableContext,
+  IEvaluateGateHandler,
+} from "../interfaces/IEvaluateGateHandler.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
@@ -124,8 +128,46 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     }
   }
 
+  /**
+   * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR・Issue が Open、AI ラベル保持、
+   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
+   */
+  private async isStaleState(
+    ctx: EvaluateGateReloadableContext,
+  ): Promise<boolean> {
+    if (!ctx.reloadLatestState) return false;
+    const latest = await ctx.reloadLatestState(),
+      ai = ctx.config.aiLabel;
+    if (!latest.pullRequestState.equals(ItemStateVo.Open)) return true;
+    const issue = latest.linkedIssue;
+    if (
+      !this.riskLogic.hasLabel(latest.pullRequestLabels, ai) &&
+      !(issue && this.riskLogic.hasLabel(issue.labels, ai))
+    )
+      return true;
+    if (issue) {
+      if (!issue.state.equals(ItemStateVo.Open)) return true;
+      const st = issue.status;
+      if (
+        !st ||
+        !(
+          st.equals(KanbanStatus.InReview) || st.equals(KanbanStatus.InProgress)
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
+  private staleResult(): LogicResult<EvaluateGateResultDto> {
+    return ok(ErrorCode.Success, {
+      outcome: EvaluateGateOutcomeVo.SkippedStaleState,
+      verdict: null,
+    });
+  }
+
   async handle(
-    ctx: EvaluateGateContextDto,
+    ctx: EvaluateGateReloadableContext,
   ): Promise<LogicResult<EvaluateGateResultDto>> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
@@ -155,6 +197,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       );
       this.shell.runQualityGates(config.commands, { cwd });
     } catch (ciErr) {
+      if (await this.isStaleState(ctx)) return this.staleResult();
       const detail = formatQualityGateFailure(ciErr);
       await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
       if (linkedIssue) {
@@ -197,6 +240,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         });
     }
     if (config.guardrails.gate2.enabled.getValue() === false) {
+      if (await this.isStaleState(ctx)) return this.staleResult();
       await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, true);
       if (linkedIssue) {
         await this.kanbanPresenter.syncIssueLabels({
@@ -273,6 +317,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
             ).toLabel(),
           },
         });
+    if (await this.isStaleState(ctx)) return this.staleResult();
     const aiJudge =
         aiJudgeRaw === null
           ? null

@@ -346,3 +346,92 @@ describe("EvaluateGateHandler 関門② CI 失敗コメントに失敗詳細を�
     }
   });
 });
+
+describe("EvaluateGateHandler は書き込み直前の再読込で状態変化を検出し非破壊スキップする (#731)", () => {
+  const run = async (
+    mutate: (h: ReturnType<typeof createHarness>) => {
+      pullRequestState: ItemStateVo;
+      pullRequestLabels: LabelName[];
+      linkedIssue: IssueContextDto | null;
+    },
+  ) => {
+    const h = createHarness(LGTM);
+    const res = await h.gate.handle({
+      pullRequest: h.pullRequest,
+      linkedIssue: h.linkedIssue,
+      config: h.configLogic.normalizeConfig({}),
+      numstatOutput: new TextVo("1\t1\tsrc/a.ts"),
+      rawDiffOutput: new TextVo(""),
+      reloadLatestState: async () => mutate(h),
+    });
+    return { h, res };
+  };
+
+  it("紐付き Issue が Closed なら skipped_stale_state で何も書き込まない", async () => {
+    const { h, res } = await run((x) => ({
+      pullRequestState: ItemStateVo.Open,
+      pullRequestLabels: x.pullRequest.labels,
+      linkedIssue: { ...x.linkedIssue, state: ItemStateVo.Closed },
+    }));
+    assert.ok(res.success);
+    assert.equal(res.data?.outcome.getValue(), "skipped_stale_state");
+    assert.equal(h.synced.length, 0);
+    assert.equal(h.gateLabels.length, 0);
+    assert.equal(h.comments.length, 0);
+  });
+
+  it("AI ラベルが剥奪済みなら skipped_stale_state", async () => {
+    const { h, res } = await run((x) => ({
+      pullRequestState: ItemStateVo.Open,
+      pullRequestLabels: [],
+      linkedIssue: { ...x.linkedIssue, labels: [] },
+    }));
+    assert.ok(res.success);
+    assert.equal(res.data?.outcome.getValue(), "skipped_stale_state");
+    assert.equal(h.synced.length, 0);
+  });
+
+  it("Issue が InReview から外れていれば skipped_stale_state", async () => {
+    const { res } = await run((x) => ({
+      pullRequestState: ItemStateVo.Open,
+      pullRequestLabels: x.pullRequest.labels,
+      linkedIssue: { ...x.linkedIssue, status: KanbanStatus.Wait },
+    }));
+    assert.ok(res.success);
+    assert.equal(res.data?.outcome.getValue(), "skipped_stale_state");
+  });
+
+  it("状態が変わっていなければ従来どおり evaluated", async () => {
+    const { res } = await run((x) => ({
+      pullRequestState: ItemStateVo.Open,
+      pullRequestLabels: x.pullRequest.labels,
+      linkedIssue: x.linkedIssue,
+    }));
+    assert.ok(res.success);
+    assert.equal(res.data?.outcome.getValue(), "evaluated");
+  });
+
+  it("品質ゲート失敗は最新状態が有効なら従来どおり Wait 退避（実行エラー）", async () => {
+    const h = createHarness(
+      LGTM,
+      new ShellExecutor({
+        runFn: () => {
+          throw new Error("lint failed");
+        },
+        captureFn: () => "",
+      }),
+    );
+    const res = await h.gate.handle({
+      pullRequest: h.pullRequest,
+      linkedIssue: h.linkedIssue,
+      config: h.configLogic.normalizeConfig({}),
+      reloadLatestState: async () => ({
+        pullRequestState: ItemStateVo.Open,
+        pullRequestLabels: h.pullRequest.labels,
+        linkedIssue: h.linkedIssue,
+      }),
+    });
+    assert.equal(res.success, false);
+    assert.equal(h.synced.at(-1)?.status?.equals(KanbanStatus.Wait), true);
+  });
+});
