@@ -241,11 +241,20 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
       "severity:high",
     ]);
     const cfg1 = h1.configLogic.normalizeConfig({ aiLabel: "ai-task" });
-    await h1.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).prepare({
+    const ctx1 = {
       issue: mkIssue(10, h1.issueLabels),
       config: cfg1,
       defaultBranch: new vo.BranchName("develop"),
-    });
+    };
+    const prep1 = await h1.c
+      .get<IImplementHandler>(DI_TYPES.ImplementHandler)
+      .prepare(ctx1);
+    // prepare は書き込まず、apply 側の escalateWait が Wait 遷移（-AI）を行う。
+    assert.deepEqual(h1.removedCalls, []);
+    assert.ok(prep1.success && prep1.data);
+    await h1.c
+      .get<IImplementApplyHandler>(DI_TYPES.ImplementApplyHandler)
+      .escalateWait?.(ctx1, prep1.data);
     assert.deepEqual(h1.removedCalls, [{ targetNumber: 10, label: "ai-task" }]);
 
     const h2 = createHarness(["ai-task", "status:inprogress"], ["ai-task"]),

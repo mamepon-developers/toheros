@@ -214,6 +214,10 @@ export interface ImplementPrepareDto {
   readonly currentIssueBody: BodyVo;
   readonly pullRequestNumber?: Nullable<PullRequestNumber>;
   readonly contextJson: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalate_wait のとき apply が適用する Wait 理由・遷移先。 */
+  readonly escalationReason?: Nullable<TextVo>;
+  readonly escalationStatus?: Nullable<KanbanStatus>;
 }
 
 /** ImplementHandler.think の出力成果物。 */

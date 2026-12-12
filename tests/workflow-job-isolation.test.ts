@@ -558,10 +558,8 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
       assert.equal(applyRes.success, false);
       assert.deepEqual(exitCodes, [1]);
       assert.deepEqual(logs.published, []);
-      assert.deepEqual(logs.statuses, [
-        KanbanStatus.InProgress,
-        KanbanStatus.Wait,
-      ]);
+      // prepare は外部書き込みを行わないため InProgress は付与されない。
+      assert.deepEqual(logs.statuses, [KanbanStatus.Wait]);
       assert.equal(logs.waitComments.length, 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
