@@ -601,6 +601,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           DecomposeProjectOutcomeVo.Skipped,
           DecomposeProjectOutcomeVo.EscalatedWait,
           DecomposeProjectOutcomeVo.Decomposed,
+          DecomposeProjectOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -612,6 +613,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           EvaluateGateOutcomeVo.CiFailed,
           EvaluateGateOutcomeVo.Gate2DisabledEligible,
           EvaluateGateOutcomeVo.Evaluated,
+          EvaluateGateOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -632,6 +634,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           ImplementOutcomeVo.Skipped,
           ImplementOutcomeVo.EscalatedWait,
           ImplementOutcomeVo.Implemented,
+          ImplementOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -643,6 +646,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           PromoteReleasePrepareOutcomeVo.EscalatedWait,
           PromoteReleasePrepareOutcomeVo.Merged,
           PromoteReleasePrepareOutcomeVo.Ready,
+          PromoteReleasePrepareOutcomeVo.ReadyDirect,
         ],
       },
       {
@@ -653,6 +657,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           PromoteReleaseOutcomeVo.Skipped,
           PromoteReleaseOutcomeVo.EscalatedWait,
           PromoteReleaseOutcomeVo.Merged,
+          PromoteReleaseOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -673,6 +678,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           RevisePrOutcomeVo.Skipped,
           RevisePrOutcomeVo.EscalatedWait,
           RevisePrOutcomeVo.Revised,
+          RevisePrOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -692,6 +698,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           WriteSpecOutcomeVo.Skipped,
           WriteSpecOutcomeVo.DeferredBlankHumanDecision,
           WriteSpecOutcomeVo.Written,
+          WriteSpecOutcomeVo.SkippedStaleState,
         ],
       },
       {

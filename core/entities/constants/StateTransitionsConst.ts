@@ -1,0 +1,140 @@
+import type { StateTransitionRuleDto } from "../dto/index.ts";
+import {
+  KanbanStatus,
+  TextVo,
+  TransitionActorPolicyVo,
+  TransitionEventVo,
+  TransitionGuardIdVo,
+} from "../vo/index.ts";
+
+/** 状態遷移表に登場するステージ名（9 ワークフロー + advance-parent）。 */
+export const TRANSITION_STAGE_NAMES = [
+  "spec-writer",
+  "project-decomposer",
+  "implementer",
+  "review-gate",
+  "revise-pr",
+  "approve-release",
+  "auto-merge-gate3",
+  "kanban-sync",
+  "deploy-and-loop",
+  "advance-parent",
+] as const;
+
+type RuleInput = {
+  readonly stage: (typeof TRANSITION_STAGE_NAMES)[number];
+  readonly from: readonly KanbanStatus[];
+  readonly on: ConstructorParameters<typeof TransitionEventVo>[0];
+  readonly actor: ConstructorParameters<typeof TransitionActorPolicyVo>[0];
+  readonly guard: ConstructorParameters<typeof TransitionGuardIdVo>[0];
+  readonly to: KanbanStatus;
+  readonly onFailure: KanbanStatus;
+};
+
+const rule = (r: RuleInput): StateTransitionRuleDto =>
+  Object.freeze({
+    stage: new TextVo(r.stage),
+    from: Object.freeze([...r.from]),
+    on: new TransitionEventVo(r.on),
+    actor: new TransitionActorPolicyVo(r.actor),
+    guard: new TransitionGuardIdVo(r.guard),
+    to: r.to,
+    onFailure: r.onFailure,
+  });
+
+const S = KanbanStatus;
+
+/** 状態遷移の唯一の正本テーブル。 */
+export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
+  Object.freeze([
+    rule({
+      stage: "spec-writer",
+      from: [S.Backlog],
+      on: "issues.labeled",
+      actor: "trusted_collaborator",
+      guard: "none",
+      to: S.Backlog,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "project-decomposer",
+      from: [S.Backlog],
+      on: "issues.labeled",
+      actor: "trusted_collaborator",
+      guard: "none",
+      to: S.Project,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "implementer",
+      from: [S.Ready],
+      on: "issues.labeled",
+      actor: "trusted_collaborator",
+      guard: "risk_matrix_allowed",
+      to: S.InReview,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "review-gate",
+      from: [S.InReview],
+      on: "pull_request.opened",
+      actor: "any",
+      guard: "none",
+      to: S.InReview,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "revise-pr",
+      from: [S.InReview],
+      on: "pull_request_review.submitted",
+      actor: "trusted_collaborator",
+      guard: "none",
+      to: S.InReview,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "approve-release",
+      from: [S.InReview],
+      on: "pull_request_review.submitted",
+      actor: "trusted_collaborator",
+      guard: "review_gate_passed",
+      to: S.Release,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "auto-merge-gate3",
+      from: [S.Release],
+      on: "pull_request.labeled",
+      actor: "trusted_collaborator",
+      guard: "gate3_passed",
+      to: S.Done,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "kanban-sync",
+      from: [S.Backlog, S.Ready, S.InProgress, S.InReview, S.Release, S.Wait],
+      on: "issues.closed",
+      actor: "any",
+      guard: "none",
+      to: S.Done,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "deploy-and-loop",
+      from: [S.Done],
+      on: "push",
+      actor: "system",
+      guard: "none",
+      to: S.Backlog,
+      onFailure: S.Wait,
+    }),
+    rule({
+      stage: "advance-parent",
+      from: [S.Project],
+      on: "internal.advance_parent",
+      actor: "system",
+      guard: "all_children_done",
+      to: S.Done,
+      onFailure: S.Wait,
+    }),
+  ]);

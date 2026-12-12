@@ -10,6 +10,7 @@ import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonC
 import {
   type MergeEligibleOptionsDto,
   type PatchArtifactDto,
+  type PromoteReleaseLatestStateDto,
   type PromoteReleasePrepareDto,
   type PromoteReleaseResultDto,
   type PromoteReleaseStageContextDto,
@@ -62,6 +63,7 @@ import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentP
 import type {
   IPromoteReleaseHandler,
   PromoteReleaseContextDto,
+  PromoteReleaseReloadableContext,
 } from "../interfaces/IPromoteReleaseHandler.ts";
 
 type AnyPromoteContext =
@@ -230,6 +232,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       rebased: new FlagVo(rebased),
       explicitlyClosedIssue: new FlagVo(explicitlyClosedIssue),
       advancedParent: new FlagVo(advancedParent),
+      parentIssueNumber: linkedIssue?.issueNumber ?? null,
     });
   }
 
@@ -295,9 +298,42 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     });
   }
 
+  /** readOnly 時は Wait 書き込みを行わず escalated_wait + 理由を返す（書き込みは apply が担う）。 */
+  private async hold(
+    ctx: AnyPromoteContext,
+    reason: string,
+    readOnly: boolean,
+    extra: Partial<PromoteReleasePrepareDto> = {},
+  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
+    if (readOnly)
+      return this.terminal(
+        {
+          outcome: PromoteReleaseOutcomeVo.EscalatedWait,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        },
+        { escalationReason: new TextVo(reason), ...this.keysOf(ctx), ...extra },
+      );
+    return this.terminal(
+      this.unwrap(await this.escalateWait(ctx, reason)),
+      extra,
+    );
+  }
+
+  private keysOf(ctx: AnyPromoteContext) {
+    return {
+      lockKey: new TextVo(
+        `promote-release:${ctx.pullRequest.repository.getValue()}#${ctx.pullRequest.pullRequestNumber.getValue()}`,
+      ),
+      parentIssueNumber: ctx.linkedIssue?.issueNumber ?? null,
+    };
+  }
+
   private async prepareEligible(
     ctx: PromoteReleaseContextDto,
     opts: MergeEligibleOptionsDto = {},
+    readOnly = false,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
@@ -311,19 +347,29 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       locale,
     });
     if (action.action.equals(MergeConflictActionVo.EscalateWait))
-      return this.terminal(
-        this.unwrap(await this.escalateWait(ctx, action.reason.getValue())),
-      );
+      return this.hold(ctx, action.reason.getValue(), readOnly);
     // rebase / AI 競合解消 / 品質ゲートは PR ヘッドのコードを実行し得るため、禁止時は直接マージのみ許可する。
     const allowRebase = opts.allowRebase?.getValue() !== false;
     if (
       !allowRebase &&
       !action.action.equals(MergeConflictActionVo.MergeDirect)
     )
-      return this.terminal(
-        this.unwrap(await this.escalateWait(ctx, action.reason.getValue())),
-      );
+      return this.hold(ctx, action.reason.getValue(), readOnly);
     let directMergeError = "";
+    if (readOnly && action.action.equals(MergeConflictActionVo.MergeDirect))
+      return this.terminal(
+        {
+          outcome: PromoteReleaseOutcomeVo.Merged,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        },
+        {
+          outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
+          result: null,
+          ...this.keysOf(ctx),
+        },
+      );
     if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
       try {
         await this.prPresenter.squashMerge(repo, prNum);
@@ -396,13 +442,10 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         });
         if (!allow.allowed) {
           this.abortRebase(ctx);
-          return this.terminal(
-            this.unwrap(
-              await this.escalateWait(
-                ctx,
-                this.withDirectError(base, allow.reason),
-              ),
-            ),
+          return this.hold(
+            ctx,
+            this.withDirectError(base, allow.reason),
+            readOnly,
             { directMergeError: new TextVo(directMergeError) },
           );
         }
@@ -453,19 +496,17 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         baseSha,
         expectedRemote,
         contextJson: new TextVo(contextJson),
+        ...(readOnly ? this.keysOf(ctx) : {}),
       });
     } catch (err) {
       this.abortRebase(ctx);
-      return this.terminal(
-        this.unwrap(
-          await this.escalateWait(
-            ctx,
-            this.withDirectError(
-              base,
-              err instanceof Error ? err.message : String(err),
-            ),
-          ),
+      return this.hold(
+        ctx,
+        this.withDirectError(
+          base,
+          err instanceof Error ? err.message : String(err),
         ),
+        readOnly,
         { directMergeError: new TextVo(directMergeError) },
       );
     }
@@ -495,6 +536,42 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   }
 
   async prepare(
+    ctx: PromoteReleaseContextDto,
+  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
+    const { pullRequest: pr, linkedIssue, config } = ctx,
+      locale = config.locale.getValue(),
+      prNum = pr.pullRequestNumber;
+    const promo = this.prMergeLogic.evaluateReleasePromotion({
+      issueNumber:
+        linkedIssue?.issueNumber ?? new IssueNumber(prNum.getValue()),
+      prState: ctx.prState,
+      prLabels: pr.labels,
+      linkedIssueLabels: linkedIssue?.labels,
+      aiLabel: config.aiLabel,
+      locale,
+    });
+    if (!promo.shouldPromote.getValue()) {
+      const escalate = promo.escalateToWait.getValue() && Boolean(linkedIssue);
+      return this.terminal(
+        {
+          outcome: promo.escalateToWait.getValue()
+            ? PromoteReleaseOutcomeVo.EscalatedWait
+            : PromoteReleaseOutcomeVo.Skipped,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        },
+        {
+          ...this.keysOf(ctx),
+          escalationReason: escalate ? promo.reason : null,
+        },
+      );
+    }
+    return this.prepareEligible(ctx, {}, true);
+  }
+
+  /** 従来互換（handle）用: 昇格判定込みで外部書き込みを含む prepare を行う。 */
+  private async prepareLegacy(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
@@ -683,19 +760,129 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     }
   }
 
+  private staleResult(
+    ctx: AnyPromoteContext,
+  ): LogicResult<PromoteReleaseResultDto> {
+    return ok(ErrorCode.Success, {
+      outcome: PromoteReleaseOutcomeVo.SkippedStaleState,
+      rebased: new FlagVo(false),
+      explicitlyClosedIssue: new FlagVo(false),
+      advancedParent: new FlagVo(false),
+      parentIssueNumber: ctx.linkedIssue?.issueNumber ?? null,
+    });
+  }
+
+  /** 前提（PR Open・Issue Open かつ InReview）が崩れていれば true。再読込手段が無い場合は検証しない。 */
+  private isStale(latest: PromoteReleaseLatestStateDto | null): boolean {
+    if (!latest) return false;
+    if (!latest.prState.equals(ItemStateVo.Open)) return true;
+    if (latest.linkedIssue) {
+      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
+      const st = latest.linkedIssue.status;
+      if (!st?.equals(KanbanStatus.InReview)) return true;
+    }
+    return false;
+  }
+
+  private async reloadLatest(
+    ctx: AnyPromoteContext,
+  ): Promise<PromoteReleaseLatestStateDto | null> {
+    const reload = (ctx as AnyPromoteContext & PromoteReleaseReloadableContext)
+      .reloadLatestState;
+    return reload ? reload() : null;
+  }
+
+  /** 承認 SHA 不一致: Wait へ落とさず InReview を維持し、通知コメントのみ投稿して正常終了する。 */
+  private async skipApprovedShaMismatch(
+    ctx: AnyPromoteContext,
+    approved: CommitSha | null,
+  ): Promise<LogicResult<PromoteReleaseResultDto>> {
+    if (ctx.linkedIssue && approved) {
+      const m = getMessages(ctx.config.locale.getValue());
+      await this.issuePresenter.postComment(
+        ctx.pullRequest.repository,
+        ctx.linkedIssue.issueNumber,
+        m.promoteApprovedShaStaleComment(
+          ctx.pullRequest.pullRequestNumber.getValue(),
+          approved.getValue().slice(0, 7),
+        ),
+      );
+    }
+    return this.staleResult(ctx);
+  }
+
+  /** ready_direct: 再読込 → 承認 commitId = head.sha 検証 → expectedHeadSha 付き squashMerge。 */
+  private async applyDirect(
+    ctx: AnyPromoteContext,
+  ): Promise<LogicResult<PromoteReleaseResultDto>> {
+    const { pullRequest: pr, config } = ctx,
+      m = getMessages(config.locale.getValue()),
+      latest = await this.reloadLatest(ctx);
+    if (this.isStale(latest)) return this.staleResult(ctx);
+    let expectedHeadSha: CommitSha | undefined;
+    if (latest) {
+      const approved = latest.approvedCommitId;
+      if (!approved) return this.staleResult(ctx);
+      if (!latest.headSha || !approved.equals(latest.headSha))
+        return this.skipApprovedShaMismatch(ctx, approved);
+      expectedHeadSha = approved;
+    }
+    try {
+      await this.prPresenter.squashMerge(
+        pr.repository,
+        pr.pullRequestNumber,
+        undefined,
+        expectedHeadSha,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (expectedHeadSha && /409|sha|head branch was modified/i.test(msg))
+        return this.staleResult(ctx);
+      if (!ctx.linkedIssue) return fail(ErrorCode.ExternalServiceError, msg);
+      await this.escalateWait(
+        ctx,
+        `${m.promoteDirectMergeFailedNoRebaseReason} (${msg})`,
+      );
+      return fail(ErrorCode.ExternalServiceError, msg);
+    }
+    return this.finalizeMerged(ctx, false);
+  }
+
+  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
+  private async applyEscalation(
+    ctx: AnyPromoteContext,
+    prepared: PromoteReleasePrepareDto,
+  ): Promise<LogicResult<PromoteReleaseResultDto>> {
+    const reason = prepared.escalationReason?.getValue();
+    if (!reason) return this.resultOrFail(prepared);
+    if (this.isStale(await this.reloadLatest(ctx)))
+      return this.staleResult(ctx);
+    return this.escalateWait(ctx, reason);
+  }
+
+  private resultOrFail(
+    prepared: PromoteReleasePrepareDto,
+  ): LogicResult<PromoteReleaseResultDto> {
+    return prepared.result
+      ? ok(ErrorCode.Success, prepared.result)
+      : fail(ErrorCode.ValidationError, "prepare is not ready.");
+  }
+
   /** 検証（パッチ適用検証・品質ゲート・guardrails）に通った場合のみ push / merge する。 */
   async apply(
     ctx: AnyPromoteContext,
     prepared: PromoteReleasePrepareDto,
     patch: PatchArtifactDto | null,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
+    if (prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.ReadyDirect))
+      return this.applyDirect(ctx);
+    if (prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.EscalatedWait))
+      return this.applyEscalation(ctx, prepared);
     if (
       !prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.Ready) ||
       !prepared.expectedRemote
     )
-      return prepared.result
-        ? ok(ErrorCode.Success, prepared.result)
-        : fail(ErrorCode.ValidationError, "prepare is not ready.");
+      return this.resultOrFail(prepared);
     const { pullRequest: pr, linkedIssue, config } = ctx,
       m = getMessages(config.locale.getValue()),
       baseRef = pr.baseBranch.getValue(),
@@ -704,6 +891,15 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       rebaseClean = prepared.rebaseClean.getValue();
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
+      const latest = await this.reloadLatest(ctx);
+      if (this.isStale(latest)) return this.staleResult(ctx);
+      if (latest) {
+        if (latest.headSha && !latest.headSha.equals(prepared.expectedRemote))
+          return this.staleResult(ctx);
+        // 承認対象コミットと prepare 時点の PR ヘッドが一致しなければ自動マージを見送る。
+        if (!latest.approvedCommitId?.equals(prepared.expectedRemote))
+          return this.skipApprovedShaMismatch(ctx, latest.approvedCommitId);
+      }
       const author = this.commitAuthorOf(ctx);
       this.abortRebase(ctx);
       this.shell.run(
@@ -793,10 +989,21 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         throw new Error(
           `Post-rebase diff violated guardrails: ${gr.violations.map((v) => v.getValue()).join("; ")}`,
         );
-      this.publisher.push(pr.headBranch, prepared.expectedRemote, {
-        cwd,
-      });
-      await this.prPresenter.squashMerge(pr.repository, pr.pullRequestNumber);
+      try {
+        this.publisher.push(pr.headBranch, prepared.expectedRemote, { cwd });
+      } catch (pushErr) {
+        // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
+        if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
+          return this.staleResult(ctx);
+        throw pushErr;
+      }
+      const newHeadSha = this.workspace.headSha({ cwd });
+      await this.prPresenter.squashMerge(
+        pr.repository,
+        pr.pullRequestNumber,
+        undefined,
+        newHeadSha,
+      );
       if (linkedIssue)
         await this.issuePresenter.postComment(
           pr.repository,
@@ -826,6 +1033,6 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   async handle(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    return this.finishPrepared(ctx, await this.prepare(ctx));
+    return this.finishPrepared(ctx, await this.prepareLegacy(ctx));
   }
 }

@@ -119,14 +119,15 @@ export class ImplementHandler implements IImplementHandler {
   async prepare(
     ctx: ImplementContextDto,
   ): Promise<LogicResult<ImplementPrepareDto>> {
+    // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
-      m = getMessages(locale),
       repo = issue.repository,
       num = issue.issueNumber,
       lockKey = `implement:${repo.getValue()}#${num.getValue()}`;
     const emptyPrep = (
       outcome: ImplementPrepareOutcomeVo,
+      escalation?: { reason: string; status: KanbanStatus },
     ): LogicResult<ImplementPrepareDto> =>
       ok(ErrorCode.Success, {
         outcome,
@@ -141,6 +142,9 @@ export class ImplementHandler implements IImplementHandler {
         currentIssueBody: issue.body,
         pullRequestNumber: null,
         contextJson: new TextVo("{}"),
+        parentIssueNumber: ctx.parentIssueNumber ?? null,
+        escalationReason: escalation ? new TextVo(escalation.reason) : null,
+        escalationStatus: escalation?.status ?? null,
       });
     const gate1 = this.riskLogic.evaluateGate1({
       labels: issue.labels,
@@ -150,22 +154,11 @@ export class ImplementHandler implements IImplementHandler {
     });
     if (!gate1.eligible && gate1.skipWithoutEscalation)
       return emptyPrep(ImplementPrepareOutcomeVo.Skipped);
-    if (!gate1.eligible) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: num,
+    if (!gate1.eligible)
+      return emptyPrep(ImplementPrepareOutcomeVo.EscalatedWait, {
+        reason: gate1.reason,
         status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
       });
-      await this.issuePresenter.postWaitComment(
-        repo,
-        num,
-        gate1.reason,
-        locale,
-        WaitReasonCategory.GateRejected,
-        config.aiLabel,
-      );
-      return emptyPrep(ImplementPrepareOutcomeVo.EscalatedWait);
-    }
     const baseDec = this.projectLogic.resolveImplementationBaseBranch({
         defaultBranch: ctx.defaultBranch,
         parentIssueNumber: ctx.parentIssueNumber,
@@ -179,11 +172,6 @@ export class ImplementHandler implements IImplementHandler {
         hasParentProject: baseDec.isProjectBranch,
         branches: config.branches,
       });
-    await this.kanbanPresenter.syncIssueLabels({
-      repository: repo,
-      issueNumber: num,
-      status: KanbanStatus.InProgress,
-    });
     let baseBranch = baseDec.baseBranch;
     try {
       baseBranch = await this.resolveStandaloneBase(ctx, baseDec);
@@ -194,9 +182,6 @@ export class ImplementHandler implements IImplementHandler {
           : null;
       let resumeDiff = "";
       if (resume) {
-        await this.prPresenter
-          .clearAutoReleaseGateLabels(repo, resume.pullRequestNumber)
-          .catch(() => {});
         this.git.checkoutBranch(baseBranch, workingBranch, "work", {
           cwd: ctx.cwd,
         });
@@ -270,30 +255,43 @@ export class ImplementHandler implements IImplementHandler {
         currentIssueBody: new BodyVo(currentIssueBody),
         pullRequestNumber: resume?.pullRequestNumber ?? null,
         contextJson: new TextVo(contextJson),
+        parentIssueNumber: ctx.parentIssueNumber ?? null,
+        escalationReason: null,
+        escalationStatus: null,
       });
     } catch (err) {
-      await this.kanbanPresenter
-        .syncIssueLabels({
-          repository: repo,
-          issueNumber: num,
-          status: KanbanStatus.Wait,
-        })
-        .catch(() => {});
-      await this.issuePresenter
-        .postWaitComment(
-          repo,
-          num,
-          m.implementErrorWaitReason(m.runLogSuffix(ctx.runUrl)),
-          locale,
-          WaitReasonCategory.ExecutionError,
-          config.aiLabel,
-        )
-        .catch(() => {});
       return fail(
         ErrorCode.ExternalServiceError,
         err instanceof Error ? err.message : String(err),
       );
     }
+  }
+
+  /** prepare 失敗時の Wait 退避（prepare 自体は外部書き込みを行わないため handle 側で実施）。 */
+  private async retreatPrepareFailure(
+    ctx: ImplementContextDto,
+    prep: { readonly code: ErrorCode; readonly message?: string },
+  ): Promise<LogicResult<ImplementResultDto>> {
+    const loc = ctx.config.locale.getValue(),
+      m = getMessages(loc);
+    await this.kanbanPresenter
+      .syncIssueLabels({
+        repository: ctx.issue.repository,
+        issueNumber: ctx.issue.issueNumber,
+        status: KanbanStatus.Wait,
+      })
+      .catch(() => {});
+    await this.issuePresenter
+      .postWaitComment(
+        ctx.issue.repository,
+        ctx.issue.issueNumber,
+        m.implementErrorWaitReason(m.runLogSuffix(ctx.runUrl)),
+        loc,
+        WaitReasonCategory.ExecutionError,
+        ctx.config.aiLabel,
+      )
+      .catch(() => {});
+    return fail(prep.code, prep.message ?? "Prepare stage failed.");
   }
 
   async think(
@@ -347,9 +345,14 @@ export class ImplementHandler implements IImplementHandler {
       const probe = this.git.headSha({ cwd: ctx.cwd });
       if (probe.isValid()) {
         const prep = await this.prepare(ctx);
-        if (!prep.success) return prep;
+        if (!prep.success) return this.retreatPrepareFailure(ctx, prep);
         if (!prep.data)
           return fail(ErrorCode.InternalError, "Prepare stage returned empty.");
+        if (
+          prep.data.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait) &&
+          this.applyDelegate.escalateWait
+        )
+          return this.applyDelegate.escalateWait(ctx, prep.data);
         if (!prep.data.outcome.equals(ImplementPrepareOutcomeVo.Ready))
           return ok(ErrorCode.Success, {
             outcome: prep.data.outcome.equals(

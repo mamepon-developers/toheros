@@ -67,6 +67,7 @@ export const DECOMPOSE_PROJECT_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "decomposed",
+  "skipped_stale_state",
 ] as const;
 export type DecomposeProjectOutcomeValue =
   (typeof DECOMPOSE_PROJECT_OUTCOME_VALUES)[number];
@@ -78,6 +79,10 @@ export class DecomposeProjectOutcomeVo extends HandlerEnumVo<DecomposeProjectOut
     "escalated_wait",
   );
   static readonly Decomposed = new DecomposeProjectOutcomeVo("decomposed");
+  /** 書き込み直前の再読込で前提(Open・AI ラベル・子 Issue 未起票)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new DecomposeProjectOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return DECOMPOSE_PROJECT_OUTCOME_VALUES;
@@ -89,6 +94,7 @@ export const EVALUATE_GATE_OUTCOME_VALUES = [
   "ci_failed",
   "gate2_disabled_eligible",
   "evaluated",
+  "skipped_stale_state",
 ] as const;
 export type EvaluateGateOutcomeValue =
   (typeof EVALUATE_GATE_OUTCOME_VALUES)[number];
@@ -101,6 +107,10 @@ export class EvaluateGateOutcomeVo extends HandlerEnumVo<EvaluateGateOutcomeValu
     "gate2_disabled_eligible",
   );
   static readonly Evaluated = new EvaluateGateOutcomeVo("evaluated");
+  /** 書き込み直前の再読込で前提(PR/Issue Open・AI ラベル・InReview)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new EvaluateGateOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return EVALUATE_GATE_OUTCOME_VALUES;
@@ -132,6 +142,7 @@ export const IMPLEMENT_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "implemented",
+  "skipped_stale_state",
 ] as const;
 export type ImplementOutcomeValue = (typeof IMPLEMENT_OUTCOME_VALUES)[number];
 
@@ -140,6 +151,10 @@ export class ImplementOutcomeVo extends HandlerEnumVo<ImplementOutcomeValue> {
   static readonly Skipped = new ImplementOutcomeVo("skipped");
   static readonly EscalatedWait = new ImplementOutcomeVo("escalated_wait");
   static readonly Implemented = new ImplementOutcomeVo("implemented");
+  /** apply 時点で前提(Ready・Open・AI ラベル・lease)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new ImplementOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return IMPLEMENT_OUTCOME_VALUES;
@@ -151,6 +166,7 @@ export const PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES = [
   "escalated_wait",
   "merged",
   "ready",
+  "ready_direct",
 ] as const;
 export type PromoteReleasePrepareOutcomeValue =
   (typeof PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES)[number];
@@ -163,6 +179,10 @@ export class PromoteReleasePrepareOutcomeVo extends HandlerEnumVo<PromoteRelease
   );
   static readonly Merged = new PromoteReleasePrepareOutcomeVo("merged");
   static readonly Ready = new PromoteReleasePrepareOutcomeVo("ready");
+  /** 競合なし: apply が再読込・承認 SHA 検証後に直接 squashMerge する。 */
+  static readonly ReadyDirect = new PromoteReleasePrepareOutcomeVo(
+    "ready_direct",
+  );
 
   protected allowedValues(): readonly string[] {
     return PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES;
@@ -173,6 +193,7 @@ export const PROMOTE_RELEASE_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "merged",
+  "skipped_stale_state",
 ] as const;
 export type PromoteReleaseOutcomeValue =
   (typeof PROMOTE_RELEASE_OUTCOME_VALUES)[number];
@@ -182,6 +203,10 @@ export class PromoteReleaseOutcomeVo extends HandlerEnumVo<PromoteReleaseOutcome
   static readonly Skipped = new PromoteReleaseOutcomeVo("skipped");
   static readonly EscalatedWait = new PromoteReleaseOutcomeVo("escalated_wait");
   static readonly Merged = new PromoteReleaseOutcomeVo("merged");
+  /** apply 時点で前提（PR Open・承認 SHA = head SHA・lease）が崩れていたため現在状態を維持して終了した。 */
+  static readonly SkippedStaleState = new PromoteReleaseOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return PROMOTE_RELEASE_OUTCOME_VALUES;
@@ -213,6 +238,7 @@ export const REVISE_PR_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "revised",
+  "skipped_stale_state",
 ] as const;
 export type RevisePrOutcomeValue = (typeof REVISE_PR_OUTCOME_VALUES)[number];
 
@@ -221,6 +247,10 @@ export class RevisePrOutcomeVo extends HandlerEnumVo<RevisePrOutcomeValue> {
   static readonly Skipped = new RevisePrOutcomeVo("skipped");
   static readonly EscalatedWait = new RevisePrOutcomeVo("escalated_wait");
   static readonly Revised = new RevisePrOutcomeVo("revised");
+  /** apply 時点で前提(InReview/InProgress・PR Open・head SHA・lease)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new RevisePrOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return REVISE_PR_OUTCOME_VALUES;
@@ -248,6 +278,7 @@ export const WRITE_SPEC_OUTCOME_VALUES = [
   "skipped",
   "deferred_blank_human_decision",
   "written",
+  "skipped_stale_state",
 ] as const;
 export type WriteSpecOutcomeValue = (typeof WRITE_SPEC_OUTCOME_VALUES)[number];
 
@@ -258,6 +289,10 @@ export class WriteSpecOutcomeVo extends HandlerEnumVo<WriteSpecOutcomeValue> {
     "deferred_blank_human_decision",
   );
   static readonly Written = new WriteSpecOutcomeVo("written");
+  /** 書き込み直前の再読込で前提(Open・AI ラベル・Backlog)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new WriteSpecOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return WRITE_SPEC_OUTCOME_VALUES;

@@ -51,6 +51,7 @@ import { PrMergeLogic } from "./logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "./logic/implement/ProjectLogic.ts";
 import { ReadmeTranslationLogic } from "./logic/implement/ReadmeTranslationLogic.ts";
 import { RiskLogic } from "./logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "./logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "./logic/implement/VersionLogic.ts";
 import { WorkflowPinLogic } from "./logic/implement/WorkflowPinLogic.ts";
 import type { ICacheLogic } from "./logic/interfaces/ICacheLogic.ts";
@@ -157,6 +158,7 @@ export function buildBaseContainer(
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
@@ -250,6 +252,11 @@ export type RunWorkflowStageOptions = {
 /** README 差分翻訳ステージ（Router を経由しない単独ステージ）の名前。 */
 export const TRANSLATE_README_STAGE = "translate-readme";
 
+/** 親 Project 統合の進行ステージ名。 */
+export const ADVANCE_PARENT_STAGE = "advance-parent";
+/** lockKey と受付判定 outcome を Read-Only で返すステージ名。 */
+export const RESOLVE_LOCK_STAGE = "resolve-lock";
+
 export type ComposedStageName =
   | WorkflowStageName
   | typeof TRANSLATE_README_STAGE;
@@ -297,6 +304,15 @@ export async function runWorkflowStage(
   const container =
     options.container ??
     (isThinkStage ? buildThinkContainer(env) : createContainer(env));
+  if (
+    options.container &&
+    options.env &&
+    container.isBound(DI_TYPES.ProcessEnv)
+  ) {
+    container
+      .rebind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv)
+      .toConstantValue(options.env);
+  }
   const res =
     stage === TRANSLATE_README_STAGE
       ? await container

@@ -59,10 +59,174 @@ on:
         required: false
 
 jobs:
+  resolve-lock:
+    name: "Resolve Concurrency Lock"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      outcome: ${{ steps.run-resolve-lock.outputs.outcome }}
+      lock-key: ${{ steps.run-resolve-lock.outputs.lock-key }}
+    steps:
+      - name: Resolve Engine Origin from OIDC
+        id: engine-repo
+        env:
+          CALLER_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::OIDC token request environment variables are missing (id-token: write is required)."
+            exit 1
+          fi
+          case "${ACTIONS_ID_TOKEN_REQUEST_URL}" in
+            *\?*) OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=toheros-engine-ref" ;;
+            *)    OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}?audience=toheros-engine-ref" ;;
+          esac
+          curl -fsSL --retry 3 --retry-all-errors \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${OIDC_URL}" | node --input-type=commonjs -e '
+              const fs = require("node:fs");
+              const body = JSON.parse(fs.readFileSync(0, "utf8"));
+              const jwt = typeof body.value === "string" ? body.value : "";
+              const parts = jwt.split(".");
+              if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) {
+                console.error("::error::Invalid OIDC JWT format.");
+                process.exit(1);
+              }
+              const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+              const aud = Array.isArray(claims.aud) && claims.aud.length === 1 ? claims.aud[0] : claims.aud;
+              if (aud !== "toheros-engine-ref") {
+                console.error("::error::Unexpected OIDC aud claim.");
+                process.exit(1);
+              }
+              const sha = claims.job_workflow_sha;
+              if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
+                console.error("::error::Invalid OIDC job_workflow_sha claim.");
+                process.exit(1);
+              }
+              const refClaim = claims.job_workflow_ref;
+              const m = typeof refClaim === "string"
+                ? /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/\.github\/workflows\/[^@\s]+@([^\s@]+)$/.exec(refClaim)
+                : null;
+              if (!m) {
+                console.error("::error::Invalid OIDC job_workflow_ref claim.");
+                process.exit(1);
+              }
+              const [, engineRepo, engineRef] = m;
+              if (engineRef.startsWith("refs/heads/")) {
+                console.log(`::warning::job_workflow_ref "${engineRef}" is a mutable branch ref; resolved to commit ${sha}.`);
+              }
+              const [owner, repo] = engineRepo.split("/");
+              const callerOwner = (process.env.CALLER_OWNER || "").toLowerCase();
+              const out = [
+                `engine_repo=${engineRepo}`,
+                `engine_ref=${engineRef}`,
+                `engine_sha=${sha}`,
+              ];
+              if (owner && repo && owner.toLowerCase() === callerOwner) {
+                out.push(`repo=${repo}`);
+              }
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
+            '
+
+      - name: Generate Engine GitHub App Installation Token
+        id: engine-app-token
+        if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ inputs.gh-app-id }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          # セキュリティ: 同一 owner のエンジンのみ対象とし、読み取り最小権限（contents: read のみ）に限定する。
+          repositories: ${{ steps.engine-repo.outputs.repo }}
+          permission-contents: read
+
+      - name: Checkout AI Loop Engine Modules
+        env:
+          ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
+          ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
+          ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
+          ENGINE_APP_TOKEN: ${{ steps.engine-app-token.outputs.token }}
+          FALLBACK_PAT: ${{ secrets.PROJECT_PAT }}
+        run: |
+          DEST="${RUNNER_TEMP}/toheros-engine"
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          fetch_engine() {
+            rm -rf "${DEST}"
+            git init -q "${DEST}"
+            git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} \
+              fetch -q --depth 1 "https://github.com/${ENGINE_REPO}.git" "${ENGINE_SHA}" &&
+              git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          }
+          helper() { printf '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${%s}"; }; f' "$1"; }
+          if { [ -z "${ENGINE_APP_TOKEN}" ] || ! fetch_engine "$(helper ENGINE_APP_TOKEN)"; } && ! fetch_engine ""; then
+            if [ -z "${FALLBACK_PAT}" ]; then exit 1; fi
+            fetch_engine "$(helper FALLBACK_PAT)"
+          fi
+          unset ENGINE_APP_TOKEN FALLBACK_PAT
+          RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
+          if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ]; then
+            echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})."
+            exit 1
+          fi
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
+
+      - name: Generate Read-Only GitHub App Installation Token
+        id: app-token
+        uses: ./.toheros/.github/actions/app-token
+        with:
+          app-id: ${{ inputs.gh-app-id }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          contents: read
+          issues: read
+          pull-requests: read
+          organization-projects: ""
+
+      - name: Checkout Caller Repository Config
+        uses: ./.toheros/.github/actions/checkout-target
+        with:
+          path: caller
+          token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
+          fetch-depth: "1"
+          sparse-checkout: .github
+          configure-credential-helper: "true"
+
+      - name: Setup AI Loop Engine
+        uses: ./.toheros/.github/actions/setup-engine
+        with:
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: none
+
+      - name: Resolve Concurrency Lock Key
+        id: run-resolve-lock
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: resolve-lock
+          target-stage: review-gate
+          target-dir: caller
+          github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
+          pr-number: ${{ inputs.pr-number }}
+          config-path: ${{ inputs.config-path }}
+
   review-gate:
     name: "CI & Review Risk Gate"
+    needs: [resolve-lock]
+    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: ${{ needs.resolve-lock.outputs.lock-key }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write

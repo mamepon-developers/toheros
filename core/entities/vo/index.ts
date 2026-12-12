@@ -175,6 +175,26 @@ export {
 export { BodyVo, TextVo, TitleVo } from "./TextVo.ts";
 export type { ThinkResultStatus } from "./ThinkResultVo.ts";
 export { THINK_RESULT_STATUSES, ThinkResultStatusVo } from "./ThinkResultVo.ts";
+export type { TransitionActorPolicyValue } from "./TransitionActorPolicyVo.ts";
+export {
+  TRANSITION_ACTOR_POLICY_VALUES,
+  TransitionActorPolicyVo,
+} from "./TransitionActorPolicyVo.ts";
+export type { TransitionEventValue } from "./TransitionEventVo.ts";
+export {
+  TRANSITION_EVENT_VALUES,
+  TransitionEventVo,
+} from "./TransitionEventVo.ts";
+export type {
+  TransitionEvaluationOutcomeValue,
+  TransitionGuardIdValue,
+} from "./TransitionGuardIdVo.ts";
+export {
+  TRANSITION_EVALUATION_OUTCOME_VALUES,
+  TRANSITION_GUARD_ID_VALUES,
+  TransitionEvaluationOutcomeVo,
+  TransitionGuardIdVo,
+} from "./TransitionGuardIdVo.ts";
 export type { Primitive } from "./ValueObject.ts";
 export { stringifyWithVo, ValueObject } from "./ValueObject.ts";
 export type { VersionBumpValue } from "./VersionBumpVo.ts";

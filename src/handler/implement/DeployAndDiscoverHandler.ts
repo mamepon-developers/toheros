@@ -20,9 +20,9 @@ import {
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
-  AdvanceParentProjectActionVo,
   CountVo,
   type IssueNumber,
+  ItemStateVo,
   KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -31,7 +31,6 @@ import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
-import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   DeployAndDiscoverContextDto,
   IDeployAndDiscoverHandler,
@@ -48,8 +47,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
-    @inject(DI_TYPES.AdvanceParentProjectHandler)
-    private readonly advanceParentHandler: IAdvanceParentProjectHandler,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
   ) {}
   async handle(
@@ -59,7 +56,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       locale = config.locale.getValue(),
       msg = getMessages(locale),
       releasedIssueNumbers: IssueNumber[] = [];
-    let advancedParentCount = 0;
+    const parentIssueNumbers: IssueNumber[] = [],
+      skippedStaleIssueNumbers: IssueNumber[] = [];
+    const advancedParentCount = 0;
     if (!ctx.discoverOnly) {
       try {
         // smoke test / build は AI がマージしたコードを実行するため、トークン・デプロイ鍵を除去した環境で実行する。
@@ -102,6 +101,14 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           );
         }
         for (const target of ctx.releaseTargets) {
+          // 書き込み直前に最新状態を再読込し、既にクローズ済みなら非破壊でスキップする。
+          const latest = ctx.loadLatestIssue
+            ? await ctx.loadLatestIssue(target.issueNumber).catch(() => null)
+            : null;
+          if (latest?.state.equals(ItemStateVo.Closed)) {
+            skippedStaleIssueNumbers.push(target.issueNumber);
+            continue;
+          }
           await this.issuePresenter.postComment(
             repo,
             target.issueNumber,
@@ -114,21 +121,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
+          // 親統合はインプロセスで行わず、親 Issue 番号のみを収集する（advance-parent ステージが担う）。
           const advCtx =
             target.parentAdvanceContext ??
             (ctx.loadParentAdvanceContext
               ? await ctx.loadParentAdvanceContext(target.issueNumber)
               : null);
-          if (advCtx) {
-            const adv = await this.advanceParentHandler.handle(advCtx);
-            if (
-              adv.success &&
-              adv.data?.action.equals(
-                AdvanceParentProjectActionVo.OpenedIntegrationPr,
-              )
-            )
-              advancedParentCount += 1;
-          }
+          const parentNum = advCtx?.hierarchy?.parent.issueNumber;
+          if (parentNum && !parentIssueNumbers.some((n) => n.equals(parentNum)))
+            parentIssueNumbers.push(parentNum);
         }
       } catch (err) {
         for (const target of ctx.releaseTargets) {
@@ -167,6 +168,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
+        parentIssueNumbers,
+        skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
     const discovery = await this.claudeRepo.runJson<{ title?: string }>({
@@ -197,6 +200,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
+        parentIssueNumbers,
+        skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
     const created = await this.issuePresenter.createIssue(repo, {
@@ -207,6 +212,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     return ok(ErrorCode.Success, {
       releasedIssueNumbers,
       advancedParentCount: new CountVo(advancedParentCount),
+      parentIssueNumbers,
+      skippedStaleIssueNumbers,
       discoveredIssueNumber: created.issueNumber,
     });
   }

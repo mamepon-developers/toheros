@@ -15,6 +15,7 @@ export const DI_TYPES = {
   DiffGuardrailLogic: Symbol.for("DI.DiffGuardrailLogic"),
   PatchVerificationLogic: Symbol.for("DI.PatchVerificationLogic"),
   RiskLogic: Symbol.for("DI.RiskLogic"),
+  StateTransitionLogic: Symbol.for("DI.StateTransitionLogic"),
   KanbanLogic: Symbol.for("DI.KanbanLogic"),
   ProjectLogic: Symbol.for("DI.ProjectLogic"),
   PrMergeLogic: Symbol.for("DI.PrMergeLogic"),

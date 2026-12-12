@@ -19,6 +19,7 @@ import {
   AuthorAssociationVo,
   BodyVo,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CountVo,
   FlagVo,
   IssueEventTypeVo,
@@ -347,6 +348,20 @@ export class GitHubIssueApi implements IClientIssueApi {
         `/repos/${slug}/issues/${parentIssueNumber.getValue()}/sub_issues`,
         { method: "POST", body: JSON.stringify({ sub_issue_id: cDb }) },
       );
+    }
+  }
+
+  async getCollaboratorPermission(
+    repository: RepositorySlug,
+    login: string,
+  ): Promise<CollaboratorPermissionVo> {
+    try {
+      const r = await this.http.rest<{ permission?: string }>(
+        `/repos/${repository.getValue()}/collaborators/${encodeURIComponent(login)}/permission`,
+      );
+      return CollaboratorPermissionVo.from(r?.permission ?? "none");
+    } catch {
+      return CollaboratorPermissionVo.None;
     }
   }
 }

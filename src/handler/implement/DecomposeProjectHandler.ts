@@ -202,7 +202,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${preSubCount} sub-issue(s) already exist before write.`,
           );
           return ok(ErrorCode.Success, {
-            outcome: DecomposeProjectOutcomeVo.Skipped,
+            outcome: DecomposeProjectOutcomeVo.SkippedStaleState,
             createdChildNumbers: [],
             integrationBranch: null,
           });
@@ -222,7 +222,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${recheck.reason}`,
           );
           return ok(ErrorCode.Success, {
-            outcome: DecomposeProjectOutcomeVo.Skipped,
+            outcome: DecomposeProjectOutcomeVo.SkippedStaleState,
             createdChildNumbers: [],
             integrationBranch: null,
           });

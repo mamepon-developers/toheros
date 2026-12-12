@@ -173,9 +173,11 @@ describe("SyncKanbanHandler lazy parent Project advance (#257)", () => {
       res.success && res.data?.status?.equals(KanbanStatus.Release),
       true,
     );
-    assert.equal(res.success && res.data?.advancedParent.getValue(), true);
+    // 親統合はインプロセスで行わず、親 Issue 番号のみを返す（advance-parent ステージが担う）。
+    assert.equal(res.success && res.data?.advancedParent.getValue(), false);
+    assert.equal(res.success && res.data?.parentIssueNumber?.getValue(), 237);
     assert.deepEqual(s.events, ["sync:release", "load"]);
-    assert.deepEqual(s.createdPrs, ["feature/base-issue-237"]);
+    assert.deepEqual(s.createdPrs, []);
   });
 
   it("opens the integration PR on a `status:release` labeled event", async () => {
@@ -190,9 +192,9 @@ describe("SyncKanbanHandler lazy parent Project advance (#257)", () => {
         KanbanStatus.Release,
       ),
     });
-    assert.equal(res.success && res.data?.advancedParent.getValue(), true);
+    assert.equal(res.success && res.data?.parentIssueNumber?.getValue(), 237);
     assert.equal(s.loadCalls(), 1);
-    assert.deepEqual(s.createdPrs, ["feature/base-issue-237"]);
+    assert.deepEqual(s.createdPrs, []);
   });
 
   it("does not load the parent hierarchy for non-Release syncs", async () => {

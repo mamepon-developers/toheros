@@ -13,6 +13,7 @@ import type {
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   IssueNumber,
+  ItemStateVo,
   KanbanStatus,
   LabelName,
   Nullable,
@@ -70,6 +71,16 @@ export interface PromoteReleaseResultDto {
   readonly rebased: FlagVo;
   readonly explicitlyClosedIssue: FlagVo;
   readonly advancedParent: FlagVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+}
+
+/** PromoteReleaseHandler.apply が書き込み直前に再読込した最新状態。 */
+export interface PromoteReleaseLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  /** 最新の有効な write+ による APPROVED レビューの commitId（無ければ null）。 */
+  readonly approvedCommitId: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
 }
 
 /** PromoteReleaseHandler.prepare のステージ結果。 */
@@ -82,6 +93,10 @@ export interface PromoteReleasePrepareDto {
   readonly expectedRemote: Nullable<CommitSha>;
   readonly result: Nullable<PromoteReleaseResultDto>;
   readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
 }
 
 /** PromoteReleaseHandler.mergeEligible のオプション。 */
@@ -150,6 +165,10 @@ export interface DeployAndDiscoverResultDto {
   readonly releasedIssueNumbers: readonly IssueNumber[];
   readonly advancedParentCount: CountVo;
   readonly discoveredIssueNumber: Nullable<IssueNumber>;
+  /** Release へ到達した子の親 Issue 番号（重複なし。親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumbers?: readonly IssueNumber[];
+  /** 最新状態が既に閉じられている等で書き込みを行わなかった Issue（skipped_stale_state）。 */
+  readonly skippedStaleIssueNumbers?: readonly IssueNumber[];
 }
 
 /** EvaluateGateHandler の純粋データ入力コンテキスト。 */
@@ -164,6 +183,13 @@ export interface EvaluateGateContextDto {
   /** デフォルトブランチ（version 昇格時の tag ブランチ作成元 / base 切替可否判定）。 */
   readonly defaultBranch?: BranchName;
   readonly runUrl?: TextVo;
+}
+
+/** EvaluateGateHandler の最新状態スナップショット。 */
+export interface EvaluateGateLatestStateDto {
+  readonly pullRequestState: ItemStateVo;
+  readonly pullRequestLabels: readonly LabelName[];
+  readonly linkedIssue: Nullable<IssueContextDto>;
 }
 
 /** EvaluateGateHandler の実行結果。 */
@@ -214,6 +240,10 @@ export interface ImplementPrepareDto {
   readonly currentIssueBody: BodyVo;
   readonly pullRequestNumber?: Nullable<PullRequestNumber>;
   readonly contextJson: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalate_wait のとき apply が適用する Wait 理由・遷移先。 */
+  readonly escalationReason?: Nullable<TextVo>;
+  readonly escalationStatus?: Nullable<KanbanStatus>;
 }
 
 /** ImplementHandler.think の出力成果物。 */
@@ -262,6 +292,13 @@ export interface RevisePrContextDto {
   readonly qualityGateErrorMessage?: Nullable<TextVo>;
 }
 
+/** apply 直前に再読込した PR / 紐付き Issue の最新状態。 */
+export interface RevisePrLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+}
+
 /** RevisePrHandler.prepare のステージ結果。 */
 export interface RevisePrPrepareDto {
   readonly outcome: RevisePrPrepareOutcomeVo;
@@ -270,13 +307,17 @@ export interface RevisePrPrepareDto {
   readonly feedbackMarkdown: TextVo;
   readonly expectedRemote: Nullable<CommitSha>;
   readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
 }
 
 /** RevisePrHandler.apply の結果。 */
 export interface RevisePrApplyResultDto {
   readonly outcome: RevisePrOutcomeVo;
   readonly iteration: CountVo;
-  readonly commitSha: CommitSha;
+  readonly commitSha: Nullable<CommitSha>;
 }
 
 /** RevisePrHandler の終端結果。 */
@@ -290,6 +331,8 @@ export interface SyncKanbanResultDto {
   readonly synced: FlagVo;
   readonly status: Nullable<KanbanStatus>;
   readonly advancedParent: FlagVo;
+  /** 子が Release に達し、親が単一解決できた場合の親 Issue 番号（親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
 }
 
 /** TranslateReadmeHandler の純粋データ入力コンテキスト。 */

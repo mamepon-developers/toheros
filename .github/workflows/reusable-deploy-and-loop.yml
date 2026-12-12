@@ -83,6 +83,9 @@ jobs:
     if: ${{ inputs.deploy-environment == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: toheros-${{ github.repository }}-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -252,6 +255,9 @@ jobs:
     environment: ${{ inputs.deploy-environment }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: toheros-${{ github.repository }}-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write

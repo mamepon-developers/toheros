@@ -21,6 +21,7 @@ import {
   BodyVo,
   BranchName,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CommitSha,
   CountVo,
   FlagVo,
@@ -557,10 +558,8 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
       assert.equal(applyRes.success, false);
       assert.deepEqual(exitCodes, [1]);
       assert.deepEqual(logs.published, []);
-      assert.deepEqual(logs.statuses, [
-        KanbanStatus.InProgress,
-        KanbanStatus.Wait,
-      ]);
+      // prepare は外部書き込みを行わないため InProgress は付与されない。
+      assert.deepEqual(logs.statuses, [KanbanStatus.Wait]);
       assert.equal(logs.waitComments.length, 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -577,6 +576,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
       artifactPrefix: "revise-pr",
+      expectedJobs: ["prepare", "think", "apply"],
     },
     {
       reusable: "reusable-approve-release.yml",
@@ -584,6 +584,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
       artifactPrefix: "promote-release",
+      expectedJobs: ["prepare", "think", "apply", "advance-parent"],
     },
   ] as const;
 
@@ -610,11 +611,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       );
       const doc = parseWorkflowYaml(reusableSrc);
 
-      assert.deepEqual(Object.keys(doc.jobs ?? {}), [
-        "prepare",
-        "think",
-        "apply",
-      ]);
+      assert.deepEqual(Object.keys(doc.jobs ?? {}), [...t.expectedJobs]);
       assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
       assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
       assert.deepEqual(
@@ -927,7 +924,7 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
   function configurePrPhaseContainer(
     kind: "prepare" | "think" | "apply",
     env: NodeJS.ProcessEnv,
-    opts: { rebaseFails?: boolean },
+    opts: { rebaseFails?: boolean; approvedSha?: string },
     logs: {
       apiCalls: string[];
       claudeCalls: string[];
@@ -1009,6 +1006,23 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
             authorAssociation: AuthorAssociationVo.Owner,
             user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
           },
+          ...(opts.approvedSha
+            ? [
+                {
+                  id: new CountVo(100),
+                  state: PullRequestReviewStateVo.Approved,
+                  body: new BodyVo(""),
+                  submittedAt: null,
+                  htmlUrl: null,
+                  authorAssociation: AuthorAssociationVo.Owner,
+                  user: ClientActorVo.fromPlain({
+                    login: "alice",
+                    type: "User",
+                  }),
+                  commitId: CommitSha.of(opts.approvedSha),
+                },
+              ]
+            : []),
         ];
       },
       listReviewComments: async () => {
@@ -1016,6 +1030,10 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
         return [];
       },
       listComments: async () => [],
+      getCollaboratorPermission: async (_r: RepositorySlug, login: string) =>
+        login === "alice"
+          ? CollaboratorPermissionVo.Write
+          : CollaboratorPermissionVo.None,
       branchExists: async () => new FlagVo(false),
     } as unknown as IClientPullRequestApi);
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
@@ -1279,7 +1297,12 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
       };
       const applyRes = await runWorkflowStage("promote-release-apply", {
         env: applyEnv,
-        container: configurePrPhaseContainer("apply", applyEnv, {}, logs),
+        container: configurePrPhaseContainer(
+          "apply",
+          applyEnv,
+          { approvedSha: BASE_SHA },
+          logs,
+        ),
       });
       assert.equal(applyRes.success, true);
       assert.equal(
