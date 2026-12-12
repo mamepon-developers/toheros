@@ -632,6 +632,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           ImplementOutcomeVo.Skipped,
           ImplementOutcomeVo.EscalatedWait,
           ImplementOutcomeVo.Implemented,
+          ImplementOutcomeVo.SkippedStaleState,
         ],
       },
       {

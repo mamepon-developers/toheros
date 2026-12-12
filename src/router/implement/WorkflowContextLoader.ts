@@ -97,7 +97,10 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
-import type { ImplementContextDto } from "../../handler/interfaces/IImplementHandler.ts";
+import type {
+  ImplementContextDto,
+  ImplementReloadableContext,
+} from "../../handler/interfaces/IImplementHandler.ts";
 import type { PromoteReleaseContextDto } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
@@ -933,6 +936,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       commitAuthor: this.commitAuthor(),
       runUrl: this.runUrl(repo),
       artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
+      reloadLatestIssue: async () => (await this.fetchIssue(repo, num)).dto,
       reloadIssueBody: async () =>
         (await this.fetchIssue(repo, num)).dto.body.getValue(),
       detectReviewResume,
@@ -991,7 +995,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         GitAuthorVo.fromPlain(
           raw.commitAuthor as { name?: unknown; email?: unknown } | null,
         ) ?? undefined;
-    const context: ImplementStageContextDto = {
+    const context: ImplementStageContextDto & ImplementReloadableContext = {
       issue,
       config,
       defaultBranch: new BranchName(String(raw.defaultBranch || "main")),
@@ -1009,6 +1013,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : this.runUrl(repo),
       ),
       artifactDir: new TextVo(artifactDir),
+      reloadLatestIssue: async () =>
+        (await this.fetchIssue(repo, issue.issueNumber)).dto,
     };
     const prepared: ImplementPrepareDto = {
       outcome: ImplementPrepareOutcomeVo.Ready,

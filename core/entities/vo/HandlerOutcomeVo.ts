@@ -132,6 +132,7 @@ export const IMPLEMENT_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "implemented",
+  "skipped_stale_state",
 ] as const;
 export type ImplementOutcomeValue = (typeof IMPLEMENT_OUTCOME_VALUES)[number];
 
@@ -140,6 +141,10 @@ export class ImplementOutcomeVo extends HandlerEnumVo<ImplementOutcomeValue> {
   static readonly Skipped = new ImplementOutcomeVo("skipped");
   static readonly EscalatedWait = new ImplementOutcomeVo("escalated_wait");
   static readonly Implemented = new ImplementOutcomeVo("implemented");
+  /** apply 時点で前提(Ready・Open・AI ラベル・lease)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new ImplementOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return IMPLEMENT_OUTCOME_VALUES;

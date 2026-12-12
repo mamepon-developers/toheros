@@ -65,6 +65,8 @@ function buildHarness(opts?: {
   issueBody?: string;
   checklistItems?: { index: number; text: string; details: string }[];
   env?: NodeJS.ProcessEnv;
+  pushError?: string;
+  gate1Reject?: boolean;
 }) {
   const c = buildApplyContainer(opts?.env ?? {});
   const log = {
@@ -134,7 +136,9 @@ function buildHarness(opts?: {
       log.git.push("applyVerified");
       return CommitSha.of(COMMIT_SHA);
     },
-    push: (branch, expected) => {
+    push: (branch, expected, pushOpts) => {
+      if (opts?.pushError) throw new Error(opts.pushError);
+      log.git.push(`pushOpts:newBranch=${pushOpts?.expectNewBranch ?? false}`);
       log.git.push(`push:${branch.getValue()}:${expected?.getValue() ?? "-"}`);
     },
     rebaseOnto: () => {
@@ -244,19 +248,25 @@ function buildHarness(opts?: {
     body: new BodyVo(opts?.issueBody ?? "- [ ] AC1"),
     labels: [
       new LabelName("AI"),
-      new LabelName("impact:low"),
-      new LabelName("severity:low"),
+      new LabelName(opts?.gate1Reject ? "impact:high" : "impact:low"),
+      new LabelName(opts?.gate1Reject ? "severity:high" : "severity:low"),
       new LabelName("status:ready"),
     ],
     status: KanbanStatus.Ready,
     impact: RiskImpact.Low,
     severity: RiskSeverity.Low,
   };
-  const makeCtx = (artifactDir?: string): ImplementContextDto => ({
+  const makeCtx = (
+    artifactDir?: string,
+    latest?: Partial<IssueContextDto>,
+  ): ImplementContextDto => ({
     issue,
     config,
     defaultBranch: new BranchName("develop"),
     artifactDir,
+    ...(latest
+      ? { reloadLatestIssue: async () => ({ ...issue, ...latest }) }
+      : {}),
   });
   return {
     c,
@@ -545,5 +555,102 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
     ]);
     assert.ok(h.log.githubWrites.includes("kanban:inreview"));
     assert.equal(h.log.githubWrites.includes("kanban:wait"), false);
+  });
+});
+
+describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込 (#728)", () => {
+  it("prepare は Issue / PR / ラベルへの書き込みを一切行わず outcome と lockKey を返す", async () => {
+    const h = buildHarness();
+    const prep = await h.handler.prepare(h.makeCtx());
+    assert.ok(prep.success && prep.data);
+    assert.equal(prep.data.outcome.getValue(), "ready");
+    assert.equal(
+      prep.data.lockKey.getValue(),
+      "implement:mamepon-developers/toheros#471",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  it("Gate 1 不通過は prepare が escalate_wait を返すだけで書き込まず、apply 側 escalateWait が Wait 遷移する", async () => {
+    const h = buildHarness({ gate1Reject: true });
+    const ctx = h.makeCtx();
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    assert.equal(prep.data.outcome.getValue(), "escalated_wait");
+    assert.deepEqual(h.log.githubWrites, []);
+    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
+    assert.equal(
+      res?.success && res.data?.outcome.getValue(),
+      "escalated_wait",
+    );
+    assert.deepEqual(h.log.githubWrites, ["kanban:wait", "issue:postWait"]);
+  });
+
+  it("escalateWait は最新状態が Ready でない場合 skipped_stale_state で終了し Wait 上書きしない", async () => {
+    const h = buildHarness({ gate1Reject: true });
+    const ctx = h.makeCtx(undefined, { status: KanbanStatus.InReview });
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
+    assert.equal(
+      res?.success && res.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  for (const [name, latest] of [
+    ["Ready でない", { status: KanbanStatus.Wait }],
+    ["Closed", { state: ItemStateVo.Closed }],
+    ["AI ラベル無し", { labels: [new LabelName("status:ready")] }],
+  ] as const) {
+    it(`apply は最新 Issue が ${name} なら skipped_stale_state で書き込まず終了する`, async () => {
+      const h = buildHarness();
+      const ctx = h.makeCtx();
+      const prep = await h.handler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+      const thought = await h.handler.think(ctx, prep.data);
+      assert.ok(thought.success && thought.data);
+      h.log.git.length = 0;
+      const res = await h.applyOnly.apply(
+        h.makeCtx(undefined, latest),
+        prep.data,
+        thought.data,
+      );
+      assert.equal(
+        res.success && res.data?.outcome.getValue(),
+        "skipped_stale_state",
+      );
+      assert.deepEqual(h.log.githubWrites, []);
+      assert.deepEqual(h.log.git, []);
+    });
+  }
+
+  it("apply は push 成功後に InProgress を付与し、新規ブランチでは空 lease を使う", async () => {
+    const h = buildHarness();
+    const ctx = h.makeCtx(undefined, {});
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.handler.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+    const res = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
+    assert.ok(h.log.git.includes("pushOpts:newBranch=true"));
+    assert.equal(h.log.githubWrites[0], "kanban:inprogress");
+  });
+
+  it("push の lease 不一致は skipped_stale_state として現在状態を維持する", async () => {
+    const h = buildHarness({ pushError: "! [rejected] (stale info)" });
+    const ctx = h.makeCtx(undefined, {});
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.handler.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+    const res = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(
+      res.success && res.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
   });
 });

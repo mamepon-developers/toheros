@@ -17,6 +17,10 @@ import type {
   LabelName,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
+/** apply が書き込み直前に Issue の最新状態を再読込するための関数を保持する実行時コンテキスト。 */
+export type ImplementReloadableContext = {
+  readonly reloadLatestIssue?: () => Promise<IssueContextDto>;
+};
 export type ImplementContextDto = {
   readonly issue: IssueContextDto;
   readonly config: AiLoopConfigDto;
@@ -31,6 +35,7 @@ export type ImplementContextDto = {
   readonly cwd?: string;
   readonly repoRoot?: string;
   readonly artifactDir?: string;
+  readonly reloadLatestIssue?: () => Promise<IssueContextDto>;
   readonly reloadIssueBody?: () => Promise<string>;
   readonly detectReviewResume?: (
     workingBranch: BranchName,
@@ -47,6 +52,11 @@ export interface IImplementApplyHandler {
     context: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
     thought: ImplementThinkOutputDto,
+  ): Promise<LogicResult<ImplementResultDto>>;
+  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 遷移を行う。 */
+  escalateWait?(
+    context: ImplementContextDto | ImplementStageContextDto,
+    prepared: ImplementPrepareDto,
   ): Promise<LogicResult<ImplementResultDto>>;
   failThink?(
     context: ImplementContextDto | ImplementStageContextDto,
