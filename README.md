@@ -563,6 +563,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | 項目 | 対応内容 |
 | :--- | :--- |
 | **フォーマッタによる無関係な差分の除外** | Biome / Prettier 等が AI 未編集のファイルまで書き換えてチェック②に引っかかるのを防ぐため、作業前にベースブランチで `commands.lint` を実行して既存差分を記録し、AI が編集していないファイルの差分はコミット前に巻き戻します。 |
+| **Issue 単位の単一ロックと `think` / `apply` 分離** | 同一 Issue（およびリンク先 PR）に対する状態更新は `reusable-*.yml` 側のジョブ単位 `concurrency`（`toheros-<owner>/<repo>-issue-<N>`、リンクなし PR は `-pr-<M>`、デプロイは `-deploy`、いずれも `cancel-in-progress: false`）に集約し、呼び出し側ワークフローには `concurrency` を置きません（`jobs.*.if` 評価前の不要キャンセルを防止）。3 ジョブ系では推論を `<lock-key>-think`、状態書き込みを `<lock-key>` に分離し、親 `Project` 進行（`advance-parent`）は親 Issue ロックの独立後続ジョブで直列化します。 |
 | **GitHub API 一時エラーの自動リトライ** | レート制限（`403` / `429`）、サーバーエラー（`5xx`）、ネットワーク切断などの一時的障害は、待機時間を段階的に延ばす指数バックオフで自動再実行します。 |
 
 ### 安全性
@@ -572,7 +573,7 @@ AI に外部入力やシークレットを渡さず、AI が実行するコー�
 | 区分 | 項目 | 対応内容 |
 | :--- | :--- | :--- |
 | 認証・権限 | **短命トークンと OIDC による認証セキュリティ** | GitHub 側は GitHub App のジョブ単位トークン（有効期限1時間・Bot 名義）で権限を最小化し、Anthropic 側は Workload Identity Federation（OIDC）で長期 API キーの保管を不要にしています。 |
-| 認証・権限 | **外部ユーザー入力の遮断** | Issue / PR のコメントやレビューのうち、AI のプロンプトに渡すのは `author_association` が `OWNER` / `MEMBER` / `COLLABORATOR` のもの（と Bot）だけです。`revise-pr` / `approve-release` も、これらのユーザーのレビューでのみ起動します（ワークフローの `if:` とエンジン側の二重チェック）。 |
+| 認証・権限 | **外部ユーザー入力の遮断** | イベント送信者・Issue 起票者・Issue コメント・PR レビュー・インラインレビューコメントの最終的な信頼境界は、エンジン側の Collaborator Permission API による `write` 以上（`admin` / `maintain` / `write`）と許可 Bot に統一しています。呼び出し側ワークフロー（`revise-pr` / `approve-release`）の `if:` における `author_association` 判定は、明らかな外部ノイズによる不要なランナー起動を抑止する一次フィルタとして併用します。 |
 | 認証・権限 | **トークンの最小権限化** | GitHub App のトークンは、呼び出し元リポジトリ限定・必要な権限（Contents / Issues / Pull requests、およびカンバン利用時のみ Organization Projects）だけで発行します。App のインストールも `Only select repositories` で対象リポジトリに限定します（[Step 4](#step-4-github-appbotの準備)）。エンジンを PAT で取得する場合も、PAT を URL や `.git/config` に残しません。 |
 | 実行環境 | **AI 実行環境からのシークレット隔離** | Claude Code と品質ゲート（AI が書いたコードを実行するコマンド）には `GH_TOKEN` / `PROJECT_PAT` / OIDC 発行用トークン / デプロイ用シークレット等を渡しません。checkout は `persist-credentials: false` で、git の認証はエンジン本体が持つ `GH_TOKEN` から実行時にだけ解決します。実行後は Git 設定・フックの改ざんを元に戻します。 |
 | 実行環境 | **デプロイ時の秘密情報の扱い** | smoke test / build はトークン・デプロイ鍵を除去した環境で実行します。SSH 秘密鍵は ssh 実行中だけ一時ファイルに置き、終了後すぐ削除します。`DEPLOY_SSH_KNOWN_HOSTS` を設定するとホスト鍵を厳密に検証します。`DEPLOY_ENVIRONMENT` を設定すると、GitHub Environment の承認ルールをデプロイに適用できます。 |

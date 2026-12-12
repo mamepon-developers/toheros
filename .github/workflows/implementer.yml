@@ -4,13 +4,12 @@ on:
   issues:
     types: [labeled]
 
-concurrency:
-  group: implementer-${{ github.repository }}-issue-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 permissions:
   id-token: write
   contents: read
+
+# NOTE: 排他制御（Issue 単位の単一ロック）は reusable-implementer.yml 側のジョブ単位 concurrency に集約している
+# （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
 
 # セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
