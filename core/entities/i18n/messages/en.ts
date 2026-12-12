@@ -185,6 +185,8 @@ export const enMessages: MessageCatalog = {
     `Held auto-merge for PR #${pr}: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "Direct merge failed and automatic rebase is disabled.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} was automatically rebased onto the latest \`${base}\`, passed quality gates & guardrail re-verification, and was auto-merged**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

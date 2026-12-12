@@ -328,6 +328,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
           htmlUrl: new TextVo("https://example.test/issues/201"),
         };
       },
+      getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       linkSubIssue: async (_repo, input) => {
         log.push(
           `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}`,

@@ -41,9 +41,11 @@ import {
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
 import {
+  type CommitSha,
   CountVo,
   FlagVo,
   GitAuthorVo,
+  ItemStateVo,
   KanbanStatus,
   PositiveIntVo,
   PullRequestReviewStateVo,
@@ -64,7 +66,10 @@ import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequ
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
-import type { IRevisePrHandler } from "../interfaces/IRevisePrHandler.ts";
+import type {
+  IRevisePrHandler,
+  RevisePrReloadableContext,
+} from "../interfaces/IRevisePrHandler.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
@@ -294,28 +299,33 @@ export class RevisePrHandler implements IRevisePrHandler {
       cwd = ctx.cwd?.getValue(),
       artifactDir = ctx.artifactDir?.getValue(),
       dec = this.evaluate(ctx);
+    // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
+    const lockKey = new TextVo(
+        `revise-pr:${repo.getValue()}#${prNum.getValue()}`,
+      ),
+      parentIssueNumber = linkedIssue?.issueNumber ?? null;
     if (!dec.shouldRevise) {
-      const res = await this.settleNoRevise(ctx, dec);
       return ok(ErrorCode.Success, {
-        outcome:
-          res.success &&
-          res.data?.outcome.equals(RevisePrOutcomeVo.EscalatedWait)
-            ? RevisePrPrepareOutcomeVo.EscalatedWait
-            : RevisePrPrepareOutcomeVo.Skipped,
+        outcome: dec.escalateToWait
+          ? RevisePrPrepareOutcomeVo.EscalatedWait
+          : RevisePrPrepareOutcomeVo.Skipped,
         iteration: new CountVo(dec.iteration),
         maxIterations: new CountVo(dec.maxIterations),
         feedbackMarkdown: new TextVo(""),
         expectedRemote: null,
         contextJson: new TextVo("{}"),
+        lockKey,
+        parentIssueNumber,
+        escalationReason: dec.escalateToWait
+          ? new TextVo(
+              getMessages(config.locale.getValue()).reviseHoldWaitReason(
+                prNum.getValue(),
+                dec.reason,
+              ),
+            )
+          : null,
       });
     }
-    await this.prPresenter.clearAutoReleaseGateLabels(repo, prNum);
-    if (linkedIssue)
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: linkedIssue.issueNumber,
-        status: KanbanStatus.InProgress,
-      });
     try {
       if (!artifactDir) {
         this.shell.setupPackageManager(
@@ -375,10 +385,90 @@ export class RevisePrHandler implements IRevisePrHandler {
         feedbackMarkdown: new TextVo(dec.feedbackMarkdown),
         expectedRemote,
         contextJson: new TextVo(contextJson),
+        lockKey,
+        parentIssueNumber,
+        escalationReason: null,
       });
     } catch (err) {
-      return this.failWithWait(ctx, err);
+      return fail(
+        ErrorCode.ExternalServiceError,
+        err instanceof Error ? err.message : String(err),
+      );
     }
+  }
+
+  /**
+   * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR Open・head SHA 不変・
+   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
+   */
+  private async isStaleState(
+    ctx: RevisePrContextDto,
+    expectedRemote: CommitSha | null,
+  ): Promise<boolean> {
+    const reload = (ctx as RevisePrContextDto & RevisePrReloadableContext)
+      .reloadLatestState;
+    if (!reload) return false;
+    const latest = await reload();
+    if (!latest.prState.equals(ItemStateVo.Open)) return true;
+    if (
+      expectedRemote &&
+      latest.headSha &&
+      !latest.headSha.equals(expectedRemote)
+    )
+      return true;
+    if (latest.linkedIssue) {
+      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
+      const st = latest.linkedIssue.status;
+      if (
+        !st ||
+        !(
+          st.equals(KanbanStatus.InReview) || st.equals(KanbanStatus.InProgress)
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
+  private staleResult(iteration: CountVo): LogicResult<RevisePrApplyResultDto> {
+    return ok(ErrorCode.Success, {
+      outcome: RevisePrOutcomeVo.SkippedStaleState,
+      iteration,
+      commitSha: null,
+    });
+  }
+
+  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
+  private async escalateWait(
+    ctx: RevisePrContextDto,
+    prepared: RevisePrPrepareDto,
+  ): Promise<LogicResult<RevisePrApplyResultDto>> {
+    const { pullRequest: pr, linkedIssue, config } = ctx,
+      repo = pr.repository,
+      prNum = pr.pullRequestNumber;
+    if (await this.isStaleState(ctx, null))
+      return this.staleResult(prepared.iteration);
+    await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
+    if (linkedIssue) {
+      await this.kanbanPresenter.syncIssueLabels({
+        repository: repo,
+        issueNumber: linkedIssue.issueNumber,
+        status: KanbanStatus.Wait,
+      });
+      await this.issuePresenter.postWaitComment(
+        repo,
+        linkedIssue.issueNumber,
+        prepared.escalationReason?.getValue() ?? "",
+        config.locale.getValue(),
+        WaitReasonCategory.ReviewLimitExceeded,
+        config.aiLabel,
+      );
+    }
+    return ok(ErrorCode.Success, {
+      outcome: RevisePrOutcomeVo.EscalatedWait,
+      iteration: prepared.iteration,
+      commitSha: null,
+    });
   }
 
   private async summarizeRevision(
@@ -568,8 +658,12 @@ export class RevisePrHandler implements IRevisePrHandler {
       cwd = ctx.cwd?.getValue(),
       iterVal = prepared.iteration.getValue(),
       maxIterVal = prepared.maxIterations.getValue();
+    if (prepared.outcome.equals(RevisePrPrepareOutcomeVo.EscalatedWait))
+      return this.escalateWait(ctx, prepared);
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
+      if (await this.isStaleState(ctx, prepared.expectedRemote))
+        return this.staleResult(prepared.iteration);
       if (this.patchVerifier && ctx.thinkResult && prepared.expectedRemote) {
         const verified = this.patchVerifier.verify({
           expectedBaseSha: prepared.expectedRemote,
@@ -598,9 +692,25 @@ export class RevisePrHandler implements IRevisePrHandler {
         message: `fix: address review feedback on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`,
       });
       // expectedRemote（prepare 時の PR ヘッド）と不一致なら --force-with-lease により push は拒否される。
-      this.publisher.push(pr.headBranch, prepared.expectedRemote, {
-        cwd,
-      });
+      try {
+        this.publisher.push(pr.headBranch, prepared.expectedRemote, {
+          cwd,
+        });
+      } catch (pushErr) {
+        // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
+        if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
+          return this.staleResult(prepared.iteration);
+        throw pushErr;
+      }
+      await this.prPresenter
+        .clearAutoReleaseGateLabels(pr.repository, pr.pullRequestNumber)
+        .catch(() => {});
+      if (ctx.linkedIssue)
+        await this.kanbanPresenter.syncIssueLabels({
+          repository: pr.repository,
+          issueNumber: ctx.linkedIssue.issueNumber,
+          status: KanbanStatus.InProgress,
+        });
       const gateFailedMsg = ctx.qualityGateErrorMessage?.getValue() || null,
         gateFailed =
           Boolean(gateFailedMsg) ||

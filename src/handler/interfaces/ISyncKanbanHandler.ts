@@ -16,6 +16,8 @@ export interface SyncKanbanContextDto {
   readonly hasParent?: boolean;
   readonly subIssueCount?: number;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
+  /** 書き込み直前に最新の Issue を再読込する（無ければ ctx.issue を使用）。 */
+  readonly loadLatestIssue?: () => Promise<IssueContextDto>;
   /** Lazily resolves the parent Project context after the Kanban sync (only when reaching Release). */
   readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
 }

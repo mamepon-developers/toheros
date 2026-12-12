@@ -26,6 +26,7 @@ export type * from "./PrMergeDto.ts";
 export type * from "./ProjectDto.ts";
 export type * from "./ReadmeDto.ts";
 export type * from "./RebaseResultDto.ts";
+export type * from "./StateTransitionRuleDto.ts";
 export type * from "./ThinkResultDto.ts";
 export {
   parseThinkResult,
@@ -33,5 +34,7 @@ export {
   THINK_RESULT_SCHEMA_VERSION,
   THINK_RESULT_STATUSES,
 } from "./ThinkResultDto.ts";
+export type * from "./TransitionEvaluationResultDto.ts";
+export type * from "./WorkflowAcceptanceDto.ts";
 export type * from "./WorkflowContextDto.ts";
 export type * from "./WorkflowDecisionDto.ts";

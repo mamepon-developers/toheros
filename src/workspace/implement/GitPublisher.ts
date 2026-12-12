@@ -16,6 +16,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type {
   ApplyVerifiedOptions,
   GitPublisherOptions,
+  GitPushOptions,
   IGitPublisher,
 } from "../interfaces/IGitPublisher.ts";
 
@@ -67,7 +68,7 @@ export class GitPublisher implements IGitPublisher {
   push(
     branch: BranchName,
     expectedRemote: CommitSha | null,
-    options?: GitPublisherOptions,
+    options?: GitPushOptions,
   ): void {
     const name = branch.getValue();
     const ref = shellQuote(name);
@@ -78,6 +79,8 @@ export class GitPublisher implements IGitPublisher {
           `Invalid expected remote SHA: ${expectedRemote.getValue()}`,
         );
       lease = ` ${shellQuote(`--force-with-lease=${name}:${expectedRemote.getValue()}`)}`;
+    } else if (options?.expectNewBranch) {
+      lease = ` ${shellQuote(`--force-with-lease=${name}:`)}`;
     }
     this.shell.run(`git push${lease} origin ${ref}`, { cwd: cwdOf(options) });
   }

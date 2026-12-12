@@ -13,6 +13,7 @@ import type {
 import type {
   BranchName,
   CollaboratorPermissionVo,
+  CommitSha,
   PullRequestNumber,
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
@@ -99,5 +100,7 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    /** 指定時のみ Merge API の `sha`（ヘッド SHA の CAS 検証）として送る。 */
+    expectedHeadSha?: CommitSha,
   ): Promise<void>;
 }

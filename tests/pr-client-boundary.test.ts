@@ -97,6 +97,7 @@ function buildHarness(opts?: {
       issueNumber: new vo.IssueNumber(1),
       htmlUrl: new vo.TextVo("https://e.test/1"),
     }),
+    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
     linkSubIssue: noop,
   });
 
@@ -159,7 +160,10 @@ function buildHarness(opts?: {
     listChangedFiles: async () => [],
     isHeadCiSucceeded: async () => false,
     countUnresolvedReviewThreads: async () => 0,
-    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
+    getCollaboratorPermission: async (_r, login) =>
+      login === "rev"
+        ? vo.CollaboratorPermissionVo.Write
+        : vo.CollaboratorPermissionVo.None,
     squashMerge: noop,
   });
 

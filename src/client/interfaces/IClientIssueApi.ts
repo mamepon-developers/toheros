@@ -9,6 +9,7 @@ import type {
   ClientListIssuesOptionsDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
+  CollaboratorPermissionVo,
   IssueNumber,
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
@@ -53,4 +54,9 @@ export interface IClientIssueApi {
     repository: RepositorySlug,
     input: ClientLinkSubIssueInputDto,
   ): Promise<void>;
+  /** ユーザーのリポジトリ権限。404・取得失敗は none にフェイルクローズする。 */
+  getCollaboratorPermission(
+    repository: RepositorySlug,
+    login: string,
+  ): Promise<CollaboratorPermissionVo>;
 }

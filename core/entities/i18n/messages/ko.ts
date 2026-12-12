@@ -182,6 +182,8 @@ export const koMessages: MessageCatalog = {
     `PR #${pr}의 자동 병합을 보류했습니다: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "직접 병합에 실패했으며 자동 리베이스가 비활성화되어 있습니다.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr}을 최신 \`${base}\`로 자동 리베이스하고 품질 게이트 및 가드레일 재검증을 통과하여 자동 병합했습니다**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

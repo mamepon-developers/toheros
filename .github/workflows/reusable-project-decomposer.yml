@@ -63,6 +63,9 @@ jobs:
     name: "Project Task Decomposer"
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency:
+      group: toheros-${{ github.repository }}-issue-${{ inputs.issue-number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write

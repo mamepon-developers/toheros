@@ -46,6 +46,8 @@ const prepared: RevisePrPrepareDto = {
 function build(
   opts: {
     pushFails?: boolean;
+    pushError?: string;
+    evaluate?: Record<string, unknown>;
     protectedHit?: boolean | string;
     gateError?: Error;
     hasChanges?: boolean;
@@ -61,7 +63,7 @@ function build(
     },
     push: (_b: unknown, remote: CommitSha | null) => {
       calls.push(`push:${remote?.getValue()}`);
-      if (opts.pushFails) throw new Error("stale info");
+      if (opts.pushFails) throw new Error(opts.pushError ?? "stale info");
     },
   };
   const git = {
@@ -107,6 +109,7 @@ function build(
       iteration: 1,
       maxIterations: 3,
       feedbackMarkdown: "fb",
+      ...opts.evaluate,
     }),
   };
   const waits: string[] = [];
@@ -227,8 +230,8 @@ describe("RevisePrHandler prepare / think / apply", () => {
     assert.equal(res.success, true);
     assert.ok(calls.includes(`push:${A}`));
   });
-  it("apply は push 拒否（expectedRemote 不一致）時に fail し Wait 通知する", async () => {
-    const { h, waits } = build({ pushFails: true });
+  it("apply は push 失敗（lease 以外）時に fail し Wait 通知する", async () => {
+    const { h, waits } = build({ pushFails: true, pushError: "network down" });
     const res = await h.apply(ctx(true), prepared, patch);
     assert.equal(res.success, false);
     assert.equal(waits.length, 1);
@@ -318,5 +321,121 @@ describe("RevisePrHandler prepare / think / apply", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("RevisePrHandler prepare の Read-Only 化と apply の状態再読込 (#729)", () => {
+  const latest = (over: Record<string, unknown> = {}) => ({
+    reloadLatestState: async () => ({
+      prState: ItemStateVo.Open,
+      headSha: CommitSha.of(A),
+      linkedIssue: {
+        issueNumber: new IssueNumber(1),
+        labels: [],
+        title: new TextVo(""),
+        body: new BodyVo(""),
+        state: ItemStateVo.Open,
+        status: KanbanStatus.InReview,
+      },
+      ...over,
+    }),
+  });
+
+  it("prepare は外部書き込みを一切行わず lockKey を返す", async () => {
+    const { h, statuses, waits, prComments } = build();
+    const res = await h.prepare(ctx(true));
+    assert.ok(res.success && res.data);
+    assert.equal(res.data.outcome.getValue(), "ready");
+    assert.equal(res.data.lockKey?.getValue(), "revise-pr:o/r#5");
+    assert.equal(res.data.parentIssueNumber?.getValue(), 1);
+    assert.deepEqual(statuses, []);
+    assert.deepEqual(waits, []);
+    assert.deepEqual(prComments, []);
+  });
+
+  it("手直し回数上限超過は prepare が escalated_wait を返すだけで書き込まず、apply が Wait 退避する", async () => {
+    const { h, statuses, waits } = build({
+      evaluate: {
+        shouldRevise: false,
+        escalateToWait: true,
+        reason: "limit",
+      },
+    });
+    const c = ctx(true, latest());
+    const res = await h.prepare(c);
+    assert.ok(res.success && res.data);
+    assert.equal(res.data.outcome.getValue(), "escalated_wait");
+    assert.deepEqual(statuses, []);
+    assert.deepEqual(waits, []);
+    const applied = await h.apply(c, res.data, patch);
+    assert.equal(
+      applied.success && applied.data?.outcome.getValue(),
+      "escalated_wait",
+    );
+    assert.deepEqual(statuses, ["wait"]);
+    assert.equal(waits.length, 1);
+  });
+
+  for (const [name, over] of [
+    ["PR が Closed", { prState: ItemStateVo.Closed }],
+    ["head SHA が変化", { headSha: CommitSha.of("b".repeat(40)) }],
+  ] as const) {
+    it(`apply は ${name}なら skipped_stale_state で書き込まず終了する`, async () => {
+      const { h, calls, statuses, waits } = build();
+      const res = await h.apply(ctx(true, latest(over)), prepared, patch);
+      assert.equal(
+        res.success && res.data?.outcome.getValue(),
+        "skipped_stale_state",
+      );
+      assert.deepEqual(statuses, []);
+      assert.deepEqual(waits, []);
+      assert.ok(!calls.includes("applyVerified"));
+    });
+  }
+
+  it("apply は紐付き Issue が Wait なら skipped_stale_state で Wait 上書きしない", async () => {
+    const { h, statuses, waits } = build({
+      evaluate: { escalateToWait: true },
+    });
+    const c = ctx(
+      true,
+      latest({
+        linkedIssue: {
+          issueNumber: new IssueNumber(1),
+          labels: [],
+          title: new TextVo(""),
+          body: new BodyVo(""),
+          state: ItemStateVo.Open,
+          status: KanbanStatus.Wait,
+        },
+      }),
+    );
+    const res = await h.apply(c, prepared, patch);
+    assert.equal(
+      res.success && res.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(statuses, []);
+    assert.deepEqual(waits, []);
+  });
+
+  it("apply は push 成功後に InProgress を付与し、lease 不一致は非破壊スキップする", async () => {
+    const ok1 = build();
+    const res = await ok1.h.apply(ctx(true, latest()), prepared, patch);
+    assert.equal(res.success && res.data?.outcome.getValue(), "revised");
+    assert.equal(ok1.statuses[0], "inprogress");
+    assert.ok(ok1.calls.includes(`push:${A}`));
+
+    const bad = build({
+      pushFails: true,
+      pushError: "! [rejected] (stale info)",
+    });
+    const skipped = await bad.h.apply(ctx(true, latest()), prepared, patch);
+    assert.equal(
+      skipped.success && skipped.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(bad.statuses, []);
+    assert.deepEqual(bad.waits, []);
   });
 });

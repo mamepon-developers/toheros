@@ -25,13 +25,18 @@ import {
   FlagVo,
   GitAuthorVo,
   ImplementOutcomeVo,
+  ImplementPrepareOutcomeVo,
+  ItemStateVo,
   KanbanStatus,
   TextVo,
   ThinkResultStatusVo,
+  TransitionEventVo,
+  TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -41,6 +46,7 @@ import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts"
 import type {
   IImplementApplyHandler,
   ImplementContextDto,
+  ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
@@ -63,7 +69,79 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  /**
+   * 書き込み直前に Issue を再読込し、想定 from(Ready)・Open・AI ラベルを検証する。
+   * 前提が崩れていれば true(stale)。再読込手段が無い場合は検証を行わない。
+   */
+  private async isStaleState(
+    ctx: ImplementContextDto | ImplementStageContextDto,
+    guardSatisfied: boolean,
+  ): Promise<boolean> {
+    const reload = (ctx as ImplementReloadableContext).reloadLatestIssue;
+    if (!reload || !this.stateTransition) return false;
+    const latest = await reload();
+    if (!latest.state.equals(ItemStateVo.Open)) return true;
+    const aiLabel = ctx.config.aiLabel.getValue();
+    if (!latest.labels.some((l) => l.getValue() === aiLabel)) return true;
+    const evaluated = this.stateTransition.evaluateTransition({
+      stage: "implementer",
+      event: new TransitionEventVo("issues.labeled"),
+      currentStatus: latest.status,
+      actorTrusted: true,
+      satisfiedGuards: guardSatisfied
+        ? [new TransitionGuardIdVo("risk_matrix_allowed")]
+        : [],
+    });
+    // guard 不成立の escalate_wait も from(Ready) は一致しているため、前提は有効とみなす。
+    return !(
+      evaluated.outcome.getValue() === "accepted" ||
+      evaluated.outcome.getValue() === "escalate_wait"
+    );
+  }
+
+  private staleResult(): LogicResult<ImplementResultDto> {
+    return ok(ErrorCode.Success, {
+      outcome: ImplementOutcomeVo.SkippedStaleState,
+      pullRequestNumber: null,
+      workingBranch: null,
+      baseBranch: null,
+    });
+  }
+
+  async escalateWait(
+    ctx: ImplementContextDto | ImplementStageContextDto,
+    prepared: ImplementPrepareDto,
+  ): Promise<LogicResult<ImplementResultDto>> {
+    const { issue, config } = ctx,
+      locale = config.locale.getValue(),
+      repo = issue.repository,
+      num = issue.issueNumber;
+    if (await this.isStaleState(ctx, false)) return this.staleResult();
+    await this.kanbanPresenter.syncIssueLabels({
+      repository: repo,
+      issueNumber: num,
+      status: prepared.escalationStatus ?? KanbanStatus.Wait,
+    });
+    await this.issuePresenter.postWaitComment(
+      repo,
+      num,
+      prepared.escalationReason?.getValue() ?? "",
+      locale,
+      WaitReasonCategory.GateRejected,
+      config.aiLabel,
+    );
+    return ok(ErrorCode.Success, {
+      outcome: ImplementOutcomeVo.EscalatedWait,
+      pullRequestNumber: null,
+      workingBranch: null,
+      baseBranch: null,
+    });
+  }
 
   async apply(
     ctx: ImplementContextDto | ImplementStageContextDto,
@@ -78,6 +156,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       cwd = optStr(ctx.cwd),
       runUrl = optStr(ctx.runUrl),
       repoRoot = optStr(ctx.repoRoot);
+    if (prepared.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait))
+      return this.escalateWait(ctx, prepared);
     let createdPrNumber: number | null = null,
       prFailureNotice: string | null = null;
     const retreatWait = async (extra = "") => {
@@ -100,6 +180,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         .catch(() => {});
     };
     try {
+      if (await this.isStaleState(ctx, true)) return this.staleResult();
       if (!prepared.workingBranch || !prepared.baseBranch || !prepared.baseSha)
         throw new Error("prepare result is incomplete.");
       const verified = this.patchVerifier.verify({
@@ -172,8 +253,25 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         throw new Error(
           `Refusing to push changes to protected paths: ${protectedChanges.join(", ")}`,
         );
-      this.publisher.push(workingBranch, prepared.expectedRemote, {
-        cwd,
+      if (resume)
+        await this.prPresenter
+          .clearAutoReleaseGateLabels(repo, resume.pullRequestNumber)
+          .catch(() => {});
+      try {
+        this.publisher.push(workingBranch, prepared.expectedRemote, {
+          cwd,
+          expectNewBranch: !resume && prepared.expectedRemote === null,
+        });
+      } catch (pushErr) {
+        // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
+        if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
+          return this.staleResult();
+        throw pushErr;
+      }
+      await this.kanbanPresenter.syncIssueLabels({
+        repository: repo,
+        issueNumber: num,
+        status: KanbanStatus.InProgress,
       });
       const agentFailedMsg = thought.agentErrorMessage?.getValue() || null,
         gateFailedMsg = thought.qualityGateErrorMessage?.getValue() || null,
