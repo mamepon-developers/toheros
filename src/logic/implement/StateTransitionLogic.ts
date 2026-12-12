@@ -29,6 +29,20 @@ const result = (
   to,
 });
 
+const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
+  ["project", "PRJ", '"Project"'],
+  ["backlog", "B", '"Backlog"'],
+  ["ready", "RD", '"Ready"'],
+  ["inprogress", "IP", '"InProgress"'],
+  ["inreview", "IR", '"InReview"'],
+  ["release", "REL", '"Release"'],
+  ["done", "DN", '"Done"'],
+  ["wait", "W", '"Wait"'],
+];
+
+const nodeIndex = (status: KanbanStatus): number =>
+  DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
+
 @injectable()
 export class StateTransitionLogic implements IStateTransitionLogic {
   evaluateTransition(
@@ -79,5 +93,53 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       );
     }
     return rule;
+  }
+
+  renderReadmeStateDiagramMermaid(): string {
+    const solid = new Map<string, Set<string>>();
+    const dotted = new Map<string, Set<string>>();
+    const add = (
+      map: Map<string, Set<string>>,
+      from: KanbanStatus,
+      to: KanbanStatus,
+      stage: string,
+    ) => {
+      const key = `${nodeIndex(from)}:${nodeIndex(to)}`;
+      const set = map.get(key) ?? new Set<string>();
+      set.add(stage);
+      map.set(key, set);
+    };
+    for (const r of STATE_TRANSITIONS) {
+      for (const f of r.from) {
+        add(solid, f, r.to, r.stage.getValue());
+        if (!f.equals(r.onFailure)) {
+          add(dotted, f, r.onFailure, r.stage.getValue());
+        }
+      }
+    }
+    const sortedKeys = (map: Map<string, Set<string>>): string[] =>
+      [...map.keys()].sort((a, b) => {
+        const [a1 = 0, a2 = 0] = a.split(":").map(Number);
+        const [b1 = 0, b2 = 0] = b.split(":").map(Number);
+        return a1 - b1 || a2 - b2;
+      });
+    const edge = (
+      map: Map<string, Set<string>>,
+      key: string,
+      arrow: string,
+    ): string => {
+      const [fi = 0, ti = 0] = key.split(":").map(Number);
+      const stages = [...(map.get(key) ?? [])].sort().join("<br/>");
+      return `    ${DIAGRAM_NODES[fi]?.[1]} ${arrow}|"${stages}"| ${DIAGRAM_NODES[ti]?.[1]}`;
+    };
+    const lines = [
+      "```mermaid",
+      "flowchart LR",
+      ...DIAGRAM_NODES.map(([, id, label]) => `    ${id}[${label}]`),
+      ...sortedKeys(solid).map((k) => edge(solid, k, "-->")),
+      ...sortedKeys(dotted).map((k) => edge(dotted, k, "-.->")),
+      "```",
+    ];
+    return lines.join("\n");
   }
 }

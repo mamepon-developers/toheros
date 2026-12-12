@@ -95,25 +95,39 @@ flowchart LR
 - **単体 Issue / 子 Issue の完了**: **`Release`** が終了（完了）状態です。
 - **親 Issue（`Project`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子 Issue の PR を積み上げ、全子 Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**人がこの統合 PR をレビューしてマージした時点**（または親 Issue の手動クローズ時）で **`Done`** になり完了します。
 
+<!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"] -->|"0 Project 分割<br/>🤖 AI付与で子Issue分割"| B["Backlog"]
-    B -->|"3 仕様承認<br/>👤 AI + status:ready"| RD["Ready"]
-    RD -->|"4 実装<br/>🤖領域"| IP["InProgress"]
-    IP -->|"5 PR 作成 / 6 差分監査 (Gate 2)<br/>🤖 PR作成 / 修正Push"| IR["InReview"]
-    IR -->|"7 人間レビュー<br/>👤 Request changes"| IP
-    IR -->|"7 人間レビュー<br/>8 マージ / 9 スモークテストとクローズ<br/>👤 Approve"| REL["Release (タスク完了)"]
-    PRJ -->|"10 統合 PR 作成<br/>🤖 全子IssueがRelease到達"| IPR{{"統合PR (ai/project-N → ベース)"}}
-    IPR -->|"11 統合 PR マージ・完了<br/>👤 統合PRをレビューしてマージ"| DN["Done (Project完了)"]
-    REL -.->|"1 Issue 起票 / 2 仕様作成<br/>↺ 次Issue起票"| B
-
-    PRJ -.->|"⚠️ 要判断"| W["Wait"]
-    RD -.->|"⚠️ 要判断 / 人間領域"| W
-    IP -.->|"⚠️ 失敗"| W
-    IR -.->|"🛑 違反 / 手直し上限 / 競合解消不可"| W
-    REL -.->|"❌ 疎通失敗"| W
-    W -.->|"👤 コメント回答 + status:ready"| RD
+    PRJ["Project"]
+    B["Backlog"]
+    RD["Ready"]
+    IP["InProgress"]
+    IR["InReview"]
+    REL["Release"]
+    DN["Done"]
+    W["Wait"]
+    PRJ -->|"advance-parent"| DN
+    B -->|"project-decomposer"| PRJ
+    B -->|"spec-writer"| B
+    B -->|"kanban-sync"| DN
+    RD -->|"implementer"| IR
+    RD -->|"kanban-sync"| DN
+    IP -->|"kanban-sync"| DN
+    IR -->|"review-gate<br/>revise-pr"| IR
+    IR -->|"approve-release"| REL
+    IR -->|"kanban-sync"| DN
+    REL -->|"auto-merge-gate3<br/>kanban-sync"| DN
+    DN -->|"deploy-and-loop"| B
+    W -->|"kanban-sync"| DN
+    PRJ -.->|"advance-parent"| W
+    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
+    RD -.->|"implementer<br/>kanban-sync"| W
+    IP -.->|"kanban-sync"| W
+    IR -.->|"approve-release<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"auto-merge-gate3<br/>kanban-sync"| W
+    DN -.->|"deploy-and-loop"| W
 ```
+<!-- toheros:state-diagram:end -->
 
 ### 1つの Issue（または Project）が完了するまで
 

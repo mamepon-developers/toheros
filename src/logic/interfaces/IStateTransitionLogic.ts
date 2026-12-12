@@ -27,4 +27,6 @@ export interface IStateTransitionLogic {
     from: KanbanStatus,
     to: KanbanStatus,
   ): StateTransitionRuleDto;
+  /** STATE_TRANSITIONS から README 用の 8 ステータス Mermaid flowchart(コードブロック)を決定論的に生成する。 */
+  renderReadmeStateDiagramMermaid(): string;
 }
