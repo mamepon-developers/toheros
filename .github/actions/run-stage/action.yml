@@ -21,6 +21,10 @@ inputs:
     description: "Target Issue number"
     required: false
     default: ""
+  parent-issue-number:
+    description: "Parent Project Issue number (for advance-parent stage)"
+    required: false
+    default: ""
   pr-number:
     description: "Target Pull Request number"
     required: false
@@ -35,6 +39,14 @@ inputs:
     default: ""
   trigger-label:
     description: "Triggering label name"
+    required: false
+    default: ""
+  target-stage:
+    description: "Target workflow stage name for resolve-lock acceptance check"
+    required: false
+    default: ""
+  transition-event:
+    description: "Triggering transition event (<event>.<action>) for resolve-lock"
     required: false
     default: ""
   config-path:
@@ -84,16 +96,22 @@ inputs:
 
 outputs:
   outcome:
-    description: "Stage outcome written to GITHUB_OUTPUT (e.g. ready | merged | skipped)"
+    description: "Stage outcome written to GITHUB_OUTPUT (e.g. ready | ready_direct | escalated_wait | merged | skipped)"
     value: ${{ steps.run-deterministic.outputs.outcome || steps.run-think.outputs.outcome || steps.run-hybrid.outputs.outcome }}
+  lock-key:
+    description: "Resolved concurrency lock key (toheros-<owner>/<repo>-issue-<N> or -pr-<M>)"
+    value: ${{ steps.run-deterministic.outputs.lock-key || steps.run-hybrid.outputs.lock-key }}
+  parent-issue-number:
+    description: "Parent Project Issue number when a child Issue reaches Release (empty otherwise)"
+    value: ${{ steps.run-deterministic.outputs.parent-issue-number || steps.run-hybrid.outputs.parent-issue-number }}
 
 runs:
   using: "composite"
   steps:
-    # 1. 決定論的ステージ（*-prepare / *-apply / sync-kanban）: Anthropic / Claude 環境変数を一切渡さない。
+    # 1. 決定論的ステージ（*-prepare / *-apply / sync-kanban / resolve-lock / advance-parent）: Anthropic / Claude 環境変数を一切渡さない。
     - name: Run Deterministic Workflow Stage
       id: run-deterministic
-      if: ${{ endsWith(inputs.stage, '-prepare') || endsWith(inputs.stage, '-apply') || inputs.stage == 'sync-kanban' }}
+      if: ${{ endsWith(inputs.stage, '-prepare') || endsWith(inputs.stage, '-apply') || inputs.stage == 'sync-kanban' || inputs.stage == 'resolve-lock' || inputs.stage == 'advance-parent' }}
       working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:
@@ -102,10 +120,14 @@ runs:
         PROJECT_PAT: ${{ inputs.github-token }}
         GH_APP_SLUG: ${{ inputs.app-slug }}
         STAGE_ISSUE_NUMBER: ${{ inputs.issue-number }}
+        STAGE_PARENT_ISSUE_NUMBER: ${{ inputs.parent-issue-number }}
         STAGE_PR_NUMBER: ${{ inputs.pr-number }}
         STAGE_REVIEW_ID: ${{ inputs.review-id }}
+        STAGE_EVENT_NAME: ${{ github.event_name }}
         STAGE_EVENT_ACTION: ${{ inputs.event-action }}
         STAGE_TRIGGER_LABEL: ${{ inputs.trigger-label }}
+        STAGE_TARGET_STAGE: ${{ inputs.target-stage }}
+        STAGE_TRANSITION_EVENT: ${{ inputs.transition-event }}
         STAGE_CONFIG_PATH: ${{ inputs.config-path }}
         STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
         STAGE_THINK_JOB_RESULT: ${{ inputs.think-job-result }}
@@ -160,7 +182,7 @@ runs:
     #    ANTHROPIC_API_KEY や DEPLOY_SSH_* は既定値に含めず、呼び出し側ステップの env: からのみ渡す。
     - name: Run Single-Job Workflow Stage
       id: run-hybrid
-      if: ${{ !endsWith(inputs.stage, '-prepare') && !endsWith(inputs.stage, '-apply') && !endsWith(inputs.stage, '-think') && inputs.stage != 'sync-kanban' }}
+      if: ${{ !endsWith(inputs.stage, '-prepare') && !endsWith(inputs.stage, '-apply') && !endsWith(inputs.stage, '-think') && inputs.stage != 'sync-kanban' && inputs.stage != 'resolve-lock' && inputs.stage != 'advance-parent' }}
       working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:
