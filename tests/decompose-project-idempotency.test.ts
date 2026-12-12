@@ -110,6 +110,7 @@ function buildHarness(opts?: {
         htmlUrl: new vo.TextVo(`https://e.test/issues/${n}`),
       };
     },
+    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
     linkSubIssue: async (_r, inp) => {
       live.subIssues.push({
         issueNumber: inp.childIssueNumber,

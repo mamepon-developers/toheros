@@ -97,6 +97,7 @@ function buildHarness(opts?: {
       issueNumber: new vo.IssueNumber(1),
       htmlUrl: new vo.TextVo("https://e.test/1"),
     }),
+    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
     linkSubIssue: noop,
   });
 
