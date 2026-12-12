@@ -103,6 +103,7 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       .toConstantValue({
         rejectUntrustedReviewTrigger: () => null,
         rejectUntrustedLabelTrigger: async () => null,
+        resolveAcceptance: async () => ({}) as never,
         loadAutoMergeGate3Context: async () =>
           ({ tag: "auto-merge-gate3" }) as never,
         loadSyncKanbanContext: async () => ({ tag: "sync-kanban" }) as never,
