@@ -95,25 +95,39 @@ The Kanban board manages progress with 8 statuses, and the completion status dif
 - **Completion of a standalone Issue / child Issue**: **`Release`** is the final (completed) state.
 - **Completion of a parent Issue (`Project`)**: The PRs of child Issues are stacked onto an integration branch `ai/project-<parent Issue number>` (default; changeable via `branches.projectBase`), and once all child Issues reach `Release`, an integration PR (integration branch → base branch) is created. **At the moment a human reviews and merges this integration PR** (or when the parent Issue is closed manually), it becomes **`Done`** and is complete.
 
+<!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"] -->|"0 Split Project<br/>🤖 Adding AI splits into child Issues"| B["Backlog"]
-    B -->|"3 Spec approval<br/>👤 AI + status:ready"| RD["Ready"]
-    RD -->|"4 Implementation<br/>🤖 AI area"| IP["InProgress"]
-    IP -->|"5 Create PR / 6 Diff audit (Gate 2)<br/>🤖 Create PR / push fixes"| IR["InReview"]
-    IR -->|"7 Human review<br/>👤 Request changes"| IP
-    IR -->|"7 Human review<br/>8 Merge / 9 Smoke test and close<br/>👤 Approve"| REL["Release (task complete)"]
-    PRJ -->|"10 Create integration PR<br/>🤖 All child Issues reached Release"| IPR{{"Integration PR (ai/project-N → base)"}}
-    IPR -->|"11 Merge integration PR / complete<br/>👤 Review and merge the integration PR"| DN["Done (Project complete)"]
-    REL -.->|"1 File Issue / 2 Write spec<br/>↺ File next Issue"| B
-
-    PRJ -.->|"⚠️ Needs decision"| W["Wait"]
-    RD -.->|"⚠️ Needs decision / human area"| W
-    IP -.->|"⚠️ Failure"| W
-    IR -.->|"🛑 Violation / revision limit / unresolvable conflict"| W
-    REL -.->|"❌ Connectivity failure"| W
-    W -.->|"👤 Answer comment + status:ready"| RD
+    PRJ["Project"]
+    B["Backlog"]
+    RD["Ready"]
+    IP["InProgress"]
+    IR["InReview"]
+    REL["Release"]
+    DN["Done"]
+    W["Wait"]
+    PRJ -->|"advance-parent"| DN
+    B -->|"project-decomposer"| PRJ
+    B -->|"spec-writer"| B
+    B -->|"kanban-sync"| DN
+    RD -->|"implementer"| IR
+    RD -->|"kanban-sync"| DN
+    IP -->|"kanban-sync"| DN
+    IR -->|"review-gate<br/>revise-pr"| IR
+    IR -->|"approve-release"| REL
+    IR -->|"kanban-sync"| DN
+    REL -->|"auto-merge-gate3<br/>kanban-sync"| DN
+    DN -->|"deploy-and-loop"| B
+    W -->|"kanban-sync"| DN
+    PRJ -.->|"advance-parent"| W
+    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
+    RD -.->|"implementer<br/>kanban-sync"| W
+    IP -.->|"kanban-sync"| W
+    IR -.->|"approve-release<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"auto-merge-gate3<br/>kanban-sync"| W
+    DN -.->|"deploy-and-loop"| W
 ```
+<!-- toheros:state-diagram:end -->
 
 ### From start to finish of one Issue (or Project)
 
@@ -549,6 +563,7 @@ Mechanisms that keep processing stable and converging on the same result even in
 | Item | Description |
 | :--- | :--- |
 | **Excluding unrelated diffs caused by formatters** | To prevent Biome / Prettier and the like from rewriting files the AI did not edit and tripping Check 2, `commands.lint` is run on the base branch before work to record the existing diff, and diffs in files the AI did not edit are reverted before committing. |
+| **Single lock per Issue and `think` / `apply` separation** | State updates for the same Issue (and its linked PR) are consolidated into a per-job `concurrency` on the `reusable-*.yml` side (`toheros-<owner>/<repo>-issue-<N>`; `-pr-<M>` for a PR with no link; `-deploy` for deployments; all with `cancel-in-progress: false`), and no `concurrency` is placed in the calling workflows (to prevent unnecessary cancellation before `jobs.*.if` is evaluated). In 3-job setups, reasoning is separated into `<lock-key>-think` and state writing into `<lock-key>`, and parent `Project` advancement (`advance-parent`) is serialized as an independent follow-up job under the parent Issue lock. |
 | **Automatic retry on transient GitHub API errors** | Transient failures such as rate limits (`403` / `429`), server errors (`5xx`), and network disconnections are retried automatically with exponential backoff that gradually lengthens the wait. |
 
 ### Safety
@@ -558,7 +573,7 @@ Mechanisms that keep external input and secrets away from the AI, and narrow the
 | Category | Item | Description |
 | :--- | :--- | :--- |
 | Authentication / permissions | **Authentication security with short-lived tokens and OIDC** | On the GitHub side, permissions are minimized with a per-job GitHub App token (valid for 1 hour, under the Bot's name); on the Anthropic side, Workload Identity Federation (OIDC) removes the need to store a long-lived API key. |
-| Authentication / permissions | **Blocking input from external users** | Of the comments and reviews on Issues / PRs, only those whose `author_association` is `OWNER` / `MEMBER` / `COLLABORATOR` (and Bots) are passed to the AI's prompts. `revise-pr` / `approve-release` also start only from reviews by these users (a double check: the workflow's `if:` plus the engine side). |
+| Authentication / permissions | **Blocking input from external users** | The final trust boundary for the event sender, Issue author, Issue comments, PR reviews, and inline review comments is unified on the engine side as `write` or higher (`admin` / `maintain` / `write`) via the Collaborator Permission API, plus allowed Bots. The `author_association` check in the `if:` of the calling workflows (`revise-pr` / `approve-release`) is used alongside as a first-pass filter that prevents unnecessary runner startups caused by obvious external noise. |
 | Authentication / permissions | **Least-privilege tokens** | The GitHub App token is issued limited to the calling repository and only the necessary permissions (Contents / Issues / Pull requests, plus Organization Projects only when using the Kanban board). The App installation is also limited to the target repositories with `Only select repositories` ([Step 4](#step-4-prepare-the-github-app-bot)). Even when fetching the engine with a PAT, the PAT is not left in the URL or in `.git/config`. |
 | Execution environment | **Isolating secrets from the AI execution environment** | `GH_TOKEN` / `PROJECT_PAT` / the OIDC issuing token / deploy secrets and the like are not passed to Claude Code or the quality gates (commands that run code written by the AI). Checkout uses `persist-credentials: false`, and git authentication is resolved only at run time from the `GH_TOKEN` held by the engine itself. After execution, any tampering with Git config and hooks is reverted. |
 | Execution environment | **Handling secrets during deployment** | The smoke test / build run in an environment with tokens and deploy keys removed. The SSH private key is placed in a temporary file only while ssh runs and deleted immediately afterwards. Setting `DEPLOY_SSH_KNOWN_HOSTS` makes the host key verified strictly. Setting `DEPLOY_ENVIRONMENT` lets you apply a GitHub Environment's approval rules to the deployment. |
