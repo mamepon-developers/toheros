@@ -2,14 +2,20 @@ import type {
   PatchArtifactDto,
   RevisePrApplyResultDto,
   RevisePrContextDto,
+  RevisePrLatestStateDto,
   RevisePrPrepareDto,
   RevisePrResultDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type { TextVo } from "../../../core/entities/vo/index.ts";
 
+/** apply が書き込み直前に PR / 紐付き Issue の最新状態を再読込するための関数を保持する実行時コンテキスト。 */
+export type RevisePrReloadableContext = {
+  readonly reloadLatestState?: () => Promise<RevisePrLatestStateDto>;
+};
+
 export interface IRevisePrHandler {
-  /** 判定・ラベル更新・PR ブランチ checkout・ヘッド SHA 記録。Claude 呼び出しや push はしない。 */
+  /** 判定・PR ブランチ checkout・ヘッド SHA 記録（外部書き込みは一切しない）。上限超過は escalated_wait を返し apply が Wait 退避する。 */
   prepare(
     context: RevisePrContextDto,
   ): Promise<LogicResult<RevisePrPrepareDto>>;
@@ -18,7 +24,7 @@ export interface IRevisePrHandler {
     context: RevisePrContextDto,
     prepared: RevisePrPrepareDto,
   ): Promise<LogicResult<PatchArtifactDto>>;
-  /** パッチ検証・commit・push（expectedRemote 不一致なら拒否し Wait 通知）・要約投稿。 */
+  /** 最新状態の再読込・検証（前提崩れは skipped_stale_state）・パッチ検証・commit・lease 付き push・要約投稿。 */
   apply(
     context: RevisePrContextDto,
     prepared: RevisePrPrepareDto,

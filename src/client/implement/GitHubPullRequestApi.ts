@@ -164,7 +164,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       body?: string | null;
       mergeable?: boolean | null;
       mergeable_state?: string | null;
-      head: { ref: string };
+      head: { ref: string; sha?: string };
       base: { ref: string };
       labels?: ReadonlyArray<{ readonly name?: string } | string>;
     }>(`/repos/${repository.getValue()}/pulls/${pullRequestNumber.getValue()}`);
@@ -176,6 +176,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       title: new TextVo(raw.title ?? ""),
       body: new BodyVo(raw.body ?? ""),
       headBranch: new BranchName(raw.head.ref),
+      headSha: toNullableCommitSha(raw.head.sha),
       baseBranch: new BranchName(raw.base.ref),
       labels: (raw.labels ?? [])
         .map((l) => (typeof l === "string" ? l : (l?.name ?? "")))

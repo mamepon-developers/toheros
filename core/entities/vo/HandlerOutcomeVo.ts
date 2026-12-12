@@ -218,6 +218,7 @@ export const REVISE_PR_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "revised",
+  "skipped_stale_state",
 ] as const;
 export type RevisePrOutcomeValue = (typeof REVISE_PR_OUTCOME_VALUES)[number];
 
@@ -226,6 +227,10 @@ export class RevisePrOutcomeVo extends HandlerEnumVo<RevisePrOutcomeValue> {
   static readonly Skipped = new RevisePrOutcomeVo("skipped");
   static readonly EscalatedWait = new RevisePrOutcomeVo("escalated_wait");
   static readonly Revised = new RevisePrOutcomeVo("revised");
+  /** apply 時点で前提(InReview/InProgress・PR Open・head SHA・lease)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new RevisePrOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return REVISE_PR_OUTCOME_VALUES;

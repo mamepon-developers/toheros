@@ -175,6 +175,8 @@ export interface ClientPullRequestDto {
   readonly title: TextVo;
   readonly body: BodyVo;
   readonly headBranch: BranchName;
+  /** PR の現在の head SHA（取得できない場合は null/未指定）。 */
+  readonly headSha?: CommitSha | null;
   readonly baseBranch: BranchName;
   readonly labels: readonly LabelName[];
   readonly mergeable: FlagVo | null;
