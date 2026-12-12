@@ -67,6 +67,7 @@ export const DECOMPOSE_PROJECT_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "decomposed",
+  "skipped_stale_state",
 ] as const;
 export type DecomposeProjectOutcomeValue =
   (typeof DECOMPOSE_PROJECT_OUTCOME_VALUES)[number];
@@ -78,6 +79,10 @@ export class DecomposeProjectOutcomeVo extends HandlerEnumVo<DecomposeProjectOut
     "escalated_wait",
   );
   static readonly Decomposed = new DecomposeProjectOutcomeVo("decomposed");
+  /** 書き込み直前の再読込で前提(Open・AI ラベル・子 Issue 未起票)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new DecomposeProjectOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return DECOMPOSE_PROJECT_OUTCOME_VALUES;
@@ -89,6 +94,7 @@ export const EVALUATE_GATE_OUTCOME_VALUES = [
   "ci_failed",
   "gate2_disabled_eligible",
   "evaluated",
+  "skipped_stale_state",
 ] as const;
 export type EvaluateGateOutcomeValue =
   (typeof EVALUATE_GATE_OUTCOME_VALUES)[number];
@@ -101,6 +107,10 @@ export class EvaluateGateOutcomeVo extends HandlerEnumVo<EvaluateGateOutcomeValu
     "gate2_disabled_eligible",
   );
   static readonly Evaluated = new EvaluateGateOutcomeVo("evaluated");
+  /** 書き込み直前の再読込で前提(PR/Issue Open・AI ラベル・InReview)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new EvaluateGateOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return EVALUATE_GATE_OUTCOME_VALUES;
@@ -268,6 +278,7 @@ export const WRITE_SPEC_OUTCOME_VALUES = [
   "skipped",
   "deferred_blank_human_decision",
   "written",
+  "skipped_stale_state",
 ] as const;
 export type WriteSpecOutcomeValue = (typeof WRITE_SPEC_OUTCOME_VALUES)[number];
 
@@ -278,6 +289,10 @@ export class WriteSpecOutcomeVo extends HandlerEnumVo<WriteSpecOutcomeValue> {
     "deferred_blank_human_decision",
   );
   static readonly Written = new WriteSpecOutcomeVo("written");
+  /** 書き込み直前の再読込で前提(Open・AI ラベル・Backlog)が崩れていたため非破壊終了した。 */
+  static readonly SkippedStaleState = new WriteSpecOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return WRITE_SPEC_OUTCOME_VALUES;

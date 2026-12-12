@@ -43,6 +43,7 @@ import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
@@ -946,5 +947,75 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       },
     ]);
     assert.equal(h.synced.at(-1)?.status?.equals(KanbanStatus.Backlog), true);
+  });
+
+  it("WriteSpec は書き込み直前の再読込で AI ラベル剥奪・Closed を検出したら skipped_stale_state で非破壊終了する (#731)", async () => {
+    const h = createHarness(700);
+    const config = h.configLogic.normalizeConfig({});
+    const issue: IssueContextDto = {
+      ...h.projIssue,
+      issueNumber: new IssueNumber(701),
+      body: new BodyVo(""),
+      labels: [new LabelName("AI")],
+      status: null,
+    };
+    h.state.nextJson = { impact: "Low", severity: "Low", overview: "x" };
+    for (const latest of [
+      { ...issue, labels: [] },
+      { ...issue, state: ItemStateVo.Closed },
+    ]) {
+      const before = h.synced.length;
+      const res = await h.writer.handle({
+        issue,
+        config,
+        eventAction: "labeled",
+        reloadLatestState: async () => ({
+          issue: latest,
+          hasParent: new FlagVo(false),
+          subIssueCount: new CountVo(0),
+        }),
+      });
+      assert.equal(res.success, true);
+      assert.equal(res.data?.outcome.getValue(), "skipped_stale_state");
+      assert.equal(h.updatedBodies.length, 0);
+      assert.equal(h.addedLabels.length, 0);
+      assert.equal(h.synced.length, before);
+    }
+  });
+
+  it("状態遷移表が 3 ステージの遷移を許容する（assertValidTransition, #731）", () => {
+    const logic = new StateTransitionLogic();
+    logic.assertValidTransition(
+      "spec-writer",
+      KanbanStatus.Backlog,
+      KanbanStatus.Backlog,
+    );
+    logic.assertValidTransition(
+      "project-decomposer",
+      KanbanStatus.Backlog,
+      KanbanStatus.Project,
+    );
+    logic.assertValidTransition(
+      "project-decomposer",
+      KanbanStatus.Backlog,
+      KanbanStatus.Wait,
+    );
+    logic.assertValidTransition(
+      "review-gate",
+      KanbanStatus.InReview,
+      KanbanStatus.InReview,
+    );
+    logic.assertValidTransition(
+      "review-gate",
+      KanbanStatus.InReview,
+      KanbanStatus.Wait,
+    );
+    assert.throws(() =>
+      logic.assertValidTransition(
+        "review-gate",
+        KanbanStatus.Done,
+        KanbanStatus.Wait,
+      ),
+    );
   });
 });

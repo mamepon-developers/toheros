@@ -601,6 +601,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           DecomposeProjectOutcomeVo.Skipped,
           DecomposeProjectOutcomeVo.EscalatedWait,
           DecomposeProjectOutcomeVo.Decomposed,
+          DecomposeProjectOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -612,6 +613,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           EvaluateGateOutcomeVo.CiFailed,
           EvaluateGateOutcomeVo.Gate2DisabledEligible,
           EvaluateGateOutcomeVo.Evaluated,
+          EvaluateGateOutcomeVo.SkippedStaleState,
         ],
       },
       {
@@ -696,6 +698,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           WriteSpecOutcomeVo.Skipped,
           WriteSpecOutcomeVo.DeferredBlankHumanDecision,
           WriteSpecOutcomeVo.Written,
+          WriteSpecOutcomeVo.SkippedStaleState,
         ],
       },
       {

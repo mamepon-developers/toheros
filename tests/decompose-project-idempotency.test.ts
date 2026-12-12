@@ -208,7 +208,9 @@ describe("DecomposeProject single-execution guarantees (#567)", () => {
           }),
       });
       const res = await h.runOnce();
-      assert.ok(res.success && res.data?.outcome.getValue() === "skipped");
+      assert.ok(
+        res.success && res.data?.outcome.getValue() === "skipped_stale_state",
+      );
       assert.equal(res.data.createdChildNumbers.length, 0);
       assert.equal(h.live.branchCreates, 0);
       assert.ok(logs.some((l) => /Aborting child creation.*#567/.test(l)));

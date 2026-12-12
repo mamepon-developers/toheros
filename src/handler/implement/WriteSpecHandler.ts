@@ -152,7 +152,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           });
         if (!recheck.eligible)
           return ok(ErrorCode.Success, {
-            outcome: WriteSpecOutcomeVo.Skipped,
+            outcome: WriteSpecOutcomeVo.SkippedStaleState,
             status: recheck.effectiveStatus,
           });
       }
