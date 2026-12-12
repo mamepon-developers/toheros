@@ -266,6 +266,13 @@ export interface RevisePrContextDto {
   readonly qualityGateErrorMessage?: Nullable<TextVo>;
 }
 
+/** apply 直前に再読込した PR / 紐付き Issue の最新状態。 */
+export interface RevisePrLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+}
+
 /** RevisePrHandler.prepare のステージ結果。 */
 export interface RevisePrPrepareDto {
   readonly outcome: RevisePrPrepareOutcomeVo;
@@ -274,13 +281,17 @@ export interface RevisePrPrepareDto {
   readonly feedbackMarkdown: TextVo;
   readonly expectedRemote: Nullable<CommitSha>;
   readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
 }
 
 /** RevisePrHandler.apply の結果。 */
 export interface RevisePrApplyResultDto {
   readonly outcome: RevisePrOutcomeVo;
   readonly iteration: CountVo;
-  readonly commitSha: CommitSha;
+  readonly commitSha: Nullable<CommitSha>;
 }
 
 /** RevisePrHandler の終端結果。 */

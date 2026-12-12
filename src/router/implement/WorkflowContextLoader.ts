@@ -51,6 +51,7 @@ import {
   type ResolveCacheContextDto,
   type RevisePrApplyStageInputDto,
   type RevisePrContextDto,
+  type RevisePrLatestStateDto,
   type RevisePrPrepareDto,
   type RevisePrThinkStageInputDto,
   type RevisionSummaryDto,
@@ -102,6 +103,7 @@ import type {
   ImplementReloadableContext,
 } from "../../handler/interfaces/IImplementHandler.ts";
 import type { PromoteReleaseContextDto } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
+import type { RevisePrReloadableContext } from "../../handler/interfaces/IRevisePrHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
@@ -1322,7 +1324,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       runUrl: new TextVo(this.runUrl(repo)),
     };
   }
-  async loadRevisePrContext(): Promise<RevisePrContextDto> {
+  async loadRevisePrContext(): Promise<
+    RevisePrContextDto & RevisePrReloadableContext
+  > {
     const repo = this.repo(),
       ev = this.readEventPayload();
     await this.assertTrustedReviewTrigger(repo);
@@ -1349,6 +1353,29 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim()
         ? new TextVo(this.env.STAGE_ARTIFACT_DIR.trim())
         : undefined,
+      reloadLatestState: this.revisePrReloader(
+        repo,
+        prNum,
+        b.pr.linkedIssueNumber,
+      ),
+    };
+  }
+  /** revise-pr の apply が書き込み直前に PR / 紐付き Issue の最新状態を取得する関数を作る。 */
+  private revisePrReloader(
+    repo: RepositorySlug,
+    prNum: PullRequestNumber,
+    linkedIssueNumber: IssueNumber | null | undefined,
+  ): () => Promise<RevisePrLatestStateDto> {
+    return async () => {
+      const [pr, linked] = await Promise.all([
+        this.prApi.get(repo, prNum),
+        linkedIssueNumber ? this.fetchIssue(repo, linkedIssueNumber) : null,
+      ]);
+      return {
+        prState: pr.state,
+        headSha: pr.headSha ?? null,
+        linkedIssue: linked?.dto ?? null,
+      };
     };
   }
   private parseThinkAndPatchArtifacts(
@@ -1480,7 +1507,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         GitAuthorVo.fromPlain(
           raw.commitAuthor as { name?: unknown; email?: unknown } | null,
         ) ?? undefined;
-    const context: RevisePrContextDto = {
+    const context: RevisePrContextDto & RevisePrReloadableContext = {
       pullRequest: {
         repository: repo,
         pullRequestNumber: prNum,
@@ -1520,6 +1547,15 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : this.runUrl(repo),
       ),
       artifactDir: new TextVo(artifactDir),
+      reloadLatestState: this.revisePrReloader(
+        repo,
+        prNum,
+        linkedIssue?.issueNumber ??
+          this.prMergeLogic.extractLinkedIssueNumber(
+            prBody,
+            config.issueKeyPrefix.getValue(),
+          ),
+      ),
     };
     const prepared: RevisePrPrepareDto = {
       outcome: RevisePrPrepareOutcomeVo.Ready,
