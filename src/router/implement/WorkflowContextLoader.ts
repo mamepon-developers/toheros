@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { inject, injectable, optional } from "inversify";
 import {
@@ -82,6 +82,7 @@ import {
   IssueNumber,
   IssueStateFilterVo,
   ItemStateVo,
+  KanbanStatus,
   LabelName,
   PromoteReleasePrepareOutcomeVo,
   PullRequestMergeableStateVo,
@@ -89,6 +90,7 @@ import {
   PullRequestReviewStateVo,
   RepositorySlug,
   RevisePrPrepareOutcomeVo,
+  stringifyWithVo,
   TextVo,
   type TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
@@ -647,7 +649,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     const repo = this.repo(),
       config = this.loadConfig(),
       ev = this.readEventPayload(),
-      n = Number(this.env.STAGE_PARENT_ISSUE_NUMBER);
+      n = Number(
+        this.env.STAGE_PARENT_ISSUE_NUMBER || this.env.STAGE_ISSUE_NUMBER,
+      );
     if (!Number.isSafeInteger(n) || n <= 0)
       throw new Error("STAGE_PARENT_ISSUE_NUMBER が不正です。");
     const parentNum = new IssueNumber(n),
@@ -1062,7 +1066,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         (await this.fetchIssue(repo, issue.issueNumber)).dto,
     };
     const prepared: ImplementPrepareDto = {
-      outcome: ImplementPrepareOutcomeVo.Ready,
+      outcome:
+        raw.outcome === "escalated_wait"
+          ? ImplementPrepareOutcomeVo.EscalatedWait
+          : raw.outcome === "skipped"
+            ? ImplementPrepareOutcomeVo.Skipped
+            : ImplementPrepareOutcomeVo.Ready,
       workingBranch:
         typeof raw.workingBranch === "string" && raw.workingBranch
           ? new BranchName(raw.workingBranch)
@@ -1074,7 +1083,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       isProjectBranch: new FlagVo(Boolean(raw.isProjectBranch)),
       lockKey: new TextVo(String(raw.lockKey ?? "")),
       baseSha:
-        typeof raw.baseSha === "string" ? CommitSha.of(raw.baseSha) : null,
+        typeof raw.baseSha === "string" && raw.baseSha
+          ? CommitSha.of(raw.baseSha)
+          : null,
       expectedRemote:
         typeof raw.expectedRemote === "string" && raw.expectedRemote
           ? CommitSha.of(raw.expectedRemote)
@@ -1092,6 +1103,15 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           ? new PullRequestNumber(raw.pullRequestNumber)
           : (resume?.pullRequestNumber ?? null),
       contextJson: new TextVo(JSON.stringify(raw)),
+      parentIssueNumber: context.parentIssueNumber ?? null,
+      escalationReason:
+        typeof raw.escalationReason === "string"
+          ? new TextVo(raw.escalationReason)
+          : null,
+      escalationStatus:
+        typeof raw.escalationStatus === "string" && raw.escalationStatus
+          ? new KanbanStatus(raw.escalationStatus as KanbanStatus["value"])
+          : null,
     };
     return { context, prepared };
   }
@@ -1106,6 +1126,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     if (!dir)
       throw new Error("STAGE_ARTIFACT_DIR is required for implement-apply.");
     const { context, prepared } = this.readPreparedBundle(dir);
+    if (prepared.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait)) {
+      return { context, prepared, thought: null };
+    }
     const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
     if (thinkJobResult && thinkJobResult !== "success") {
       return {
@@ -1614,7 +1637,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       ),
     };
     const prepared: RevisePrPrepareDto = {
-      outcome: RevisePrPrepareOutcomeVo.Ready,
+      outcome:
+        raw.outcome === "escalated_wait"
+          ? RevisePrPrepareOutcomeVo.EscalatedWait
+          : raw.outcome === "skipped"
+            ? RevisePrPrepareOutcomeVo.Skipped
+            : RevisePrPrepareOutcomeVo.Ready,
       iteration: toCount(raw.iteration ?? 1),
       maxIterations: toCount(raw.maxIterations ?? 3),
       feedbackMarkdown: new TextVo(
@@ -1625,6 +1653,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           ? CommitSha.of(raw.headSha)
           : null,
       contextJson: new TextVo(JSON.stringify(raw)),
+      escalationReason:
+        typeof raw.escalationReason === "string"
+          ? new TextVo(raw.escalationReason)
+          : null,
     };
     return { context, prepared };
   }
@@ -1639,6 +1671,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     if (!dir)
       throw new Error("STAGE_ARTIFACT_DIR is required for revise-pr-apply.");
     const { context, prepared } = this.readRevisePrBundle(dir);
+    if (prepared.outcome.equals(RevisePrPrepareOutcomeVo.EscalatedWait)) {
+      return { context, prepared, patch: null };
+    }
     const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
     if (thinkJobResult && thinkJobResult !== "success") {
       return {
@@ -1902,7 +1937,14 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         : {}),
     };
     const prepared: PromoteReleasePrepareDto = {
-      outcome: PromoteReleasePrepareOutcomeVo.Ready,
+      outcome:
+        raw.outcome === "ready_direct"
+          ? PromoteReleasePrepareOutcomeVo.ReadyDirect
+          : raw.outcome === "escalated_wait"
+            ? PromoteReleasePrepareOutcomeVo.EscalatedWait
+            : raw.outcome === "skipped"
+              ? PromoteReleasePrepareOutcomeVo.Skipped
+              : PromoteReleasePrepareOutcomeVo.Ready,
       directMergeError: new TextVo(
         typeof raw.directMergeError === "string" ? raw.directMergeError : "",
       ),
@@ -1922,6 +1964,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : null,
       result: null,
       contextJson: new TextVo(JSON.stringify(raw)),
+      escalationReason:
+        typeof raw.escalationReason === "string"
+          ? new TextVo(raw.escalationReason)
+          : null,
     };
     return { context, prepared };
   }
@@ -1940,6 +1986,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         "STAGE_ARTIFACT_DIR is required for promote-release-apply.",
       );
     const { context, prepared } = this.readPromoteReleaseBundle(dir, true);
+    if (
+      prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.ReadyDirect) ||
+      prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.EscalatedWait)
+    ) {
+      return { context, prepared, patch: null };
+    }
     const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
     if (thinkJobResult && thinkJobResult !== "success") {
       return {
@@ -2143,6 +2195,157 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       actorTrusted,
     });
     return { lockKey: new TextVo(lockKey), outcome: result.outcome };
+  }
+  persistDirectApplyBundle(
+    input: Parameters<
+      NonNullable<IWorkflowContextLoader["persistDirectApplyBundle"]>
+    >[0],
+  ): void {
+    if (input.kind === "implement") {
+      const dir = (
+        input.context.artifactDir ??
+        this.env.STAGE_ARTIFACT_DIR ??
+        ""
+      ).trim();
+      if (!dir) return;
+      const targetPath = resolveImplementArtifactPaths(dir).contextPath;
+      if (existsSync(targetPath)) return;
+      const { issue, config } = input.context;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        targetPath,
+        stringifyWithVo({
+          outcome: input.prepared.outcome.getValue(),
+          lockKey: input.prepared.lockKey.getValue(),
+          repository: issue.repository.getValue(),
+          issueNumber: issue.issueNumber.getValue(),
+          baseBranch: input.prepared.baseBranch?.getValue() ?? null,
+          workingBranch: input.prepared.workingBranch?.getValue() ?? null,
+          isProjectBranch: input.prepared.isProjectBranch.getValue(),
+          baseSha: input.prepared.baseSha?.getValue() ?? null,
+          expectedRemote: input.prepared.expectedRemote?.getValue() ?? null,
+          pullRequestNumber:
+            input.prepared.pullRequestNumber?.getValue() ?? null,
+          currentIssueBody: input.prepared.currentIssueBody.getValue(),
+          resumeDiff: input.prepared.resumeDiff.getValue(),
+          resume: null,
+          issue: {
+            state: issue.state.getValue(),
+            title: issue.title.getValue(),
+            body: issue.body.getValue(),
+            labels: issue.labels.map((l) => l.getValue()),
+          },
+          config,
+          defaultBranch: input.context.defaultBranch.getValue(),
+          parentIssueNumber:
+            input.context.parentIssueNumber?.getValue() ?? null,
+          issueComments: input.context.issueComments ?? [],
+          commitAuthor: input.context.commitAuthor ?? null,
+          runUrl: input.context.runUrl ?? null,
+          escalationReason: input.prepared.escalationReason?.getValue() ?? null,
+          escalationStatus: input.prepared.escalationStatus?.getValue() ?? null,
+        }),
+        "utf8",
+      );
+      return;
+    }
+    if (input.kind === "revise-pr") {
+      const dir = (
+        input.context.artifactDir?.getValue() ??
+        this.env.STAGE_ARTIFACT_DIR ??
+        ""
+      ).trim();
+      if (!dir) return;
+      const targetPath = resolveRevisePrArtifactPaths(dir).contextPath;
+      if (existsSync(targetPath)) return;
+      const { pullRequest: pr, linkedIssue, config } = input.context;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        targetPath,
+        stringifyWithVo({
+          outcome: input.prepared.outcome.getValue(),
+          repository: pr.repository.getValue(),
+          prNumber: pr.pullRequestNumber.getValue(),
+          prState: input.context.prState.getValue(),
+          headRef: pr.headBranch.getValue(),
+          baseRef: pr.baseBranch.getValue(),
+          prTitle: pr.title.getValue(),
+          prBody: pr.body.getValue(),
+          prLabels: pr.labels.map((l) => l.getValue()),
+          linkedIssue: linkedIssue
+            ? {
+                issueNumber: linkedIssue.issueNumber.getValue(),
+                state: linkedIssue.state.getValue(),
+                title: linkedIssue.title.getValue(),
+                body: linkedIssue.body.getValue(),
+                labels: linkedIssue.labels.map((l) => l.getValue()),
+              }
+            : null,
+          linkedIssueComments: input.context.linkedIssueComments ?? [],
+          config,
+          reviews: input.context.reviews,
+          inlineComments: input.context.inlineComments,
+          targetReviewId: input.context.targetReviewId?.getValue() ?? null,
+          commitAuthor: input.context.commitAuthor ?? null,
+          runUrl: input.context.runUrl?.getValue() ?? null,
+          iteration: input.prepared.iteration.getValue(),
+          maxIterations: input.prepared.maxIterations.getValue(),
+          feedbackMarkdown: input.prepared.feedbackMarkdown.getValue(),
+          headSha: input.prepared.expectedRemote?.getValue() ?? null,
+          escalationReason: input.prepared.escalationReason?.getValue() ?? null,
+        }),
+        "utf8",
+      );
+      return;
+    }
+    const dir = (
+      input.context.artifactDir ??
+      this.env.STAGE_ARTIFACT_DIR ??
+      ""
+    ).trim();
+    if (!dir) return;
+    const targetPath = resolvePromoteReleaseArtifactPaths(dir).contextPath;
+    if (existsSync(targetPath)) return;
+    const { pullRequest: pr, linkedIssue, config } = input.context;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      targetPath,
+      stringifyWithVo({
+        outcome: input.prepared.outcome.getValue(),
+        repository: pr.repository.getValue(),
+        prNumber: pr.pullRequestNumber.getValue(),
+        prState: input.context.prState.getValue(),
+        baseRef: pr.baseBranch.getValue(),
+        headRef: pr.headBranch.getValue(),
+        prTitle: pr.title.getValue(),
+        prBody: pr.body.getValue(),
+        prLabels: pr.labels.map((l) => l.getValue()),
+        linkedIssue: linkedIssue
+          ? {
+              issueNumber: linkedIssue.issueNumber.getValue(),
+              state: linkedIssue.state.getValue(),
+              title: linkedIssue.title.getValue(),
+              body: linkedIssue.body.getValue(),
+              labels: linkedIssue.labels.map((l) => l.getValue()),
+            }
+          : null,
+        config,
+        defaultBranch: input.context.defaultBranch.getValue(),
+        mergeable: input.context.mergeable ?? null,
+        mergeableState: input.context.mergeableState ?? null,
+        commitAuthor: input.context.commitAuthor ?? null,
+        runUrl: input.context.runUrl ?? null,
+        directMergeError: input.prepared.directMergeError.getValue(),
+        rebaseClean: input.prepared.rebaseClean.getValue(),
+        conflictedFiles: input.prepared.conflictedFiles.map((f) =>
+          f.getValue(),
+        ),
+        baseSha: input.prepared.baseSha?.getValue() ?? null,
+        headSha: input.prepared.expectedRemote?.getValue() ?? null,
+        escalationReason: input.prepared.escalationReason?.getValue() ?? null,
+      }),
+      "utf8",
+    );
   }
   async loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
     const repo = this.repo(),

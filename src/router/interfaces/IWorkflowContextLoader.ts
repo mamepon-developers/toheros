@@ -2,12 +2,15 @@ import type {
   AdvanceParentProjectContextDto,
   EvaluateGateContextDto,
   ImplementApplyStageInputDto,
+  ImplementPrepareDto,
   ImplementThinkStageInputDto,
   PromoteReleaseApplyStageInputDto,
+  PromoteReleasePrepareDto,
   PromoteReleaseThinkStageInputDto,
   ResolveCacheContextDto,
   RevisePrApplyStageInputDto,
   RevisePrContextDto,
+  RevisePrPrepareDto,
   RevisePrThinkStageInputDto,
   WorkflowAcceptanceDto,
 } from "../../../core/entities/dto/index.ts";
@@ -51,4 +54,26 @@ export interface IWorkflowContextLoader {
     readonly stage: string;
     readonly event: TransitionEventVo;
   }): Promise<WorkflowAcceptanceDto>;
+  /**
+   * Think をスキップして Apply へ直行する経路（`ready_direct` / `escalated_wait`）で、
+   * Prepare が未出力の場合にコンテキスト成果物 JSON を書き出す。
+   */
+  persistDirectApplyBundle?(
+    input:
+      | {
+          readonly kind: "implement";
+          readonly context: ImplementContextDto;
+          readonly prepared: ImplementPrepareDto;
+        }
+      | {
+          readonly kind: "revise-pr";
+          readonly context: RevisePrContextDto;
+          readonly prepared: RevisePrPrepareDto;
+        }
+      | {
+          readonly kind: "promote-release";
+          readonly context: PromoteReleaseContextDto;
+          readonly prepared: PromoteReleasePrepareDto;
+        },
+  ): void;
 }
