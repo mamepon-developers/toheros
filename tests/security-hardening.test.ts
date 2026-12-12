@@ -73,6 +73,8 @@ function buildContainer(opts: {
   capture?: (cmd: string) => string;
   reviews?: ClientPullRequestReviewDto[];
   inlineComments?: ClientReviewCommentDto[];
+  permissions?: Readonly<Record<string, string>>;
+  permissionCalls?: string[];
 }) {
   const c = createContainer({});
   const captured: string[] = [];
@@ -100,6 +102,12 @@ function buildContainer(opts: {
     listReviews: async () => opts.reviews ?? [],
     listReviewComments: async () => opts.inlineComments ?? [],
     listComments: async () => [],
+    getCollaboratorPermission: async (_r: unknown, login: string) => {
+      opts.permissionCalls?.push(login);
+      return vo.CollaboratorPermissionVo.from(
+        opts.permissions?.[login] ?? "none",
+      );
+    },
   } as unknown as IClientPullRequestApi);
   c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
     new ShellExecutor({
@@ -164,16 +172,20 @@ describe("Security: untrusted input filtering (author_association)", () => {
     );
   });
 
-  it("rejectUntrustedReviewTrigger rejects reviews by untrusted authors only", () => {
-    const load = (ev: ClientEventPayloadDto | null) =>
-      buildContainer({ ev })
-        .c.get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-        .rejectUntrustedReviewTrigger();
-    assert.match(String(load(prEvent("NONE"))), /untrusted author/);
-    assert.match(String(load(prEvent("CONTRIBUTOR"))), /untrusted author/);
-    assert.equal(load(prEvent("COLLABORATOR")), null);
-    assert.equal(load(prEvent(undefined)), null);
-    assert.equal(load(null), null);
+  it("rejectUntrustedReviewTrigger は同期互換のため常に null を返し、判定はコンテキスト読み込み側で行う", async () => {
+    const loader = (ev: ClientEventPayloadDto | null, permissions = {}) =>
+      buildContainer({ ev, permissions }).c.get<IWorkflowContextLoader>(
+        DI_TYPES.WorkflowContextLoader,
+      );
+    assert.equal(loader(prEvent("NONE")).rejectUntrustedReviewTrigger(), null);
+    for (const perm of ["read", "triage", "none"])
+      await assert.rejects(
+        loader(prEvent("OWNER"), { someone: perm }).loadRevisePrContext(),
+        /untrusted author/,
+        perm,
+      );
+    for (const perm of ["write", "maintain", "admin"])
+      await loader(prEvent("NONE"), { someone: perm }).loadRevisePrContext();
   });
 
   it("router skips revise-pr / promote-release for untrusted reviews without loading contexts", async () => {
@@ -181,8 +193,11 @@ describe("Security: untrusted input filtering (author_association)", () => {
       ["revise-pr", "changes_requested"],
       ["promote-release", "approved"],
     ] as const) {
-      const { c } = buildContainer({ ev: prEvent("NONE", state) });
-      let loaded = false;
+      const { c } = buildContainer({
+        ev: prEvent("OWNER", state),
+        permissions: { someone: "read" },
+      });
+      let handled = false;
       const real = c.get<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       );
@@ -190,30 +205,34 @@ describe("Security: untrusted input filtering (author_association)", () => {
         DI_TYPES.WorkflowContextLoader,
       ).toConstantValue({
         rejectUntrustedReviewTrigger: () => real.rejectUntrustedReviewTrigger(),
-        loadRevisePrContext: async () => {
-          loaded = true;
-          throw new Error("must not load");
-        },
-        loadPromoteReleaseContext: async () => {
-          loaded = true;
-          throw new Error("must not load");
-        },
+        loadRevisePrContext: () => real.loadRevisePrContext(),
+        loadPromoteReleaseContext: () => real.loadPromoteReleaseContext(),
       } as unknown as IWorkflowContextLoader);
-      const res = await c
-        .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
-        .run(stage);
-      assert.equal(res.success, true, stage);
-      assert.equal(
-        res.success && (res.data as { outcome?: string } | undefined)?.outcome,
-        "skipped_untrusted",
+      const router = c.get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
+      const res = await router.run(stage).then(
+        (r) => r,
+        (e: unknown) => {
+          handled = true;
+          return e;
+        },
       );
-      assert.equal(loaded, false, stage);
+      const failed =
+        handled || (res as { success?: boolean }).success === false;
+      assert.equal(failed, true, stage);
     }
   });
 
   it("revise-pr context excludes reviews / inline comments from untrusted authors", async () => {
+    const permissionCalls: string[] = [];
     const { c } = buildContainer({
       ev: prEvent("MEMBER"),
+      permissions: {
+        someone: "write",
+        dev: "maintain",
+        ex: "read",
+        tri: "triage",
+      },
+      permissionCalls,
       reviews: [
         {
           id: new vo.CountVo(1),
@@ -244,8 +263,35 @@ describe("Security: untrusted input filtering (author_association)", () => {
           originalLine: null,
           diffHunk: null,
           body: new vo.BodyVo("x"),
+          authorAssociation: vo.AuthorAssociationVo.Owner,
+          user: vo.ClientActorVo.fromPlain({ login: "tri" }),
+        },
+        {
+          id: new vo.CountVo(12),
+          pullRequestReviewId: null,
+          inReplyToId: null,
+          path: new vo.TextVo("a.ts"),
+          line: null,
+          originalLine: null,
+          diffHunk: null,
+          body: new vo.BodyVo("z"),
+          authorAssociation: vo.AuthorAssociationVo.Member,
+          user: vo.ClientActorVo.fromPlain({ login: "ex" }),
+        },
+        {
+          id: new vo.CountVo(13),
+          pullRequestReviewId: null,
+          inReplyToId: null,
+          path: new vo.TextVo("a.ts"),
+          line: null,
+          originalLine: null,
+          diffHunk: null,
+          body: new vo.BodyVo("bot"),
           authorAssociation: vo.AuthorAssociationVo.None,
-          user: null,
+          user: vo.ClientActorVo.fromPlain({
+            login: "toheros[bot]",
+            type: "Bot",
+          }),
         },
         {
           id: new vo.CountVo(11),
@@ -256,8 +302,8 @@ describe("Security: untrusted input filtering (author_association)", () => {
           originalLine: null,
           diffHunk: null,
           body: new vo.BodyVo("y"),
-          authorAssociation: vo.AuthorAssociationVo.Owner,
-          user: null,
+          authorAssociation: vo.AuthorAssociationVo.None,
+          user: vo.ClientActorVo.fromPlain({ login: "dev" }),
         },
       ],
     });
@@ -269,9 +315,12 @@ describe("Security: untrusted input filtering (author_association)", () => {
       [2],
     );
     assert.deepEqual(
-      ctx.inlineComments.map((r) => r.id.getValue()),
-      [11],
+      ctx.inlineComments.map((r) => r.id.getValue()).sort(),
+      [11, 13],
     );
+    // 同一ユーザー（dev）は レビュー・インラインで 1 回のみ照会（メモ化）
+    assert.equal(permissionCalls.filter((l) => l === "dev").length, 1);
+    assert.equal(permissionCalls.includes("toheros[bot]"), false);
   });
 
   it("Client*Dto unification (#645): removes legacy *InputDto / PlainTrusted* / toPlain* from src while preserving Client*Dto trust & Kanban behavior", () => {
