@@ -14,6 +14,7 @@ import {
   BodyVo,
   BranchName,
   ClientActorVo,
+  CommitSha,
   CountVo,
   EventActionVo,
   FlagVo,
@@ -83,6 +84,12 @@ const toNullableActor = (v: unknown): Nullable<ClientActorVo> =>
       })
     : null;
 
+const toNullableCommitSha = (v: unknown): Nullable<CommitSha> => {
+  if (typeof v !== "string") return null;
+  const sha = CommitSha.of(v.trim());
+  return sha.isValid() ? sha : null;
+};
+
 const parseEventIssue = (raw: unknown): Nullable<ClientEventIssueDto> => {
   if (!isRecord(raw) || typeof raw.number !== "number") return null;
   const issueNumber = new IssueNumber(raw.number);
@@ -145,6 +152,7 @@ const parseEventReview = (raw: unknown): Nullable<ClientEventReviewDto> =>
           raw.author_association,
         ),
         user: toNullableActor(raw.user),
+        commitId: toNullableCommitSha(raw.commit_id),
       }
     : null;
 

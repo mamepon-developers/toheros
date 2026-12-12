@@ -4,6 +4,7 @@ import type {
   BranchCreateResultVo,
   BranchName,
   ClientActorVo,
+  CommitSha,
   CountVo,
   EventActionVo,
   FlagVo,
@@ -196,6 +197,8 @@ export interface ClientPullRequestReviewDto {
   readonly htmlUrl: Nullable<TextVo>;
   readonly authorAssociation: Nullable<AuthorAssociationVo>;
   readonly user: Nullable<ClientActorVo>;
+  /** レビュー対象コミット SHA（GitHub の `commit_id`）。欠落時は `null`。 */
+  readonly commitId?: CommitSha | null;
 }
 
 export interface ClientReviewCommentDto {
@@ -243,6 +246,7 @@ export interface ClientEventReviewDto {
   readonly state: Nullable<PullRequestReviewStateVo>;
   readonly authorAssociation: Nullable<AuthorAssociationVo>;
   readonly user: Nullable<ClientActorVo>;
+  readonly commitId?: CommitSha | null;
 }
 
 export interface ClientEventPayloadDto {

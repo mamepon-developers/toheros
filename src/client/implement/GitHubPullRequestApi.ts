@@ -23,6 +23,7 @@ import {
   BranchName,
   ClientActorVo,
   CollaboratorPermissionVo,
+  CommitSha,
   CountVo,
   FlagVo,
   ItemStateVo,
@@ -49,6 +50,12 @@ const toNullableCount = (v: unknown): Nullable<CountVo> =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0
     ? new CountVo(v)
     : null;
+
+const toNullableCommitSha = (v: unknown): CommitSha | null => {
+  if (typeof v !== "string") return null;
+  const sha = CommitSha.of(v.trim());
+  return sha.isValid() ? sha : null;
+};
 
 const toNullableText = (v: unknown): Nullable<TextVo> =>
   v === null || v === undefined ? null : new TextVo(String(v));
@@ -197,6 +204,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         submitted_at?: string | null;
         html_url?: string | null;
         author_association?: string | null;
+        commit_id?: string | null;
         user?: { login?: string | null; type?: string | null } | null;
       }>
     >(
@@ -212,6 +220,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         raw.author_association,
       ),
       user: ClientActorVo.fromPlain(raw.user),
+      commitId: toNullableCommitSha(raw.commit_id),
     }));
   }
 
@@ -501,6 +510,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    expectedHeadSha?: CommitSha,
   ): Promise<void> {
     await this.http.rest(
       `/repos/${repository.getValue()}/pulls/${pullRequestNumber.getValue()}/merge`,
@@ -509,6 +519,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         body: JSON.stringify({
           merge_method: "squash",
           ...(commitTitle ? { commit_title: commitTitle } : {}),
+          ...(expectedHeadSha ? { sha: expectedHeadSha.getValue() } : {}),
         }),
       },
     );

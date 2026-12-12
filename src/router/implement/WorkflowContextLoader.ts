@@ -152,6 +152,11 @@ const rehydrateComment = (raw: unknown): ClientIssueCommentDto => {
     ...(o.user !== undefined ? { user: toOptActor(o.user) } : {}),
   };
 };
+const toOptCommitSha = (v: unknown): CommitSha | null => {
+  if (typeof v !== "string") return null;
+  const sha = CommitSha.of(v);
+  return sha.isValid() ? sha : null;
+};
 const rehydrateReview = (raw: unknown): ClientPullRequestReviewDto => {
   const o = isObj(raw) ? raw : {};
   return {
@@ -162,6 +167,7 @@ const rehydrateReview = (raw: unknown): ClientPullRequestReviewDto => {
     htmlUrl: toOptText(o.htmlUrl),
     authorAssociation: AuthorAssociationVo.fromNullable(o.authorAssociation),
     user: toOptActor(o.user),
+    commitId: toOptCommitSha(o.commitId),
   };
 };
 const rehydrateReviewComment = (raw: unknown): ClientReviewCommentDto => {

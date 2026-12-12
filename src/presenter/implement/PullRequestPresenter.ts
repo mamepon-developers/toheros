@@ -31,6 +31,7 @@ import {
   BodyVo,
   BranchCreateResultVo,
   type BranchName,
+  type CommitSha,
   FlagVo,
   type IssueNumber,
   type LabelName,
@@ -623,7 +624,13 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    expectedHeadSha?: CommitSha,
   ): Promise<void> {
-    await this.prApi.squashMerge(repository, pullRequestNumber, commitTitle);
+    await this.prApi.squashMerge(
+      repository,
+      pullRequestNumber,
+      commitTitle,
+      expectedHeadSha,
+    );
   }
 }

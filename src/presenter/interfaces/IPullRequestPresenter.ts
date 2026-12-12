@@ -9,6 +9,7 @@ import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
   BodyVo,
   BranchName,
+  CommitSha,
   IssueNumber,
   LabelName,
   PullRequestNumber,
@@ -152,5 +153,6 @@ export interface IPullRequestPresenter {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    expectedHeadSha?: CommitSha,
   ): Promise<void>;
 }
