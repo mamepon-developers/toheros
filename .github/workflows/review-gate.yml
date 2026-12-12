@@ -15,7 +15,7 @@ jobs:
     # AI ラベル付き PR（カスタムブランチ名を含む）または既定の ai/issue-* ブランチの PR が対象。
     # AI ラベルのない Project 統合 PR は対象外（人間がレビュー・マージ）。
     if: contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')
-    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@47004e862f88f6c432ce8f6233e1f691eef6e714 # v2.1.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@d09a2a5d908bd2ffb5bc0972ea5415b3ed31bbd8 # v2.2.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
