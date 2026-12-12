@@ -2,6 +2,7 @@ import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
   DeployAndDiscoverResultDto,
+  IssueContextDto,
   ReleaseTargetInputDto,
   SshDeployConfigDto,
 } from "../../../core/entities/dto/index.ts";
@@ -21,6 +22,10 @@ export type DeployAndDiscoverContextDto = {
   readonly loadParentAdvanceContext?: (
     issueNumber: IssueNumber,
   ) => Promise<AdvanceParentProjectContextDto | null>;
+  /** 書き込み直前に対象 Issue の最新状態を再読込する。 */
+  readonly loadLatestIssue?: (
+    issueNumber: IssueNumber,
+  ) => Promise<IssueContextDto>;
   readonly runUrl?: string;
   readonly cwd?: string;
 };

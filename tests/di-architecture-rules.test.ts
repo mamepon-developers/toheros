@@ -104,6 +104,7 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
         rejectUntrustedReviewTrigger: () => null,
         rejectUntrustedLabelTrigger: async () => null,
         resolveAcceptance: async () => ({}) as never,
+        loadAdvanceParentContext: async () => ({}) as never,
         loadAutoMergeGate3Context: async () =>
           ({ tag: "auto-merge-gate3" }) as never,
         loadSyncKanbanContext: async () => ({ tag: "sync-kanban" }) as never,
@@ -435,7 +436,9 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       .sort();
     assert.deepEqual(
       files,
-      [...WORKFLOW_STAGES, "translate-readme"].map((s) => `${s}.ts`).sort(),
+      [...WORKFLOW_STAGES, "translate-readme", "advance-parent", "resolve-lock"]
+        .map((s) => `${s}.ts`)
+        .sort(),
     );
     for (const file of files) {
       const stageName = file.replace(/\.ts$/, "");

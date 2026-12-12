@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import type {
+  AdvanceParentProjectContextDto,
   IssueContextDto,
   KanbanSyncRequestDto,
 } from "../core/entities/dto/index.ts";
@@ -28,6 +29,7 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { ResolveCacheHandler } from "../src/handler/implement/ResolveCacheHandler.ts";
 import { SyncKanbanHandler } from "../src/handler/implement/SyncKanbanHandler.ts";
+import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
 import type { IResolveCacheHandler } from "../src/handler/interfaces/IResolveCacheHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
@@ -203,6 +205,16 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       severity: RiskSeverity.Low,
     };
 
+    const advCtx: AdvanceParentProjectContextDto = {
+      repository: repo,
+      config,
+      defaultBranch: new BranchName("develop"),
+      hierarchy: {
+        parent,
+        subIssues: [child],
+        integrationBranch: new BranchName("feature/base-issue-152"),
+      },
+    };
     const syncRes = await c
       .get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler)
       .handle({
@@ -210,23 +222,20 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
         config,
         eventAction: "closed",
         hasParent: true,
-        parentAdvanceContext: {
-          repository: repo,
-          config,
-          defaultBranch: new BranchName("develop"),
-          hierarchy: {
-            parent,
-            subIssues: [child],
-            integrationBranch: new BranchName("feature/base-issue-152"),
-          },
-        },
+        parentAdvanceContext: advCtx,
       });
+    // kanban-sync は親統合をインプロセスで行わず、親 Issue 番号のみ返す。
     assert.equal(
       syncRes.success &&
         syncRes.data?.synced.getValue() &&
-        syncRes.data.advancedParent.getValue(),
+        syncRes.data.parentIssueNumber?.getValue() === 152,
       true,
     );
+    assert.deepEqual(createdPrs, []);
+    // 続く advance-parent 経路（AdvanceParentProjectHandler）が統合 PR を作成する。
+    await c
+      .get<IAdvanceParentProjectHandler>(DI_TYPES.AdvanceParentProjectHandler)
+      .handle(advCtx);
     assert.equal(syncCalls.length, 1);
     assert.deepEqual(createdPrs, [
       {

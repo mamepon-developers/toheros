@@ -390,12 +390,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       depRes.success &&
-        depRes.data?.advancedParentCount.getValue() === 1 &&
+        depRes.data?.parentIssueNumbers?.[0]?.getValue() === 152 &&
         depRes.data.discoveredIssueNumber?.getValue() === 301,
       true,
     );
+    // DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
     assert.deepEqual(integrationPrTitles, [
-      "CustomIntegrate {{ISSUE_NUMBER}}:#152",
       "CustomIntegrate {{ISSUE_NUMBER}}:#152",
     ]);
     const expectedRepoConfigJson = c

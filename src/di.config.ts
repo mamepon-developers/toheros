@@ -9,7 +9,11 @@ import {
   CONFIG_PATH_CANDIDATES,
 } from "../core/entities/constants/index.ts";
 import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
-import type { LogicResult } from "../core/entities/errors/index.ts";
+import {
+  ErrorCode,
+  type LogicResult,
+  ok,
+} from "../core/entities/errors/index.ts";
 import {
   GitHubHttpClient,
   type IGitHubHttpClient,
@@ -18,7 +22,12 @@ import {
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
-import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
+import {
+  CommitSha,
+  TextVo,
+  type TransitionEventValue,
+  TransitionEventVo,
+} from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "./client/implement/GitHubActionsRunContext.ts";
 import { GitHubIssueApi } from "./client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
@@ -39,6 +48,7 @@ import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
+import type { IAdvanceParentProjectHandler } from "./handler/interfaces/IAdvanceParentProjectHandler.ts";
 import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateReadmeHandler.ts";
 import { BranchLogic } from "./logic/implement/BranchLogic.ts";
 import { CacheLogic } from "./logic/implement/CacheLogic.ts";
@@ -60,11 +70,13 @@ import { ActionOutputPresenter } from "./presenter/implement/ActionOutputPresent
 import { IssuePresenter } from "./presenter/implement/IssuePresenter.ts";
 import { KanbanPresenter } from "./presenter/implement/KanbanPresenter.ts";
 import { PullRequestPresenter } from "./presenter/implement/PullRequestPresenter.ts";
+import type { IActionOutputPresenter } from "./presenter/interfaces/IActionOutputPresenter.ts";
 import type { ClaudeCliSetupFn } from "./repository/dto/InternalClaudeInvocationDto.ts";
 import { ClaudeRepositoryImpl } from "./repository/implement/ClaudeRepositoryImpl.ts";
 import { OidcAuthProviderImpl } from "./repository/implement/OidcAuthProviderImpl.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
+import type { IWorkflowContextLoader } from "./router/interfaces/IWorkflowContextLoader.ts";
 import type {
   IWorkflowRouter,
   WorkflowStageName,
@@ -252,9 +264,50 @@ export type RunWorkflowStageOptions = {
 /** README 差分翻訳ステージ（Router を経由しない単独ステージ）の名前。 */
 export const TRANSLATE_README_STAGE = "translate-readme";
 
+/** 親 Project 統合の進行ステージ（Router 配線前の単独ステージ）。 */
+export const ADVANCE_PARENT_STAGE = "advance-parent";
+/** lockKey と受付判定 outcome を Read-Only で返す単独ステージ。 */
+export const RESOLVE_LOCK_STAGE = "resolve-lock";
+
 export type ComposedStageName =
   | WorkflowStageName
-  | typeof TRANSLATE_README_STAGE;
+  | typeof TRANSLATE_README_STAGE
+  | typeof ADVANCE_PARENT_STAGE
+  | typeof RESOLVE_LOCK_STAGE;
+
+/** Router を経由しない単独ステージ（advance-parent / resolve-lock）を実行する。 */
+async function runStandaloneStage(
+  stage: typeof ADVANCE_PARENT_STAGE | typeof RESOLVE_LOCK_STAGE,
+  container: Container,
+  env: NodeJS.ProcessEnv,
+): Promise<LogicResult<unknown>> {
+  const loader = container.get<IWorkflowContextLoader>(
+      DI_TYPES.WorkflowContextLoader,
+    ),
+    outputs = container.get<IActionOutputPresenter>(
+      DI_TYPES.ActionOutputPresenter,
+    );
+  if (stage === RESOLVE_LOCK_STAGE) {
+    const acc = await loader.resolveAcceptance({
+      stage: env.STAGE_TARGET_STAGE ?? "",
+      event: new TransitionEventVo(
+        (env.STAGE_TRANSITION_EVENT ??
+          "workflow_dispatch") as TransitionEventValue,
+      ),
+    });
+    outputs.writeOutputs({
+      lockKey: acc.lockKey,
+      outcome: acc.outcome.getValue(),
+    });
+    return ok(ErrorCode.Success, acc);
+  }
+  const res = await container
+    .get<IAdvanceParentProjectHandler>(DI_TYPES.AdvanceParentProjectHandler)
+    .handle(await loader.loadAdvanceParentContext());
+  if (res.success && res.data)
+    outputs.writeOutputs({ outcome: res.data.action.getValue() });
+  return res;
+}
 
 /** 環境変数（`TRANSLATE_README_BEFORE` / `TRANSLATE_README_SHA` 等）から翻訳ステージの入力を組み立てる。 */
 function loadTranslateReadmeContext(
@@ -300,13 +353,15 @@ export async function runWorkflowStage(
     options.container ??
     (isThinkStage ? buildThinkContainer(env) : createContainer(env));
   const res =
-    stage === TRANSLATE_README_STAGE
-      ? await container
-          .get<ITranslateReadmeHandler>(DI_TYPES.TranslateReadmeHandler)
-          .handle(loadTranslateReadmeContext(container, env))
-      : await container
-          .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
-          .run(stage);
+    stage === ADVANCE_PARENT_STAGE || stage === RESOLVE_LOCK_STAGE
+      ? await runStandaloneStage(stage, container, env)
+      : stage === TRANSLATE_README_STAGE
+        ? await container
+            .get<ITranslateReadmeHandler>(DI_TYPES.TranslateReadmeHandler)
+            .handle(loadTranslateReadmeContext(container, env))
+        : await container
+            .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
+            .run(stage);
   if (!res.success) {
     (options.logError ?? console.error)(
       `[${stage}] ${res.message ?? res.code}`,

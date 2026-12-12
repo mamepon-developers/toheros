@@ -165,6 +165,10 @@ export interface DeployAndDiscoverResultDto {
   readonly releasedIssueNumbers: readonly IssueNumber[];
   readonly advancedParentCount: CountVo;
   readonly discoveredIssueNumber: Nullable<IssueNumber>;
+  /** Release へ到達した子の親 Issue 番号（重複なし。親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumbers?: readonly IssueNumber[];
+  /** 最新状態が既に閉じられている等で書き込みを行わなかった Issue（skipped_stale_state）。 */
+  readonly skippedStaleIssueNumbers?: readonly IssueNumber[];
 }
 
 /** EvaluateGateHandler の純粋データ入力コンテキスト。 */
@@ -327,6 +331,8 @@ export interface SyncKanbanResultDto {
   readonly synced: FlagVo;
   readonly status: Nullable<KanbanStatus>;
   readonly advancedParent: FlagVo;
+  /** 子が Release に達し、親が単一解決できた場合の親 Issue 番号（親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
 }
 
 /** TranslateReadmeHandler の純粋データ入力コンテキスト。 */
