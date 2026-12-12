@@ -1,4 +1,5 @@
 import type {
+  AdvanceParentProjectContextDto,
   EvaluateGateContextDto,
   ImplementApplyStageInputDto,
   ImplementThinkStageInputDto,
@@ -21,6 +22,8 @@ import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHan
 
 export interface IWorkflowContextLoader {
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto>;
+  /** 親統合進行ステージの入力（`STAGE_PARENT_ISSUE_NUMBER`）。Read-Only。 */
+  loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto>;
   loadResolveCacheContext(): Promise<ResolveCacheContextDto>;
   loadDecomposeProjectContext(): Promise<DecomposeProjectContextDto>;
   loadWriteSpecContext(): Promise<WriteSpecContextDto>;

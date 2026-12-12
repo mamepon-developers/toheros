@@ -596,11 +596,28 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ): Promise<AdvanceParentProjectContextDto | null> {
     const h = await this.fetchHierarchy(repo, childNum);
     if (!h.parent) return null;
+    return this.buildAdvanceContext(
+      repo,
+      config,
+      h.parent,
+      h.parentSubIssues,
+      defaultBranch,
+      ev,
+    );
+  }
+  private async buildAdvanceContext(
+    repo: RepositorySlug,
+    config: AiLoopConfigDto,
+    parent: IssueContextDto,
+    subIssues: IssueContextDto[],
+    defaultBranch?: BranchName,
+    ev?: ClientEventPayloadDto | null,
+  ): Promise<AdvanceParentProjectContextDto> {
     const defBranch =
         defaultBranch ?? (await this.resolveDefaultBranch(repo, ev)),
       intBranch = this.branchLogic.expandPattern(
         config.branches.projectBase.getValue(),
-        h.parent.issueNumber,
+        parent.issueNumber,
       ),
       exists = await this.fetchBranchExists(repo, intBranch);
     const existingPr = exists
@@ -608,24 +625,44 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           .findOpenByHead(repo, intBranch, defBranch)
           .catch(() => null)
       : null;
-    const parentLabels = h.parent.labels.map((l) => l.getValue()),
+    const parentLabels = parent.labels.map((l) => l.getValue()),
       parentEvents = needsEventsForDisambiguation(parentLabels)
-        ? await this.fetchIssueEvents(repo, h.parent.issueNumber).catch(
-            () => [],
-          )
+        ? await this.fetchIssueEvents(repo, parent.issueNumber).catch(() => [])
         : [];
     return {
       repository: repo,
       config,
       defaultBranch: defBranch,
       hierarchy: {
-        parent: h.parent,
-        subIssues: h.parentSubIssues,
+        parent,
+        subIssues,
         integrationBranch: exists ? intBranch : null,
       },
       parentEvents,
       existingIntegrationPrNumber: existingPr?.pullRequestNumber ?? null,
     };
+  }
+  /** `STAGE_PARENT_ISSUE_NUMBER` の親 Issue から統合進行コンテキストを組み立てる（Read-Only）。 */
+  async loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
+    const repo = this.repo(),
+      config = this.loadConfig(),
+      ev = this.readEventPayload(),
+      n = Number(this.env.STAGE_PARENT_ISSUE_NUMBER);
+    if (!Number.isSafeInteger(n) || n <= 0)
+      throw new Error("STAGE_PARENT_ISSUE_NUMBER が不正です。");
+    const parentNum = new IssueNumber(n),
+      [parent, h] = await Promise.all([
+        this.fetchIssue(repo, parentNum),
+        this.fetchHierarchy(repo, parentNum),
+      ]);
+    return this.buildAdvanceContext(
+      repo,
+      config,
+      parent.dto,
+      h.subIssues,
+      undefined,
+      ev,
+    );
   }
   async loadResolveCacheContext(): Promise<ResolveCacheContextDto> {
     let packageManager: string | undefined;
@@ -698,6 +735,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       hasParent: Boolean(raw.hasParent?.getValue()),
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
       // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
+      loadLatestIssue: async () => (await this.fetchIssue(repo, num)).dto,
       loadParentAdvanceContext: mayHaveParent
         ? () => this.buildParentAdvanceContext(repo, config, num, undefined, ev)
         : undefined,
@@ -2183,6 +2221,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         .filter(Boolean),
       sshDeploy,
       runUrl: this.runUrl(repo),
+      loadLatestIssue: async (n) => (await this.fetchIssue(repo, n)).dto,
       loadParentAdvanceContext: (n) =>
         this.buildParentAdvanceContext(repo, config, n, undefined, ev),
     };
