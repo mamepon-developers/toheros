@@ -8,7 +8,9 @@ import type {
   RevisePrApplyStageInputDto,
   RevisePrContextDto,
   RevisePrThinkStageInputDto,
+  WorkflowAcceptanceDto,
 } from "../../../core/entities/dto/index.ts";
+import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
@@ -38,4 +40,12 @@ export interface IWorkflowContextLoader {
   rejectUntrustedLabelTrigger(): Promise<string | null>;
   /** レビュー起動イベントの投稿者が信頼済みでなければ拒否理由を返す（それ以外は null）。 */
   rejectUntrustedReviewTrigger(): string | null;
+  /**
+   * lockKey（`toheros-<owner>/<repo>-issue-<N>`、Issue 未紐付け PR は `-pr-<M>`）を解決し、
+   * 状態遷移表による事前受付判定を返す。Read-Only（外部書き込みなし）。
+   */
+  resolveAcceptance(input: {
+    readonly stage: string;
+    readonly event: TransitionEventVo;
+  }): Promise<WorkflowAcceptanceDto>;
 }

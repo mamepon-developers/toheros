@@ -55,6 +55,7 @@ import {
   type RevisePrThinkStageInputDto,
   type RevisionSummaryDto,
   type ThinkResultDto,
+  type WorkflowAcceptanceDto,
   type WriteSpecLatestStateDto,
 } from "../../../core/entities/dto/index.ts";
 import {
@@ -87,6 +88,7 @@ import {
   RepositorySlug,
   RevisePrPrepareOutcomeVo,
   TextVo,
+  type TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
@@ -105,6 +107,7 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 
 const TRACKED_PREFIXES = [
@@ -214,6 +217,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransitionLogic: IStateTransitionLogic,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -1907,6 +1912,90 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         `^${pattern.split("{{ISSUE_NUMBER}}").map(esc).join("\\d+")}$`,
       );
     return re.test(branch);
+  }
+  /** `branches.*` の各パターン（`{{ISSUE_NUMBER}}` 含む）に一致するブランチから Issue 番号を取り出す。 */
+  private extractIssueFromBranch(
+    config: AiLoopConfigDto,
+    branch: string,
+  ): IssueNumber | null {
+    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const pattern of [
+      config.branches.issue.getValue(),
+      config.branches.childIssue.getValue(),
+      config.branches.projectBase.getValue(),
+    ]) {
+      const m = new RegExp(
+        `^${pattern.split("{{ISSUE_NUMBER}}").map(esc).join("(\\d+)")}$`,
+      ).exec(branch);
+      const n = Number(m?.[1]);
+      if (Number.isSafeInteger(n) && n > 0) return new IssueNumber(n);
+    }
+    return null;
+  }
+  async resolveAcceptance(input: {
+    readonly stage: string;
+    readonly event: TransitionEventVo;
+  }): Promise<WorkflowAcceptanceDto> {
+    const repo = this.repo(),
+      ev = this.readEventPayload(),
+      slug = repo.getValue(),
+      triggerLabel =
+        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
+      prNumRaw = Number(
+        this.env.STAGE_PR_NUMBER ||
+          ev?.pullRequest?.pullRequestNumber.getValue() ||
+          (ev?.issue?.isPullRequest.getValue()
+            ? ev.issue.issueNumber.getValue()
+            : 0),
+      );
+    let issueNum: IssueNumber | null = null,
+      prNum: number | null = null,
+      labels: readonly (LabelName | string)[] = [];
+    if (Number.isSafeInteger(prNumRaw) && prNumRaw > 0) {
+      prNum = prNumRaw;
+      const config = await this.loadPrStageConfig(repo, ev),
+        b = await this.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
+          includeLinkedComments: false,
+        });
+      issueNum =
+        b.linkedIssue?.issueNumber ??
+        this.extractIssueFromBranch(config, b.pr.headBranch.getValue());
+      labels = b.linkedIssue?.labels ?? [];
+      if (issueNum && !b.linkedIssue)
+        labels = (await this.fetchIssue(repo, issueNum)).dto.labels;
+    } else {
+      const n = Number(
+        this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
+      );
+      if (!Number.isSafeInteger(n) || n <= 0)
+        throw new Error("lockKey を解決できません（Issue / PR 番号が不明）。");
+      issueNum = new IssueNumber(n);
+      labels =
+        ev?.issue?.issueNumber.equals(issueNum) && ev.issue.labels.length > 0
+          ? ev.issue.labels
+          : (await this.fetchIssue(repo, issueNum)).dto.labels;
+    }
+    const lockKey = issueNum
+      ? `toheros-${slug}-issue-${issueNum.getValue()}`
+      : `toheros-${slug}-pr-${prNum}`;
+    const internal =
+      input.event.getValue() === "workflow_dispatch" ||
+      input.event.getValue() === "push" ||
+      input.event.getValue().startsWith("internal.");
+    const actorTrusted = ev?.sender
+      ? await this.isTrustedActor(repo, ev.sender)
+      : internal;
+    const result = this.stateTransitionLogic.evaluateTransition({
+      stage: input.stage,
+      event: input.event,
+      currentStatus: this.kanbanLogic.resolveLatestStatus(
+        labels,
+        [],
+        triggerLabel,
+      ),
+      actorTrusted,
+    });
+    return { lockKey: new TextVo(lockKey), outcome: result.outcome };
   }
   async loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
     const repo = this.repo(),
