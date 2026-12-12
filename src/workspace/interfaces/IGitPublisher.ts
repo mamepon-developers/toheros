@@ -11,6 +11,11 @@ import type {
 
 export type GitPublisherOptions = { readonly cwd?: TextVo | string };
 
+export type GitPushOptions = GitPublisherOptions & {
+  /** true かつ expectedRemote が null のとき `--force-with-lease=<branch>:`（同名ブランチ不在）を指定する。 */
+  readonly expectNewBranch?: boolean;
+};
+
 export type ApplyVerifiedOptions = GitPublisherOptions & {
   /** コミットメッセージ（未指定時は既定メッセージ）。 */
   readonly message?: string;
@@ -30,11 +35,15 @@ export interface IGitPublisher {
     expectedBase: CommitSha,
     options?: ApplyVerifiedOptions,
   ): CommitSha;
-  /** expectedRemote 指定時は `--force-with-lease=<branch>:<sha>` 付き、null 時は通常 push（強制なし）。 */
+  /**
+   * expectedRemote 指定時は `--force-with-lease=<branch>:<sha>` 付き。
+   * null かつ `expectNewBranch` 指定時は `--force-with-lease=<branch>:`（新規作成のみ許可）、
+   * それ以外の null は通常 push（強制なし）。lease 不一致の拒否は push が例外を投げて表現する。
+   */
   push(
     branch: BranchName,
     expectedRemote: CommitSha | null,
-    options?: GitPublisherOptions,
+    options?: GitPushOptions,
   ): void;
   /** `origin/<base>` へ rebase する。競合時は abort し conflict 情報を返す。 */
   rebaseOnto(

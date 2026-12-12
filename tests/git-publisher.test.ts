@@ -82,6 +82,24 @@ describe("GitPublisher", () => {
     assert.ok(!f.runs[1]?.includes("force"));
   });
 
+  it("push は expectNewBranch かつ expectedRemote null のとき --force-with-lease=<branch>: を付与する", () => {
+    const f = fake();
+    f.pub.push(new BranchName("feature/x"), null, { expectNewBranch: true });
+    f.pub.push(new BranchName("feature/x"), null, { expectNewBranch: false });
+    f.pub.push(new BranchName("feature/x"), CommitSha.of(B), {
+      expectNewBranch: true,
+    });
+    assert.equal(
+      f.runs[0],
+      "git push '--force-with-lease=feature/x:' origin 'feature/x'",
+    );
+    assert.equal(f.runs[1], "git push origin 'feature/x'");
+    assert.equal(
+      f.runs[2],
+      `git push '--force-with-lease=feature/x:${B}' origin 'feature/x'`,
+    );
+  });
+
   it("applyVerified は GitAuthorVo 指定時に user.name / user.email を shellQuote して設定する (#649)", () => {
     const f = fake();
     const author = GitAuthorVo.of(
