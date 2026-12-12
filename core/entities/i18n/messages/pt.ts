@@ -191,6 +191,8 @@ export const ptMessages: MessageCatalog = {
     `Merge automático do PR #${pr} suspenso: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "O merge direto falhou e o rebase automático está desativado.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **O PR #${pr} foi rebaseado automaticamente sobre o \`${base}\` mais recente, passou nos quality gates e na reverificação de guardrails, e foi mesclado automaticamente**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

@@ -926,7 +926,7 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
   function configurePrPhaseContainer(
     kind: "prepare" | "think" | "apply",
     env: NodeJS.ProcessEnv,
-    opts: { rebaseFails?: boolean },
+    opts: { rebaseFails?: boolean; approvedSha?: string },
     logs: {
       apiCalls: string[];
       claudeCalls: string[];
@@ -1008,6 +1008,23 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
             authorAssociation: AuthorAssociationVo.Owner,
             user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
           },
+          ...(opts.approvedSha
+            ? [
+                {
+                  id: new CountVo(100),
+                  state: PullRequestReviewStateVo.Approved,
+                  body: new BodyVo(""),
+                  submittedAt: null,
+                  htmlUrl: null,
+                  authorAssociation: AuthorAssociationVo.Owner,
+                  user: ClientActorVo.fromPlain({
+                    login: "alice",
+                    type: "User",
+                  }),
+                  commitId: CommitSha.of(opts.approvedSha),
+                },
+              ]
+            : []),
         ];
       },
       listReviewComments: async () => {
@@ -1282,7 +1299,12 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
       };
       const applyRes = await runWorkflowStage("promote-release-apply", {
         env: applyEnv,
-        container: configurePrPhaseContainer("apply", applyEnv, {}, logs),
+        container: configurePrPhaseContainer(
+          "apply",
+          applyEnv,
+          { approvedSha: BASE_SHA },
+          logs,
+        ),
       });
       assert.equal(applyRes.success, true);
       assert.equal(

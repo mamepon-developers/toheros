@@ -190,6 +190,8 @@ export const deMessages: MessageCatalog = {
     `Auto-Merge für PR #${pr} angehalten: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "Der direkte Merge ist fehlgeschlagen und der automatische Rebase ist deaktiviert.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} wurde automatisch auf den neuesten Stand von \`${base}\` rebased, hat die Quality Gates und die erneute Guardrail-Prüfung bestanden und wurde automatisch gemergt**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

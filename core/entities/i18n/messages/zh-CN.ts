@@ -174,6 +174,8 @@ export const zhCNMessages: MessageCatalog = {
     `已暂停 PR #${pr} 的自动合并：${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "直接合并失败，且自动 rebase 已禁用。",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} 已自动 rebase 到最新的 \`${base}\`，通过了质量门禁与护栏复验，并已自动合并**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

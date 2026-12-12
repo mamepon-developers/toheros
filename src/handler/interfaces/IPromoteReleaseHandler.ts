@@ -5,6 +5,7 @@ import type {
   IssueContextDto,
   MergeEligibleOptionsDto,
   PatchArtifactDto,
+  PromoteReleaseLatestStateDto,
   PromoteReleasePrepareDto,
   PromoteReleaseResultDto,
   PromoteReleaseStageContextDto,
@@ -35,8 +36,12 @@ export type PromoteReleaseContextDto = {
   readonly artifactDir?: string;
   readonly thinkResult?: ThinkResultDto | null;
 };
+/** apply が書き込み直前に最新状態（PR・承認 commitId・紐付き Issue）を再読込するための関数を保持する実行時コンテキスト。 */
+export type PromoteReleaseReloadableContext = {
+  readonly reloadLatestState?: () => Promise<PromoteReleaseLatestStateDto>;
+};
 export interface IPromoteReleaseHandler {
-  /** 昇格判定・直接マージ・rebase 試行と競合判定。競合時は作業ツリーを競合状態のまま残す。 */
+  /** 昇格判定・rebase 試行と競合判定（外部書き込みは一切しない）。競合時は作業ツリーを競合状態のまま残す。 */
   prepare(
     context: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>>;

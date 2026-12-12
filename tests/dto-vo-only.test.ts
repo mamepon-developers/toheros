@@ -644,6 +644,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           PromoteReleasePrepareOutcomeVo.EscalatedWait,
           PromoteReleasePrepareOutcomeVo.Merged,
           PromoteReleasePrepareOutcomeVo.Ready,
+          PromoteReleasePrepareOutcomeVo.ReadyDirect,
         ],
       },
       {
@@ -654,6 +655,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           PromoteReleaseOutcomeVo.Skipped,
           PromoteReleaseOutcomeVo.EscalatedWait,
           PromoteReleaseOutcomeVo.Merged,
+          PromoteReleaseOutcomeVo.SkippedStaleState,
         ],
       },
       {
