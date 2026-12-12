@@ -30,6 +30,8 @@ export type ReleaseCandidatePrRenderInput = {
   readonly includedPullRequests: ReadonlyArray<{
     readonly number: number;
     readonly title?: string | null;
+    /** 親 PR 番号（任意）。未指定・一覧に無い場合はバージョン直下に表示する。 */
+    readonly parentNumber?: number | null;
   }>;
   readonly template?:
     | PullRequestTemplateInputDto
