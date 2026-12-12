@@ -438,7 +438,11 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     if (!sha) return false;
     const runs = await this.http.rest<{
         total_count?: number;
-        check_runs?: Array<{ status?: string; conclusion?: string | null }>;
+        check_runs?: Array<{
+          status?: string;
+          conclusion?: string | null;
+          details_url?: string | null;
+        }>;
       }>(
         `/repos/${slug}/commits/${sha}/check-runs?per_page=${GITHUB_MAX_PER_PAGE}`,
       ),
@@ -446,10 +450,21 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         state?: string;
         total_count?: number;
       }>(`/repos/${slug}/commits/${sha}/status`),
-      checkRuns = runs?.check_runs ?? [];
+      allCheckRuns = runs?.check_runs ?? [];
     // ページングで取り切れない場合は成功と断定しない（安全側）。
-    if ((runs?.total_count ?? checkRuns.length) > checkRuns.length)
+    if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
       return false;
+    // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
+    const rawRunId = process.env.GITHUB_RUN_ID?.trim(),
+      selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
+      checkRuns = selfRunId
+        ? allCheckRuns.filter(
+            (c) =>
+              !new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`).test(
+                String(c.details_url ?? ""),
+              ),
+          )
+        : allCheckRuns;
     const runsOk = checkRuns.every(
         (c) =>
           c.status === "completed" &&
