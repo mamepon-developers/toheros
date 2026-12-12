@@ -155,6 +155,7 @@ export interface MessageCatalog {
   readonly reviseErrorWaitReason: (p: NumStr, l: string) => string;
   readonly promoteHoldWaitReason: (p: NumStr, r: string, l: string) => string;
   readonly promoteDirectMergeFailedNoRebaseReason: string;
+  readonly promoteApprovedShaStaleComment: (p: NumStr, sha: string) => string;
   readonly promoteAutoRebaseMergedComment: (p: NumStr, b: string) => string;
   readonly advanceIntegrationPrOpenedComment: (
     r: string,

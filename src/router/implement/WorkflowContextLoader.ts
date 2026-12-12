@@ -41,6 +41,7 @@ import {
   type PatchArtifactDto,
   type PatchModeChangeDto,
   type PromoteReleaseApplyStageInputDto,
+  type PromoteReleaseLatestStateDto,
   type PromoteReleasePrepareDto,
   type PromoteReleaseStageContextDto,
   type PromoteReleaseThinkStageInputDto,
@@ -102,7 +103,10 @@ import type {
   ImplementContextDto,
   ImplementReloadableContext,
 } from "../../handler/interfaces/IImplementHandler.ts";
-import type { PromoteReleaseContextDto } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
+import type {
+  PromoteReleaseContextDto,
+  PromoteReleaseReloadableContext,
+} from "../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { RevisePrReloadableContext } from "../../handler/interfaces/IRevisePrHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
@@ -1654,7 +1658,41 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       ? filterRevisionReplies(parsed.data, allowedReplyIds)
       : null;
   }
-  async loadPromoteReleaseContext(): Promise<PromoteReleaseContextDto> {
+  /** promote-release の apply が書き込み直前に PR・承認 commitId・紐付き Issue の最新状態を取得する関数を作る。 */
+  private promoteReleaseReloader(
+    repo: RepositorySlug,
+    prNum: PullRequestNumber,
+    linkedIssueNumber: IssueNumber | null | undefined,
+  ): () => Promise<PromoteReleaseLatestStateDto> {
+    return async () => {
+      const [pr, reviews, linked] = await Promise.all([
+        this.prApi.get(repo, prNum),
+        this.listTrustedReviews(repo, prNum),
+        linkedIssueNumber ? this.fetchIssue(repo, linkedIssueNumber) : null,
+      ]);
+      // 最新の有効な（write+ による）APPROVED レビュー。後続の CHANGES_REQUESTED / DISMISSED で失効する。
+      let approved: CommitSha | null = null;
+      for (const r of reviews) {
+        const st = r.state;
+        if (st?.equals(PullRequestReviewStateVo.Approved))
+          approved = r.commitId ?? null;
+        else if (
+          st?.equals(PullRequestReviewStateVo.ChangesRequested) ||
+          st?.equals(PullRequestReviewStateVo.Dismissed)
+        )
+          approved = null;
+      }
+      return {
+        prState: pr.state,
+        headSha: pr.headSha ?? null,
+        approvedCommitId: approved,
+        linkedIssue: linked?.dto ?? null,
+      };
+    };
+  }
+  async loadPromoteReleaseContext(): Promise<
+    PromoteReleaseContextDto & PromoteReleaseReloadableContext
+  > {
     const repo = this.repo(),
       ev = this.readEventPayload();
     await this.assertTrustedReviewTrigger(repo);
@@ -1688,6 +1726,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       commitAuthor: this.commitAuthor(),
       runUrl: this.runUrl(repo),
       artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
+      reloadLatestState: this.promoteReleaseReloader(
+        repo,
+        b.pr.pullRequestNumber,
+        b.pr.linkedIssueNumber,
+      ),
       loadParentAdvanceContext: () =>
         b.linkedIssue
           ? this.buildParentAdvanceContext(
@@ -1743,9 +1786,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         GitAuthorVo.fromPlain(
           raw.commitAuthor as { name?: unknown; email?: unknown } | null,
         ) ?? undefined;
-    const context: PromoteReleaseStageContextDto & {
-      readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
-    } = {
+    const context: PromoteReleaseStageContextDto &
+      PromoteReleaseReloadableContext & {
+        readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
+      } = {
       pullRequest: {
         repository: repo,
         pullRequestNumber: prNum,
@@ -1782,6 +1826,15 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : this.runUrl(repo),
       ),
       artifactDir: new TextVo(artifactDir),
+      reloadLatestState: this.promoteReleaseReloader(
+        repo,
+        prNum,
+        linkedIssue?.issueNumber ??
+          this.prMergeLogic.extractLinkedIssueNumber(
+            prBody,
+            config.issueKeyPrefix.getValue(),
+          ),
+      ),
       ...(attachParentLoader
         ? {
             loadParentAdvanceContext: () =>

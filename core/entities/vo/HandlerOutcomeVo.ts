@@ -156,6 +156,7 @@ export const PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES = [
   "escalated_wait",
   "merged",
   "ready",
+  "ready_direct",
 ] as const;
 export type PromoteReleasePrepareOutcomeValue =
   (typeof PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES)[number];
@@ -168,6 +169,10 @@ export class PromoteReleasePrepareOutcomeVo extends HandlerEnumVo<PromoteRelease
   );
   static readonly Merged = new PromoteReleasePrepareOutcomeVo("merged");
   static readonly Ready = new PromoteReleasePrepareOutcomeVo("ready");
+  /** 競合なし: apply が再読込・承認 SHA 検証後に直接 squashMerge する。 */
+  static readonly ReadyDirect = new PromoteReleasePrepareOutcomeVo(
+    "ready_direct",
+  );
 
   protected allowedValues(): readonly string[] {
     return PROMOTE_RELEASE_PREPARE_OUTCOME_VALUES;
@@ -178,6 +183,7 @@ export const PROMOTE_RELEASE_OUTCOME_VALUES = [
   "skipped",
   "escalated_wait",
   "merged",
+  "skipped_stale_state",
 ] as const;
 export type PromoteReleaseOutcomeValue =
   (typeof PROMOTE_RELEASE_OUTCOME_VALUES)[number];
@@ -187,6 +193,10 @@ export class PromoteReleaseOutcomeVo extends HandlerEnumVo<PromoteReleaseOutcome
   static readonly Skipped = new PromoteReleaseOutcomeVo("skipped");
   static readonly EscalatedWait = new PromoteReleaseOutcomeVo("escalated_wait");
   static readonly Merged = new PromoteReleaseOutcomeVo("merged");
+  /** apply 時点で前提（PR Open・承認 SHA = head SHA・lease）が崩れていたため現在状態を維持して終了した。 */
+  static readonly SkippedStaleState = new PromoteReleaseOutcomeVo(
+    "skipped_stale_state",
+  );
 
   protected allowedValues(): readonly string[] {
     return PROMOTE_RELEASE_OUTCOME_VALUES;

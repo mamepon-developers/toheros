@@ -70,6 +70,16 @@ export interface PromoteReleaseResultDto {
   readonly rebased: FlagVo;
   readonly explicitlyClosedIssue: FlagVo;
   readonly advancedParent: FlagVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+}
+
+/** PromoteReleaseHandler.apply が書き込み直前に再読込した最新状態。 */
+export interface PromoteReleaseLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  /** 最新の有効な write+ による APPROVED レビューの commitId（無ければ null）。 */
+  readonly approvedCommitId: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
 }
 
 /** PromoteReleaseHandler.prepare のステージ結果。 */
@@ -82,6 +92,10 @@ export interface PromoteReleasePrepareDto {
   readonly expectedRemote: Nullable<CommitSha>;
   readonly result: Nullable<PromoteReleaseResultDto>;
   readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
 }
 
 /** PromoteReleaseHandler.mergeEligible のオプション。 */
