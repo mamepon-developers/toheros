@@ -520,7 +520,7 @@ describe("kanban-sync concurrency (#423)", () => {
     const jobHeader = jobLines.slice(syncIdx, stepsIdx).join("\n");
     assert.match(
       jobHeader,
-      /^ {4}concurrency:\n {6}group: kanban-sync-\$\{\{ github\.repository \}\}-issue-\$\{\{ inputs\.issue-number \}\}\n {6}cancel-in-progress: true$/m,
+      /^ {4}concurrency:\n {6}group: toheros-\$\{\{ github\.repository \}\}-issue-\$\{\{ inputs\.issue-number \}\}\n {6}cancel-in-progress: false$/m,
     );
   });
 });

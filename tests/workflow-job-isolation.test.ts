@@ -576,6 +576,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
       artifactPrefix: "revise-pr",
+      expectedJobs: ["prepare", "think", "apply"],
     },
     {
       reusable: "reusable-approve-release.yml",
@@ -583,6 +584,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
       artifactPrefix: "promote-release",
+      expectedJobs: ["prepare", "think", "apply", "advance-parent"],
     },
   ] as const;
 
@@ -609,11 +611,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       );
       const doc = parseWorkflowYaml(reusableSrc);
 
-      assert.deepEqual(Object.keys(doc.jobs ?? {}), [
-        "prepare",
-        "think",
-        "apply",
-      ]);
+      assert.deepEqual(Object.keys(doc.jobs ?? {}), [...t.expectedJobs]);
       assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
       assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
       assert.deepEqual(
