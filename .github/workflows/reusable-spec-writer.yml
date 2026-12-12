@@ -68,6 +68,9 @@ jobs:
     name: "Backlog Spec Writer"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: toheros-${{ github.repository }}-issue-${{ inputs.issue-number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
