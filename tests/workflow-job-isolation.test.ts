@@ -21,6 +21,7 @@ import {
   BodyVo,
   BranchName,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CommitSha,
   CountVo,
   FlagVo,
@@ -1016,6 +1017,10 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
         return [];
       },
       listComments: async () => [],
+      getCollaboratorPermission: async (_r: RepositorySlug, login: string) =>
+        login === "alice"
+          ? CollaboratorPermissionVo.Write
+          : CollaboratorPermissionVo.None,
       branchExists: async () => new FlagVo(false),
     } as unknown as IClientPullRequestApi);
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({

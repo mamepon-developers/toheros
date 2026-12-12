@@ -160,7 +160,10 @@ function buildHarness(opts?: {
     listChangedFiles: async () => [],
     isHeadCiSucceeded: async () => false,
     countUnresolvedReviewThreads: async () => 0,
-    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
+    getCollaboratorPermission: async (_r, login) =>
+      login === "rev"
+        ? vo.CollaboratorPermissionVo.Write
+        : vo.CollaboratorPermissionVo.None,
     squashMerge: noop,
   });
 

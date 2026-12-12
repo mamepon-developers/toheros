@@ -69,6 +69,7 @@ import {
   BodyVo,
   BranchName,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CommitSha,
   CountVo,
   EventActionVo,
@@ -201,6 +202,11 @@ const needsEventsForDisambiguation = (
 @injectable()
 export class WorkflowContextLoader implements IWorkflowContextLoader {
   private readonly env: NodeJS.ProcessEnv;
+  /** `(repository, login)` 単位の権限照会メモ。インスタンス（= ステージ実行）ごとに保持し、永続共有しない。 */
+  private readonly permissionCache = new Map<
+    string,
+    Promise<CollaboratorPermissionVo>
+  >();
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
@@ -218,6 +224,47 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
   ) {
     this.env = env ?? {};
+  }
+  /** Permission API で write 以上か判定する（同一 login は 1 回のみ照会。失敗は none でフェイルクローズ）。 */
+  private lookupPermission(
+    repo: RepositorySlug,
+    login: string,
+    api: Pick<IClientIssueApi, "getCollaboratorPermission"> = this.issueApi,
+  ): Promise<CollaboratorPermissionVo> {
+    const key = `${repo.getValue().toLowerCase()}\u0000${login.toLowerCase()}`;
+    let p = this.permissionCache.get(key);
+    if (!p) {
+      p = api
+        .getCollaboratorPermission(repo, login)
+        .catch(() => CollaboratorPermissionVo.None);
+      this.permissionCache.set(key, p);
+    }
+    return p;
+  }
+  /** 認可 Bot、または Permission が write+（admin / maintain / write）のユーザーのみ信頼する。 */
+  private async isTrustedActor(
+    repo: RepositorySlug,
+    user: ClientActorVo | null | undefined,
+    api?: Pick<IClientIssueApi, "getCollaboratorPermission">,
+  ): Promise<boolean> {
+    if (this.kanbanLogic.isBotLogin(user?.login, user?.type)) return true;
+    const login = (user?.login?.getValue() ?? "").trim();
+    if (!login) return false;
+    return (await this.lookupPermission(repo, login, api)).isTrusted(
+      TRUSTED_COLLABORATOR_PERMISSIONS,
+    );
+  }
+  private async filterTrusted<
+    T extends { readonly user?: ClientActorVo | null },
+  >(
+    repo: RepositorySlug,
+    items: readonly T[],
+    api?: Pick<IClientIssueApi, "getCollaboratorPermission">,
+  ): Promise<T[]> {
+    const flags = await Promise.all(
+      items.map((it) => this.isTrustedActor(repo, it.user, api)),
+    );
+    return items.filter((_, i) => flags[i]);
   }
   private loadConfig(): AiLoopConfigDto {
     const explicit = this.env.STAGE_CONFIG_PATH;
@@ -309,11 +356,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       body?: string | null;
       state?: string | ItemStateVo;
       labels: readonly (LabelName | string)[];
-      /** 指定時のみ作成者の信頼判定を行い、未信頼なら title / body をプレースホルダーへ置換する。 */
-      author?: {
-        readonly authorAssociation?: AuthorAssociationVo | null;
-        readonly user?: ClientActorVo | null;
-      };
+      /** true の場合（作成者が未信頼）、title / body をプレースホルダーへ置換する。 */
+      untrusted?: boolean;
     },
     events?: readonly ClientIssueEventDto[],
     triggerLabel = "",
@@ -322,9 +366,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         n instanceof LabelName ? n : new LabelName(n),
       ),
       risk = this.riskLogic.extractRiskFromLabels(labels);
-    const untrusted =
-      raw.author !== undefined &&
-      this.kanbanLogic.filterTrustedAuthors([raw.author]).length === 0;
+    const untrusted = raw.untrusted === true;
     return {
       repository: repo,
       issueNumber: new IssueNumber(raw.number),
@@ -375,7 +417,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           body: raw.body?.getValue(),
           state: raw.state,
           labels: raw.labels,
-          author: screenAuthor ? raw : undefined,
+          untrusted: screenAuthor
+            ? !(await this.isTrustedActor(repo, raw.user))
+            : undefined,
         },
         events,
         triggerLabel,
@@ -428,7 +472,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
             body: evIssue.body?.getValue(),
             state: evIssue.state ?? undefined,
             labels: evIssue.labels,
-            author: raw,
+            untrusted: !(await this.isTrustedActor(repo, raw.user)),
           },
           events,
           triggerLabel,
@@ -458,36 +502,52 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     // 外部ユーザーのコメントは AI プロンプトへ渡さない（プロンプトインジェクション対策）。
     return this.issueApi
       .listComments(repo, num)
-      .then((cs) => this.kanbanLogic.filterTrustedAuthors(cs));
+      .then((cs) => this.filterTrusted(repo, cs));
   }
-  /** 信頼済み作成者（OWNER / MEMBER / COLLABORATOR）または bot のレビューのみを返す。 */
+  /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
   private async listTrustedReviews(
     repo: RepositorySlug,
     prNum: PullRequestNumber,
   ): Promise<ClientPullRequestReviewDto[]> {
-    return this.kanbanLogic.filterTrustedAuthors(
+    return this.filterTrusted(
+      repo,
       await this.prApi.listReviews(repo, prNum),
+      this.prApi,
     );
   }
-  /** 信頼済み作成者（OWNER / MEMBER / COLLABORATOR）または bot のインラインコメントのみを返す。 */
+  /** 認可 Bot または write+ 権限ユーザーのインラインコメントのみを返す。 */
   private async listTrustedReviewComments(
     repo: RepositorySlug,
     prNum: PullRequestNumber,
   ): Promise<ClientReviewCommentDto[]> {
-    return this.kanbanLogic.filterTrustedAuthors(
+    return this.filterTrusted(
+      repo,
       await this.prApi.listReviewComments(repo, prNum),
+      this.prApi,
     );
   }
   /**
-   * `pull_request_review` イベントで起動された場合、レビュー投稿者が信頼済みでなければ拒否理由を返す。
-   * レビュー以外のイベント（workflow_dispatch 等）では null（判定対象外）。
+   * `WorkflowRouter`（保護パス・同期呼び出し）互換のため同期シグネチャを維持する。
+   * レビュー投稿者の信頼判定は Permission API（非同期）が必要なため、判定本体は
+   * {@link assertTrustedReviewTrigger}（`loadRevisePrContext` / `loadPromoteReleaseContext` 内）で行う。
    */
   rejectUntrustedReviewTrigger(): string | null {
+    return null;
+  }
+  /**
+   * `pull_request_review` イベントで起動された場合、レビュー投稿者が認可 Bot / write+ でなければ
+   * 例外で処理を中断する（フェイルクローズ）。レビュー以外のイベントでは何もしない。
+   */
+  private async assertTrustedReviewTrigger(
+    repo: RepositorySlug,
+  ): Promise<void> {
     const review = this.readEventPayload()?.review;
-    if (!review) return null;
-    if (review.authorAssociation?.isTrusted()) return null;
+    if (!review) return;
+    if (await this.isTrustedActor(repo, review.user, this.prApi)) return;
     const login = review.user?.login?.getValue() ?? "unknown";
-    return `Ignored review by untrusted author "${login}" (author_association=${review.authorAssociation?.getValue() ?? "none"}).`;
+    throw new Error(
+      `Ignored review by untrusted author "${login}" (permission is below write).`,
+    );
   }
   private async fetchHierarchy(
     repo: RepositorySlug,
@@ -673,7 +733,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
               : freshIssue.body?.getValue(),
             state: freshIssue.state,
             labels: freshIssue.labels,
-            author: screenAuthor ? freshIssue : undefined,
+            untrusted: screenAuthor
+              ? !(await this.isTrustedActor(repo, freshIssue.user))
+              : undefined,
           },
           freshEvents,
           triggerLabel,
@@ -828,7 +890,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         this.listTrustedReviewComments(repo, prNum),
         this.prApi
           .listComments(repo, prNum)
-          .then((cs) => this.kanbanLogic.filterTrustedAuthors(cs)),
+          .then((cs) => this.filterTrusted(repo, cs, this.prApi)),
       ]);
       const targetReview = this.prMergeLogic.selectPendingRevisionReview({
         reviews,
@@ -1251,8 +1313,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }
   async loadRevisePrContext(): Promise<RevisePrContextDto> {
     const repo = this.repo(),
-      ev = this.readEventPayload(),
-      config = await this.loadPrStageConfig(repo, ev),
+      ev = this.readEventPayload();
+    await this.assertTrustedReviewTrigger(repo);
+    const config = await this.loadPrStageConfig(repo, ev),
       b = await this.resolvePrBundle(repo, ev, config.issueKeyPrefix),
       prNum = b.pr.pullRequestNumber;
     const [reviews, inlineComments] = await Promise.all([
@@ -1546,8 +1609,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }
   async loadPromoteReleaseContext(): Promise<PromoteReleaseContextDto> {
     const repo = this.repo(),
-      ev = this.readEventPayload(),
-      config = await this.loadPrStageConfig(repo, ev),
+      ev = this.readEventPayload();
+    await this.assertTrustedReviewTrigger(repo);
+    const config = await this.loadPrStageConfig(repo, ev),
       [b, defaultBranch] = await Promise.all([
         this.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
           requireMergeable: true,
@@ -1771,9 +1835,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     if (!login) return "Ignored: label sender is unknown.";
     if (this.kanbanLogic.isBotLogin(login, ev.sender?.type?.getValue()))
       return null;
-    const permission = await this.prApi.getCollaboratorPermission(
+    const permission = await this.lookupPermission(
       this.repo(),
       login,
+      this.prApi,
     );
     return permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS)
       ? null
