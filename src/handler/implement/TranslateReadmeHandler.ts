@@ -23,6 +23,9 @@ import type { IShellExecutor } from "../../../core/entities/utility/index.ts";
 import {
   CommitSha,
   FlagVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
   TranslateReadmeOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -119,18 +122,17 @@ export class TranslateReadmeHandler implements ITranslateReadmeHandler {
           ? `${rangeText.slice(0, MAX_RANGE_TEXT_LENGTH)} ... (truncated; see README_DIFF_PATH)`
           : rangeText;
       await this.claudeRepo.runAgent({
-        promptFileName: "translate-readme.md",
-        allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-        maxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
-        model:
+        promptFileName: new TextVo("translate-readme.md"),
+        allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
+        model: new TextVo(
           config.anthropic?.models?.implementer?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.implementer,
-        effort: config.anthropic?.efforts?.implementer?.getValue(),
-        maxBudgetUsd: config.anthropic?.maxBudgetUsd
-          ? (config.anthropic.maxBudgetUsd.implementer?.getValue() ?? null)
-          : undefined,
-        oidcConfig: config.anthropic?.oidc?.toPlain(),
-        variables: {
+            CLAUDE_DEFAULT_MODELS.implementer,
+        ),
+        effort: config.anthropic?.efforts?.implementer,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.implementer,
+        oidcConfig: config.anthropic?.oidc,
+        variables: TemplateVariablesVo.fromPlain({
           FULL_TRANSLATION: String(changed.fullTranslation.getValue()),
           CHANGED_RANGES: rangesForPrompt || "(none)",
           README_DIFF_PATH: diffPath,
@@ -138,7 +140,7 @@ export class TranslateReadmeHandler implements ITranslateReadmeHandler {
           README_EN_PATH: enPath,
           OUTPUT_PATH: outputPath,
           OUTPUT_LANGUAGE: config.language.getValue(),
-        },
+        }),
       });
       if (!existsSync(outputPath))
         return fail(

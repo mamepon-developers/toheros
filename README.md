@@ -361,6 +361,22 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **Medium** | 🤖 **AI** | 👤 **人間** | 👤 **人間** |
 | **High** | 👤 **人間** | 👤 **人間** | 👤 **人間** |
 
+#### Impact / Severity の定義
+
+- **Impact**: 変更が及ぶシステム上の範囲と、壊れた場合の波及度（影響ファイル数、公開 API・外部契約・共有コア・保護パスへの接触の有無）を測る指標です。
+- **Severity**: 誤動作した場合の機能・ビジネス上の深刻さを測る指標です。
+
+| 指標 | 段階 | 判定基準 |
+| :--- | :---: | :--- |
+| **Impact** | **Low** | 単一モジュール内で完結し、外部契約に影響しない |
+| **Impact** | **Medium** | 複数モジュールや層をまたぐが、後方互換を保てる |
+| **Impact** | **High** | 保護パス、認証・認可、共有基盤、外部契約、または上限規模を超える変更 |
+| **Severity** | **Low** | 軽微な不便で、代替手段がある |
+| **Severity** | **Medium** | 主要機能の一部が劣化する。復旧は容易 |
+| **Severity** | **High** | データ損失、セキュリティ、課金、全体停止につながる |
+
+保護パス（`protectedGlobs`）に触れる場合、または変更規模が `maxChangedFiles` / `maxChangedLines` を超える見込みの場合は、Impact を `High` へ引き上げて判定します。特にチェック②（Gate 2）では、規模上限（`gate2.maxChangedFiles` / `gate2.maxChangedLines`、未設定時はトップレベルの `maxChangedFiles` / `maxChangedLines`）の超過またはガードレール違反が検出された場合、Logic が下限 Impact（`High`）を機械的に適用し、AI 判定の Impact と高い方を採用してリスク表を判定します（Severity は AI 判定のままです）。上のリスク表の許可セルは変わりません。
+
 #### チェック①: 実装を始める前（`guardrails.gate1`）
 
 - **リスク表と必須ラベルの検査**: Issue の `Impact × Severity` が上の表で「人間」の場合、または Impact / Severity ラベルが未付与の場合は、実装を開始せず `Wait` へ移します。
@@ -382,7 +398,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **変更ファイル数が多すぎる** | 12 ファイルまで（`gate2.maxChangedFiles`。未指定時は旧キー `maxChangedFiles`。スターター設定は `40`） | `null` または `0` |
 | **変更行数が多すぎる** | 400 行まで（`gate2.maxChangedLines`。未指定時は旧キー `maxChangedLines`。スターター設定は `800`） | `null` または `0` |
 | **既存のテストを消した**（テストファイル削除、`it()` / `test()` 数の減少） | 禁止（`forbidTestDeletion: true`） | `false` |
-| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
+| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し、規模上限超過・ガードレール違反時の下限 Impact（`High`）との高い方を採用して `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
 | **Issue の仕様からずれている** | 有効（`checkSpecAlignment`） | `false` |
 
 #### チェック③: 自動マージ（`guardrails.gate3`）
@@ -743,7 +759,6 @@ toheros/
 │   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
 │   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
 │   ├── repository/                    # AI エージェント実行・認証層（Anthropic OIDC / Claude Code CLI）
-│   │   ├── dto/                       # InternalClaudeInvocationDto（保護パスの既知例外。DTO は core/entities/dto/ に集約）
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
 │   ├── logic/                         # 純粋ドメイン判定層（外部 I/O 非依存・全 14 Logic）
@@ -968,7 +983,7 @@ sed -i 's#mamepon-developers/toheros#<your-org>/toheros-private#g' .github/workf
 
 ### Step 2. プロダクト用の設定（3ファイル）
 
-- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: `board.owner`（Org 名）、`packageManager`（Node.js 以外は `""`）/ `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します。
+- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: スターターひな形は言語中立（`packageManager: ""`・`commands` 空文字）になっているため、`board.owner`（Org 名）、対象言語に合わせた `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス。使用言語のマニフェスト・ロックファイルを追加）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します（Node.js プロジェクトのみ任意で `packageManager` を指定）。
 - **`CLAUDE.md`**: アーキテクチャ、ディレクトリの役割、コーディング規約、テスト方針など、Claude Code に守らせる開発ルールを記述します。
 - **`.github/scripts/smoke-test.sh`**: リリース後の動作確認（ビルド・テスト確認や `/health` 疎通チェックなど）を記述します。終了コードが 0 以外になると対象 Issue が `Wait` に退避します。
 
@@ -1304,18 +1319,19 @@ gh secret list   --repo "$TARGET_REPO"
     }
   },
 
-  // string (default: "pnpm@10.11.0") — Node.js パッケージマネージャ（例: "pnpm@10.11.0", "yarn@4.5.0", "npm", ""）
-  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust 等の非 Node リポジトリ）では Corepack をスキップ
-  "packageManager": "pnpm@10.11.0",
+  // string (Node.js プロジェクト向けの任意項目。スターター既定: "" / キー省略時のエンジン後方互換既定: "pnpm@10.11.0")
+  // 例: ""（非 Node.js プロジェクトで Corepack 無効）, "pnpm@10.11.0", "yarn@4.5.0", "npm"（旧キー nodeVersion は廃止済みで指定不要）
+  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust / Java 等の非 Node リポジトリ）では Corepack をスキップ
+  "packageManager": "",
 
-  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ
+  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ（スターターひな形は smokeTest 以外 ""）
   "commands": {
-    "setup": "",                                 // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
-    "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
-    "lint": "pnpm lint",                         // default: "pnpm lint"
-    "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
-    "build": "pnpm build",                       // default: "pnpm build"
-    "test": "pnpm test",                         // default: "pnpm test"
+    "setup": "",     // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
+    "install": "",   // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm install --frozen-lockfile"）
+    "lint": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm lint"）
+    "typecheck": "", // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm typecheck"）
+    "build": "",     // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm build"）
+    "test": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm test"）
     "smokeTest": "bash .github/scripts/smoke-test.sh" // default: ""（リリース後に実行。空文字ならスキップ）
   },
 
@@ -1364,8 +1380,8 @@ gh secret list   --repo "$TARGET_REPO"
     "maxReviewIterations": 3,
     // boolean (default: true) — Approve 時に競合があれば自動でリベース・競合解消するか（false または解消不可なら Wait へ）
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
-    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ）
+    // string[] (エンジン既定: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ。使用言語のマニフェスト・ロックファイルを追加してください）
     "protectedGlobs": [
       ".github/**",
       "CLAUDE.md",
@@ -1373,10 +1389,7 @@ gh secret list   --repo "$TARGET_REPO"
       "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true
@@ -1457,6 +1470,19 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
     "typecheck": "",
     "build": "cargo build --locked",
     "test": "cargo test --locked"
+  }
+}
+
+// 例4: Node.js（pnpm / Corepack を使う場合。protectedGlobs に "package.json", "pnpm-lock.yaml" も追加）
+{
+  "packageManager": "pnpm@10.11.0",
+  "commands": {
+    "setup": "",
+    "install": "pnpm install --frozen-lockfile",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "build": "pnpm build",
+    "test": "pnpm test"
   }
 }
 ```

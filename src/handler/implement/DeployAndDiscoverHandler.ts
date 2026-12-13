@@ -23,6 +23,9 @@ import {
   CountVo,
   type IssueNumber,
   ItemStateVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
@@ -186,20 +189,19 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         discoveredIssueNumber: null,
       });
     const discovery = await this.claudeRepo.runJson<{ title?: string }>({
-      promptFileName: "issue-discoverer.md",
-      tools: CLAUDE_TOOLS_READONLY,
-      allowedTools: CLAUDE_TOOLS_READONLY,
-      maxTurns: CLAUDE_MAX_TURNS.ISSUE_DISCOVERER,
-      model:
+      promptFileName: new TextVo("issue-discoverer.md"),
+      tools: new TextVo(CLAUDE_TOOLS_READONLY),
+      allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+      maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ISSUE_DISCOVERER),
+      model: new TextVo(
         config.anthropic?.models?.issueDiscoverer?.getValue() ??
-        CLAUDE_DEFAULT_MODELS.issueDiscoverer,
-      effort: config.anthropic?.efforts?.issueDiscoverer?.getValue(),
-      maxBudgetUsd: config.anthropic?.maxBudgetUsd
-        ? (config.anthropic.maxBudgetUsd.issueDiscoverer?.getValue() ?? null)
-        : undefined,
-      oidcConfig: config.anthropic?.oidc?.toPlain(),
-      cwd: ctx.cwd,
-      variables: {
+          CLAUDE_DEFAULT_MODELS.issueDiscoverer,
+      ),
+      effort: config.anthropic?.efforts?.issueDiscoverer,
+      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.issueDiscoverer,
+      oidcConfig: config.anthropic?.oidc,
+      cwd: ctx.cwd !== undefined ? new TextVo(ctx.cwd) : undefined,
+      variables: TemplateVariablesVo.fromPlain({
         FOCUS_AREAS:
           config.loop.focusAreas.map((a) => a.getValue()).join(", ") ||
           msg.discoveryDefaultFocusAreas,
@@ -207,7 +209,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         RECENT_ISSUES_LIST:
           ctx.recentIssueTitles.map((t) => `- ${t}`).join("\n") || msg.none,
         OUTPUT_LANGUAGE: config.language.getValue(),
-      },
+      }),
     });
     const newTitle = String(discovery.title ?? "").trim();
     if (!newTitle)

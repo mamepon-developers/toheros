@@ -32,7 +32,7 @@ assignees: []
   - Input / condition:
   - Expected behavior:
 - [ ] Do not modify or delete existing test cases.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` all pass without errors.
+- [ ] All quality gates defined in `commands` (`lint` / `typecheck` / `build` / `test`) pass without errors.
 
 ## 4. Test Plan
 - List test commands to run and verification points.

@@ -32,7 +32,7 @@ assignees: []
   - 입력 / 조건:
   - 기대 동작:
 - [ ] 기존 테스트 케이스를 수정하거나 삭제하지 않는다.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` 가 모두 오류 없이 통과한다.
+- [ ] `commands` 에 정의된 품질 게이트(`lint` / `typecheck` / `build` / `test`)가 모두 오류 없이 통과한다.
 
 ## 4. 테스트 계획
 - 실행할 테스트 명령과 확인 사항을 기재하세요.

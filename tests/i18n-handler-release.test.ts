@@ -60,12 +60,16 @@ function buildReleaseHarness(
   });
   bind(DI_TYPES.ClaudeRepository, {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async (inp: { variables?: Record<string, unknown> }) => {
-      vars.push(inp.variables ?? {});
+    runJson: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      vars.push(inp.variables?.toPlain() ?? {});
       return { summary: "Updated edge case", replies: [] };
     },
-    runAgent: async (inp: { variables?: Record<string, unknown> }) => {
-      vars.push(inp.variables ?? {});
+    runAgent: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      vars.push(inp.variables?.toPlain() ?? {});
     },
   });
   bind(

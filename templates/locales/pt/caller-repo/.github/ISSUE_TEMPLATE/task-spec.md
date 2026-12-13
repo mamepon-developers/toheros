@@ -32,7 +32,7 @@ assignees: []
   - Entrada / condição:
   - Comportamento esperado:
 - [ ] Não modificar nem excluir casos de teste existentes.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` passam sem erros.
+- [ ] Todos os quality gates definidos em `commands` (`lint` / `typecheck` / `build` / `test`) passam sem erros.
 
 ## 4. Plano de testes
 - Liste os comandos de teste a executar e os pontos de verificação.

@@ -14,6 +14,9 @@ import {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
   VersionBumpVo,
   WriteSpecOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
@@ -89,19 +92,18 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       const authorNotes = stripHtmlComments(issue.body.getValue()).trim(),
         g = config.guardrails;
       const specRaw = await this.claudeRepo.runJson<unknown>({
-        promptFileName: "spec-writer.md",
-        tools: CLAUDE_TOOLS_READONLY,
-        allowedTools: CLAUDE_TOOLS_READONLY,
-        maxTurns: CLAUDE_MAX_TURNS.SPEC_WRITER,
-        model:
+        promptFileName: new TextVo("spec-writer.md"),
+        tools: new TextVo(CLAUDE_TOOLS_READONLY),
+        allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.SPEC_WRITER),
+        model: new TextVo(
           config.anthropic?.models?.specWriter?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.specWriter,
-        effort: config.anthropic?.efforts?.specWriter?.getValue(),
-        maxBudgetUsd: config.anthropic?.maxBudgetUsd
-          ? (config.anthropic.maxBudgetUsd.specWriter?.getValue() ?? null)
-          : undefined,
-        oidcConfig: config.anthropic?.oidc?.toPlain(),
-        variables: {
+            CLAUDE_DEFAULT_MODELS.specWriter,
+        ),
+        effort: config.anthropic?.efforts?.specWriter,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.specWriter,
+        oidcConfig: config.anthropic?.oidc,
+        variables: TemplateVariablesVo.fromPlain({
           ISSUE_TITLE: issue.title.getValue(),
           ISSUE_NOTES: authorNotes || msg.none,
           HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
@@ -121,7 +123,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           MAX_CHANGED_LINES: g.gate1.maxChangedLines
             ? String(g.gate1.maxChangedLines.getValue())
             : msg.unlimited,
-        },
+        }),
       });
       const out = unwrapParsed(parseSpecWriterOutput(specRaw)),
         spec = {
