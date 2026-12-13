@@ -125,11 +125,22 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
         typeof f === "string" ? f : f.getValue(),
       ),
     );
+    const testDirs = Array.isArray(guardrails.testDirs)
+      ? guardrails.testDirs
+      : [];
+    let countedFiles = 0;
     let totalLines = 0;
     for (const b of blocks) {
       violations.push(...b.violations);
-      totalLines += b.lines;
       for (const p of b.paths) paths.add(p);
+      const isExcludedTestBlock =
+        testDirs.length > 0 &&
+        b.paths.length > 0 &&
+        b.paths.every((p) => this.diffGuardrailLogic.isTestPath(p, testDirs));
+      if (!isExcludedTestBlock) {
+        countedFiles += 1;
+        totalLines += b.lines;
+      }
     }
     const isRegularAddOrDelete = (m: {
       oldMode: string | { getValue(): string };
@@ -182,9 +193,9 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       unwrapLimit(guardrails.gate2?.maxChangedLines) ??
       unwrapLimit(guardrails.maxChangedLines) ??
       DEFAULT_MAX_CHANGED_LINES;
-    if (maxFiles !== null && maxFiles > 0 && blocks.length > maxFiles)
+    if (maxFiles !== null && maxFiles > 0 && countedFiles > maxFiles)
       violations.push(
-        `Changed files (${blocks.length}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
+        `Changed files (${countedFiles}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
       );
     if (maxLines !== null && maxLines > 0 && totalLines > maxLines)
       violations.push(

@@ -5,6 +5,7 @@ import type { PatchModeChangeDto } from "../core/entities/dto/index.ts";
 import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
+import type { PatchGuardrailOverrides } from "../src/logic/interfaces/IPatchVerificationLogic.ts";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -27,6 +28,7 @@ function run(
       oldMode: string;
       newMode: string;
     }>;
+    guardrails?: PatchGuardrailOverrides;
   } = {},
   thinkResult: unknown = think,
   base = SHA,
@@ -34,6 +36,7 @@ function run(
   return logic.verify({
     expectedBaseSha: CommitSha.of(SHA),
     thinkResult,
+    guardrails: over.guardrails,
     artifact: {
       baseSha: CommitSha.of(base),
       patch: new TextVo(patch),
@@ -135,6 +138,118 @@ describe("PatchVerificationLogic", () => {
     rejected(
       run(simple("src/a.ts"), {}, { ...think, status: "x" }),
       /ThinkResult/,
+    );
+  });
+});
+
+describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
+  const bigTestPatch = (path = "tests/big.test.ts", lines = 600) =>
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n${"+x\n".repeat(lines)}`;
+
+  it("testDirs 配下のファイル数・行数を規模上限チェックと totalLinesChanged から除外する", () => {
+    const manyTests = Array.from({ length: 16 }, (_, i) =>
+      simple(`tests/f${i}.test.ts`),
+    ).join("");
+    const patch = `${manyTests}${bigTestPatch()}${simple("src/a.ts")}`;
+    const r = run(patch, {
+      guardrails: {
+        testDirs: ["tests"],
+        protectedGlobs: [],
+        gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+      },
+    });
+    assert.equal(r.success, true);
+    assert.equal(r.success && r.data?.totalLinesChanged.getValue(), 2);
+    assert.ok(
+      r.success &&
+        r.data?.changedFiles.some((f) => f.getValue() === "tests/big.test.ts"),
+    );
+    assert.ok(
+      r.success &&
+        r.data?.changedFiles.some((f) => f.getValue() === "src/a.ts"),
+    );
+  });
+
+  it("testDirs が空配列の場合は従来どおり上限超過を拒否する", () => {
+    const patch = `${bigTestPatch()}${simple("src/a.ts")}`;
+    rejected(
+      run(patch, {
+        guardrails: {
+          testDirs: [],
+          protectedGlobs: [],
+          gate2: { maxChangedLines: 500 },
+        },
+      }),
+      /maxChangedLines/,
+    );
+  });
+
+  it("testDirs 以外の本体変更が上限を超える場合は従来どおり拒否する", () => {
+    const manySrc = Array.from({ length: 6 }, (_, i) =>
+      simple(`src/f${i}.ts`),
+    ).join("");
+    rejected(
+      run(`${manySrc}${simple("tests/a.test.ts")}`, {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+        },
+      }),
+      /maxChangedFiles/,
+    );
+    const bigSrc = `diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n${"+x\n".repeat(200)}`;
+    rejected(
+      run(`${bigSrc}${simple("tests/a.test.ts")}`, {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+        },
+      }),
+      /maxChangedLines/,
+    );
+  });
+
+  it("testDirs 配下であっても protectedGlobs に一致する場合は Protected path で拒否する", () => {
+    rejected(
+      run(simple("tests/protected/secret.test.ts"), {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: ["tests/protected/**"],
+        },
+      }),
+      /Protected path/,
+    );
+  });
+
+  it("非テスト領域から testDirs へのリネームは除外せず、testDirs 内のリネームは除外する", () => {
+    const renamePatch = (from: string, to: string, addedLines: number) =>
+      `diff --git a/${from} b/${to}\nsimilarity index 50%\nrename from ${from}\nrename to ${to}\n--- a/${from}\n+++ b/${to}\n@@ -1 +1 @@\n${"+x\n".repeat(addedLines)}`;
+    rejected(
+      run(renamePatch("src/a.ts", "tests/a.ts", 200), {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          gate2: { maxChangedLines: 100 },
+        },
+      }),
+      /maxChangedLines/,
+    );
+    const withinTests = run(
+      renamePatch("tests/old.test.ts", "tests/new.test.ts", 200),
+      {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          gate2: { maxChangedLines: 100 },
+        },
+      },
+    );
+    assert.equal(withinTests.success, true);
+    assert.equal(
+      withinTests.success && withinTests.data?.totalLinesChanged.getValue(),
+      0,
     );
   });
 });
