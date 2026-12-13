@@ -75,6 +75,7 @@
       "migrations/**",
       "src/auth/**"
     ],
+    "testDirs": [],
     "forbidTestDeletion": true
   },
   "reviewers": ["<github-username>"],

@@ -151,8 +151,13 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           {
             body: new BodyVo(REVISION_SUMMARY_COMMENT_MARKER),
             createdAt: new TextVo("2026-12-07T10:00:00Z"),
+            performedViaApp: {
+              id: new CountVo(42),
+              slug: new TextVo("toheros-app"),
+            },
           },
         ],
+        selfApp: { id: new CountVo(42), slug: new TextVo("toheros-app") },
       }),
       null,
     );

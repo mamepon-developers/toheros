@@ -149,12 +149,20 @@ export interface ClientIssueEventDto {
   readonly label?: LabelName | null;
 }
 
+/** コメントを書き込んだ GitHub App 等の識別子（`performed_via_github_app` の id / slug）。 */
+export interface ClientAppIdentityDto {
+  readonly id?: CountVo | null;
+  readonly slug?: TextVo | null;
+}
+
 export interface ClientIssueCommentDto {
   readonly body?: BodyVo | null;
   readonly createdAt?: TextVo;
   /** トラッカーの作成者関連（GitHub の `author_association`: OWNER / MEMBER / COLLABORATOR 等）。 */
   readonly authorAssociation?: AuthorAssociationVo | null;
   readonly user?: ClientActorVo | null;
+  /** コメントを書き込んだ App（App 経由でない場合は null / 未指定）。 */
+  readonly performedViaApp?: ClientAppIdentityDto | null;
 }
 
 export interface ClientListIssuesOptionsDto {

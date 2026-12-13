@@ -13,6 +13,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  ClientAppIdentityDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -155,6 +156,7 @@ export class PrMergeLogic implements IPrMergeLogic {
   selectPendingRevisionReview({
     reviews = [],
     prComments = [],
+    selfApp = null,
   }: Parameters<
     IPrMergeLogic["selectPendingRevisionReview"]
   >[0]): ClientPullRequestReviewDto | null {
@@ -175,6 +177,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     const answered = prComments.some(
       (c) =>
         (c.body?.getValue() ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER) &&
+        this.isPostedBySelfApp(c.performedViaApp, selfApp) &&
         toTime(c.createdAt) >= revTime,
     );
     const approvedLater = reviews.some(
@@ -184,6 +187,22 @@ export class PrMergeLogic implements IPrMergeLogic {
         toTime(r.submittedAt) > revTime,
     );
     return answered || approvedLater ? null : latest;
+  }
+  /** `performed_via_github_app` の id / slug が自 App と一致するか（`[bot]` 判定には依存しない）。 */
+  private isPostedBySelfApp(
+    app: ClientAppIdentityDto | null | undefined,
+    selfApp: ClientAppIdentityDto | null,
+  ): boolean {
+    if (!app || !selfApp) return false;
+    const [id, selfId] = [app.id?.getValue(), selfApp.id?.getValue()],
+      [slug, selfSlug] = [
+        app.slug?.getValue().toLowerCase(),
+        selfApp.slug?.getValue().toLowerCase(),
+      ];
+    return (
+      (id !== undefined && selfId !== undefined && id === selfId) ||
+      (!!slug && !!selfSlug && slug === selfSlug)
+    );
   }
   buildRevisionSummaryComment(
     {
@@ -491,9 +510,34 @@ export class PrMergeLogic implements IPrMergeLogic {
       )
     )
       return no("risk_not_allowed");
-    if (exceeds(input.changedFiles, gate3.maxChangedFiles))
+    const testDirs = Array.isArray(input.testDirs) ? input.testDirs : [],
+      countedStats = Array.isArray(input.changedFileStats)
+        ? testDirs.length > 0
+          ? input.changedFileStats.filter(
+              (f) =>
+                !this.diffGuardrailLogic.isTestPath(
+                  f.filename instanceof TextVo
+                    ? f.filename.getValue()
+                    : f.filename,
+                  testDirs,
+                ),
+            )
+          : input.changedFileStats
+        : null,
+      unwrapLines = (v: CountVo | number): number =>
+        v instanceof CountVo ? v.getValue() : v,
+      effectiveChangedFiles =
+        countedStats !== null ? countedStats.length : input.changedFiles,
+      effectiveChangedLines =
+        countedStats !== null
+          ? countedStats.reduce(
+              (s, f) => s + unwrapLines(f.additions) + unwrapLines(f.deletions),
+              0,
+            )
+          : input.changedLines;
+    if (exceeds(effectiveChangedFiles, gate3.maxChangedFiles))
       return no("too_many_files");
-    if (exceeds(input.changedLines, gate3.maxChangedLines))
+    if (exceeds(effectiveChangedLines, gate3.maxChangedLines))
       return no("too_many_lines");
     if (input.protectedPathChanged) return no("protected_path_changed");
     if (!input.ciSucceeded) return no("ci_not_success");

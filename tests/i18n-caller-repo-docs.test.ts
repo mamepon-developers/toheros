@@ -117,4 +117,33 @@ describe("README and templates/caller-repo i18n documentation & starter template
     assert.match(enTaskSpec, /^## 5\.\s+.*Risk Rationale/im);
     assert.match(enTaskSpec, /^- \[ \] /m);
   });
+
+  it("README.md と templates/caller-repo/.github/toheros.config.json で guardrails.testDirs の記載と既定値 [] が整合する (#826)", () => {
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    for (const expected of [
+      "guardrails.testDirs",
+      '"testDirs": []',
+      "gate1",
+      "gate2",
+      "gate3",
+      "protectedGlobs",
+      "forbidTestDeletion",
+    ]) {
+      assert.ok(readme.includes(expected), `README should include ${expected}`);
+    }
+
+    const raw = readFileSync(
+      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const parsed = configLogic.parseConfigJson(raw, "caller-repo config") as {
+      guardrails?: { testDirs?: unknown };
+    };
+    assert.deepEqual(parsed.guardrails?.testDirs, []);
+    const normalized = configLogic.normalizeConfig(parsed);
+    assert.deepEqual(normalized.guardrails.testDirs, []);
+  });
 });

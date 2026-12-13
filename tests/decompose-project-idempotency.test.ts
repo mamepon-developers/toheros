@@ -26,6 +26,7 @@ function buildHarness(opts?: {
   initialBody?: string;
   initialLabels?: string[];
   triggerLabel?: string;
+  initialSubIssues?: ClientIssueDto[];
   onBeforeClaude?: (state: { subIssues: ClientIssueDto[] }) => void;
 }) {
   const triggerLabel = opts?.triggerLabel ?? "status:project",
@@ -58,7 +59,7 @@ function buildHarness(opts?: {
   const live = {
     body: initialBody,
     labels: [...initialLabels],
-    subIssues: [] as ClientIssueDto[],
+    subIssues: [...(opts?.initialSubIssues ?? [])],
     nextIssueNum: 600,
     claudeCalls: 0,
     branchCreates: 0,
@@ -230,5 +231,34 @@ describe("DecomposeProject single-execution guarantees (#567)", () => {
     assert.equal(r1.data.createdChildNumbers.length, 2);
     assert.ok(r2.success && r2.data?.outcome.getValue() === "skipped");
     assert.equal(h.live.claudeCalls, 1);
+  });
+
+  it("本文にマーカーがあっても子が 0 件なら未分割として分割する (#854)", async () => {
+    const h = buildHarness({
+      initialBody: `${PROJECT_DECOMPOSED_MARKER}\n\nspec`,
+    });
+    const r = await h.runOnce();
+    assert.ok(r.success && r.data?.outcome.getValue() === "decomposed");
+    assert.equal(h.live.claudeCalls, 1);
+  });
+
+  it("子が 1 件以上ならマーカー無しでも分割済みとして二重実行しない (#854)", async () => {
+    const h = buildHarness({
+      initialBody: "## Project spec (no marker)",
+      initialSubIssues: [
+        {
+          issueNumber: new vo.IssueNumber(701),
+          nodeId: new vo.TextVo("I_701"),
+          state: vo.ItemStateVo.Open,
+          title: new vo.TextVo("existing child"),
+          body: new vo.BodyVo(""),
+          labels: [],
+        },
+      ],
+    });
+    const r = await h.runOnce();
+    assert.ok(r.success && r.data?.outcome.getValue() === "skipped");
+    assert.equal(h.live.claudeCalls, 0);
+    assert.equal(r.data.createdChildNumbers.length, 0);
   });
 });

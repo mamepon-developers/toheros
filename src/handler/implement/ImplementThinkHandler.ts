@@ -34,6 +34,7 @@ import {
 import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   CountVo,
@@ -182,7 +183,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       }
       let gateErr: unknown = null;
       try {
-        this.shell.runQualityGates(config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(config.commands), {
           restoreFormatterChanges: true,
           cwd,
         });

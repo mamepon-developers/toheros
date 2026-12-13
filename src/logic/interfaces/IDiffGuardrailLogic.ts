@@ -36,6 +36,7 @@ export type EvaluateDiffGuardrailsInput = {
         readonly maxReviewIterations?: PositiveIntVo | number;
         readonly autoRebaseOnConflict?: FlagVo | boolean;
         readonly protectedGlobs?: readonly (TextVo | string)[];
+        readonly testDirs?: readonly (TextVo | string)[];
         readonly forbidTestDeletion?: FlagVo | boolean;
       };
 };
@@ -51,6 +52,7 @@ export interface IDiffGuardrailLogic {
     candidatePaths: readonly string[],
     protectedGlobs: readonly (TextVo | string)[],
   ): readonly string[];
+  isTestPath(filePath: string, testDirs: readonly (TextVo | string)[]): boolean;
   parseNumstat(numstatOutput: string): readonly DiffFileStatDto[];
   detectTestDeletions(rawDiffOutput: string): readonly string[];
   evaluate(input: EvaluateDiffGuardrailsInput): GuardrailEvaluationDto;

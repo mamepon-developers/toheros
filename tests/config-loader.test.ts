@@ -1350,3 +1350,31 @@ describe("normalizeConfig non-Node runtime setup (commands.setup / packageManage
     }
   });
 });
+
+describe("normalizeConfig guardrails.testDirs", () => {
+  const dirs = (raw: unknown): string[] =>
+    normalizeConfig({
+      guardrails: { testDirs: raw },
+    } as unknown as PartialAiLoopConfig).guardrails.testDirs as string[];
+
+  it("未指定のとき空配列になる", () => {
+    assert.deepEqual(normalizeConfig({}).guardrails.testDirs, []);
+  });
+
+  it("指定した値が保持される", () => {
+    assert.deepEqual(dirs(["tests", "__tests__"]), ["tests", "__tests__"]);
+  });
+
+  it("非配列・不正値のとき空配列になる", () => {
+    for (const raw of ["tests", 1, null, {}, true]) {
+      assert.deepEqual(dirs(raw), []);
+    }
+  });
+
+  it("空文字や非文字列の要素は除外される", () => {
+    assert.deepEqual(dirs(["tests", "", "  ", 1, null, "spec"]), [
+      "tests",
+      "spec",
+    ]);
+  });
+});

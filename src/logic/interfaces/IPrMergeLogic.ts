@@ -1,6 +1,8 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  ClientAppIdentityDto,
   ClientIssueCommentDto,
+  ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -55,6 +57,16 @@ export type Gate3AutoMergeInputDto = {
   readonly linkedIssueLabels?: readonly (LabelName | string)[];
   readonly changedFiles: number;
   readonly changedLines: number;
+  /** 指定時は `testDirs` 配下を除外して変更ファイル数・行数を算出する。 */
+  readonly changedFileStats?: ReadonlyArray<
+    | ClientPullRequestFileDto
+    | {
+        readonly filename: TextVo | string;
+        readonly additions: CountVo | number;
+        readonly deletions: CountVo | number;
+      }
+  >;
+  readonly testDirs?: readonly (TextVo | string)[];
   readonly protectedPathChanged: boolean;
   readonly mergeable: boolean | null;
   readonly mergeableState?: string | null;
@@ -93,6 +105,8 @@ export interface IPrMergeLogic {
   selectPendingRevisionReview(input: {
     readonly reviews?: readonly ClientPullRequestReviewDto[];
     readonly prComments?: readonly ClientIssueCommentDto[];
+    /** 自 App の識別子。未指定（null）の場合は REVISION_SUMMARY を対応済みとみなさない（安全側）。 */
+    readonly selfApp?: ClientAppIdentityDto | null;
   }): ClientPullRequestReviewDto | null;
   buildRevisionSummaryComment(
     input: {

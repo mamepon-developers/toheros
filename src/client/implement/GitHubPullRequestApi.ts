@@ -1,6 +1,7 @@
 import { inject, injectable, optional } from "inversify";
 import { GITHUB_MAX_PER_PAGE } from "../../../core/entities/constants/index.ts";
 import type {
+  ClientAppIdentityDto,
   ClientBranchCreateResultDto,
   ClientCreatePullRequestInputDto,
   ClientCreatePullRequestResultDto,
@@ -59,6 +60,17 @@ const toNullableCommitSha = (v: unknown): CommitSha | null => {
 
 const toNullableText = (v: unknown): Nullable<TextVo> =>
   v === null || v === undefined ? null : new TextVo(String(v));
+
+type RawPerformedViaApp = { id?: number | null; slug?: string | null } | null;
+
+const toAppIdentity = (
+  raw: RawPerformedViaApp | undefined,
+): ClientAppIdentityDto | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const id = toNullableCount(raw.id),
+    slug = raw.slug?.trim() ? new TextVo(raw.slug.trim()) : null;
+  return id || slug ? { id, slug } : null;
+};
 
 const toNullableBody = (v: unknown): Nullable<BodyVo> =>
   v === null || v === undefined ? null : new BodyVo(String(v));
@@ -282,6 +294,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         created_at?: string;
         author_association?: string | null;
         user?: { login?: string | null; type?: string | null } | null;
+        performed_via_github_app?: RawPerformedViaApp;
       }>
     >(
       `/repos/${repository.getValue()}/issues/${pullRequestNumber.getValue()}/comments?per_page=${GITHUB_MAX_PER_PAGE}`,
@@ -303,7 +316,19 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       ...(raw.user !== undefined
         ? { user: ClientActorVo.fromPlain(raw.user) }
         : {}),
+      performedViaApp: toAppIdentity(raw.performed_via_github_app),
     }));
+  }
+
+  /**
+   * 自 App の識別子。`GET /app` は App JWT が必要で installation token では呼べないため、
+   * 環境変数 `GH_APP_ID`（任意）/ `GH_APP_SLUG` から取得する。どちらも無ければ null。
+   */
+  getSelfAppIdentity(): ClientAppIdentityDto | null {
+    const idRaw = (this.env?.GH_APP_ID ?? "").trim(),
+      slug = (this.env?.GH_APP_SLUG ?? "").trim();
+    const id = /^\d+$/.test(idRaw) ? new CountVo(Number(idRaw)) : null;
+    return id || slug ? { id, slug: slug ? new TextVo(slug) : null } : null;
   }
 
   async createComment(

@@ -66,6 +66,7 @@ export class AutoMergeGate3ContextLoader
         (s, f) => s + f.additions.getValue() + f.deletions.getValue(),
         0,
       ),
+      changedFileStats: files,
       protectedPathChanged: protectedChanged.length > 0,
       ciSucceeded,
       unresolvedReviewComments,
