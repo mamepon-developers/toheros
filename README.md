@@ -1505,7 +1505,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | プレースホルダー | 内容 | 使える場所 |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | Issue 番号（統合ブランチ・統合 PR では親Issue の番号） | `branches.{projectBase,issue,childIssue}`（**必須・ちょうど1回**）、すべての PR タイトル・本文 |
-| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.5.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
+| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.6.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
 | `{{ISSUE_TITLE}}` | Issue のタイトル（統合 PR では親Issue のタイトル） | すべての PR タイトル・本文 |
 | `{{ISSUE_REFERENCE}}` | キーワード・番号（`issueKeyPrefix` 対応）・タイトルを結合した Issue 参照文字列（実装 PR: `Refs #<番号> <タイトル>`、統合 PR: `Closes #<親Issue番号> <タイトル>`） | 実装 PR・統合 PR 本文 |
 | `{{HEAD_BRANCH}}` | PR の作業ブランチ名（統合 PR では統合ブランチ名、リリース候補 PR では tag ブランチ名） | PR タイトル、統合 PR・リリース候補 PR 本文 |
