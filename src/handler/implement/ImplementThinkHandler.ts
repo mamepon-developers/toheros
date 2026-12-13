@@ -202,12 +202,20 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       let verifiedIndices: number[] = [],
         unmetIndices: number[] = [];
       if (unchecked.length > 0 && gateErr === null && agentErr === null) {
+        // レイヤー 3（Decision）有効時はツール無し・1 ターンで検収する。
+        const decisionEnabled = config.guardrails.decision.enabled.getValue(),
+          checkerTools = decisionEnabled
+            ? CLAUDE_TOOLS_NONE
+            : CLAUDE_TOOLS_JUDGE,
+          checkerMaxTurns = decisionEnabled
+            ? CLAUDE_MAX_TURNS_TOOLLESS
+            : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER;
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
             promptFileName: new TextVo("acceptance-checker.md"),
-            tools: new TextVo(CLAUDE_TOOLS_JUDGE),
-            allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
-            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER),
+            tools: new TextVo(checkerTools),
+            allowedTools: new TextVo(checkerTools),
+            maxTurns: new PositiveIntVo(checkerMaxTurns),
             model: new TextVo(
               anth?.models?.acceptanceChecker?.getValue() ??
                 CLAUDE_DEFAULT_MODELS.acceptanceChecker,
