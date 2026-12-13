@@ -76,6 +76,7 @@ import { DeployAndDiscoverContextLoader } from "./router/implement/stages/Deploy
 import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGateContextLoader.ts";
 import { ImplementBundleLoader } from "./router/implement/stages/ImplementBundleLoader.ts";
 import { ImplementContextLoader } from "./router/implement/stages/ImplementContextLoader.ts";
+import { PromoteReleaseBundleLoader } from "./router/implement/stages/PromoteReleaseBundleLoader.ts";
 import { PromoteReleaseContextLoader } from "./router/implement/stages/PromoteReleaseContextLoader.ts";
 import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCacheContextLoader.ts";
 import { RevisePrBundleLoader } from "./router/implement/stages/RevisePrBundleLoader.ts";
@@ -215,6 +216,7 @@ export function buildBaseContainer(
     [DI_TYPES.WriteSpecContextLoader, WriteSpecContextLoader],
     [DI_TYPES.ImplementContextLoader, ImplementContextLoader],
     [DI_TYPES.RevisePrBundleLoader, RevisePrBundleLoader],
+    [DI_TYPES.PromoteReleaseBundleLoader, PromoteReleaseBundleLoader],
     [DI_TYPES.PromoteReleaseContextLoader, PromoteReleaseContextLoader],
     [DI_TYPES.RevisePrContextLoader, RevisePrContextLoader],
     [DI_TYPES.ImplementBundleLoader, ImplementBundleLoader],

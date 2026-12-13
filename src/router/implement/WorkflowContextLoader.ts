@@ -67,12 +67,12 @@ import {
 import {
   AuthorAssociationVo,
   BodyVo,
-  BranchName,
+  type BranchName,
   ClientActorVo,
   CommitSha,
   CountVo,
   FlagVo,
-  GitAuthorVo,
+  type GitAuthorVo,
   ImplementPrepareOutcomeVo,
   type IssueNumber,
   IssueStateFilterVo,
@@ -83,7 +83,7 @@ import {
   PullRequestMergeableStateVo,
   PullRequestNumber,
   PullRequestReviewStateVo,
-  RepositorySlug,
+  type RepositorySlug,
   RevisePrPrepareOutcomeVo,
   stringifyWithVo,
   TextVo,
@@ -200,12 +200,11 @@ const rehydrateReviewComment = (raw: unknown): ClientReviewCommentDto => {
 };
 @injectable()
 export class WorkflowContextLoader implements IWorkflowContextLoader {
-  private readonly env: NodeJS.ProcessEnv;
   constructor(
-    @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
+    @inject(DI_TYPES.ConfigLogic) readonly _configLogic: IConfigLogic,
     @inject(DI_TYPES.BranchLogic) readonly _branchLogic: IBranchLogic,
     @inject(DI_TYPES.KanbanLogic) readonly _kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.PrMergeLogic) readonly _prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
@@ -249,16 +248,21 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     >,
     @inject(DI_TYPES.PromoteReleaseContextLoader)
     private readonly promoteReleaseLoader: IPromoteReleaseContextLoader,
+    @inject(DI_TYPES.PromoteReleaseBundleLoader)
+    private readonly promoteReleaseBundleLoader: IStageBundleLoader<
+      PromoteReleaseContextDto & PromoteReleaseReloadableContext,
+      PromoteReleaseThinkStageInputDto,
+      PromoteReleaseApplyStageInputDto,
+      PromoteReleasePrepareDto
+    >,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
-    private readonly artifactReader: IThinkPatchArtifactReader,
+    readonly _artifactReader: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
-  ) {
-    this.env = env ?? {};
-  }
+    @inject(DI_TYPES.ProcessEnv) @optional() readonly _env?: NodeJS.ProcessEnv,
+  ) {}
   private repo(): RepositorySlug {
     return this.configSource.repo();
   }
@@ -382,199 +386,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   > {
     return this.promoteReleaseLoader.load();
   }
-  private readPromoteReleaseBundle(
-    artifactDir: string,
-    attachParentLoader: boolean,
-  ): PromoteReleaseThinkStageInputDto {
-    const paths = resolvePromoteReleaseArtifactPaths(artifactDir);
-    if (!existsSync(paths.contextPath))
-      throw new Error(
-        `Missing promote-release context artifact: ${paths.contextPath}`,
-      );
-    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    const repo = new RepositorySlug(
-        String(raw.repository || this.repo().getValue()),
-      ),
-      prNum = new PullRequestNumber(Number(raw.prNumber)),
-      config = this.configLogic.normalizeConfig(
-        (raw.config ?? {}) as Readonly<Record<string, unknown>>,
-      ),
-      defaultBranch = new BranchName(String(raw.defaultBranch || "main")),
-      prBody = typeof raw.prBody === "string" ? raw.prBody : "",
-      rawLinked = raw.linkedIssue as {
-        issueNumber?: number;
-        state?: string;
-        title?: string;
-        body?: string;
-        labels?: readonly string[];
-      } | null,
-      linkedIssue =
-        rawLinked && typeof rawLinked.issueNumber === "number"
-          ? this.toIssueDto(repo, {
-              number: rawLinked.issueNumber,
-              title: rawLinked.title ?? "",
-              body: rawLinked.body ?? "",
-              state: rawLinked.state ?? "open",
-              labels: Array.isArray(rawLinked.labels) ? rawLinked.labels : [],
-            })
-          : null,
-      commitAuthor =
-        GitAuthorVo.fromPlain(
-          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
-        ) ?? undefined;
-    const context: PromoteReleaseStageContextDto &
-      PromoteReleaseReloadableContext & {
-        readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
-      } = {
-      pullRequest: {
-        repository: repo,
-        pullRequestNumber: prNum,
-        linkedIssueNumber:
-          linkedIssue?.issueNumber ??
-          this.prMergeLogic.extractLinkedIssueNumber(
-            prBody,
-            config.issueKeyPrefix.getValue(),
-          ),
-        headBranch: new BranchName(String(raw.headRef ?? "")),
-        baseBranch: new BranchName(String(raw.baseRef ?? "main")),
-        title: new TextVo(typeof raw.prTitle === "string" ? raw.prTitle : ""),
-        body: new BodyVo(prBody),
-        labels: Array.isArray(raw.prLabels)
-          ? raw.prLabels
-              .filter((l): l is string => typeof l === "string")
-              .map((l) => new LabelName(l))
-          : [],
-      },
-      prState: toState(typeof raw.prState === "string" ? raw.prState : "open"),
-      linkedIssue,
-      config,
-      defaultBranch,
-      mergeable:
-        typeof raw.mergeable === "boolean" ? new FlagVo(raw.mergeable) : null,
-      mergeableState:
-        typeof raw.mergeableState === "string"
-          ? PullRequestMergeableStateVo.fromNullable(raw.mergeableState)
-          : null,
-      prMerged:
-        typeof raw.prMerged === "boolean" ? new FlagVo(raw.prMerged) : null,
-      commitAuthor,
-      runUrl: new TextVo(
-        typeof raw.runUrl === "string" && raw.runUrl
-          ? raw.runUrl
-          : this.runUrl(repo),
-      ),
-      artifactDir: new TextVo(artifactDir),
-      reloadLatestState: this.promoteReleaseLoader.createReloader(
-        repo,
-        prNum,
-        linkedIssue?.issueNumber ??
-          this.prMergeLogic.extractLinkedIssueNumber(
-            prBody,
-            config.issueKeyPrefix.getValue(),
-          ),
-      ),
-      ...(attachParentLoader
-        ? {
-            loadParentAdvanceContext: () =>
-              linkedIssue
-                ? this.buildParentAdvanceContext(
-                    repo,
-                    config,
-                    linkedIssue.issueNumber,
-                    defaultBranch,
-                  )
-                : Promise.resolve(null),
-          }
-        : {}),
-    };
-    const prepared: PromoteReleasePrepareDto = {
-      outcome:
-        raw.outcome === "ready_direct"
-          ? PromoteReleasePrepareOutcomeVo.ReadyDirect
-          : raw.outcome === "escalated_wait"
-            ? PromoteReleasePrepareOutcomeVo.EscalatedWait
-            : raw.outcome === "skipped"
-              ? PromoteReleasePrepareOutcomeVo.Skipped
-              : PromoteReleasePrepareOutcomeVo.Ready,
-      directMergeError: new TextVo(
-        typeof raw.directMergeError === "string" ? raw.directMergeError : "",
-      ),
-      rebaseClean: new FlagVo(Boolean(raw.rebaseClean)),
-      conflictedFiles: Array.isArray(raw.conflictedFiles)
-        ? raw.conflictedFiles
-            .filter((f): f is string => typeof f === "string")
-            .map((f) => new TextVo(f))
-        : [],
-      baseSha:
-        typeof raw.baseSha === "string" && raw.baseSha
-          ? CommitSha.of(raw.baseSha)
-          : null,
-      expectedRemote:
-        typeof raw.headSha === "string" && raw.headSha
-          ? CommitSha.of(raw.headSha)
-          : null,
-      result: null,
-      contextJson: new TextVo(JSON.stringify(raw)),
-      escalationReason:
-        typeof raw.escalationReason === "string"
-          ? new TextVo(raw.escalationReason)
-          : null,
-    };
-    return { context, prepared };
+  loadPromoteReleaseThinkInput(): Promise<PromoteReleaseThinkStageInputDto> {
+    return this.promoteReleaseBundleLoader.loadThinkInput();
   }
-  async loadPromoteReleaseThinkInput(): Promise<PromoteReleaseThinkStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error(
-        "STAGE_ARTIFACT_DIR is required for promote-release-think.",
-      );
-    return this.readPromoteReleaseBundle(dir, false);
-  }
-  async loadPromoteReleaseApplyInput(): Promise<PromoteReleaseApplyStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error(
-        "STAGE_ARTIFACT_DIR is required for promote-release-apply.",
-      );
-    const { context, prepared } = this.readPromoteReleaseBundle(dir, true);
-    if (
-      prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.ReadyDirect) ||
-      prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.EscalatedWait)
-    ) {
-      return { context, prepared, patch: null };
-    }
-    const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
-    if (thinkJobResult && thinkJobResult !== "success") {
-      return {
-        context,
-        prepared,
-        patch: null,
-        thinkFailedReason: new TextVo(
-          `Think job completed with status "${thinkJobResult}".`,
-        ),
-      };
-    }
-    const paths = resolvePromoteReleaseArtifactPaths(dir);
-    const parsed = this.artifactReader.read(
-      paths.patchPath,
-      paths.thinkResultPath,
-    );
-    if (!parsed.ok) {
-      return {
-        context,
-        prepared,
-        patch: null,
-        thinkFailedReason: new TextVo(parsed.reason),
-      };
-    }
-    return {
-      context: { ...context, thinkResult: parsed.thinkResult },
-      prepared,
-      patch: parsed.artifact,
-    };
+  loadPromoteReleaseApplyInput(): Promise<PromoteReleaseApplyStageInputDto> {
+    return this.promoteReleaseBundleLoader.loadApplyInput();
   }
   /** `auto-merge-gate3` ステージの信頼境界検査（判定は TrustPolicy へ委譲）。 */
   rejectUntrustedLabelTrigger(): Promise<string | null> {
@@ -612,55 +428,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       });
       return;
     }
-    const dir = (
-      input.context.artifactDir ??
-      this.env.STAGE_ARTIFACT_DIR ??
-      ""
-    ).trim();
-    if (!dir) return;
-    const targetPath = resolvePromoteReleaseArtifactPaths(dir).contextPath;
-    if (existsSync(targetPath)) return;
-    const { pullRequest: pr, linkedIssue, config } = input.context;
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      targetPath,
-      stringifyWithVo({
-        outcome: input.prepared.outcome.getValue(),
-        repository: pr.repository.getValue(),
-        prNumber: pr.pullRequestNumber.getValue(),
-        prState: input.context.prState.getValue(),
-        baseRef: pr.baseBranch.getValue(),
-        headRef: pr.headBranch.getValue(),
-        prTitle: pr.title.getValue(),
-        prBody: pr.body.getValue(),
-        prLabels: pr.labels.map((l) => l.getValue()),
-        linkedIssue: linkedIssue
-          ? {
-              issueNumber: linkedIssue.issueNumber.getValue(),
-              state: linkedIssue.state.getValue(),
-              title: linkedIssue.title.getValue(),
-              body: linkedIssue.body.getValue(),
-              labels: linkedIssue.labels.map((l) => l.getValue()),
-            }
-          : null,
-        config,
-        defaultBranch: input.context.defaultBranch.getValue(),
-        mergeable: input.context.mergeable ?? null,
-        mergeableState: input.context.mergeableState ?? null,
-        prMerged: input.context.prMerged ?? null,
-        commitAuthor: input.context.commitAuthor ?? null,
-        runUrl: input.context.runUrl ?? null,
-        directMergeError: input.prepared.directMergeError.getValue(),
-        rebaseClean: input.prepared.rebaseClean.getValue(),
-        conflictedFiles: input.prepared.conflictedFiles.map((f) =>
-          f.getValue(),
-        ),
-        baseSha: input.prepared.baseSha?.getValue() ?? null,
-        headSha: input.prepared.expectedRemote?.getValue() ?? null,
-        escalationReason: input.prepared.escalationReason?.getValue() ?? null,
-      }),
-      "utf8",
-    );
+    this.promoteReleaseBundleLoader.persistDirectApplyBundle?.({
+      context: input.context,
+      prepared: input.prepared,
+    });
   }
   loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
     return this.deployAndDiscoverLoader.load();
