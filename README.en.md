@@ -726,8 +726,8 @@ toheros/
 │   ├── DITypes.ts                     # DI service identifiers (Symbol.for)
 │   ├── di.config.ts                   # Composition Root (createContainer / runWorkflowStage: wires all I* to the concrete implement/* and launches)
 │   ├── router/                        # Launch-intake layer (supplement the event with related info via IClientRunContext / IClient*Api → build VO-based DTOs → dispatch to a Handler)
-│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter
-│   │   └── implement/                 # WorkflowContextLoader, WorkflowRouter
+│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
+│   │   └── implement/                 # WorkflowContextLoader (delegates to each loader), WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/* (per-stage *ContextLoader / *BundleLoader / *BundleSerializer)
 │   ├── handler/                       # Workflow progress-control layer (overall orchestration)
 │   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 10 Handler interfaces
 │   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / EvaluateGate / RevisePr / PromoteRelease / DeployAndDiscover / ResolveCache, etc.
@@ -1460,6 +1460,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 | Placeholder | Content | Where it can be used |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
+| `{{VERSION}}` | The next SemVer version string (for example `2.5.0`) | `branches.tag` (**required, exactly once**), the release-candidate PR body |
 | `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
 | `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | All PR bodies |
 | `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |
