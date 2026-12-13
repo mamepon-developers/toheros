@@ -968,7 +968,7 @@ sed -i 's#mamepon-developers/toheros#<your-org>/toheros-private#g' .github/workf
 
 ### Step 2. プロダクト用の設定（3ファイル）
 
-- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: `board.owner`（Org 名）、`packageManager`（Node.js 以外は `""`）/ `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します。
+- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: スターターひな形は言語中立（`packageManager: ""`・`commands` 空文字）になっているため、`board.owner`（Org 名）、対象言語に合わせた `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス。使用言語のマニフェスト・ロックファイルを追加）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します（Node.js プロジェクトのみ任意で `packageManager` を指定）。
 - **`CLAUDE.md`**: アーキテクチャ、ディレクトリの役割、コーディング規約、テスト方針など、Claude Code に守らせる開発ルールを記述します。
 - **`.github/scripts/smoke-test.sh`**: リリース後の動作確認（ビルド・テスト確認や `/health` 疎通チェックなど）を記述します。終了コードが 0 以外になると対象 Issue が `Wait` に退避します。
 
@@ -1304,18 +1304,19 @@ gh secret list   --repo "$TARGET_REPO"
     }
   },
 
-  // string (default: "pnpm@10.11.0") — Node.js パッケージマネージャ（例: "pnpm@10.11.0", "yarn@4.5.0", "npm", ""）
-  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust 等の非 Node リポジトリ）では Corepack をスキップ
-  "packageManager": "pnpm@10.11.0",
+  // string (Node.js プロジェクト向けの任意項目。スターター既定: "" / キー省略時のエンジン後方互換既定: "pnpm@10.11.0")
+  // 例: ""（非 Node.js プロジェクトで Corepack 無効）, "pnpm@10.11.0", "yarn@4.5.0", "npm"（旧キー nodeVersion は廃止済みで指定不要）
+  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust / Java 等の非 Node リポジトリ）では Corepack をスキップ
+  "packageManager": "",
 
-  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ
+  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ（スターターひな形は smokeTest 以外 ""）
   "commands": {
-    "setup": "",                                 // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
-    "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
-    "lint": "pnpm lint",                         // default: "pnpm lint"
-    "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
-    "build": "pnpm build",                       // default: "pnpm build"
-    "test": "pnpm test",                         // default: "pnpm test"
+    "setup": "",     // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
+    "install": "",   // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm install --frozen-lockfile"）
+    "lint": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm lint"）
+    "typecheck": "", // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm typecheck"）
+    "build": "",     // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm build"）
+    "test": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm test"）
     "smokeTest": "bash .github/scripts/smoke-test.sh" // default: ""（リリース後に実行。空文字ならスキップ）
   },
 
@@ -1364,8 +1365,8 @@ gh secret list   --repo "$TARGET_REPO"
     "maxReviewIterations": 3,
     // boolean (default: true) — Approve 時に競合があれば自動でリベース・競合解消するか（false または解消不可なら Wait へ）
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
-    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ）
+    // string[] (エンジン既定: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ。使用言語のマニフェスト・ロックファイルを追加してください）
     "protectedGlobs": [
       ".github/**",
       "CLAUDE.md",
@@ -1373,10 +1374,7 @@ gh secret list   --repo "$TARGET_REPO"
       "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true
@@ -1457,6 +1455,19 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
     "typecheck": "",
     "build": "cargo build --locked",
     "test": "cargo test --locked"
+  }
+}
+
+// 例4: Node.js（pnpm / Corepack を使う場合。protectedGlobs に "package.json", "pnpm-lock.yaml" も追加）
+{
+  "packageManager": "pnpm@10.11.0",
+  "commands": {
+    "setup": "",
+    "install": "pnpm install --frozen-lockfile",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "build": "pnpm build",
+    "test": "pnpm test"
   }
 }
 ```

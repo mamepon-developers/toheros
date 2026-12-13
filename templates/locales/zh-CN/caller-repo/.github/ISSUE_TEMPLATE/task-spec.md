@@ -32,7 +32,7 @@ assignees: []
   - 输入 / 条件：
   - 预期行为：
 - [ ] 不修改或删除现有测试用例。
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` 均无错误通过。
+- [ ] `commands` 中定义的质量门禁（`lint` / `typecheck` / `build` / `test`）均无错误通过。
 
 ## 4. 测试计划
 - 列出要运行的测试命令和验证要点。

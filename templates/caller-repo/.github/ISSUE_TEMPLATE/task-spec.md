@@ -32,7 +32,7 @@ assignees: []
   - 入力 / 条件:
   - 期待値 / 振る舞い:
 - [ ] 既存のテストケースは変更・削除しない。
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` がすべてエラーなしで通る。
+- [ ] `commands` に定義した品質ゲート（`lint` / `typecheck` / `build` / `test`）がすべてエラーなしで通る。
 
 ## 4. テスト計画
 - 実行するテストコマンドと確認観点を記載します。
