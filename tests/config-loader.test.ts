@@ -892,7 +892,10 @@ describe("normalizeConfig anthropic.models and anthropic.efforts", () => {
       implementer: "sonnet",
       prReviser: "sonnet",
       conflictResolver: "sonnet",
-      reviewJudge: "sonnet",
+      reviewJudge: "haiku",
+      specDecider: "haiku",
+      implementDecider: "haiku",
+      reviseDecider: "haiku",
       acceptanceChecker: "haiku",
       revisionSummarizer: "haiku",
       issueDiscoverer: "haiku",
@@ -906,6 +909,9 @@ describe("normalizeConfig anthropic.models and anthropic.efforts", () => {
       prReviser: "",
       conflictResolver: "",
       reviewJudge: "",
+      specDecider: "",
+      implementDecider: "",
+      reviseDecider: "",
       acceptanceChecker: "",
       revisionSummarizer: "",
       issueDiscoverer: "",
@@ -1243,5 +1249,32 @@ describe("guardrails gate1/gate2 riskMatrix (#549)", () => {
     assert.equal(g.gate3.maxChangedFiles, 12);
     assert.equal(g.gate3.maxChangedLines, 400);
     assert.deepEqual(g.gate3.riskMatrix, Y);
+  });
+});
+
+describe("Decision ロール・トグル設定", () => {
+  it("新規ロールの既定モデルと上書きを解釈する", () => {
+    const def = normalizeConfig({});
+    assert.equal(def.anthropic.models.specDecider, "haiku");
+    const over = normalizeConfig({
+      anthropic: {
+        models: { implementDecider: "sonnet" },
+        efforts: { reviseDecider: "low" },
+        maxBudgetUsd: { specDecider: 0.5 },
+      },
+    } as unknown as PartialAiLoopConfig);
+    assert.equal(over.anthropic.models.implementDecider, "sonnet");
+    assert.equal(over.anthropic.efforts.reviseDecider, "low");
+    assert.equal(over.anthropic.maxBudgetUsd.specDecider, 0.5);
+  });
+
+  it("guardrails.decision.enabled は既定 true で false を読み取り不正値は既定", () => {
+    const g = (decision: unknown) =>
+      normalizeConfig({
+        guardrails: { decision },
+      } as unknown as PartialAiLoopConfig).guardrails.decision.enabled;
+    assert.equal(normalizeConfig({}).guardrails.decision.enabled, true);
+    assert.equal(g({ enabled: false }), false);
+    assert.equal(g({ enabled: "x" }), true);
   });
 });

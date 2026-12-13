@@ -203,6 +203,7 @@ describe("DTO VO-only 静的検査 (#596)", () => {
     assert.deepEqual(dtoFiles.sort(), [
       "AiLoopConfigDto.ts",
       "ClientDto.ts",
+      "DecisionDto.ts",
       "PatchArtifactDto.ts",
       "RebaseResultDto.ts",
       "ThinkResultDto.ts",
@@ -372,6 +373,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       autoRebaseOnConflict: new FlagVo(true),
       protectedGlobs: [new TextVo(".github/**")],
       forbidTestDeletion: new FlagVo(true),
+      decision: { enabled: new FlagVo(true) },
     });
     assert.equal(plain.gate1.maxChangedFiles, 12);
     assert.equal(plain.gate1.maxChangedLines, null);
