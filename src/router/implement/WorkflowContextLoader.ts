@@ -75,7 +75,7 @@ import {
   FlagVo,
   GitAuthorVo,
   ImplementPrepareOutcomeVo,
-  IssueNumber,
+  type IssueNumber,
   IssueStateFilterVo,
   ItemStateVo,
   KanbanStatus,
@@ -114,6 +114,7 @@ import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
+import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
@@ -229,6 +230,13 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly deployAndDiscoverLoader: IStageContextLoader<DeployAndDiscoverContextDto>,
     @inject(DI_TYPES.ImplementContextLoader)
     private readonly implementLoader: IStageContextLoader<ImplementContextDto>,
+    @inject(DI_TYPES.ImplementBundleLoader)
+    private readonly implementBundleLoader: IStageBundleLoader<
+      ImplementContextDto,
+      ImplementThinkStageInputDto,
+      ImplementApplyStageInputDto,
+      ImplementPrepareDto
+    >,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -354,223 +362,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadImplementContext(): Promise<ImplementContextDto> {
     return this.implementLoader.load();
   }
-  private readPreparedBundle(artifactDir: string): ImplementThinkStageInputDto {
-    const paths = resolveImplementArtifactPaths(artifactDir);
-    if (!existsSync(paths.contextPath))
-      throw new Error(`Missing prepare context artifact: ${paths.contextPath}`);
-    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    const repo = new RepositorySlug(String(raw.repository ?? "")),
-      issueNumber = Number(raw.issueNumber),
-      rawIssue = (raw.issue ?? {}) as {
-        state?: string;
-        title?: string;
-        body?: string;
-        labels?: readonly string[];
-      },
-      issue = this.toIssueDto(repo, {
-        number: issueNumber,
-        title: rawIssue.title ?? "",
-        body: rawIssue.body ?? "",
-        state: rawIssue.state ?? "open",
-        labels: Array.isArray(rawIssue.labels) ? rawIssue.labels : [],
-      }),
-      config = this.configLogic.normalizeConfig(
-        (raw.config ?? {}) as Readonly<Record<string, unknown>>,
-      ),
-      rawResume = raw.resume as {
-        pullRequestNumber?: number;
-        targetReview?: unknown;
-        inlineComments?: readonly unknown[];
-        reviewFeedbackMarkdown?: string;
-        iteration?: number;
-      } | null,
-      resume: ImplementReviewResumeDto | null =
-        rawResume && typeof rawResume.pullRequestNumber === "number"
-          ? {
-              pullRequestNumber: new PullRequestNumber(
-                rawResume.pullRequestNumber,
-              ),
-              targetReview: rehydrateReview(rawResume.targetReview),
-              inlineComments: Array.isArray(rawResume.inlineComments)
-                ? rawResume.inlineComments.map(rehydrateReviewComment)
-                : [],
-              reviewFeedbackMarkdown: new TextVo(
-                rawResume.reviewFeedbackMarkdown ?? "",
-              ),
-              iteration: toCount(rawResume.iteration ?? 1),
-            }
-          : null,
-      commitAuthor =
-        GitAuthorVo.fromPlain(
-          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
-        ) ?? undefined;
-    const context: ImplementStageContextDto & ImplementReloadableContext = {
-      issue,
-      config,
-      defaultBranch: new BranchName(String(raw.defaultBranch || "main")),
-      parentIssueNumber:
-        typeof raw.parentIssueNumber === "number"
-          ? new IssueNumber(raw.parentIssueNumber)
-          : null,
-      issueComments: Array.isArray(raw.issueComments)
-        ? raw.issueComments.map(rehydrateComment)
-        : [],
-      commitAuthor,
-      runUrl: new TextVo(
-        typeof raw.runUrl === "string" && raw.runUrl
-          ? raw.runUrl
-          : this.runUrl(repo),
-      ),
-      artifactDir: new TextVo(artifactDir),
-      reloadLatestIssue: async () =>
-        (await this.fetchIssue(repo, issue.issueNumber)).dto,
-    };
-    const prepared: ImplementPrepareDto = {
-      outcome:
-        raw.outcome === "escalated_wait"
-          ? ImplementPrepareOutcomeVo.EscalatedWait
-          : raw.outcome === "skipped"
-            ? ImplementPrepareOutcomeVo.Skipped
-            : ImplementPrepareOutcomeVo.Ready,
-      workingBranch:
-        typeof raw.workingBranch === "string" && raw.workingBranch
-          ? new BranchName(raw.workingBranch)
-          : null,
-      baseBranch:
-        typeof raw.baseBranch === "string" && raw.baseBranch
-          ? new BranchName(raw.baseBranch)
-          : null,
-      isProjectBranch: new FlagVo(Boolean(raw.isProjectBranch)),
-      lockKey: new TextVo(String(raw.lockKey ?? "")),
-      baseSha:
-        typeof raw.baseSha === "string" && raw.baseSha
-          ? CommitSha.of(raw.baseSha)
-          : null,
-      expectedRemote:
-        typeof raw.expectedRemote === "string" && raw.expectedRemote
-          ? CommitSha.of(raw.expectedRemote)
-          : null,
-      resume,
-      resumeDiff: new TextVo(
-        typeof raw.resumeDiff === "string" ? raw.resumeDiff : "",
-      ),
-      currentIssueBody:
-        typeof raw.currentIssueBody === "string"
-          ? new BodyVo(raw.currentIssueBody)
-          : issue.body,
-      pullRequestNumber:
-        typeof raw.pullRequestNumber === "number"
-          ? new PullRequestNumber(raw.pullRequestNumber)
-          : (resume?.pullRequestNumber ?? null),
-      contextJson: new TextVo(JSON.stringify(raw)),
-      parentIssueNumber: context.parentIssueNumber ?? null,
-      escalationReason:
-        typeof raw.escalationReason === "string"
-          ? new TextVo(raw.escalationReason)
-          : null,
-      escalationStatus:
-        typeof raw.escalationStatus === "string" && raw.escalationStatus
-          ? new KanbanStatus(raw.escalationStatus as KanbanStatus["value"])
-          : null,
-    };
-    return { context, prepared };
+  loadImplementThinkInput(): Promise<ImplementThinkStageInputDto> {
+    return this.implementBundleLoader.loadThinkInput();
   }
-  async loadImplementThinkInput(): Promise<ImplementThinkStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error("STAGE_ARTIFACT_DIR is required for implement-think.");
-    return this.readPreparedBundle(dir);
-  }
-  async loadImplementApplyInput(): Promise<ImplementApplyStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error("STAGE_ARTIFACT_DIR is required for implement-apply.");
-    const { context, prepared } = this.readPreparedBundle(dir);
-    if (prepared.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait)) {
-      return { context, prepared, thought: null };
-    }
-    const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
-    if (thinkJobResult && thinkJobResult !== "success") {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo(
-          `Think job completed with status "${thinkJobResult}".`,
-        ),
-      };
-    }
-    const paths = resolveImplementArtifactPaths(dir);
-    if (!existsSync(paths.patchPath) || !existsSync(paths.thinkResultPath)) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo(
-          "Missing Think patch or result JSON artifact.",
-        ),
-      };
-    }
-    const parsed = this.artifactReader.read(
-      paths.patchPath,
-      paths.thinkResultPath,
-    );
-    if (!parsed.ok) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo(parsed.reason),
-      };
-    }
-    const p = parsed.rawPatchRecord;
-    const allowedReplyIds = prepared.resume
-      ? this.prMergeLogic
-          .selectRevisionReplyTargetComments(
-            prepared.resume.inlineComments,
-            prepared.resume.targetReview.id,
-          )
-          .map((c) => c.id.getValue())
-      : [];
-    return {
-      context,
-      prepared,
-      thought: {
-        artifact: parsed.artifact,
-        thinkResult: parsed.thinkResult,
-        resultJson: new TextVo(parsed.resultJsonText),
-        verifiedChecklistIndices: Array.isArray(p.verifiedChecklistIndices)
-          ? p.verifiedChecklistIndices
-              .filter(
-                (n): n is number => Number.isInteger(n) && (n as number) >= 0,
-              )
-              .map((n) => new CountVo(n))
-          : [],
-        unmetRequiredIndices: Array.isArray(p.unmetRequiredIndices)
-          ? p.unmetRequiredIndices
-              .filter(
-                (n): n is number => Number.isInteger(n) && (n as number) >= 0,
-              )
-              .map((n) => new CountVo(n))
-          : [],
-        qualityGateErrorMessage:
-          typeof p.qualityGateErrorMessage === "string" &&
-          p.qualityGateErrorMessage
-            ? new TextVo(p.qualityGateErrorMessage)
-            : null,
-        agentErrorMessage:
-          typeof p.agentErrorMessage === "string" && p.agentErrorMessage
-            ? new TextVo(p.agentErrorMessage)
-            : null,
-        revisionSummary: this.artifactReader.parseRevisionSummaryOrNull(
-          p.revisionSummary,
-          allowedReplyIds,
-        ),
-      },
-    };
+  loadImplementApplyInput(): Promise<ImplementApplyStageInputDto> {
+    return this.implementBundleLoader.loadApplyInput();
   }
   private resolvePrBundle(
     ...args: Parameters<IPrBundleLoader["resolvePrBundle"]>
@@ -1118,51 +914,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     >[0],
   ): void {
     if (input.kind === "implement") {
-      const dir = (
-        input.context.artifactDir ??
-        this.env.STAGE_ARTIFACT_DIR ??
-        ""
-      ).trim();
-      if (!dir) return;
-      const targetPath = resolveImplementArtifactPaths(dir).contextPath;
-      if (existsSync(targetPath)) return;
-      const { issue, config } = input.context;
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(
-        targetPath,
-        stringifyWithVo({
-          outcome: input.prepared.outcome.getValue(),
-          lockKey: input.prepared.lockKey.getValue(),
-          repository: issue.repository.getValue(),
-          issueNumber: issue.issueNumber.getValue(),
-          baseBranch: input.prepared.baseBranch?.getValue() ?? null,
-          workingBranch: input.prepared.workingBranch?.getValue() ?? null,
-          isProjectBranch: input.prepared.isProjectBranch.getValue(),
-          baseSha: input.prepared.baseSha?.getValue() ?? null,
-          expectedRemote: input.prepared.expectedRemote?.getValue() ?? null,
-          pullRequestNumber:
-            input.prepared.pullRequestNumber?.getValue() ?? null,
-          currentIssueBody: input.prepared.currentIssueBody.getValue(),
-          resumeDiff: input.prepared.resumeDiff.getValue(),
-          resume: null,
-          issue: {
-            state: issue.state.getValue(),
-            title: issue.title.getValue(),
-            body: issue.body.getValue(),
-            labels: issue.labels.map((l) => l.getValue()),
-          },
-          config,
-          defaultBranch: input.context.defaultBranch.getValue(),
-          parentIssueNumber:
-            input.context.parentIssueNumber?.getValue() ?? null,
-          issueComments: input.context.issueComments ?? [],
-          commitAuthor: input.context.commitAuthor ?? null,
-          runUrl: input.context.runUrl ?? null,
-          escalationReason: input.prepared.escalationReason?.getValue() ?? null,
-          escalationStatus: input.prepared.escalationStatus?.getValue() ?? null,
-        }),
-        "utf8",
-      );
+      this.implementBundleLoader.persistDirectApplyBundle?.({
+        context: input.context,
+        prepared: input.prepared,
+      });
       return;
     }
     if (input.kind === "revise-pr") {
