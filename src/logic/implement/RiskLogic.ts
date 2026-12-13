@@ -16,6 +16,7 @@ import {
   FlagVo,
   KanbanStatus,
   LabelName,
+  PositiveIntVo,
   RISK_LEVEL_VALUES,
   RiskImpact,
   RiskMatrixVo,
@@ -59,6 +60,13 @@ const parseLevel = (
         : fb;
 };
 
+const toLimit = (
+  v: PositiveIntVo | number | null | undefined,
+): number | null => {
+  const n = v instanceof PositiveIntVo ? v.getValue() : v;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 ? n : null;
+};
+
 @injectable()
 export class RiskLogic implements IRiskLogic {
   constructor(
@@ -75,6 +83,28 @@ export class RiskLogic implements IRiskLogic {
     fallback: RiskLevelValue = "Medium",
   ): RiskSeverity {
     return new RiskSeverity(parseLevel(raw, fallback));
+  }
+  deriveMinimumImpact({
+    guardrailResult,
+    maxChangedFiles,
+    maxChangedLines,
+  }: Parameters<IRiskLogic["deriveMinimumImpact"]>[0]): RiskImpact {
+    const maxFiles = toLimit(maxChangedFiles),
+      maxLines = toLimit(maxChangedLines),
+      files = guardrailResult?.changedFilesCount?.getValue(),
+      lines = guardrailResult?.totalLinesChanged?.getValue(),
+      violated = guardrailResult?.passed?.getValue() === false,
+      overFiles =
+        maxFiles !== null && typeof files === "number" && files > maxFiles,
+      overLines =
+        maxLines !== null && typeof lines === "number" && lines > maxLines;
+    return new RiskImpact(violated || overFiles || overLines ? "High" : "Low");
+  }
+  maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact {
+    return RISK_LEVEL_VALUES.indexOf(b.getValue()) >
+      RISK_LEVEL_VALUES.indexOf(a.getValue())
+      ? b
+      : a;
   }
   hasLabel(
     labels: readonly (LabelName | string)[],
