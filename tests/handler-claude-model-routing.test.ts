@@ -270,7 +270,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
         ["implementer.md", "sonnet", ""],
         ["acceptance-checker.md", "haiku", ""],
         ["revision-summarizer.md", "haiku", ""],
-        ["review-judge.md", "sonnet", ""],
+        ["review-judge.md", "haiku", ""],
         ["pr-reviser.md", "sonnet", ""],
         ["revision-summarizer.md", "haiku", ""],
         ["conflict-resolver.md", "sonnet", ""],

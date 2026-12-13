@@ -258,6 +258,7 @@ export class ConfigLogic implements IConfigLogic {
         ...DEFAULT_PROTECTED_GLOBS,
       ]).map((g) => new TextVo(g)),
       forbidTestDeletion: new FlagVo(bool(s.forbidTestDeletion, true)),
+      decision: { enabled: new FlagVo(bool(rec(s.decision).enabled, true)) },
     };
   }
 

@@ -410,6 +410,15 @@ export class AnthropicModelsVo extends StructVo<
   get reviewJudge(): TitleVo {
     return this.value.reviewJudge;
   }
+  get specDecider(): TitleVo {
+    return this.value.specDecider;
+  }
+  get implementDecider(): TitleVo {
+    return this.value.implementDecider;
+  }
+  get reviseDecider(): TitleVo {
+    return this.value.reviseDecider;
+  }
   get acceptanceChecker(): TitleVo {
     return this.value.acceptanceChecker;
   }
@@ -470,6 +479,15 @@ export class AnthropicEffortsVo extends StructVo<
   }
   get reviewJudge(): TextVo {
     return this.value.reviewJudge;
+  }
+  get specDecider(): TextVo {
+    return this.value.specDecider;
+  }
+  get implementDecider(): TextVo {
+    return this.value.implementDecider;
+  }
+  get reviseDecider(): TextVo {
+    return this.value.reviseDecider;
   }
   get acceptanceChecker(): TextVo {
     return this.value.acceptanceChecker;
@@ -582,6 +600,15 @@ export class AnthropicMaxBudgetUsdVo extends ValueObject<AnthropicMaxBudgetUsdMe
   }
   get reviewJudge(): Nullable<UsdBudgetVo> {
     return this.value.reviewJudge;
+  }
+  get specDecider(): Nullable<UsdBudgetVo> {
+    return this.value.specDecider;
+  }
+  get implementDecider(): Nullable<UsdBudgetVo> {
+    return this.value.implementDecider;
+  }
+  get reviseDecider(): Nullable<UsdBudgetVo> {
+    return this.value.reviseDecider;
   }
   get acceptanceChecker(): Nullable<UsdBudgetVo> {
     return this.value.acceptanceChecker;
