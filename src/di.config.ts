@@ -21,6 +21,7 @@ import {
 } from "../core/entities/utility/index.ts";
 import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "./client/implement/GitHubActionsRunContext.ts";
+import { GitHubCheckRunApi } from "./client/implement/GitHubCheckRunApi.ts";
 import { GitHubIssueApi } from "./client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "./client/implement/GitHubProjectBoardApi.ts";
@@ -189,6 +190,7 @@ export function buildBaseContainer(
     [DI_TYPES.ClientLabelApi, GitHubLabelApi],
     [DI_TYPES.ClientIssueApi, GitHubIssueApi],
     [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
+    [DI_TYPES.ClientCheckRunApi, GitHubCheckRunApi],
     [DI_TYPES.ClientBoardApi, GitHubProjectBoardApi],
     [DI_TYPES.ClientRunContext, GitHubActionsRunContext],
     [DI_TYPES.KanbanPresenter, KanbanPresenter],

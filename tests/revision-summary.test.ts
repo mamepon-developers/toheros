@@ -245,6 +245,47 @@ describe("selectPendingRevisionReview", () => {
     );
   });
 
+  it("自 App の Check Run toheros/revision（external_id = レビュー ID）があれば対応済みとする", () => {
+    assert.equal(
+      selectPendingRevisionReview({
+        reviews: [cr],
+        selfApp: SELF_APP,
+        checkRuns: [
+          {
+            name: "toheros/revision",
+            externalId: "10",
+            conclusion: "success",
+            app: SELF_APP,
+          },
+        ],
+      }),
+      null,
+    );
+  });
+
+  it("他の App の Check Run や external_id 不一致では対応済みにならない", () => {
+    const base = {
+      name: "toheros/revision",
+      externalId: "10",
+      conclusion: "success",
+    };
+    for (const run of [
+      { ...base, app: { id: 999, slug: "other" } },
+      { ...base, app: null },
+      { ...base, externalId: "11", app: SELF_APP },
+      { ...base, name: "other/check", app: SELF_APP },
+      { ...base, conclusion: "failure", app: SELF_APP },
+    ])
+      assert.equal(
+        selectPendingRevisionReview({
+          reviews: [cr],
+          selfApp: SELF_APP,
+          checkRuns: [run],
+        })?.id,
+        10,
+      );
+  });
+
   it("returns the review when the marker comment predates it", () => {
     assert.equal(
       selectPendingRevisionReview({

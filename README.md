@@ -1161,6 +1161,8 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
 
 > [!NOTE]
 > **自 App の識別（REVISION_SUMMARY コメント）**: レビュー修正ループは、`REVISION_SUMMARY` マーカー付きコメントのうち **自 App が書いたもの**（コメントの `performed_via_github_app` の `id` / `slug` が自 App と一致）だけを「対応済み」と判定します。他の bot や人が同じマーカーを書いても無視されます。自 App の識別子は環境変数 `GH_APP_SLUG`（必須相当。`app-slug` 入力から設定）と、任意の `GH_APP_ID` から取得します（`GET /app` は App JWT が必要なため使いません）。どちらも取得できない場合は、ログに警告を出して未対応扱い（安全側）にします。
+>
+> **Check Run による対応済み判定**: 修正完了時に head SHA へ Check Run `toheros/revision`（`external_id` = 対応したレビュー ID）を記録し、**作成者が自 App のもの**だけを優先して「対応済み」判定の入力にします（他の App の Check Run は無視）。`toheros/gate2` も同形式で記録します。Check Run の作成・取得にはワークフローの `permissions` に **`checks: write`** が必要です（導入先で人間が追加してください）。未付与（403）の場合は警告ログを出し、上記コメントによる判定へフォールバックして修正ループは継続します。
 
 1. **`https://github.com/organizations/<product-org>/settings/apps/new`** を開き、基本情報を入力します。
    - **GitHub App name**: 一意な任意の名前（例: `<product>-toheros`。PR には `<product>-toheros[bot]` と表示されます）
@@ -1564,7 +1566,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | プレースホルダー | 内容 | 使える場所 |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | Issue 番号（統合ブランチ・統合 PR では親Issue の番号） | `branches.{projectBase,issue,childIssue}`（**必須・ちょうど1回**）、すべての PR タイトル・本文 |
-| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.5.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
+| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.6.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
 | `{{ISSUE_TITLE}}` | Issue のタイトル（統合 PR では親Issue のタイトル） | すべての PR タイトル・本文 |
 | `{{ISSUE_REFERENCE}}` | キーワード・番号（`issueKeyPrefix` 対応）・タイトルを結合した Issue 参照文字列（実装 PR: `Refs #<番号> <タイトル>`、統合 PR: `Closes #<親Issue番号> <タイトル>`） | 実装 PR・統合 PR 本文 |
 | `{{HEAD_BRANCH}}` | PR の作業ブランチ名（統合 PR では統合ブランチ名、リリース候補 PR では tag ブランチ名） | PR タイトル、統合 PR・リリース候補 PR 本文 |

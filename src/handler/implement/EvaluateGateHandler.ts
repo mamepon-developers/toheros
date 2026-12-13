@@ -5,6 +5,7 @@ import {
   CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
+  GATE2_CHECK_RUN_NAME,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
@@ -389,6 +390,23 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       : verdict.eligible.getValue()
         ? this.targetStatus()
         : waitStatus;
+    if (pr.headSha)
+      await Promise.resolve(
+        this.prPresenter.recordCheckRun?.(repo, {
+          name: new TextVo(GATE2_CHECK_RUN_NAME),
+          headSha: pr.headSha,
+          externalId: new TextVo(String(prNum.getValue())),
+          conclusion: new TextVo(
+            verdict.eligible.getValue() && !promoteFailed
+              ? "success"
+              : "neutral",
+          ),
+          title: new TextVo(
+            verdict.eligible.getValue() ? "Gate 2 passed" : "Gate 2 held",
+          ),
+          summary: new TextVo(aiReason || "-"),
+        }),
+      ).catch(() => {});
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,

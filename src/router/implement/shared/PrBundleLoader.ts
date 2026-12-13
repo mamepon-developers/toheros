@@ -87,6 +87,7 @@ export class PrBundleLoader implements IPrBundleLoader {
         title: raw.title,
         body: raw.body,
         labels: raw.labels,
+        headSha: "headSha" in raw ? (raw.headSha ?? null) : null,
       },
       base = {
         pr,

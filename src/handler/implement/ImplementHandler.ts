@@ -738,6 +738,13 @@ export class ImplementHandler implements IImplementHandler {
             }),
           )
           .catch(() => {});
+        await Promise.resolve(
+          this.prPresenter.recordRevisionCheckRun?.(
+            repo,
+            headCommitSha,
+            resume.targetReview.id,
+          ),
+        ).catch(() => {});
         for (const { commentId, reply } of sumOut.replies) {
           const id = commentId.getValue();
           await this.prPresenter

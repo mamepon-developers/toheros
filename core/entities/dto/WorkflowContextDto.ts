@@ -1,6 +1,7 @@
 import type {
   BodyVo,
   BranchName,
+  CommitSha,
   CountVo,
   IssueNumber,
   KanbanStatus,
@@ -41,6 +42,8 @@ export interface PullRequestContextDto {
   readonly title: TextVo;
   readonly body: BodyVo;
   readonly labels: readonly LabelName[];
+  /** PR の head SHA（Check Run の記録先。不明なら未指定）。 */
+  readonly headSha?: CommitSha | null;
 }
 
 /** Label -> board status/risk synchronisation request (`null` = leave unchanged / cleared). */

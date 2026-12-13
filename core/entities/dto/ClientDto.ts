@@ -70,6 +70,8 @@ export interface ClientPullRequestFileDto {
 export interface ClientPullRequestRefDto {
   readonly pullRequestNumber: PullRequestNumber;
   readonly htmlUrl: TextVo;
+  /** 取得できた場合の head SHA。 */
+  readonly headSha?: CommitSha | null;
 }
 
 export interface ClientCreatePullRequestInputDto {
@@ -155,6 +157,24 @@ export interface ClientAppIdentityDto {
   readonly slug?: TextVo | null;
 }
 
+/** Check Run（`toheros/revision` / `toheros/gate2`）の取得結果。 */
+export interface ClientCheckRunDto {
+  readonly name: TextVo;
+  readonly externalId?: TextVo | null;
+  readonly conclusion?: TextVo | null;
+  /** Check Run を作成した App（自 App 検証に使う）。 */
+  readonly app?: ClientAppIdentityDto | null;
+}
+
+/** Check Run 作成入力。 */
+export interface ClientCreateCheckRunInputDto {
+  readonly name: TextVo;
+  readonly headSha: CommitSha;
+  readonly externalId?: TextVo | null;
+  readonly conclusion: TextVo;
+  readonly title: TextVo;
+  readonly summary: TextVo;
+}
 export interface ClientIssueCommentDto {
   readonly body?: BodyVo | null;
   readonly createdAt?: TextVo;
