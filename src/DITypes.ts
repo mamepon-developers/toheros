@@ -59,6 +59,7 @@ export const DI_TYPES = {
   WriteSpecContextLoader: Symbol.for("DI.WriteSpecContextLoader"),
   ImplementContextLoader: Symbol.for("DI.ImplementContextLoader"),
   RevisePrBundleLoader: Symbol.for("DI.RevisePrBundleLoader"),
+  PromoteReleaseContextLoader: Symbol.for("DI.PromoteReleaseContextLoader"),
   RevisePrContextLoader: Symbol.for("DI.RevisePrContextLoader"),
   ImplementBundleLoader: Symbol.for("DI.ImplementBundleLoader"),
   DecomposeProjectContextLoader: Symbol.for("DI.DecomposeProjectContextLoader"),
