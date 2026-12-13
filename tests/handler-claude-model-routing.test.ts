@@ -301,6 +301,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
         r.effort?.getValue(),
       ]),
       [
+        ["spec-decider.md", "haiku", ""],
         ["spec-writer.md", "sonnet", ""],
         ["project-decomposer.md", "sonnet", ""],
         ["implementer.md", "sonnet", ""],
