@@ -2159,7 +2159,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }): Promise<WorkflowAcceptanceDto> {
     const repo = this.repo(),
       ev = this.readEventPayload(),
-      slug = repo.getValue(),
       triggerLabel =
         this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
       prNumRaw = Number(
@@ -2196,9 +2195,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           ? ev.issue.labels
           : (await this.fetchIssue(repo, issueNum)).dto.labels;
     }
-    const lockKey = issueNum
-      ? `toheros-${slug}-issue-${issueNum.getValue()}`
-      : `toheros-${slug}-pr-${prNum}`;
+    const lockKey = this.stateTransitionLogic.resolveLockKey({
+      stage: input.stage,
+      repository: repo,
+      issueNumber: issueNum,
+      pullRequestNumber: prNum,
+    });
     const internal =
       input.event.getValue() === "workflow_dispatch" ||
       input.event.getValue() === "push" ||
@@ -2219,7 +2221,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         (input.stage === "spec-writer" ? KanbanStatus.Backlog : null),
       actorTrusted,
     });
-    return { lockKey: new TextVo(lockKey), outcome: result.outcome };
+    return { lockKey, outcome: result.outcome };
   }
   persistDirectApplyBundle(
     input: Parameters<

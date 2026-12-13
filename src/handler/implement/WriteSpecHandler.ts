@@ -14,7 +14,6 @@ import {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
-  KanbanStatus,
   VersionBumpVo,
   WriteSpecOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
@@ -22,6 +21,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -53,6 +53,8 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   async handle(
@@ -136,7 +138,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       const impact = this.riskLogic.normalizeImpact(spec.impact, "Medium"),
         severity = this.riskLogic.normalizeSeverity(spec.severity, "Medium"),
         versionBump = VersionBumpVo.fromValue(spec.version_bump),
-        targetStatus = this.riskLogic.evaluateSpecInitialStatus(),
+        targetStatus = this.stateTransition.resolveTargetStatus("spec-writer"),
         needsDecision = out.needsHumanDecision.getValue();
       if (ctx.reloadLatestState) {
         const l = await ctx.reloadLatestState(),
@@ -223,7 +225,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Backlog,
+          status: this.stateTransition.resolveTargetStatus("spec-writer"),
         })
         .catch(() => {});
       return fail(

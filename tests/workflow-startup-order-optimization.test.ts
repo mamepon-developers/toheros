@@ -260,6 +260,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       undefined,
       undefined,
       new VersionLogic(),
+      new StateTransitionLogic(),
+      new BranchLogic(),
     );
     const config = configLogic.normalizeConfig({
       branches: {
@@ -385,6 +387,11 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       { handle: async () => ({ success: true, code: 0 }) } as never,
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       {} as never,
+      undefined,
+      undefined,
+      undefined,
+      new StateTransitionLogic(),
+      new BranchLogic(),
     );
     const config = configLogic.normalizeConfig({});
     const linkedIssue = {
@@ -568,6 +575,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       } as never,
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       {} as never,
+      undefined,
+      new StateTransitionLogic(),
     );
     await gate.handle({
       pullRequest: {

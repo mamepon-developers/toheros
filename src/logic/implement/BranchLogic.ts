@@ -59,4 +59,24 @@ export class BranchLogic implements IBranchLogic {
     const t = typeof raw === "string" ? raw.trim() : "";
     return t && this.isValidPattern(t) ? t : fallback;
   }
+
+  extractIssueNumberFromBranch(
+    branchName: string,
+    patterns: readonly string[],
+  ): IssueNumber | null {
+    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const pattern of patterns) {
+      if (
+        typeof pattern !== "string" ||
+        !pattern.includes(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
+      )
+        continue;
+      const m = new RegExp(
+        `^${pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).map(esc).join("(\\d+)")}$`,
+      ).exec(branchName);
+      const n = Number(m?.[1]);
+      if (Number.isSafeInteger(n) && n > 0) return new IssueNumber(n);
+    }
+    return null;
+  }
 }

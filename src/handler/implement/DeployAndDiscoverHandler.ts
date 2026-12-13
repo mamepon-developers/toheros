@@ -23,11 +23,12 @@ import {
   CountVo,
   type IssueNumber,
   ItemStateVo,
-  KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -49,6 +50,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.ProjectLogic)
+    private readonly projectLogic: IProjectLogic,
   ) {}
   async handle(
     ctx: DeployAndDiscoverContextDto,
@@ -110,10 +115,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             skippedStaleIssueNumbers.push(target.issueNumber);
             continue;
           }
-          const isProjectTarget = Boolean(
-            latest?.status?.equals(KanbanStatus.Project) ||
-              latest?.status?.equals(KanbanStatus.Done),
-          );
+          const terminalStatus = this.projectLogic.resolveTerminalStatus({
+            currentLabels: latest?.labels ?? [],
+          });
           await this.issuePresenter.postComment(
             repo,
             target.issueNumber,
@@ -123,7 +127,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             repository: repo,
             issueNumber: target.issueNumber,
             ...configuredBoardOption(config.board),
-            status: isProjectTarget ? KanbanStatus.Done : KanbanStatus.Release,
+            status: terminalStatus,
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
@@ -138,13 +142,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             parentIssueNumbers.push(parentNum);
         }
       } catch (err) {
+        const waitStatus =
+          this.stateTransition.resolveFailureStatus("deploy-and-loop");
         for (const target of ctx.releaseTargets) {
           await this.kanbanPresenter
             .syncIssueLabels({
               repository: repo,
               issueNumber: target.issueNumber,
               ...configuredBoardOption(config.board),
-              status: KanbanStatus.Wait,
+              status: waitStatus,
             })
             .catch(() => {});
           await this.issuePresenter

@@ -37,7 +37,6 @@ import {
   GitAuthorVo,
   IssueNumber,
   ItemStateVo,
-  KanbanStatus,
   MergeConflictActionVo,
   PositiveIntVo,
   PromoteReleaseOutcomeVo,
@@ -45,12 +44,15 @@ import {
   stringifyWithVo,
   TextVo,
   ThinkResultStatusVo,
+  TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -103,7 +105,35 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
+    @inject(DI_TYPES.BranchLogic)
+    @optional()
+    private readonly branchLogic?: IBranchLogic,
   ) {}
+
+  private targetStatus(): ReturnType<
+    IStateTransitionLogic["resolveTargetStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus(
+      "approve-release",
+      undefined,
+      new TransitionEventVo("pull_request_review.submitted"),
+    );
+  }
+
+  private failureStatus(): ReturnType<
+    IStateTransitionLogic["resolveFailureStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("approve-release");
+  }
 
   /**
    * 既に人間が手動マージした親 Project 統合 PR（feature/base-issue-* -> feature/tag-<x.y.z>）か判定する。
@@ -198,7 +228,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         repository: ctx.pullRequest.repository,
         issueNumber: ctx.linkedIssue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: KanbanStatus.Wait,
+        status: this.failureStatus(),
       });
       const locale = ctx.config.locale.getValue(),
         m = getMessages(locale);
@@ -241,7 +271,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: KanbanStatus.Release,
+        status: this.targetStatus(),
       });
       if (
         this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
@@ -362,10 +392,32 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   }
 
   private keysOf(ctx: AnyPromoteContext) {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    const branches = ctx.config.branches;
+    const branchIssue = this.branchLogic
+      ? this.branchLogic.extractIssueNumberFromBranch(
+          ctx.pullRequest.headBranch.getValue(),
+          [
+            branches?.issue?.getValue() ?? "",
+            branches?.childIssue?.getValue() ?? "",
+            branches?.projectBase?.getValue() ?? "",
+            "ai/issue-{{ISSUE_NUMBER}}",
+          ].filter(Boolean),
+        )
+      : null;
+    const resolvedIssueNumber =
+      ctx.linkedIssue?.issueNumber ??
+      ctx.pullRequest.linkedIssueNumber ??
+      branchIssue;
     return {
-      lockKey: new TextVo(
-        `promote-release:${ctx.pullRequest.repository.getValue()}#${ctx.pullRequest.pullRequestNumber.getValue()}`,
-      ),
+      lockKey: this.stateTransition.resolveLockKey({
+        stage: "approve-release",
+        repository: ctx.pullRequest.repository,
+        issueNumber: resolvedIssueNumber,
+        pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+      }),
       parentIssueNumber: ctx.linkedIssue?.issueNumber ?? null,
     };
   }
@@ -659,7 +711,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         });
         await this.issuePresenter.postWaitComment(
           repo,
@@ -844,8 +896,28 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     if (!latest.prState.equals(ItemStateVo.Open)) return true;
     if (latest.linkedIssue) {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
-      const st = latest.linkedIssue.status;
-      if (!st?.equals(KanbanStatus.InReview)) return true;
+      if (!this.stateTransition) {
+        throw new Error("IStateTransitionLogic is required.");
+      }
+      if (
+        !this.stateTransition.resolveRule(
+          "approve-release",
+          undefined,
+          new TransitionEventVo("pull_request_review.submitted"),
+        ).from[0] ||
+        !this.stateTransition
+          .resolveRule(
+            "approve-release",
+            undefined,
+            new TransitionEventVo("pull_request_review.submitted"),
+          )
+          .from.some((f) =>
+            latest.linkedIssue?.status
+              ? f.equals(latest.linkedIssue.status)
+              : false,
+          )
+      )
+        return true;
     }
     return false;
   }

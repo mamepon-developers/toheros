@@ -21,7 +21,6 @@ import {
 import {
   EvaluateGateOutcomeVo,
   ItemStateVo,
-  KanbanStatus,
   type LabelName,
   TextVo,
   VersionBumpVo,
@@ -33,6 +32,7 @@ import type {
   AiJudgeResultInputDto,
   IRiskLogic,
 } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -66,7 +66,28 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  private targetStatus(): ReturnType<
+    IStateTransitionLogic["resolveTargetStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("review-gate");
+  }
+
+  private failureStatus(): ReturnType<
+    IStateTransitionLogic["resolveFailureStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("review-gate");
+  }
 
   /**
    * 実差分に基づく version_bump が現在の version:* より上位の場合のみ、Issue / PR のラベル更新と
@@ -148,12 +169,13 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return true;
     if (issue) {
       if (!issue.state.equals(ItemStateVo.Open)) return true;
-      const st = issue.status;
+      if (!this.stateTransition) {
+        throw new Error("IStateTransitionLogic is required.");
+      }
       if (
-        !st ||
-        !(
-          st.equals(KanbanStatus.InReview) || st.equals(KanbanStatus.InProgress)
-        )
+        !this.stateTransition.isAllowedFromStatus("review-gate", issue.status, {
+          allowInProgress: true,
+        })
       )
         return true;
     }
@@ -205,7 +227,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         });
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
@@ -248,7 +270,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.InReview,
+          status: this.targetStatus(),
         });
         await this.issuePresenter.postComment(
           repo,
@@ -351,16 +373,22 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         : m.gate2SkipAiChecksDisabledReason
       : (aiJudge?.reason?.getValue() ?? "");
     const promoteFailed = promotion.failure !== undefined;
+    const waitStatus = this.failureStatus();
+    const resolvedStatus = promoteFailed
+      ? waitStatus
+      : verdict.eligible.getValue()
+        ? this.targetStatus()
+        : waitStatus;
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
-        status: promoteFailed ? KanbanStatus.Wait : verdict.nextStatus,
+        status: resolvedStatus,
         impact: keepRiskLabels ? null : verdict.impact,
         severity: keepRiskLabels ? null : verdict.severity,
       });
-      if (promoteFailed || verdict.nextStatus.equals(KanbanStatus.Wait))
+      if (promoteFailed || resolvedStatus.equals(waitStatus))
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
             repo,

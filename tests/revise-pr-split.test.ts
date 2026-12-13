@@ -26,6 +26,8 @@ import {
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
+import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const A = "a".repeat(40);
 const patch: PatchArtifactDto = {
@@ -164,6 +166,9 @@ function build(
       diffLastCommit: () => "",
     } as never,
     pub as never,
+    undefined,
+    new StateTransitionLogic(),
+    new BranchLogic(),
   );
   return { h, calls, waits, prComments, statuses };
 }
@@ -346,7 +351,7 @@ describe("RevisePrHandler prepare の Read-Only 化と apply の状態再読込 
     const res = await h.prepare(ctx(true));
     assert.ok(res.success && res.data);
     assert.equal(res.data.outcome.getValue(), "ready");
-    assert.equal(res.data.lockKey?.getValue(), "revise-pr:o/r#5");
+    assert.equal(res.data.lockKey?.getValue(), "toheros-o/r-issue-1");
     assert.equal(res.data.parentIssueNumber?.getValue(), 1);
     assert.deepEqual(statuses, []);
     assert.deepEqual(waits, []);

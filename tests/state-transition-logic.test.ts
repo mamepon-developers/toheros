@@ -1,16 +1,50 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   STATE_TRANSITIONS,
   TRANSITION_STAGE_NAMES,
 } from "../core/entities/constants/index.ts";
+import { ShellExecutor } from "../core/entities/utility/index.ts";
 import {
+  BodyVo,
+  BranchName,
+  ClientActorVo,
+  CollaboratorPermissionVo,
+  CommitSha,
+  EventActionVo,
+  FlagVo,
+  IssueNumber,
+  ItemStateVo,
   KanbanStatus,
+  LabelName,
+  PullRequestNumber,
+  RepositorySlug,
+  RiskImpact,
+  RiskSeverity,
+  TextVo,
   TransitionEventVo,
   TransitionGuardIdVo,
+  TransitionLockScopeVo,
 } from "../core/entities/vo/index.ts";
+import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
+import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
+import type { IClientRunContext } from "../src/client/interfaces/IClientRunContext.ts";
+import { DI_TYPES } from "../src/DITypes.ts";
+import { createContainer } from "../src/di.config.ts";
+import type { IImplementHandler } from "../src/handler/interfaces/IImplementHandler.ts";
+import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
+import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  parseWorkflowYaml,
+  type YamlObject,
+} from "./helpers/workflow-yaml-parser.ts";
 
 const logic = new StateTransitionLogic();
 const ev = (v: ConstructorParameters<typeof TransitionEventVo>[0]) =>
@@ -114,5 +148,393 @@ describe("StateTransitionLogic.assertValidTransition", () => {
         KanbanStatus.Wait,
       ),
     );
+  });
+});
+
+describe("遷移表とロックキーの単一正本化 (#791)", () => {
+  const repo = new RepositorySlug("mamepon-developers/toheros");
+
+  it("全ルールの lockScope VO が妥当であり、同一ステージ内で一貫したスコープを持つ", () => {
+    const scopeByStage = new Map<string, string>();
+    for (const r of STATE_TRANSITIONS) {
+      assert.ok(r.lockScope instanceof TransitionLockScopeVo);
+      assert.ok(r.lockScope.isValid());
+      const st = r.stage.getValue();
+      const sc = r.lockScope.getValue();
+      const prev = scopeByStage.get(st);
+      if (prev !== undefined) {
+        assert.equal(sc, prev, `${st} lockScope must be consistent`);
+      } else {
+        scopeByStage.set(st, sc);
+      }
+    }
+    assert.equal(
+      new TransitionLockScopeVo("invalid" as never).isValid(),
+      false,
+    );
+  });
+
+  it("表の全ルールについて resolveTargetStatus / resolveFailureStatus が to / onFailure と完全一致する", () => {
+    for (const r of STATE_TRANSITIONS) {
+      const stage = r.stage.getValue();
+      for (const from of r.from) {
+        const to = logic.resolveTargetStatus(stage, from, r.on);
+        const onFailure = logic.resolveFailureStatus(stage, from, r.on);
+        assert.ok(to.equals(r.to), `${stage} (${from.getValue()}) to`);
+        assert.ok(
+          onFailure.equals(r.onFailure),
+          `${stage} (${from.getValue()}) onFailure`,
+        );
+      }
+    }
+  });
+
+  it("未定義 stage / 未定義 from / 未定義 event の入力で例外を投げる", () => {
+    assert.throws(
+      () => logic.getRulesForStage("non-existent-stage"),
+      /状態遷移表に未定義のステージ/,
+    );
+    assert.throws(
+      () => logic.resolveTargetStatus("non-existent-stage"),
+      /状態遷移表に未定義のステージ/,
+    );
+    assert.throws(
+      () => logic.resolveFailureStatus("implementer", KanbanStatus.Done),
+      /状態遷移表にない遷移元ステータス/,
+    );
+    assert.throws(
+      () => logic.resolveRule("implementer", KanbanStatus.Ready, ev("push")),
+      /状態遷移表にないステージ／イベント/,
+    );
+    assert.throws(
+      () =>
+        logic.assertValidTransition(
+          "implementer",
+          KanbanStatus.Backlog,
+          KanbanStatus.InReview,
+        ),
+      /状態遷移表にない遷移/,
+    );
+  });
+
+  it("resolveLockKey は全ステージで .github/workflows/reusable-*.yml の concurrency.group 規則と整合する", () => {
+    const workflowsDir = join(
+      import.meta.dirname,
+      "..",
+      ".github",
+      "workflows",
+    );
+    const gha = (inner: string) => `${"$"}{{ ${inner} }}`;
+
+    // 1. Issue スコープ (spec-writer / project-decomposer / implementer / kanban-sync)
+    for (const stage of [
+      "spec-writer",
+      "project-decomposer",
+      "implementer",
+      "kanban-sync",
+    ] as const) {
+      assert.equal(
+        logic
+          .resolveLockKey({
+            stage,
+            repository: repo,
+            issueNumber: new IssueNumber(42),
+          })
+          .getValue(),
+        "toheros-mamepon-developers/toheros-issue-42",
+      );
+      assert.throws(() =>
+        logic.resolveLockKey({ stage, repository: repo, issueNumber: null }),
+      );
+    }
+
+    // 2. Issue or PR フォールバック (review-gate / revise-pr / approve-release / auto-merge-gate3)
+    for (const stage of [
+      "review-gate",
+      "revise-pr",
+      "approve-release",
+      "auto-merge-gate3",
+    ] as const) {
+      assert.equal(
+        logic
+          .resolveLockKey({
+            stage,
+            repository: repo,
+            issueNumber: new IssueNumber(42),
+            pullRequestNumber: new PullRequestNumber(99),
+          })
+          .getValue(),
+        "toheros-mamepon-developers/toheros-issue-42",
+      );
+      assert.equal(
+        logic
+          .resolveLockKey({
+            stage,
+            repository: repo,
+            issueNumber: null,
+            pullRequestNumber: new PullRequestNumber(99),
+          })
+          .getValue(),
+        "toheros-mamepon-developers/toheros-pr-99",
+      );
+      assert.throws(() =>
+        logic.resolveLockKey({
+          stage,
+          repository: repo,
+          issueNumber: null,
+          pullRequestNumber: null,
+        }),
+      );
+    }
+
+    // 3. 親 Issue スコープ (advance-parent) と デプロイスコープ (deploy-and-loop)
+    assert.equal(
+      logic
+        .resolveLockKey({
+          stage: "advance-parent",
+          repository: repo,
+          parentIssueNumber: new IssueNumber(100),
+        })
+        .getValue(),
+      "toheros-mamepon-developers/toheros-issue-100",
+    );
+    assert.equal(
+      logic
+        .resolveLockKey({ stage: "deploy-and-loop", repository: repo })
+        .getValue(),
+      "toheros-mamepon-developers/toheros-deploy",
+    );
+
+    // 4. reusable-*.yml の concurrency.group との静的照合
+    const readJobs = (file: string) => {
+      const parsed = parseWorkflowYaml(
+        readFileSync(join(workflowsDir, file), "utf8"),
+      ) as unknown as YamlObject;
+      return (parsed.jobs ?? {}) as Record<
+        string,
+        { concurrency?: { group?: string } }
+      >;
+    };
+    const issueGroup = `toheros-${gha("github.repository")}-issue-${gha("inputs.issue-number")}`;
+    assert.equal(
+      readJobs("reusable-spec-writer.yml")["write-spec"]?.concurrency?.group,
+      issueGroup,
+    );
+    assert.equal(
+      readJobs("reusable-project-decomposer.yml")["decompose-project"]
+        ?.concurrency?.group,
+      issueGroup,
+    );
+    assert.equal(
+      readJobs("reusable-kanban-sync.yml")["sync-kanban"]?.concurrency?.group,
+      issueGroup,
+    );
+    assert.equal(
+      readJobs("reusable-deploy-and-loop.yml")["deploy-verify-and-loop"]
+        ?.concurrency?.group,
+      `toheros-${gha("github.repository")}-deploy`,
+    );
+  });
+
+  it("WorkflowContextLoader.resolveAcceptance と 3 ジョブ系ハンドラー (Implement / RevisePr / PromoteRelease) が同一 Issue / PR に対し同一の lockKey を返す", async () => {
+    const c = createContainer({});
+    const config = c
+      .get<IConfigLogic>(DI_TYPES.ConfigLogic)
+      .normalizeConfig({});
+    const dev = new BranchName("develop");
+    const sha = CommitSha.of("a".repeat(40));
+
+    c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue({
+      checkoutBranch: () => {},
+      headSha: () => sha,
+      remoteBranchSha: () => sha,
+      diffAgainst: () => "",
+      conflictedFiles: () => [],
+    } as unknown as IGitWorkspace);
+    c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
+      new ShellExecutor({ runFn: () => {}, captureFn: () => sha.getValue() }),
+    );
+    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
+      repository: () => repo,
+      runUrl: () => new TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => ({
+        action: EventActionVo.Labeled,
+        label: null,
+        sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
+        issue: {
+          issueNumber: new IssueNumber(791),
+          id: null,
+          nodeId: null,
+          title: null,
+          body: null,
+          state: null,
+          isPullRequest: new FlagVo(false),
+          hasParent: null,
+          subIssueCount: null,
+          authorAssociation: null,
+          user: null,
+          labels: [new LabelName("AI"), new LabelName("status:ready")],
+        },
+        pullRequest: null,
+        defaultBranch: null,
+        headCommitMessage: null,
+        review: null,
+      }),
+      resolveDefaultBranch: async () => dev,
+    });
+    c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
+      getCollaboratorPermission: async () =>
+        CollaboratorPermissionVo.from("write"),
+    } as unknown as IClientIssueApi);
+    c.rebind<IClientPullRequestApi>(
+      DI_TYPES.ClientPullRequestApi,
+    ).toConstantValue({
+      listTags: async () => [],
+      branchExists: async () => true,
+    } as unknown as IClientPullRequestApi);
+
+    const loader = c.get<IWorkflowContextLoader>(
+      DI_TYPES.WorkflowContextLoader,
+    );
+    const issueDto = {
+      repository: repo,
+      issueNumber: new IssueNumber(791),
+      state: ItemStateVo.Open,
+      title: new TextVo("Unified state transitions"),
+      body: new BodyVo(""),
+      labels: [
+        new LabelName("AI"),
+        new LabelName("status:ready"),
+        new LabelName("impact:low"),
+        new LabelName("severity:low"),
+      ],
+      status: KanbanStatus.Ready,
+      impact: RiskImpact.Low,
+      severity: RiskSeverity.Low,
+    };
+    const prDto = {
+      repository: repo,
+      pullRequestNumber: new PullRequestNumber(850),
+      linkedIssueNumber: new IssueNumber(791),
+      headBranch: new BranchName("feature/issue-791"),
+      baseBranch: dev,
+      title: new TextVo("feat"),
+      body: new BodyVo("Closes #791"),
+      labels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
+    };
+
+    const acc = await loader.resolveAcceptance({
+      stage: "implementer",
+      event: ev("issues.labeled"),
+    });
+    const impPrep = await c
+      .get<IImplementHandler>(DI_TYPES.ImplementHandler)
+      .prepare({ issue: issueDto, config, defaultBranch: dev });
+    const revPrep = await c
+      .get<IRevisePrHandler>(DI_TYPES.RevisePrHandler)
+      .prepare({
+        pullRequest: prDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: { ...issueDto, status: KanbanStatus.InReview },
+        config,
+        reviews: [],
+        inlineComments: [],
+      });
+    const promoPrep = await c
+      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
+      .prepare({
+        pullRequest: prDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: { ...issueDto, status: KanbanStatus.InReview },
+        config,
+        defaultBranch: dev,
+        mergeable: true,
+        mergeableState: "clean",
+      });
+
+    const expectedKey = "toheros-mamepon-developers/toheros-issue-791";
+    assert.equal(acc.lockKey.getValue(), expectedKey);
+    assert.equal(
+      impPrep.success && impPrep.data?.lockKey.getValue(),
+      expectedKey,
+    );
+    assert.equal(
+      revPrep.success && revPrep.data?.lockKey?.getValue(),
+      expectedKey,
+    );
+    assert.equal(
+      promoPrep.success && promoPrep.data?.lockKey?.getValue(),
+      expectedKey,
+    );
+
+    // Issue 未紐付け PR は pr キーにフォールバック
+    const unlinkedPr = {
+      ...prDto,
+      linkedIssueNumber: null,
+      headBranch: new BranchName("release/manual-850"),
+      body: new BodyVo(""),
+    };
+    const unlinkedPromo = await c
+      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
+      .prepare({
+        pullRequest: unlinkedPr,
+        prState: ItemStateVo.Open,
+        linkedIssue: null,
+        config,
+        defaultBranch: dev,
+        mergeable: true,
+        mergeableState: "clean",
+      });
+    assert.equal(
+      unlinkedPromo.success && unlinkedPromo.data?.lockKey?.getValue(),
+      "toheros-mamepon-developers/toheros-pr-850",
+    );
+  });
+
+  it("src/handler/ 配下に KanbanStatus.<Status> の直書きや旧ロックキープレフィックスが残っていない", () => {
+    const handlerImplDir = join(
+      import.meta.dirname,
+      "..",
+      "src",
+      "handler",
+      "implement",
+    );
+    const transitionHandlers = [
+      "WriteSpecHandler.ts",
+      "DecomposeProjectHandler.ts",
+      "ImplementHandler.ts",
+      "ImplementApplyHandler.ts",
+      "EvaluateGateHandler.ts",
+      "RevisePrHandler.ts",
+      "PromoteReleaseHandler.ts",
+      "AutoMergeGate3Handler.ts",
+      "SyncKanbanHandler.ts",
+      "DeployAndDiscoverHandler.ts",
+      "AdvanceParentProjectHandler.ts",
+    ];
+    for (const file of readdirSync(handlerImplDir).filter((f) =>
+      f.endsWith(".ts"),
+    )) {
+      const src = readFileSync(join(handlerImplDir, file), "utf8");
+      assert.doesNotMatch(
+        src,
+        /\bKanbanStatus\.[A-Za-z]+\b/,
+        `${file} must not hardcode KanbanStatus.<Status>`,
+      );
+      assert.doesNotMatch(
+        src,
+        /`(?:implement|revise-pr|promote-release):\$\{/,
+        `${file} must not construct legacy handler-local lockKey strings`,
+      );
+    }
+    for (const file of transitionHandlers) {
+      const src = readFileSync(join(handlerImplDir, file), "utf8");
+      assert.match(
+        src,
+        /\bIStateTransitionLogic\b/,
+        `${file} must reference IStateTransitionLogic`,
+      );
+    }
   });
 });

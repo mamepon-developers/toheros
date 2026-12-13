@@ -17,6 +17,7 @@ import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const kanban = new KanbanLogic(),
   diffLogic = new DiffGuardrailLogic(),
@@ -83,6 +84,11 @@ describe("PromoteReleaseHandler (#408)", () => {
       {} as never,
       {} as never,
       {} as never,
+      undefined,
+      undefined,
+      undefined,
+      new StateTransitionLogic(),
+      new BranchLogic(),
     );
     const config = newConfigLogic().normalizeConfig({});
     const ctx = {
