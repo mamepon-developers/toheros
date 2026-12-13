@@ -1,7 +1,11 @@
-import type { ClientEventPayloadDto } from "../../../../core/entities/dto/index.ts";
+import type {
+  ClientEventPayloadDto,
+  ClientIssueCommentDto,
+} from "../../../../core/entities/dto/index.ts";
 import type {
   ClientActorVo,
   CollaboratorPermissionVo,
+  IssueNumber,
   RepositorySlug,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
@@ -32,6 +36,11 @@ export interface ITrustPolicy {
     items: readonly T[],
     api?: TrustPermissionApi,
   ): Promise<T[]>;
+  /** 信頼できる投稿者（認可 Bot / write+ 権限）の Issue コメントのみを返す。 */
+  listTrustedIssueComments(
+    repo: RepositorySlug,
+    num: IssueNumber,
+  ): Promise<ClientIssueCommentDto[]>;
   /** `pull_request_review` イベントの投稿者が信頼できなければ例外で中断する。 */
   assertTrustedReviewTrigger(
     repo: RepositorySlug,

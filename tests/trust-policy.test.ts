@@ -5,6 +5,7 @@ import {
   ClientActorVo,
   CollaboratorPermissionVo,
   EventActionVo,
+  IssueNumber,
   LabelName,
   RepositorySlug,
 } from "../core/entities/vo/index.ts";
@@ -16,6 +17,7 @@ const actor = (login: string, type = "User") =>
 
 const makePolicy = (
   perms: Record<string, CollaboratorPermissionVo | "throw">,
+  comments: ReadonlyArray<{ readonly user?: ClientActorVo | null }> = [],
 ) => {
   const calls: string[] = [];
   const api = {
@@ -25,6 +27,7 @@ const makePolicy = (
       if (v === "throw") throw new Error("api failure");
       return v;
     },
+    listComments: async () => comments,
   };
   const kanban = {
     isBotLogin: (login?: unknown, type?: unknown) =>
@@ -132,5 +135,12 @@ describe("TrustPolicy", () => {
       )) ?? "",
       /untrusted user "evil"/,
     );
+  });
+
+  it("listTrustedIssueComments は信頼済み投稿者のコメントのみ返す", async () => {
+    const items = [{ user: actor("w") }, { user: actor("r") }];
+    const { policy } = makePolicy({ w: CollaboratorPermissionVo.Write }, items);
+    const out = await policy.listTrustedIssueComments(repo, new IssueNumber(1));
+    assert.deepEqual(out, [items[0]]);
   });
 });
