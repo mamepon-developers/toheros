@@ -375,7 +375,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **Severity** | **Medium** | 主要機能の一部が劣化する。復旧は容易 |
 | **Severity** | **High** | データ損失、セキュリティ、課金、全体停止につながる |
 
-保護パス（`protectedGlobs`）に触れる場合、または変更規模が `maxChangedFiles` / `maxChangedLines` を超える見込みの場合は、Impact を `High` へ引き上げて判定します。上のリスク表の許可セルは変わりません。
+保護パス（`protectedGlobs`）に触れる場合、または変更規模が `maxChangedFiles` / `maxChangedLines` を超える見込みの場合は、Impact を `High` へ引き上げて判定します。特にチェック②（Gate 2）では、規模上限（`gate2.maxChangedFiles` / `gate2.maxChangedLines`、未設定時はトップレベルの `maxChangedFiles` / `maxChangedLines`）の超過またはガードレール違反が検出された場合、Logic が下限 Impact（`High`）を機械的に適用し、AI 判定の Impact と高い方を採用してリスク表を判定します（Severity は AI 判定のままです）。上のリスク表の許可セルは変わりません。
 
 #### チェック①: 実装を始める前（`guardrails.gate1`）
 
@@ -398,7 +398,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **変更ファイル数が多すぎる** | 12 ファイルまで（`gate2.maxChangedFiles`。未指定時は旧キー `maxChangedFiles`。スターター設定は `40`） | `null` または `0` |
 | **変更行数が多すぎる** | 400 行まで（`gate2.maxChangedLines`。未指定時は旧キー `maxChangedLines`。スターター設定は `800`） | `null` または `0` |
 | **既存のテストを消した**（テストファイル削除、`it()` / `test()` 数の減少） | 禁止（`forbidTestDeletion: true`） | `false` |
-| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
+| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し、規模上限超過・ガードレール違反時の下限 Impact（`High`）との高い方を採用して `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
 | **Issue の仕様からずれている** | 有効（`checkSpecAlignment`） | `false` |
 
 #### チェック③: 自動マージ（`guardrails.gate3`）

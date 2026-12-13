@@ -165,7 +165,7 @@ const LGTM = {
 };
 
 describe("EvaluateGateHandler short-circuits review-judge when the verdict is deterministic", () => {
-  it("skips Claude and escalates to Wait (Medium / Medium) on hard guardrail violations", async () => {
+  it("skips Claude and escalates to Wait (High / Medium) on hard guardrail violations", async () => {
     const h = createHarness(LGTM);
     const config = h.configLogic.normalizeConfig({});
     const res = await h.gate.handle({
@@ -183,7 +183,7 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
     assert.equal(res.data?.verdict?.hardPassed.getValue(), false);
     const sync = h.synced.at(-1);
     assert.equal(sync?.status?.equals(KanbanStatus.Wait), true);
-    assert.equal(sync?.impact?.equals(RiskImpact.Medium), true);
+    assert.equal(sync?.impact?.equals(RiskImpact.High), true);
     assert.equal(sync?.severity?.equals(RiskSeverity.Medium), true);
     assert.match(
       h.comments.at(-1) ?? "",
