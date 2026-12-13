@@ -50,7 +50,6 @@ import {
   type ResolveCacheContextDto,
   type RevisePrApplyStageInputDto,
   type RevisePrContextDto,
-  type RevisePrLatestStateDto,
   type RevisePrPrepareDto,
   type RevisePrThinkStageInputDto,
   type RevisionSummaryDto,
@@ -114,6 +113,7 @@ import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
+import type { IRevisePrContextLoader } from "../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
@@ -237,6 +237,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       ImplementApplyStageInputDto,
       ImplementPrepareDto
     >,
+    @inject(DI_TYPES.RevisePrContextLoader)
+    private readonly revisePrLoader: IRevisePrContextLoader,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -306,17 +308,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       this.prApi,
     );
   }
-  /** 認可 Bot または write+ 権限ユーザーのインラインコメントのみを返す。 */
-  private async listTrustedReviewComments(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-  ): Promise<ClientReviewCommentDto[]> {
-    return this.trustPolicy.filterTrusted(
-      repo,
-      await this.prApi.listReviewComments(repo, prNum),
-      this.prApi,
-    );
-  }
   /**
    * `WorkflowRouter`（保護パス・同期呼び出し）互換のため同期シグネチャを維持する。
    * レビュー投稿者の信頼判定は Permission API（非同期）が必要なため、判定本体は
@@ -376,59 +367,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     return this.evaluateGateLoader.load();
   }
-  async loadRevisePrContext(): Promise<
+  loadRevisePrContext(): Promise<
     RevisePrContextDto & RevisePrReloadableContext
   > {
-    const repo = this.repo(),
-      ev = this.readEventPayload();
-    await this.assertTrustedReviewTrigger(repo);
-    const config = await this.loadPrStageConfig(repo, ev),
-      b = await this.resolvePrBundle(repo, ev, config.issueKeyPrefix),
-      prNum = b.pr.pullRequestNumber;
-    const [reviews, inlineComments] = await Promise.all([
-      this.listTrustedReviews(repo, prNum),
-      this.listTrustedReviewComments(repo, prNum),
-    ]);
-    return {
-      pullRequest: b.pr,
-      prState: b.prState,
-      linkedIssue: b.linkedIssue,
-      linkedIssueComments: b.linkedIssueComments,
-      config,
-      reviews,
-      inlineComments,
-      targetReviewId: this.env.STAGE_REVIEW_ID
-        ? toCount(Number(this.env.STAGE_REVIEW_ID))
-        : null,
-      commitAuthor: this.commitAuthor(),
-      runUrl: new TextVo(this.runUrl(repo)),
-      artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim()
-        ? new TextVo(this.env.STAGE_ARTIFACT_DIR.trim())
-        : undefined,
-      reloadLatestState: this.revisePrReloader(
-        repo,
-        prNum,
-        b.pr.linkedIssueNumber,
-      ),
-    };
-  }
-  /** revise-pr の apply が書き込み直前に PR / 紐付き Issue の最新状態を取得する関数を作る。 */
-  private revisePrReloader(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-    linkedIssueNumber: IssueNumber | null | undefined,
-  ): () => Promise<RevisePrLatestStateDto> {
-    return async () => {
-      const [pr, linked] = await Promise.all([
-        this.prApi.get(repo, prNum),
-        linkedIssueNumber ? this.fetchIssue(repo, linkedIssueNumber) : null,
-      ]);
-      return {
-        prState: pr.state,
-        headSha: pr.headSha ?? null,
-        linkedIssue: linked?.dto ?? null,
-      };
-    };
+    return this.revisePrLoader.load();
   }
   private readRevisePrBundle(artifactDir: string): RevisePrThinkStageInputDto {
     const paths = resolveRevisePrArtifactPaths(artifactDir);
@@ -509,7 +451,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : this.runUrl(repo),
       ),
       artifactDir: new TextVo(artifactDir),
-      reloadLatestState: this.revisePrReloader(
+      reloadLatestState: this.revisePrLoader.createReloader(
         repo,
         prNum,
         linkedIssue?.issueNumber ??
