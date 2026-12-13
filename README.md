@@ -632,6 +632,24 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
 | **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。 |
 
+### ワークフローの 4 段階（prepare → decide → think → apply）
+
+`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` は、次の段階を `./.toheros/.github/actions/run-stage` 経由で `src/stages/*.ts` として起動します（ロックの設計は「信頼性」の「Issue 単位の単一ロックと `think` / `apply` 分離」を参照）。
+
+```mermaid
+flowchart LR
+  P["prepare<br/>受付・ロックキー確定"] --> D["decide<br/>決定論的な判定<br/>(implement / revise-pr のみ)"]
+  D --> T["think<br/>Claude による推論のみ<br/>(状態書き込みなし)"]
+  T --> A["apply<br/>検証・状態更新"]
+```
+
+| 段階 | ジョブ | 役割 | 主な入力 | 主な出力・副作用 | 対応する stage ファイル | ロック |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| prepare | `prepare` | 起動受付、エンジン参照検証、`outcome` と `lock-key` の確定 | イベント、`toheros.config.json` | `outcome` / `lock-key`（後続ジョブの条件に使用） | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | なし |
+| decide | 現行の `reusable-*.yml` にはジョブなし（`src/di.config.ts` の `DECIDE_STAGES` に定義済みで、WorkflowRouter への接続は未了） | Claude 起動前の決定論的な判定（外部書き込み不可の隔離コンテナ） | prepare の結果 | 判定結果 | `implement-decide.ts` / `revise-pr-decide.ts`（`promote-release` には存在しない） | なし |
+| think | `think`（`needs: [prepare]`） | Claude による推論・編集案の生成のみ。状態は書き込まない | prepare の出力、リポジトリ（読み取り専用） | 成果物（artifact） | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply`（`needs: [prepare, think]`、`think-job-result` を受け取る） | think の成果物を検証して適用し、Issue / PR / ラベル / カンバンを更新 | think の artifact、`think` ジョブの結果 | push、Issue / PR / カンバンの状態更新 | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
+
 ### 3 ジョブ構成（Think / Apply / Publish）のセキュリティ前提
 
 AI 実行を「Think（推論のみ）」「Apply（検証と適用）」「Publish（push）」の 3 ジョブに分ける構成では、次の前提を守ってください。
