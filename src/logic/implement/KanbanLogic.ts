@@ -27,6 +27,7 @@ import type {
   IssueCommentInputDto,
   IssueEventInputDto,
   KanbanSyncDecisionDto,
+  WaitResumeAnswersDto,
 } from "../interfaces/IKanbanLogic.ts";
 
 const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
@@ -35,6 +36,8 @@ const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
     l instanceof LabelName ? l.getValue() : String(l),
   toRiskCase = (s: string): RiskLevelValue =>
     s === "low" ? "Low" : s === "high" ? "High" : "Medium";
+
+const WAIT_COMMENT_PREFIX = "⏸️ **";
 
 @injectable()
 export class KanbanLogic implements IKanbanLogic {
@@ -124,6 +127,37 @@ export class KanbanLogic implements IKanbanLogic {
         this.isBotLogin(it.user?.login, it.user?.type) ||
         this.isTrustedAuthorAssociation(it.author_association, trusted),
     );
+  }
+  extractHumanAnswersSinceLastWait(
+    comments: readonly IssueCommentInputDto[],
+    trusted: readonly string[] = TRUSTED_AUTHOR_ASSOCIATIONS,
+  ): WaitResumeAnswersDto {
+    let last = -1;
+    comments.forEach((c, i) => {
+      if (
+        this.isBotLogin(c.user?.login, c.user?.type) &&
+        String(c.body ?? "")
+          .trim()
+          .startsWith(WAIT_COMMENT_PREFIX)
+      )
+        last = i;
+    });
+    if (last < 0) return { hasWaitComment: false, answers: [] };
+    const answers = comments
+      .slice(last + 1)
+      .filter(
+        (c) =>
+          !this.isBotLogin(c.user?.login, c.user?.type) &&
+          this.isTrustedAuthorAssociation(c.author_association, trusted) &&
+          String(c.body ?? "").trim() !== "" &&
+          !this.isAutomatedSystemComment(c.body),
+      )
+      .map((c) => ({
+        author: c.user?.login || "human",
+        createdAt: c.created_at ?? "",
+        body: String(c.body ?? "").trim(),
+      }));
+    return { hasWaitComment: true, answers };
   }
   isAutomatedSystemComment(body?: string | null): boolean {
     const t = String(body ?? "").trim();

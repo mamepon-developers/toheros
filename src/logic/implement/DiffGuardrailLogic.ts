@@ -96,6 +96,15 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       .filter((g) => new RegExp(this.globToRegExp(g).source, "i").test(clean));
   }
 
+  findProtectedCandidatePaths(
+    candidatePaths: readonly string[],
+    protectedGlobs: readonly (TextVo | string)[],
+  ): readonly string[] {
+    return candidatePaths.filter(
+      (p) => this.matchesAnyGlob(String(p ?? ""), protectedGlobs).length > 0,
+    );
+  }
+
   parseNumstat(numstatOutput: string): readonly DiffFileStatDto[] {
     return String(numstatOutput ?? "")
       .split("\n")
