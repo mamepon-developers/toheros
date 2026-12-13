@@ -624,7 +624,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | :--- | :--- |
 | **決定論的コードで確定する経路では Claude を起動しない** | Gate 1 不可、ハード違反、`maxReviewIterations` 超過、保護パス競合などは、Claude を起動せずに `Wait` へ退避します。 |
 | **Claude CLI の遅延起動** | Claude CLI は必要になった時点でのみ起動します。Claude の担当は 9 つの推論・編集タスクに限定しています。 |
-| **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` / `reviewJudge` が `sonnet`、軽量な `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
+| **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` が `sonnet`、軽量な `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
 | **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` / `acceptanceChecker` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
 | **入力差分・ログの切り詰め** | Claude に渡す差分は 35,000 文字までに制限します。品質ゲート失敗ログは末尾 3,000 文字、人間コメントは 1 件あたり 4,000 文字で切り詰めます。 |
 | **読み取り専用ツール + 構造化 JSON による出力の限定** | 判定・要約系の役割は読み取り専用ツールと構造化 JSON の出力に限定し、ワークスペースを編集するエージェントは実装・手直し・コンフリクト解消の役割に分けています。 |
@@ -648,13 +648,48 @@ AI 実行を「Think（推論のみ）」「Apply（検証と適用）」「Publ
 
 ## 4. ワークフローの分類と責務分担
 
-不要なランナー起動・カンバン二重更新・LLM トークン消費・推論ゆらぎを防ぐため、すべての処理を **3 つの層** に分離しています。上位の層（標準機能 → 決定論的コード）で完結できる処理は、下位の層（Claude）へ降ろしません。
+不要なランナー起動・カンバン二重更新・LLM トークン消費・推論ゆらぎを防ぐため、すべての処理を **4 つの層（1 / 2 / 3 / 4）** に分離しています。上位の層（標準機能 → 決定論的コード → ディシジョンモデル）で完結できる処理は、下位の層（Claude による生成・編集）へ降ろしません。
 
 | 分類 | 選定基準（何を任せるか） | 実行基盤・コスト | 境界ルール（やらせないこと） |
 | :--- | :--- | :--- | :--- |
 | **1. GitHub Projects v2（カンバン）標準 Workflows でやるべき機能** | 設定ファイルやドメインルールに依存せず、GitHub 標準イベントだけで即時完結するカンバン登録と初期配置 | GitHub 標準機能（Actions ランナー起動ゼロ） | `Release` / `Done` / `Wait` などのドメイン固有ステータス遷移には関与させない（競合する標準項目は OFF） |
-| **2. GitHub Actions の決定論的コードでやるべき機能（Claude は使わない）** | 入力に対して結果が一意に決まるルール判定・ガードレール・状態遷移・Git / GitHub API 操作・コマンド実行 | GitHub Actions 上の TypeScript（LLM 呼び出し・CLI セットアップゼロ） | 決定論的にスキップ・`Wait` 退避・合格が確定する経路では Claude を起動しない |
-| **3. Claude（LLM）に実現させるべき機能** | コード読解・自然言語の解釈・設計／分割・コード生成／編集・意味的整合性の評価など、定型ルールで書けない推論と編集 | Claude Code CLI（必要な時点でのみ遅延起動） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
+| **2. GitHub Actions の決定論的コードでやるべき機能（LLM は使わない）** | 入力に対して結果が一意に決まるルール判定・ガードレール・状態遷移・Git / GitHub API 操作・コマンド実行 | GitHub Actions 上の TypeScript（LLM 呼び出し・CLI セットアップゼロ） | 決定論的にスキップ・`Wait` 退避・合格が確定する経路では LLM を起動しない |
+| **3. ディシジョンモデルでやるべき機能（判断のみ）** | 埋め込み済みの入力（差分・仕様・ガードレール結果など）から「進めてよいか／合否／要人間判断か」を構造化 JSON で返すだけの意味判定 | 軽量モデル（既定 `haiku`）・ツール無し・1 ターンの Claude Code CLI（隔離した Decide コンテナ） | ファイル生成・編集・ツール実行は一切させない。出力は決定論的コードで検証し、ラベル・カンバン・PR は操作させない |
+| **4. Claude（生成・編集）でやるべき機能** | コード読解・設計／分割・コード生成／編集・仕様書や要約の起草など、ツールを使う推論と編集 | Claude Code CLI（`Think` 段階でのみ遅延起動。既定 `sonnet` / 軽量タスクは `haiku`） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
+
+### 3 と 4 の境界ルール・再分類マトリクス
+
+3（ディシジョンモデル）は「判断だけ」、4（Claude）は「生成・編集」です。ツール実行やファイル編集が必要な処理は 3 に置きません。
+
+| 層 | タスク | 役割キー（`anthropic.models` 等） | 内容 |
+| :--- | :--- | :--- | :--- |
+| **3** | 仕様起草前の判断（spec-decider） | `specDecider` | 初期 Impact / Severity と、起草へ進めてよい粒度かの判定 |
+| **3** | 実装前の判断（implement-decider） | `implementDecider` | 実装へ進めてよいか・人間判断が必要かの判定 |
+| **3** | 手直し前の判断（revise-decider） | `reviseDecider` | レビュー指摘への自動手直しを進めてよいかの判定 |
+| **3** | PR 実差分の再評価（review-judge） | `reviewJudge` | Impact / Severity の悪化・仕様逸脱の判定 |
+| **3** | 受け入れ条件の検収（acceptance-checker） | `acceptanceChecker` | 各受け入れ条件の達成可否の判定 |
+| **4** | 仕様書の起草（spec-writer） | `specWriter` | コードベース調査と仕様書の生成 |
+| **4** | Project の分割（project-decomposer） | `projectDecomposer` | 親 Issue の子 Issue への分割 |
+| **4** | 実装（implementer） | `implementer` | コード生成・編集 |
+| **4** | PR の手直し（pr-reviser） | `prReviser` | レビュー指摘に沿ったコード編集 |
+| **4** | 競合解消（conflict-resolver） | `conflictResolver` | マージ競合の解消編集 |
+| **4** | 改訂サマリー（revision-summarizer） | `revisionSummarizer` | 手直し内容の要約文の生成 |
+| **4** | 改善案の探索（issue-discoverer） | `issueDiscoverer` | 次の改善案の探索と Issue 起票内容の生成 |
+
+### ジョブ構成と安全側の原則
+
+Decide / Think を持つ Reusable Workflow は `Prepare → Decide → Think → Apply` の順にジョブを分離します。
+
+| ジョブ | 層 | 役割 |
+| :--- | :--- | :--- |
+| `Prepare` | 2 | 適格性判定・ブランチ準備・入力の収集（決定論的コード） |
+| `Decide` | 3 | ディシジョンモデルによる判断（ツール無し・1 ターン・隔離コンテナ）。`guardrails.decision.enabled` が `false` ならモデルを呼ばず、決定論的なリスク表判定のみで進行可否を決めます |
+| `Think` | 4 | Claude による生成・編集（`Decide` が進行可と判定した場合のみ起動） |
+| `Apply` | 2 | 出力の検証・Push・PR 作成・ラベル／カンバン更新（決定論的コード） |
+
+- **安全側優先**: 判断が曖昧・不整合な場合は、進める側ではなく `Wait`（人間判断待ち）側へ倒します。
+- **エラー時退避**: Decide の実行失敗・出力の JSON 不正・タイムアウトは、自動で進めずコメント投稿のうえ `Wait` へ退避します。
+- 決定論的な条件だけで結果が確定する経路では、Decide も Think も起動しません。
 
 ### 1. GitHub Projects v2（カンバン）標準 Workflows でやるべき機能
 
@@ -1280,7 +1315,7 @@ gh secret list   --repo "$TARGET_REPO"
   // 非推奨の互換キー "locale"（例: "locale": "ja"）は引き続き受け付け、有効な値なら language から導出した表示ロケールより優先する
 
   // object (任意) — OIDC 設定（通常は GitHub Actions Variables で渡す）および役割別の Claude モデル・推論強度の任意オーバーライド
-  // models 未指定または空文字の役割キーは既定値（specWriter / projectDecomposer / implementer / prReviser / conflictResolver / reviewJudge = "sonnet"、acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"）にフォールバックし、efforts 未指定キーは ""（--effort 付与なし）になる
+  // models 未指定または空文字の役割キーは既定値（specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet"、reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"）にフォールバックし、efforts 未指定キーは ""（--effort 付与なし）になる
   // "anthropic": {
   //   "oidc": {
   //     "federationRuleId": "",
@@ -1295,16 +1330,22 @@ gh secret list   --repo "$TARGET_REPO"
   //     "implementer": "sonnet",
   //     "prReviser": "sonnet",
   //     "conflictResolver": "sonnet",
-  //     "reviewJudge": "sonnet",
+  //     "reviewJudge": "haiku",
+  //     "specDecider": "haiku",
+  //     "implementDecider": "haiku",
+  //     "reviseDecider": "haiku",
   //     "acceptanceChecker": "haiku",
   //     "revisionSummarizer": "haiku",
   //     "issueDiscoverer": "haiku"
   //   },
   //   "efforts": {
-  //     "implementer": ""
+  //     "implementer": "",
+  //     "specDecider": "",
+  //     "implementDecider": "",
+  //     "reviseDecider": ""
   //   },
   //   // number | object (default: null = 上限なし) — 1 回の Claude CLI 実行あたりの課金上限（--max-budget-usd, USD）。数値は全ロール共通、オブジェクトはロール別。0 以下・不正値は上限なし
-  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1 }
+  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
   // },
 
   "board": {
@@ -1406,7 +1447,11 @@ gh secret list   --repo "$TARGET_REPO"
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
-    "forbidTestDeletion": true
+    "forbidTestDeletion": true,
+    // object — 第4章の 3（ディシジョンモデル）の制御
+    "decision": {
+      "enabled": true             // boolean (default: true) — Decide ジョブ（spec / implement / revise の判断モデル）を使うか。false ならモデルを呼ばず決定論的なリスク表判定のみで進める
+    }
   },
 
   // string[] (default: []) — PR 作成時にレビュアーに指定する GitHub ユーザー名
