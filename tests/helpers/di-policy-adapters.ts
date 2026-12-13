@@ -123,6 +123,10 @@ export type GitHubComment = {
   readonly body?: string | null;
   readonly created_at?: string;
   readonly author_association?: string | null;
+  readonly performed_via_github_app?: {
+    readonly id?: number;
+    readonly slug?: string | null;
+  } | null;
   readonly user?: {
     readonly login?: string | null;
     readonly type?: string | null;
@@ -181,6 +185,19 @@ const toVoComment = (c: GitHubComment): ClientIssueCommentDto => ({
       }
     : {}),
   ...(c.user !== undefined ? { user: ClientActorVo.fromPlain(c.user) } : {}),
+  ...(c.performed_via_github_app
+    ? {
+        performedViaApp: {
+          id:
+            c.performed_via_github_app.id === undefined
+              ? null
+              : new CountVo(c.performed_via_github_app.id),
+          slug: c.performed_via_github_app.slug
+            ? new TextVo(c.performed_via_github_app.slug)
+            : null,
+        },
+      }
+    : {}),
 });
 const toVoReview = (
   r: GitHubPullRequestReview,
@@ -1260,10 +1277,17 @@ export const sanitizeRevisionReplies = (
 export const selectPendingRevisionReview = (inp: {
   reviews?: GitHubPullRequestReview[];
   prComments?: GitHubComment[];
+  selfApp?: { id?: number; slug?: string } | null;
 }): GitHubPullRequestReview | null => {
   const hit = prMergeLogic.selectPendingRevisionReview({
     reviews: (inp.reviews ?? []).map(toVoReview),
     prComments: (inp.prComments ?? []).map(toVoComment),
+    selfApp: inp.selfApp
+      ? {
+          id: inp.selfApp.id === undefined ? null : new CountVo(inp.selfApp.id),
+          slug: inp.selfApp.slug ? new TextVo(inp.selfApp.slug) : null,
+        }
+      : null,
   });
   return hit
     ? ((inp.reviews ?? []).find((r) => r.id === hit.id.getValue()) ?? null)

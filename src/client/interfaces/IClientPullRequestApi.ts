@@ -1,4 +1,5 @@
 import type {
+  ClientAppIdentityDto,
   ClientBranchCreateResultDto,
   ClientCreatePullRequestInputDto,
   ClientCreatePullRequestResultDto,
@@ -51,6 +52,8 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<ClientIssueCommentDto[]>;
+  /** 自 App の識別子（環境変数由来）。取得できない場合は null。 */
+  getSelfAppIdentity(): ClientAppIdentityDto | null;
   createComment(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,

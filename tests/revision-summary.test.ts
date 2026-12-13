@@ -209,10 +209,16 @@ const review = (
   html_url: `https://x/r/${id}`,
   user,
 });
-const prComment = (body: string, at: string): GitHubComment => ({
+const SELF_APP = { id: 42, slug: "toheros-app" };
+const prComment = (
+  body: string,
+  at: string,
+  app: GitHubComment["performed_via_github_app"] = SELF_APP,
+): GitHubComment => ({
   id: 1,
   body,
   created_at: at,
+  performed_via_github_app: app,
 });
 
 describe("selectPendingRevisionReview", () => {
@@ -232,6 +238,7 @@ describe("selectPendingRevisionReview", () => {
     assert.equal(
       selectPendingRevisionReview({
         reviews: [cr],
+        selfApp: SELF_APP,
         prComments: marker("2026-01-02T00:00:00Z"),
       }),
       null,
@@ -242,6 +249,7 @@ describe("selectPendingRevisionReview", () => {
     assert.equal(
       selectPendingRevisionReview({
         reviews: [cr],
+        selfApp: SELF_APP,
         prComments: marker("2025-12-31T00:00:00Z"),
       })?.id,
       10,
@@ -291,9 +299,47 @@ describe("selectPendingRevisionReview", () => {
     assert.equal(
       selectPendingRevisionReview({
         reviews: [cr],
+        selfApp: SELF_APP,
         prComments: marker("2026-01-01T00:00:00Z"),
       }),
       null,
+    );
+  });
+
+  it("ignores marker comments written by other bots or humans", () => {
+    const at = "2026-01-02T00:00:00Z";
+    const body = `${REVISION_SUMMARY_COMMENT_MARKER}\nfixed`;
+    for (const app of [null, { id: 7, slug: "other-app" }]) {
+      assert.equal(
+        selectPendingRevisionReview({
+          reviews: [cr],
+          selfApp: SELF_APP,
+          prComments: [prComment(body, at, app)],
+        })?.id,
+        10,
+      );
+    }
+  });
+
+  it("matches the self app by slug when ids are unavailable", () => {
+    assert.equal(
+      selectPendingRevisionReview({
+        reviews: [cr],
+        selfApp: { slug: "Toheros-App" },
+        prComments: marker("2026-01-02T00:00:00Z"),
+      }),
+      null,
+    );
+  });
+
+  it("treats the review as pending when the self app is unknown", () => {
+    assert.equal(
+      selectPendingRevisionReview({
+        reviews: [cr],
+        selfApp: null,
+        prComments: marker("2026-01-02T00:00:00Z"),
+      })?.id,
+      10,
     );
   });
 
@@ -305,6 +351,7 @@ describe("selectPendingRevisionReview", () => {
     assert.equal(
       selectPendingRevisionReview({
         reviews,
+        selfApp: SELF_APP,
         prComments: marker("2026-01-02T00:00:00Z"),
       })?.id,
       30,
