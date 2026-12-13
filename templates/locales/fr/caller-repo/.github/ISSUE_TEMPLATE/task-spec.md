@@ -38,6 +38,6 @@ assignees: []
 - Lister les commandes de test à exécuter et les points de vérification.
 
 ## 5. Justification du risque initial
-- Estimation des fichiers et lignes modifiés (dans les limites de 12 fichiers / 400 lignes) :
+- Estimation des fichiers et lignes modifiés (dans les limites de 25 fichiers / 500 lignes) :
 - Confirmation que les chemins protégés (`protectedGlobs`) ne sont pas touchés :
 - Justification de `Impact` / `Severity` :

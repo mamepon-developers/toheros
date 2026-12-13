@@ -20,8 +20,8 @@ pnpm test          # 単体テスト実行（commands.test）
 - 機能追加・バグ修正を行う際は、対応する単体テストを追加または更新すること。
 
 ## 3. 自動実装のリスク判定と保護領域（変更禁止パス）
-- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `Low×Low` / `Low×Medium` / `Medium×Low` のタスクのみ** です。
-- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
+- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `.github/toheros.config.json` の `guardrails.gate1.riskMatrix` で許可されたタスク（スターター設定: `Low×Low` / `Low×Medium` / `Medium×Low` / `Medium×Medium`、Gate 2 は `Low×Low` / `Low×Medium` / `Medium×Low`）のみ** です。
+- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、`CLAUDE.md`・`.claude/**`・`prompts/**`、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
 - 既存のテストファイルや既存テストケース（`it()` / `test()`）を削除しないでください（新規テストケースの追加は推奨）。
 
 ## 4. ブランチ運用（Project 統合ブランチ）
