@@ -61,6 +61,7 @@ export const DI_TYPES = {
   DeployAndDiscoverContextLoader: Symbol.for(
     "DI.DeployAndDiscoverContextLoader",
   ),
+  AcceptanceContextLoader: Symbol.for("DI.AcceptanceContextLoader"),
   PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),

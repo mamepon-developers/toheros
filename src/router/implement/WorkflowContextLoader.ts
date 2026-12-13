@@ -113,7 +113,7 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
-import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
@@ -203,8 +203,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
-    @inject(DI_TYPES.StateTransitionLogic)
-    private readonly stateTransitionLogic: IStateTransitionLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
@@ -228,6 +226,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly autoMergeGate3Loader: IStageContextLoader<AutoMergeGate3ContextDto>,
     @inject(DI_TYPES.DeployAndDiscoverContextLoader)
     private readonly deployAndDiscoverLoader: IStageContextLoader<DeployAndDiscoverContextDto>,
+    @inject(DI_TYPES.AcceptanceContextLoader)
+    private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
@@ -1385,86 +1385,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadAutoMergeGate3Context(): Promise<AutoMergeGate3ContextDto> {
     return this.autoMergeGate3Loader.load();
   }
-  /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
-  private extractIssueFromBranch(
-    config: AiLoopConfigDto,
-    branch: string,
-  ): IssueNumber | null {
-    return this.branchLogic.extractIssueNumberFromBranch(branch, [
-      config.branches.issue.getValue(),
-      config.branches.childIssue.getValue(),
-      config.branches.projectBase.getValue(),
-    ]);
-  }
-  async resolveAcceptance(input: {
+  resolveAcceptance(input: {
     readonly stage: string;
     readonly event: TransitionEventVo;
   }): Promise<WorkflowAcceptanceDto> {
-    const repo = this.repo(),
-      ev = this.readEventPayload(),
-      triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
-      prNumRaw = Number(
-        this.env.STAGE_PR_NUMBER ||
-          ev?.pullRequest?.pullRequestNumber.getValue() ||
-          (ev?.issue?.isPullRequest.getValue()
-            ? ev.issue.issueNumber.getValue()
-            : 0),
-      );
-    let issueNum: IssueNumber | null = null,
-      prNum: number | null = null,
-      labels: readonly (LabelName | string)[] = [];
-    if (Number.isSafeInteger(prNumRaw) && prNumRaw > 0) {
-      prNum = prNumRaw;
-      const config = await this.loadPrStageConfig(repo, ev),
-        b = await this.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
-          includeLinkedComments: false,
-        });
-      issueNum =
-        b.linkedIssue?.issueNumber ??
-        this.extractIssueFromBranch(config, b.pr.headBranch.getValue());
-      labels = b.linkedIssue?.labels ?? [];
-      if (issueNum && !b.linkedIssue)
-        labels = (await this.fetchIssue(repo, issueNum)).dto.labels;
-    } else {
-      const n = Number(
-        this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
-      );
-      if (!Number.isSafeInteger(n) || n <= 0)
-        throw new Error("lockKey を解決できません（Issue / PR 番号が不明）。");
-      issueNum = new IssueNumber(n);
-      labels =
-        ev?.issue?.issueNumber.equals(issueNum) && ev.issue.labels.length > 0
-          ? ev.issue.labels
-          : (await this.fetchIssue(repo, issueNum)).dto.labels;
-    }
-    const lockKey = this.stateTransitionLogic.resolveLockKey({
-      stage: input.stage,
-      repository: repo,
-      issueNumber: issueNum,
-      pullRequestNumber: prNum,
-    });
-    const internal =
-      input.event.getValue() === "workflow_dispatch" ||
-      input.event.getValue() === "push" ||
-      input.event.getValue().startsWith("internal.");
-    const actorTrusted = ev?.sender
-      ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
-      : internal;
-    const resolvedStatus = this.kanbanLogic.resolveLatestStatus(
-      labels,
-      [],
-      triggerLabel,
-    );
-    const result = this.stateTransitionLogic.evaluateTransition({
-      stage: input.stage,
-      event: input.event,
-      currentStatus:
-        resolvedStatus ??
-        (input.stage === "spec-writer" ? KanbanStatus.Backlog : null),
-      actorTrusted,
-    });
-    return { lockKey, outcome: result.outcome };
+    return this.acceptanceLoader.resolveAcceptance(input);
   }
   persistDirectApplyBundle(
     input: Parameters<
