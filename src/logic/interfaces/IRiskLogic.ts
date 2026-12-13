@@ -6,6 +6,7 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  CountVo,
   FlagVo,
   Gate1ConfigPlain,
   Gate1ConfigVo,
@@ -19,8 +20,16 @@ import type {
   RiskLevelValue,
   RiskMatrixPlain,
   RiskSeverity,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 export type RiskMatrixInput = RiskMatrixDto | RiskMatrixPlain;
+export type Gate1EstimatedFileInput =
+  | TextVo
+  | string
+  | {
+      readonly filePath: TextVo | string;
+      readonly changedLines?: CountVo | number;
+    };
 export type Gate1GuardrailInput =
   | Gate1ConfigVo
   | (Omit<
@@ -94,6 +103,15 @@ export interface IRiskLogic {
     matrix?: RiskMatrixInput,
     locale?: SupportedLocale,
   ): string;
+  formatGate1Limit(
+    limit: PositiveIntVo | number | null | undefined,
+    testDirs?: readonly (TextVo | string)[],
+    locale?: SupportedLocale,
+  ): string;
+  formatTestDirs(
+    testDirs?: readonly (TextVo | string)[],
+    locale?: SupportedLocale,
+  ): string;
   extractRiskFromLabels(labels: readonly (LabelName | string)[]): {
     readonly impact: RiskImpact | null;
     readonly severity: RiskSeverity | null;
@@ -108,7 +126,11 @@ export interface IRiskLogic {
     input: {
       readonly labels: readonly (LabelName | string)[];
       readonly aiLabel?: LabelName | string;
-      readonly guardrails?: { readonly gate1?: Gate1GuardrailInput };
+      readonly guardrails?: {
+        readonly gate1?: Gate1GuardrailInput;
+        readonly testDirs?: readonly (TextVo | string)[];
+      };
+      readonly estimatedFiles?: readonly Gate1EstimatedFileInput[];
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,

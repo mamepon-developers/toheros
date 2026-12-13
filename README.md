@@ -417,6 +417,15 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 - **不許可時は人間 Approve 待ち**: 条件を満たさない場合はマージせず、これまでどおり人間の Approve を待ちます。
 - **既存の Approve 経路は不変**: 人間が Approve したときの `approve-release.yml` によるマージ動作は変わりません。
 
+#### テストディレクトリの規模判定除外（`guardrails.testDirs`）
+
+テストを厚く書く PR が変更ファイル数・行数の上限（`maxChangedFiles` / `maxChangedLines`）だけで `Wait` にならないよう、`guardrails.testDirs`（文字列配列、既定値 `[]`）で指定したディレクトリ配下を規模判定のカウント対象から除外できます。
+
+- **既定値**: `[]`（空配列。未設定または空配列のときは従来どおりテストファイルも含めて集計）
+- **指定形式**: `"tests"`・`"tests/"` のようなルート相対ディレクトリプレフィックス、または `"src/**/__tests__"` のような glob パターン
+- **対象ゲート**: チェック①（`gate1` の仕様作成・Project 分割見積もりと規模判定）、パッチ適用前検証（`PatchVerificationLogic`）、チェック②（`gate2` の PR 実差分規模判定）、チェック③（`gate3` の自動マージ規模判定）における変更ファイル数・変更行数の算出
+- **安全検査は維持（除外対象外）**: `protectedGlobs`（保護パス変更の禁止）および `forbidTestDeletion`（既存テストファイル・`it()` / `test()` の削除禁止）は、`testDirs` 配下のファイルであっても **除外されず従来どおり検査** されます。
+
 #### オススメの gate 設定（フェーズ別）
 
 プロダクトの成長段階に応じた gate1 / gate2 / gate3 の推奨設定です。3 フェーズとも gate1・gate2 は有効（`enabled: true`）にし、gate3 だけフェーズごとに切り替えます。
@@ -1378,6 +1387,8 @@ gh secret list   --repo "$TARGET_REPO"
       "pnpm-lock.yaml",
       "package-lock.json"
     ],
+    // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
+    "testDirs": [],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true
   },
