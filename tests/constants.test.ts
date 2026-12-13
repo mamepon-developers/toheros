@@ -102,7 +102,7 @@ describe("constants module integrity & backward-compatible re-exports", () => {
     assert.equal(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER, 15);
     for (const [relPath, expectedConst] of [
       ["src/handler/implement/ImplementThinkHandler.ts", "checkerTools"],
-      ["src/handler/implement/ImplementHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/ImplementHandler.ts", "checkerTools"],
       ["src/handler/implement/EvaluateGateHandler.ts", "judgeTools"],
       ["src/handler/implement/WriteSpecHandler.ts", "CLAUDE_TOOLS_READONLY"],
       [

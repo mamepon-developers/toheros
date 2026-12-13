@@ -8,6 +8,7 @@ import { createContainer } from "../src/di.config.ts";
 import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { renderPrompt } from "./helpers/di-policy-adapters.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 
@@ -17,16 +18,22 @@ const build = (responses: Record<string, unknown>, failDecider = false) => {
     bodies: string[] = [],
     comments: string[] = [],
     labels: string[] = [],
-    syncs: Array<Record<string, unknown>> = [];
+    syncs: Array<Record<string, unknown>> = [],
+    order: string[] = [];
   c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
     ensureLabel: async () => {},
     syncVersionLabel: async () => {},
-    syncIssueLabels: async (r: Record<string, unknown>) => void syncs.push(r),
+    syncIssueLabels: async (r: Record<string, unknown>) => {
+      order.push("syncIssueLabels");
+      syncs.push(r);
+    },
     syncIssueKanban: async () => ({ projectItemId: "P1" }),
   });
   c.rebind(DI_TYPES.ClientLabelApi).toConstantValue({
-    addLabels: async (_r: unknown, _i: unknown, l: string[]) =>
-      void labels.push(...l),
+    addLabels: async (_r: unknown, _i: unknown, l: string[]) => {
+      order.push(`addLabels:${l.join(",")}`);
+      labels.push(...l);
+    },
   });
   c.rebind(DI_TYPES.ClientIssueApi).toConstantValue({
     updateBody: async (_r: unknown, _i: unknown, b: string) =>
@@ -63,6 +70,7 @@ const build = (responses: Record<string, unknown>, failDecider = false) => {
     comments,
     labels,
     syncs,
+    order,
     issue,
     cfg,
     run: (config: ReturnType<IConfigLogic["normalizeConfig"]>) =>
@@ -102,6 +110,12 @@ describe("spec-decider フロー (#634)", () => {
     assert.equal(r.maxTurns?.getValue(), 1);
     assert.equal(h.bodies.length, 0);
     assert.ok(h.labels.includes("human-decision-required"));
+    assert.deepEqual(h.order, [
+      "addLabels:human-decision-required",
+      "syncIssueLabels",
+    ]);
+    const rendered = renderPrompt("spec-decider.md", r.variables?.toPlain());
+    assert.equal(rendered.includes("{{"), false);
     assert.match(h.comments[0], /要確認/);
     assert.equal(String(h.syncs[0]?.status), String(vo.KanbanStatus.Backlog));
     assert.equal(

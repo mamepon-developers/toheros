@@ -12,7 +12,7 @@ describe("All 9 Claude prompts {{OUTPUT_LANGUAGE}} coverage and handler wiring",
     .sort();
 
   it("includes {{OUTPUT_LANGUAGE}} in all 9 prompt files and renders cleanly without residual placeholders", () => {
-    assert.equal(promptFiles.length, 12);
+    assert.equal(promptFiles.length, 13);
     for (const file of promptFiles) {
       const raw = readFileSync(join(ROOT, "prompts", file), "utf8");
       assert.ok(

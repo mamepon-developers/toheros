@@ -136,6 +136,9 @@ export class WriteSpecHandler implements IWriteSpecHandler {
               msg.specBlankDecisionDefaultReason;
           const status =
             this.stateTransition.resolveTargetStatus("spec-writer");
+          await this.issuePresenter.addLabels(repo, num, [
+            LABEL_HUMAN_DECISION_REQUIRED,
+          ]);
           await this.kanbanPresenter.syncIssueLabels({
             repository: repo,
             issueNumber: num,
@@ -144,9 +147,6 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             impact: dec.impact,
             severity: dec.severity,
           });
-          await this.issuePresenter.addLabels(repo, num, [
-            LABEL_HUMAN_DECISION_REQUIRED,
-          ]);
           await this.issuePresenter.postComment(
             repo,
             num,
