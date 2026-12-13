@@ -1,6 +1,7 @@
-## 摘要
+## Issue
 Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
 
+## 摘要
 此 Pull Request 為 AI 可處理的任務，由 Claude Code 自動實作。
 
 ## 審查與自動發布流程（`InReview` → `Release`）

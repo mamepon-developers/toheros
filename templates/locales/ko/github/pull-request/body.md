@@ -1,6 +1,7 @@
-## 개요
+## Issue
 Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
 
+## 개요
 이 Pull Request는 AI 대상 작업으로서 Claude Code가 자동으로 구현했습니다.
 
 ## 리뷰 및 자동 릴리스 흐름 (`InReview` → `Release`)

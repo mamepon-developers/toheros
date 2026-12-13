@@ -280,7 +280,7 @@ describe("formatPullRequestBaseBranchNote", () => {
     assert.ok(!projectBody.includes("\n\n\n"), "no consecutive blank lines");
     assert.ok(
       projectBody.startsWith(
-        "## 概要\nRefs #73\n\n> 🔀 親 Project #64 の統合ブランチ向け PR です（base: `ai/project-64`）。\n\nClaude Code",
+        "## Issue\nRefs #73\n\n> 🔀 親 Project #64 の統合ブランチ向け PR です（base: `ai/project-64`）。\n\n## 概要\nClaude Code",
       ),
     );
 
@@ -292,7 +292,9 @@ describe("formatPullRequestBaseBranchNote", () => {
     assert.ok(!defaultBody.includes("親 Project"));
     assert.ok(!defaultBody.includes("{{BASE_BRANCH_NOTE}}"));
     assert.ok(!defaultBody.includes("\n\n\n"), "no consecutive blank lines");
-    assert.ok(defaultBody.startsWith("## 概要\nRefs #73\n\nClaude Code"));
+    assert.ok(
+      defaultBody.startsWith("## Issue\nRefs #73\n\n## 概要\nClaude Code"),
+    );
   });
 });
 
