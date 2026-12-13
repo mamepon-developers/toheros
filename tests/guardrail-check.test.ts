@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TextVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
@@ -615,5 +616,231 @@ describe("detectTestDeletions", () => {
         "Deleted test file: t/a.test.ts (renamed to t/a.ts)",
       ),
     );
+  });
+});
+
+describe("IDiffGuardrailLogic.isTestPath", () => {
+  const logic = createContainer({}).get<IDiffGuardrailLogic>(
+    DI_TYPES.DiffGuardrailLogic,
+  );
+
+  it("プレフィックス指定（tests, tests/, ./tests）に一致する", () => {
+    for (const dir of ["tests", "tests/", "./tests", "./tests/"]) {
+      assert.equal(logic.isTestPath("tests/a.test.ts", [dir]), true);
+      assert.equal(logic.isTestPath("tests/sub/b.test.ts", [dir]), true);
+      assert.equal(logic.isTestPath("./tests/a.test.ts", [dir]), true);
+    }
+  });
+
+  it("glob 指定（src/**/__tests__）に一致する", () => {
+    const dirs = ["src/**/__tests__"];
+    assert.equal(logic.isTestPath("src/__tests__/a.test.ts", dirs), true);
+    assert.equal(logic.isTestPath("src/logic/__tests__/a.test.ts", dirs), true);
+    assert.equal(
+      logic.isTestPath("src/a/b/__tests__/nested/c.test.ts", dirs),
+      true,
+    );
+  });
+
+  it("境界一致: tests-extra/x.ts などの類似プレフィックスや別階層は一致しない", () => {
+    assert.equal(logic.isTestPath("tests-extra/x.ts", ["tests"]), false);
+    assert.equal(logic.isTestPath("tests-extra", ["tests"]), false);
+    assert.equal(logic.isTestPath("src/tests/a.test.ts", ["tests"]), false);
+    assert.equal(
+      logic.isTestPath("src/logic/__tests__-extra/a.ts", ["src/**/__tests__"]),
+      false,
+    );
+    assert.equal(
+      logic.isTestPath("packages/foo/__tests__/a.test.ts", [
+        "src/**/__tests__",
+      ]),
+      false,
+    );
+  });
+
+  it("TextVo 配列を受け取り、空配列や不正パスのときは false を返す", () => {
+    assert.equal(
+      logic.isTestPath("tests/a.test.ts", [new TextVo("tests")]),
+      true,
+    );
+    assert.equal(logic.isTestPath("tests/a.test.ts", []), false);
+    assert.equal(logic.isTestPath("", ["tests"]), false);
+    assert.equal(logic.isTestPath("tests/../src/a.ts", ["tests"]), false);
+    assert.equal(logic.isTestPath("../tests/a.test.ts", ["tests"]), false);
+    assert.equal(logic.isTestPath("src/a.ts", ["", ".", "./", ".."]), false);
+  });
+});
+
+describe("evaluateDiffGuardrails with guardrails.testDirs (#824)", () => {
+  it("testDirs 配下のファイルを changedFilesCount・totalLinesChanged の集計から除外する", () => {
+    const numstatOutput = ["300\t0\ttests/a.test.ts", "10\t0\tsrc/a.ts"].join(
+      "\n",
+    );
+
+    const res = evaluateDiffGuardrails({
+      numstatOutput,
+      config: {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+        },
+      },
+    });
+
+    assert.equal(res.passed, true);
+    assert.equal(res.changedFilesCount, 1);
+    assert.equal(res.totalLinesChanged, 10);
+    assert.deepEqual(res.changedFiles, ["tests/a.test.ts", "src/a.ts"]);
+    assert.deepEqual(res.violations, []);
+  });
+
+  it("testDirs 配下のファイル数・行数が上限を超えていても上限超過 violation にならない", () => {
+    const testFiles = Array.from(
+      { length: 20 },
+      (_, idx) => `100\t20\ttests/f${idx}.test.ts`,
+    );
+    const numstatOutput = [...testFiles, "15\t5\tsrc/feature.ts"].join("\n");
+
+    const res = evaluateDiffGuardrails({
+      numstatOutput,
+      config: {
+        guardrails: {
+          gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+          testDirs: ["tests"],
+          protectedGlobs: [],
+        },
+      },
+    });
+
+    assert.equal(res.passed, true);
+    assert.equal(res.changedFilesCount, 1);
+    assert.equal(res.totalLinesChanged, 20);
+    assert.deepEqual(res.violations, []);
+  });
+
+  it("testDirs 以外の変更が上限を超える場合は従来どおり violation になる", () => {
+    const srcFiles = Array.from(
+      { length: 4 },
+      (_, idx) => `40\t0\tsrc/f${idx}.ts`,
+    );
+    const numstatOutput = [...srcFiles, "500\t0\ttests/big.test.ts"].join("\n");
+
+    const res = evaluateDiffGuardrails({
+      numstatOutput,
+      config: {
+        guardrails: {
+          gate2: { maxChangedFiles: 3, maxChangedLines: 100 },
+          testDirs: ["tests"],
+          protectedGlobs: [],
+        },
+      },
+    });
+
+    assert.equal(res.passed, false);
+    assert.equal(res.changedFilesCount, 4);
+    assert.equal(res.totalLinesChanged, 160);
+    assert.ok(res.violations.some((v) => v.includes("gate2.maxChangedFiles")));
+    assert.ok(res.violations.some((v) => v.includes("gate2.maxChangedLines")));
+  });
+
+  it("testDirs 未設定（[]）の場合はテストファイルも含めて従来どおり集計する", () => {
+    const numstatOutput = ["300\t0\ttests/a.test.ts", "10\t0\tsrc/a.ts"].join(
+      "\n",
+    );
+
+    const res = evaluateDiffGuardrails({
+      numstatOutput,
+      config: {
+        guardrails: {
+          gate2: { maxChangedLines: 200 },
+          testDirs: [],
+          protectedGlobs: [],
+        },
+      },
+    });
+
+    assert.equal(res.passed, false);
+    assert.equal(res.changedFilesCount, 2);
+    assert.equal(res.totalLinesChanged, 310);
+    assert.ok(res.violations.some((v) => v.includes("gate2.maxChangedLines")));
+  });
+
+  it("testDirs 配下であっても protectedGlobs に一致する場合は Protected path の violation になる", () => {
+    const res = evaluateDiffGuardrails({
+      numstatOutput: "20\t0\ttests/protected/secret.test.ts\n",
+      config: {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: ["tests/protected/**"],
+        },
+      },
+    });
+
+    assert.equal(res.passed, false);
+    assert.equal(res.changedFilesCount, 0);
+    assert.equal(res.totalLinesChanged, 0);
+    assert.ok(
+      res.violations.some((v) =>
+        v.includes("Protected path modified: `tests/protected/secret.test.ts`"),
+      ),
+    );
+  });
+
+  it("testDirs 配下であっても forbidTestDeletion によるテスト削除検出は従来どおり動作する", () => {
+    const numstatOutput = "0\t5\ttests/a.test.ts\n";
+    const rawDiffOutput = [
+      "diff --git a/tests/a.test.ts b/tests/a.test.ts",
+      "--- a/tests/a.test.ts",
+      "+++ b/tests/a.test.ts",
+      "@@ -1,5 +1,1 @@",
+      '-  it("existing case", () => {});',
+      "",
+    ].join("\n");
+
+    const res = evaluateDiffGuardrails({
+      numstatOutput,
+      rawDiffOutput,
+      config: {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          forbidTestDeletion: true,
+        },
+      },
+    });
+
+    assert.equal(res.passed, false);
+    assert.ok(
+      res.violations.some((v) =>
+        v.includes("Existing test cases removed in tests/a.test.ts"),
+      ),
+    );
+  });
+
+  it("非テスト領域から testDirs へのリネームは除外せず、testDirs 内のリネームは除外する", () => {
+    const resFromSrc = evaluateDiffGuardrails({
+      numstatOutput: "50\t0\tsrc/a.ts => tests/a.ts\n",
+      config: {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+          forbidTestDeletion: false,
+        },
+      },
+    });
+    assert.equal(resFromSrc.changedFilesCount, 1);
+    assert.equal(resFromSrc.totalLinesChanged, 50);
+
+    const resWithinTests = evaluateDiffGuardrails({
+      numstatOutput: "50\t0\ttests/{old.test.ts => new.test.ts}\n",
+      config: {
+        guardrails: {
+          testDirs: ["tests"],
+          protectedGlobs: [],
+        },
+      },
+    });
+    assert.equal(resWithinTests.changedFilesCount, 0);
+    assert.equal(resWithinTests.totalLinesChanged, 0);
   });
 });
