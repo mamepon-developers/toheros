@@ -505,6 +505,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       maxReviewIterations: new PositiveIntVo(3),
       autoRebaseOnConflict: new FlagVo(true),
       protectedGlobs: [new TextVo(".github/**")],
+      testDirs: [],
       forbidTestDeletion: new FlagVo(true),
     });
     assert.equal(plain.gate1.maxChangedFiles, 12);

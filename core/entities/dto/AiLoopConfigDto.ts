@@ -59,6 +59,7 @@ export interface GuardrailsConfigDto {
   readonly maxReviewIterations: PositiveIntVo;
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
+  readonly testDirs: readonly TextVo[];
   readonly forbidTestDeletion: FlagVo;
 }
 
