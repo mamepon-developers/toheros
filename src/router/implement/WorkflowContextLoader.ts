@@ -92,7 +92,6 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
-import type { IClientRunContext } from "../../client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
@@ -110,12 +109,12 @@ import type { RevisePrReloadableContext } from "../../handler/interfaces/IRevise
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
-import type { ICacheLogic } from "../../logic/interfaces/ICacheLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../interfaces/shared/IParentProjectContextLoader.ts";
@@ -202,7 +201,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
-    @inject(DI_TYPES.CacheLogic) private readonly cacheLogic: ICacheLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
@@ -217,9 +215,13 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly prBundleLoader: IPrBundleLoader,
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
+    @inject(DI_TYPES.ResolveCacheContextLoader)
+    private readonly resolveCacheLoader: IStageContextLoader<ResolveCacheContextDto>,
+    @inject(DI_TYPES.SyncKanbanContextLoader)
+    private readonly syncKanbanLoader: IStageContextLoader<SyncKanbanContextDto>,
+    @inject(DI_TYPES.EvaluateGateContextLoader)
+    private readonly evaluateGateLoader: IStageContextLoader<EvaluateGateReloadableContext>,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
-    @inject(DI_TYPES.ClientRunContext)
-    private readonly runContext: IClientRunContext,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
     @inject(DI_TYPES.ClientPullRequestApi)
@@ -340,82 +342,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
   }
-  async loadResolveCacheContext(): Promise<ResolveCacheContextDto> {
-    let packageManager: string | undefined;
-    try {
-      packageManager = this.loadConfig().packageManager.getValue();
-    } catch {
-      packageManager = undefined;
-    }
-    const existingLockfiles = LOCKFILES.filter((f) => existsSync(f)),
-      dec = this.cacheLogic.resolvePackageManagerCache(
-        existingLockfiles.map((f) => new TextVo(f)),
-        packageManager ? new TextVo(packageManager) : null,
-      );
-    const cacheDependencyPath = dec.cacheDependencyPath.getValue();
-    const lockfileHash =
-      cacheDependencyPath && existsSync(cacheDependencyPath)
-        ? createHash("sha256")
-            .update(readFileSync(cacheDependencyPath))
-            .digest("hex")
-        : undefined;
-    let npmCacheDir: string | undefined;
-    if (dec.cache.getValue() === "npm") {
-      try {
-        npmCacheDir = this.shell.capture("npm config get cache");
-      } catch {
-        npmCacheDir = undefined;
-      }
-    }
-    return {
-      homeDir: new TextVo(homedir()),
-      platform: new TextVo(process.platform),
-      arch: new TextVo(process.arch),
-      nodeMajor: new TextVo(process.versions.node.split(".")[0] || "24"),
-      existingLockfiles: existingLockfiles.map((f) => new TextVo(f)),
-      packageManager: packageManager ? new TextVo(packageManager) : null,
-      lockfileHash: lockfileHash ? new TextVo(lockfileHash) : null,
-      npmCacheDir: npmCacheDir ? new TextVo(npmCacheDir) : null,
-      pnpmHome: this.env.PNPM_HOME ? new TextVo(this.env.PNPM_HOME) : null,
-      date: null,
-      outputFilePath: this.runContext.outputFilePath() ?? undefined,
-    };
+  loadResolveCacheContext(): Promise<ResolveCacheContextDto> {
+    return this.resolveCacheLoader.load();
   }
-  async loadSyncKanbanContext(): Promise<SyncKanbanContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      num = new IssueNumber(
-        Number(
-          this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
-        ),
-      ),
-      eventAction =
-        this.env.STAGE_EVENT_ACTION || ev?.action?.getValue() || "labeled",
-      triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    const { dto, raw, events } = await this.resolveTriggerIssue(
-      repo,
-      num,
-      ev,
-      triggerLabel,
-    );
-    // Only an explicit `false` (`parent_issue_url: null`) means "no parent"; `undefined` must still be explored.
-    const mayHaveParent = raw.hasParent?.getValue() !== false;
-    return {
-      issue: dto,
-      config,
-      eventAction,
-      triggerLabel,
-      issueEvents: events,
-      hasParent: Boolean(raw.hasParent?.getValue()),
-      subIssueCount: raw.subIssueCount?.getValue() ?? 0,
-      // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
-      loadLatestIssue: async () => (await this.fetchIssue(repo, num)).dto,
-      loadParentAdvanceContext: mayHaveParent
-        ? () => this.buildParentAdvanceContext(repo, config, num, undefined, ev)
-        : undefined,
-    };
+  loadSyncKanbanContext(): Promise<SyncKanbanContextDto> {
+    return this.syncKanbanLoader.load();
   }
   async loadDecomposeProjectContext(): Promise<DecomposeProjectContextDto> {
     const repo = this.repo(),
@@ -970,33 +901,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ): ReturnType<IPrBundleLoader["resolvePrBundle"]> {
     return this.prBundleLoader.resolvePrBundle(...args);
   }
-  async loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
-    const repo = this.repo(),
-      ev = this.readEventPayload(),
-      config = await this.loadPrStageConfig(repo, ev),
-      b = await this.resolvePrBundle(repo, ev, config.issueKeyPrefix),
-      defaultBranch = await this.resolveDefaultBranch(repo, ev);
-    return {
-      pullRequest: b.pr,
-      linkedIssue: b.linkedIssue,
-      linkedIssueComments: b.linkedIssueComments,
-      config,
-      defaultBranch,
-      runUrl: new TextVo(this.runUrl(repo)),
-      reloadLatestState: async () => {
-        const [pr, linked] = await Promise.all([
-          this.prApi.get(repo, b.pr.pullRequestNumber),
-          b.pr.linkedIssueNumber
-            ? this.fetchIssue(repo, b.pr.linkedIssueNumber)
-            : null,
-        ]);
-        return {
-          pullRequestState: pr.state,
-          pullRequestLabels: pr.labels,
-          linkedIssue: linked?.dto ?? null,
-        };
-      },
-    };
+  loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
+    return this.evaluateGateLoader.load();
   }
   async loadRevisePrContext(): Promise<
     RevisePrContextDto & RevisePrReloadableContext
