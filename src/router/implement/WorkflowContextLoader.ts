@@ -117,6 +117,7 @@ import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
+import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
@@ -208,6 +209,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
+    @inject(DI_TYPES.IssueContextResolver)
+    private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -241,43 +244,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     return this.configSource.loadPrStageConfig(repo, ev);
   }
   private toIssueDto(
-    repo: RepositorySlug,
-    raw: {
-      number: number;
-      title?: string;
-      body?: string | null;
-      state?: string | ItemStateVo;
-      labels: readonly (LabelName | string)[];
-      /** true の場合（作成者が未信頼）、title / body をプレースホルダーへ置換する。 */
-      untrusted?: boolean;
-    },
-    events?: readonly ClientIssueEventDto[],
-    triggerLabel = "",
+    ...args: Parameters<IIssueContextResolver["toIssueDto"]>
   ): IssueContextDto {
-    const labels = raw.labels.map((n) =>
-        n instanceof LabelName ? n : new LabelName(n),
-      ),
-      risk = this.riskLogic.extractRiskFromLabels(labels);
-    const untrusted = raw.untrusted === true;
-    return {
-      repository: repo,
-      issueNumber: new IssueNumber(raw.number),
-      state: toState(raw.state),
-      title: new TextVo(
-        untrusted ? UNTRUSTED_ISSUE_PLACEHOLDER : (raw.title ?? ""),
-      ),
-      body: new BodyVo(
-        untrusted ? UNTRUSTED_ISSUE_PLACEHOLDER : (raw.body ?? ""),
-      ),
-      labels,
-      status: this.kanbanLogic.resolveLatestStatus(
-        labels,
-        events,
-        triggerLabel,
-      ),
-      impact: risk.impact,
-      severity: risk.severity,
-    };
+    return this.issueResolver.toIssueDto(...args);
   }
   private async resolveDefaultBranch(
     repo: RepositorySlug,
@@ -291,113 +260,27 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ): Promise<boolean> {
     return this.prApi.branchExists(repo, branch).catch(() => false);
   }
-  private async fetchIssue(
-    repo: RepositorySlug,
-    num: IssueNumber,
-    events?: readonly ClientIssueEventDto[],
-    triggerLabel = "",
-    screenAuthor = false,
-  ): Promise<{ dto: IssueContextDto; raw: ClientIssueDto }> {
-    const raw = await this.issueApi.getIssue(repo, num);
-    return {
-      raw,
-      dto: this.toIssueDto(
-        repo,
-        {
-          number: raw.issueNumber.getValue(),
-          title: raw.title?.getValue(),
-          body: raw.body?.getValue(),
-          state: raw.state,
-          labels: raw.labels,
-          untrusted: screenAuthor
-            ? !(await this.trustPolicy.isTrustedActor(repo, raw.user))
-            : undefined,
-        },
-        events,
-        triggerLabel,
-      ),
-    };
+  private fetchIssue(
+    ...args: Parameters<IIssueContextResolver["fetchIssue"]>
+  ): ReturnType<IIssueContextResolver["fetchIssue"]> {
+    return this.issueResolver.fetchIssue(...args);
   }
-  private async resolveTriggerIssue(
-    repo: RepositorySlug,
-    num: IssueNumber,
-    ev: ClientEventPayloadDto | null,
-    triggerLabel = "",
-  ): Promise<{
-    dto: IssueContextDto;
-    raw: ClientIssueDto;
-    events: ClientIssueEventDto[];
-    fromEvent: boolean;
-  }> {
-    const evIssue = ev?.issue;
-    if (evIssue?.issueNumber.equals(num)) {
-      const names = evIssue.labels.map((l) => l.getValue()),
-        events = this.kanbanLogic.needsEventsForDisambiguation(
-          names,
-          triggerLabel,
-        )
-          ? await this.fetchIssueEvents(repo, num)
-          : [],
-        raw: ClientIssueDto = {
-          issueNumber: num,
-          nodeId: evIssue.nodeId ?? new TextVo(""),
-          state: evIssue.state ?? ItemStateVo.Open,
-          title: evIssue.title ?? new TextVo(""),
-          body: evIssue.body ?? new BodyVo(""),
-          labels: evIssue.labels,
-          isPullRequest: evIssue.isPullRequest,
-          ...(evIssue.hasParent !== null
-            ? { hasParent: evIssue.hasParent }
-            : {}),
-          ...(evIssue.subIssueCount !== null
-            ? { subIssueCount: evIssue.subIssueCount }
-            : {}),
-          authorAssociation: evIssue.authorAssociation,
-          user: evIssue.user,
-        };
-      return {
-        raw,
-        events,
-        fromEvent: true,
-        dto: this.toIssueDto(
-          repo,
-          {
-            number: num.getValue(),
-            title: evIssue.title?.getValue(),
-            body: evIssue.body?.getValue(),
-            state: evIssue.state ?? undefined,
-            labels: evIssue.labels,
-            untrusted: !(await this.trustPolicy.isTrustedActor(repo, raw.user)),
-          },
-          events,
-          triggerLabel,
-        ),
-      };
-    }
-    const events = await this.fetchIssueEvents(repo, num),
-      { dto, raw } = await this.fetchIssue(
-        repo,
-        num,
-        events,
-        triggerLabel,
-        true,
-      );
-    return { dto, raw, events, fromEvent: false };
+  private resolveTriggerIssue(
+    ...args: Parameters<IIssueContextResolver["resolveTriggerIssue"]>
+  ): ReturnType<IIssueContextResolver["resolveTriggerIssue"]> {
+    return this.issueResolver.resolveTriggerIssue(...args);
   }
   private fetchIssueEvents(
     repo: RepositorySlug,
     num: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
-    return this.issueApi.listEvents(repo, num);
+    return this.issueResolver.fetchIssueEvents(repo, num);
   }
   private fetchIssueComments(
     repo: RepositorySlug,
     num: IssueNumber,
   ): Promise<ClientIssueCommentDto[]> {
-    // 外部ユーザーのコメントは AI プロンプトへ渡さない（プロンプトインジェクション対策）。
-    return this.issueApi
-      .listComments(repo, num)
-      .then((cs) => this.trustPolicy.filterTrusted(repo, cs));
+    return this.issueResolver.fetchTrustedIssueComments(repo, num);
   }
   /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
   private async listTrustedReviews(

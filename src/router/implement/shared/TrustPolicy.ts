@@ -3,11 +3,15 @@ import {
   LABEL_AUTO_RELEASE_ELIGIBLE,
   TRUSTED_COLLABORATOR_PERMISSIONS,
 } from "../../../../core/entities/constants/index.ts";
-import type { ClientEventPayloadDto } from "../../../../core/entities/dto/index.ts";
+import type {
+  ClientEventPayloadDto,
+  ClientIssueCommentDto,
+} from "../../../../core/entities/dto/index.ts";
 import {
   type ClientActorVo,
   CollaboratorPermissionVo,
   EventActionVo,
+  type IssueNumber,
   type RepositorySlug,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
@@ -68,6 +72,17 @@ export class TrustPolicy implements ITrustPolicy {
       items.map((it) => this.isTrustedActor(repo, it.user, api)),
     );
     return items.filter((_, i) => flags[i]);
+  }
+  /** 認可 Bot または write+ 権限ユーザーの Issue コメントのみを返す。 */
+  async listTrustedIssueComments(
+    repo: RepositorySlug,
+    num: IssueNumber,
+  ): Promise<ClientIssueCommentDto[]> {
+    // 外部ユーザーのコメントは AI プロンプトへ渡さない（プロンプトインジェクション対策）。
+    return this.filterTrusted(
+      repo,
+      await this.issueApi.listComments(repo, num),
+    );
   }
   /**
    * `pull_request_review` イベントで起動された場合、レビュー投稿者が認可 Bot / write+ でなければ
