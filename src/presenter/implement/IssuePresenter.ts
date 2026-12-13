@@ -131,14 +131,17 @@ export class IssuePresenter implements IIssuePresenter {
           .slice(s + CHILD_PR_LINKS_START_MARKER.length, e)
           .split(/\r?\n/)
           .filter(
-            (l) => l.trim() !== "" && l.trim() !== "## Child Pull Requests",
+            (l) =>
+              l.trim() !== "" &&
+              l.trim() !== "## Child Pull Requests" &&
+              l.trim() !== "## Pull Request",
           ),
         idx = inner.findIndex((l) => l.trim().startsWith(linePrefix));
       if (idx === -1) inner.push(line);
       else inner[idx] = line;
-      return `${cur.slice(0, s)}${CHILD_PR_LINKS_START_MARKER}\n## Child Pull Requests\n${inner.join("\n")}\n${cur.slice(e)}`;
+      return `${cur.slice(0, s)}${CHILD_PR_LINKS_START_MARKER}\n## Pull Request\n${inner.join("\n")}\n${cur.slice(e)}`;
     }
-    const block = `${CHILD_PR_LINKS_START_MARKER}\n## Child Pull Requests\n${line}\n${CHILD_PR_LINKS_END_MARKER}`,
+    const block = `${CHILD_PR_LINKS_START_MARKER}\n## Pull Request\n${line}\n${CHILD_PR_LINKS_END_MARKER}`,
       trimmed = cur.replace(/\s+$/, "");
     return trimmed ? `${trimmed}\n\n${block}` : block;
   }

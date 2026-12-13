@@ -1,6 +1,7 @@
-## Summary
+## Issue
 Closes #{{ISSUE_NUMBER}}
 
+## Summary
 Integration Pull Request merging integration branch `{{HEAD_BRANCH}}` of parent Project "{{ISSUE_TITLE}}" into default branch `{{BASE_BRANCH}}`.
 
 {{PROJECT_OVERVIEW}}

@@ -1,6 +1,7 @@
-## Resumen
+## Issue
 Closes #{{ISSUE_NUMBER}}
 
+## Resumen
 Pull Request de integración que fusiona la rama de integración `{{HEAD_BRANCH}}` del Project padre "{{ISSUE_TITLE}}" en la rama predeterminada `{{BASE_BRANCH}}`.
 
 {{PROJECT_OVERVIEW}}

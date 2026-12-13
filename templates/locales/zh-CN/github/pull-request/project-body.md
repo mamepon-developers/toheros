@@ -1,6 +1,7 @@
-## 摘要
+## Issue
 Closes #{{ISSUE_NUMBER}}
 
+## 摘要
 此集成 Pull Request 将父 Project「{{ISSUE_TITLE}}」的集成分支 `{{HEAD_BRANCH}}` 合并到默认分支 `{{BASE_BRANCH}}`。
 
 {{PROJECT_OVERVIEW}}

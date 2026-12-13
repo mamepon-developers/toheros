@@ -1,6 +1,7 @@
-## Resumo
+## Issue
 Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
 
+## Resumo
 Este Pull Request foi implementado automaticamente pelo Claude Code como uma tarefa elegível para IA.
 
 ## Fluxo de revisão e liberação automática (`InReview` → `Release`)
