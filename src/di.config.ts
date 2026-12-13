@@ -77,6 +77,7 @@ import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGat
 import { ImplementBundleLoader } from "./router/implement/stages/ImplementBundleLoader.ts";
 import { ImplementContextLoader } from "./router/implement/stages/ImplementContextLoader.ts";
 import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCacheContextLoader.ts";
+import { RevisePrContextLoader } from "./router/implement/stages/RevisePrContextLoader.ts";
 import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanContextLoader.ts";
 import { WriteSpecContextLoader } from "./router/implement/stages/WriteSpecContextLoader.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
@@ -211,6 +212,7 @@ export function buildBaseContainer(
     [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
     [DI_TYPES.WriteSpecContextLoader, WriteSpecContextLoader],
     [DI_TYPES.ImplementContextLoader, ImplementContextLoader],
+    [DI_TYPES.RevisePrContextLoader, RevisePrContextLoader],
     [DI_TYPES.ImplementBundleLoader, ImplementBundleLoader],
     [DI_TYPES.DecomposeProjectContextLoader, DecomposeProjectContextLoader],
     [DI_TYPES.AutoMergeGate3ContextLoader, AutoMergeGate3ContextLoader],
