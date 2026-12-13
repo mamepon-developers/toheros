@@ -67,6 +67,7 @@ import { IssueContextResolver } from "./router/implement/shared/IssueContextReso
 import { ParentProjectContextLoader } from "./router/implement/shared/ParentProjectContextLoader.ts";
 import { PrBundleLoader } from "./router/implement/shared/PrBundleLoader.ts";
 import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";
+import { ThinkPatchArtifactReader } from "./router/implement/shared/ThinkPatchArtifactReader.ts";
 import { TrustPolicy } from "./router/implement/shared/TrustPolicy.ts";
 import { AcceptanceContextLoader } from "./router/implement/stages/AcceptanceContextLoader.ts";
 import { AutoMergeGate3ContextLoader } from "./router/implement/stages/AutoMergeGate3ContextLoader.ts";
@@ -199,6 +200,7 @@ export function buildBaseContainer(
     [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
     [DI_TYPES.TranslateReadmeHandler, TranslateReadmeHandler],
     [DI_TYPES.TrustPolicy, TrustPolicy],
+    [DI_TYPES.ThinkPatchArtifactReader, ThinkPatchArtifactReader],
     [DI_TYPES.RouterConfigSource, RouterConfigSource],
     [DI_TYPES.IssueContextResolver, IssueContextResolver],
     [DI_TYPES.ParentProjectContextLoader, ParentProjectContextLoader],

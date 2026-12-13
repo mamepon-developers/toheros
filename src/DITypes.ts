@@ -49,6 +49,7 @@ export const DI_TYPES = {
   GitPublisher: Symbol.for("DI.GitPublisher"),
   ProcessEnv: Symbol.for("DI.ProcessEnv"),
   TrustPolicy: Symbol.for("DI.TrustPolicy"),
+  ThinkPatchArtifactReader: Symbol.for("DI.ThinkPatchArtifactReader"),
   RouterConfigSource: Symbol.for("DI.RouterConfigSource"),
   IssueContextResolver: Symbol.for("DI.IssueContextResolver"),
   ParentProjectContextLoader: Symbol.for("DI.ParentProjectContextLoader"),
