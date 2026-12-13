@@ -255,11 +255,23 @@ export class RiskLogic implements IRiskLogic {
     locale?: SupportedLocale,
   ): ReviewGateVerdictDto {
     const msg = getMessages(locale ?? inputLocale ?? DEFAULT_LOCALE),
-      impact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
+      g2 = guardrails?.gate2,
+      aiImpact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
+      floorImpact = this.deriveMinimumImpact({
+        guardrailResult,
+        maxChangedFiles:
+          g2?.maxChangedFiles !== undefined
+            ? g2.maxChangedFiles
+            : guardrails?.maxChangedFiles,
+        maxChangedLines:
+          g2?.maxChangedLines !== undefined
+            ? g2.maxChangedLines
+            : guardrails?.maxChangedLines,
+      }),
+      impact = this.maxImpact(aiImpact, floorImpact),
       severity = this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
       specAligned = aiJudgeResult?.spec_aligned === true,
-      hardPassed = guardrailResult?.passed?.getValue() === true,
-      g2 = guardrails?.gate2;
+      hardPassed = guardrailResult?.passed?.getValue() === true;
     const riskPassed =
       unwrapBool(g2?.checkRiskMatrix) === false
         ? true

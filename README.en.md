@@ -375,7 +375,7 @@ Each Issue is given an **Impact (the magnitude of its effect on the system)** an
 | **Severity** | **Medium** | Part of a main feature degrades; recovery is easy |
 | **Severity** | **High** | Leads to data loss, a security issue, billing problems, or a total outage |
 
-If a change touches protected paths (`protectedGlobs`), or is expected to exceed `maxChangedFiles` / `maxChangedLines`, Impact is raised to `High` when judging. The allowed cells of the risk table above are unchanged.
+If a change touches protected paths (`protectedGlobs`), or is expected to exceed `maxChangedFiles` / `maxChangedLines`, Impact is raised to `High` when judging. In particular, in Check 2 (Gate 2), when a size limit (`gate2.maxChangedFiles` / `gate2.maxChangedLines`, falling back to top-level `maxChangedFiles` / `maxChangedLines` when unset) is exceeded or a guardrail violation is detected, the Logic mechanically applies a minimum Impact (`High`) and adopts the higher of the AI-judged Impact and that floor when evaluating the risk table (Severity remains as judged by the AI). The allowed cells of the risk table above are unchanged.
 
 #### Check 1: Before implementation starts (`guardrails.gate1`)
 
@@ -398,7 +398,7 @@ The actual diff is inspected, and if any of the following applies, the PR gets `
 | **Too many changed files** | Up to 12 files (`gate2.maxChangedFiles`; when unspecified, the legacy key `maxChangedFiles`) | `null` or `0` |
 | **Too many changed lines** | Up to 400 lines (`gate2.maxChangedLines`; when unspecified, the legacy key `maxChangedLines`) | `null` or `0` |
 | **Existing tests were deleted** (deleted test files, a decrease in the number of `it()` / `test()`) | Forbidden (`forbidTestDeletion: true`) | `false` |
-| **The risk turned out to be high on re-review of the diff** (the AI re-evaluates `Impact × Severity` from the actual diff and judges it with the risk table) | Enabled (`checkRiskMatrix`) | `false` |
+| **The risk turned out to be high on re-review of the diff** (the AI re-evaluates `Impact × Severity` from the actual diff, and the higher of the AI-judged Impact and the minimum Impact (`High`) on size-limit breaches or guardrail violations is judged with `gate2.riskMatrix`; default when omitted) | Enabled (`checkRiskMatrix`) | `false` |
 | **Deviates from the Issue's spec** | Enabled (`checkSpecAlignment`) | `false` |
 
 #### Check 3: Auto-merge (`guardrails.gate3`)

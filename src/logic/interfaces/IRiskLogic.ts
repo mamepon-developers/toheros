@@ -79,10 +79,10 @@ export interface IRiskLogic {
     fallback?: RiskLevelValue,
   ): RiskSeverity;
   deriveMinimumImpact(input: {
-    readonly guardrailResult: Pick<
-      GuardrailEvaluationDto,
-      "passed" | "changedFilesCount" | "totalLinesChanged"
-    >;
+    readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed"> &
+      Partial<
+        Pick<GuardrailEvaluationDto, "changedFilesCount" | "totalLinesChanged">
+      >;
     readonly maxChangedFiles?: PositiveIntVo | number | null;
     readonly maxChangedLines?: PositiveIntVo | number | null;
   }): RiskImpact;
@@ -124,9 +124,19 @@ export interface IRiskLogic {
   ): Gate1DecisionDto;
   evaluateGate2(
     input: {
-      readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed">;
+      readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed"> &
+        Partial<
+          Pick<
+            GuardrailEvaluationDto,
+            "changedFilesCount" | "totalLinesChanged"
+          >
+        >;
       readonly aiJudgeResult: AiJudgeResultInputDto;
-      readonly guardrails?: { readonly gate2?: Gate2GuardrailInput };
+      readonly guardrails?: {
+        readonly gate2?: Gate2GuardrailInput;
+        readonly maxChangedFiles?: PositiveIntVo | number | null;
+        readonly maxChangedLines?: PositiveIntVo | number | null;
+      };
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
