@@ -1,6 +1,7 @@
-## Résumé
+## Issue
 Closes #{{ISSUE_NUMBER}}
 
+## Résumé
 Pull Request d'intégration fusionnant la branche d'intégration `{{HEAD_BRANCH}}` du Project parent « {{ISSUE_TITLE}} » dans la branche par défaut `{{BASE_BRANCH}}`.
 
 {{PROJECT_OVERVIEW}}
