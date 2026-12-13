@@ -201,7 +201,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   private readonly env: NodeJS.ProcessEnv;
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.BranchLogic) readonly _branchLogic: IBranchLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
@@ -227,6 +227,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly autoMergeGate3Loader: IStageContextLoader<AutoMergeGate3ContextDto>,
     @inject(DI_TYPES.DeployAndDiscoverContextLoader)
     private readonly deployAndDiscoverLoader: IStageContextLoader<DeployAndDiscoverContextDto>,
+    @inject(DI_TYPES.ImplementContextLoader)
+    private readonly implementLoader: IStageContextLoader<ImplementContextDto>,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -269,12 +271,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ): Promise<BranchName> {
     return this.configSource.resolveDefaultBranch(repo, ev);
   }
-  private async fetchBranchExists(
-    repo: RepositorySlug,
-    branch: BranchName,
-  ): Promise<boolean> {
-    return this.prApi.branchExists(repo, branch).catch(() => false);
-  }
   private fetchIssue(
     ...args: Parameters<IIssueContextResolver["fetchIssue"]>
   ): ReturnType<IIssueContextResolver["fetchIssue"]> {
@@ -290,12 +286,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     num: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
     return this.issueResolver.fetchIssueEvents(repo, num);
-  }
-  private fetchIssueComments(
-    repo: RepositorySlug,
-    num: IssueNumber,
-  ): Promise<ClientIssueCommentDto[]> {
-    return this.issueResolver.fetchTrustedIssueComments(repo, num);
   }
   /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
   private async listTrustedReviews(
@@ -361,99 +351,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadWriteSpecContext(): Promise<WriteSpecContextDto> {
     return this.writeSpecLoader.load();
   }
-  async loadImplementContext(): Promise<ImplementContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      num = new IssueNumber(
-        Number(
-          this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
-        ),
-      ),
-      triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    const [{ dto, raw, fromEvent }, comments, defaultBranch] =
-      await Promise.all([
-        this.resolveTriggerIssue(repo, num, ev, triggerLabel),
-        this.fetchIssueComments(repo, num),
-        this.resolveDefaultBranch(repo, ev),
-      ]);
-    const h =
-      !fromEvent || raw.hasParent?.getValue()
-        ? await this.fetchHierarchy(repo, num)
-        : null;
-    const parentEvents =
-      h?.parent &&
-      this.kanbanLogic.needsEventsForDisambiguation(
-        h.parent.labels.map((l) => l.getValue()),
-      )
-        ? await this.fetchIssueEvents(repo, h.parent.issueNumber).catch(
-            () => [],
-          )
-        : undefined;
-    const projectBranchExists = h?.parent
-      ? await this.fetchBranchExists(
-          repo,
-          this.branchLogic.expandPattern(
-            config.branches.projectBase.getValue(),
-            h.parent.issueNumber,
-          ),
-        )
-      : false;
-    const detectReviewResume: NonNullable<
-      ImplementContextDto["detectReviewResume"]
-    > = async (workingBranch) => {
-      const openPr = await this.prApi.findOpenByHead(repo, workingBranch);
-      if (!openPr) return null;
-      const prNum = openPr.pullRequestNumber;
-      const [reviews, inlineComments, prComments] = await Promise.all([
-        this.listTrustedReviews(repo, prNum),
-        this.listTrustedReviewComments(repo, prNum),
-        this.prApi
-          .listComments(repo, prNum)
-          .then((cs) => this.trustPolicy.filterTrusted(repo, cs, this.prApi)),
-      ]);
-      const targetReview = this.prMergeLogic.selectPendingRevisionReview({
-        reviews,
-        prComments,
-      });
-      if (!targetReview) return null;
-      const iteration = reviews.filter(
-        (r) =>
-          r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
-          !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
-      ).length;
-      return {
-        pullRequestNumber: prNum,
-        targetReview,
-        inlineComments,
-        reviewFeedbackMarkdown: new TextVo(
-          this.prMergeLogic.formatReviewFeedback({
-            reviews,
-            inlineComments,
-            targetReviewId: targetReview.id,
-          }),
-        ),
-        iteration: new CountVo(iteration),
-      };
-    };
-    return {
-      issue: dto,
-      config,
-      defaultBranch,
-      parentIssueNumber: h?.parent?.issueNumber ?? null,
-      parentLabels: h?.parent?.labels,
-      parentEvents,
-      projectBranchExists,
-      issueComments: comments,
-      commitAuthor: this.commitAuthor(),
-      runUrl: this.runUrl(repo),
-      artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
-      reloadLatestIssue: async () => (await this.fetchIssue(repo, num)).dto,
-      reloadIssueBody: async () =>
-        (await this.fetchIssue(repo, num)).dto.body.getValue(),
-      detectReviewResume,
-    };
+  loadImplementContext(): Promise<ImplementContextDto> {
+    return this.implementLoader.load();
   }
   private readPreparedBundle(artifactDir: string): ImplementThinkStageInputDto {
     const paths = resolveImplementArtifactPaths(artifactDir);

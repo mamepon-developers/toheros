@@ -57,6 +57,7 @@ export const DI_TYPES = {
   SyncKanbanContextLoader: Symbol.for("DI.SyncKanbanContextLoader"),
   EvaluateGateContextLoader: Symbol.for("DI.EvaluateGateContextLoader"),
   WriteSpecContextLoader: Symbol.for("DI.WriteSpecContextLoader"),
+  ImplementContextLoader: Symbol.for("DI.ImplementContextLoader"),
   DecomposeProjectContextLoader: Symbol.for("DI.DecomposeProjectContextLoader"),
   AutoMergeGate3ContextLoader: Symbol.for("DI.AutoMergeGate3ContextLoader"),
   DeployAndDiscoverContextLoader: Symbol.for(
