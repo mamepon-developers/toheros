@@ -12,6 +12,7 @@ import {
   REVISION_SUMMARY_COMMENT_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  ClientAppIdentityDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -153,6 +154,7 @@ export class PrMergeLogic implements IPrMergeLogic {
   selectPendingRevisionReview({
     reviews = [],
     prComments = [],
+    selfApp = null,
   }: Parameters<
     IPrMergeLogic["selectPendingRevisionReview"]
   >[0]): ClientPullRequestReviewDto | null {
@@ -173,6 +175,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     const answered = prComments.some(
       (c) =>
         (c.body?.getValue() ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER) &&
+        this.isPostedBySelfApp(c.performedViaApp, selfApp) &&
         toTime(c.createdAt) >= revTime,
     );
     const approvedLater = reviews.some(
@@ -182,6 +185,22 @@ export class PrMergeLogic implements IPrMergeLogic {
         toTime(r.submittedAt) > revTime,
     );
     return answered || approvedLater ? null : latest;
+  }
+  /** `performed_via_github_app` の id / slug が自 App と一致するか（`[bot]` 判定には依存しない）。 */
+  private isPostedBySelfApp(
+    app: ClientAppIdentityDto | null | undefined,
+    selfApp: ClientAppIdentityDto | null,
+  ): boolean {
+    if (!app || !selfApp) return false;
+    const [id, selfId] = [app.id?.getValue(), selfApp.id?.getValue()],
+      [slug, selfSlug] = [
+        app.slug?.getValue().toLowerCase(),
+        selfApp.slug?.getValue().toLowerCase(),
+      ];
+    return (
+      (id !== undefined && selfId !== undefined && id === selfId) ||
+      (!!slug && !!selfSlug && slug === selfSlug)
+    );
   }
   buildRevisionSummaryComment(
     {

@@ -216,4 +216,44 @@ describe("Project handlers i18n (#311)", () => {
     assert.doesNotMatch(h.bodies[0].body, /未作成/);
     assert.match(h.comments[0], /all sub-issues reached `Release`/i);
   });
+
+  it("統合 PR の存在は PR 検索の結果で判定し、本文の行マーカー有無に依存しない (#854)", async () => {
+    const h = buildProjectHarness({});
+    const cfg = h.cfg.normalizeConfig({ language: "English" });
+    const res = await h.adv.handle({
+      repository: REPO,
+      defaultBranch: new vo.BranchName("develop"),
+      config: cfg,
+      existingIntegrationPrNumber: new vo.PullRequestNumber(910),
+      hierarchy: {
+        parent: {
+          repository: REPO,
+          issueNumber: new vo.IssueNumber(264),
+          title: new vo.TextVo("i18n project"),
+          body: new vo.BodyVo("marker-less body"),
+          state: vo.ItemStateVo.Open,
+          labels: [new vo.LabelName("status:project")],
+          status: vo.KanbanStatus.Project,
+          impact: null,
+          severity: null,
+        },
+        subIssues: [
+          {
+            repository: REPO,
+            issueNumber: new vo.IssueNumber(501),
+            title: new vo.TextVo("Child task"),
+            body: new vo.BodyVo(""),
+            state: vo.ItemStateVo.Closed,
+            labels: [new vo.LabelName("status:release")],
+            status: vo.KanbanStatus.Release,
+            impact: null,
+            severity: null,
+          },
+        ],
+        integrationBranch: new vo.BranchName("ai/project-264"),
+      },
+    });
+    assert.equal(res.success && res.data?.action.getValue(), "already_open");
+    assert.equal(h.prs.length, 0);
+  });
 });

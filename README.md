@@ -1124,6 +1124,9 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
 > **同じ Org 内の2つ目以降のリポジトリに導入する場合**
 > 新規作成は不要です。`https://github.com/organizations/<product-org>/settings/installations` から既存 App の **Configure > Repository access** に対象リポジトリを追加するだけで、同じ `GH_APP_ID` と `.pem` 秘密鍵を使い回せます。
 
+> [!NOTE]
+> **自 App の識別（REVISION_SUMMARY コメント）**: レビュー修正ループは、`REVISION_SUMMARY` マーカー付きコメントのうち **自 App が書いたもの**（コメントの `performed_via_github_app` の `id` / `slug` が自 App と一致）だけを「対応済み」と判定します。他の bot や人が同じマーカーを書いても無視されます。自 App の識別子は環境変数 `GH_APP_SLUG`（必須相当。`app-slug` 入力から設定）と、任意の `GH_APP_ID` から取得します（`GET /app` は App JWT が必要なため使いません）。どちらも取得できない場合は、ログに警告を出して未対応扱い（安全側）にします。
+
 1. **`https://github.com/organizations/<product-org>/settings/apps/new`** を開き、基本情報を入力します。
    - **GitHub App name**: 一意な任意の名前（例: `<product>-toheros`。PR には `<product>-toheros[bot]` と表示されます）
    - **Homepage URL**: `https://github.com/<product-org>/<product-repo>`
