@@ -118,6 +118,7 @@ import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
+import type { IParentProjectContextLoader } from "../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IPrBundleLoader } from "../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
@@ -214,6 +215,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.PrBundleLoader)
     private readonly prBundleLoader: IPrBundleLoader,
+    @inject(DI_TYPES.ParentProjectContextLoader)
+    private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -322,107 +325,20 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       this.prApi,
     );
   }
-  private async fetchHierarchy(
-    repo: RepositorySlug,
-    num: IssueNumber,
-  ): Promise<{
-    parent: IssueContextDto | null;
-    subIssues: IssueContextDto[];
-    parentSubIssues: IssueContextDto[];
-  }> {
-    const h = await this.issueApi.getHierarchy(repo, num),
-      mapDto = (x: ClientIssueDto): IssueContextDto =>
-        this.toIssueDto(repo, {
-          number: x.issueNumber.getValue(),
-          title: x.title?.getValue(),
-          body: x.body?.getValue(),
-          state: x.state,
-          labels: x.labels,
-        });
-    return {
-      parent: h.parent ? mapDto(h.parent) : null,
-      subIssues: h.subIssues.map(mapDto),
-      parentSubIssues: h.parentSubIssues.map(mapDto),
-    };
+  private fetchHierarchy(
+    ...args: Parameters<IParentProjectContextLoader["fetchHierarchy"]>
+  ): ReturnType<IParentProjectContextLoader["fetchHierarchy"]> {
+    return this.parentLoader.fetchHierarchy(...args);
   }
-  private async buildParentAdvanceContext(
-    repo: RepositorySlug,
-    config: AiLoopConfigDto,
-    childNum: IssueNumber,
-    defaultBranch?: BranchName,
-    ev?: ClientEventPayloadDto | null,
-  ): Promise<AdvanceParentProjectContextDto | null> {
-    const h = await this.fetchHierarchy(repo, childNum);
-    if (!h.parent) return null;
-    return this.buildAdvanceContext(
-      repo,
-      config,
-      h.parent,
-      h.parentSubIssues,
-      defaultBranch,
-      ev,
-    );
+  private buildParentAdvanceContext(
+    ...args: Parameters<
+      IParentProjectContextLoader["buildParentAdvanceContext"]
+    >
+  ): ReturnType<IParentProjectContextLoader["buildParentAdvanceContext"]> {
+    return this.parentLoader.buildParentAdvanceContext(...args);
   }
-  private async buildAdvanceContext(
-    repo: RepositorySlug,
-    config: AiLoopConfigDto,
-    parent: IssueContextDto,
-    subIssues: IssueContextDto[],
-    defaultBranch?: BranchName,
-    ev?: ClientEventPayloadDto | null,
-  ): Promise<AdvanceParentProjectContextDto> {
-    const defBranch =
-        defaultBranch ?? (await this.resolveDefaultBranch(repo, ev)),
-      intBranch = this.branchLogic.expandPattern(
-        config.branches.projectBase.getValue(),
-        parent.issueNumber,
-      ),
-      exists = await this.fetchBranchExists(repo, intBranch);
-    const existingPr = exists
-      ? await this.prApi
-          .findOpenByHead(repo, intBranch, defBranch)
-          .catch(() => null)
-      : null;
-    const parentLabels = parent.labels.map((l) => l.getValue()),
-      parentEvents = this.kanbanLogic.needsEventsForDisambiguation(parentLabels)
-        ? await this.fetchIssueEvents(repo, parent.issueNumber).catch(() => [])
-        : [];
-    return {
-      repository: repo,
-      config,
-      defaultBranch: defBranch,
-      hierarchy: {
-        parent,
-        subIssues,
-        integrationBranch: exists ? intBranch : null,
-      },
-      parentEvents,
-      existingIntegrationPrNumber: existingPr?.pullRequestNumber ?? null,
-    };
-  }
-  /** `STAGE_PARENT_ISSUE_NUMBER` の親 Issue から統合進行コンテキストを組み立てる（Read-Only）。 */
-  async loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      n = Number(
-        this.env.STAGE_PARENT_ISSUE_NUMBER || this.env.STAGE_ISSUE_NUMBER,
-      );
-    if (!Number.isSafeInteger(n) || n <= 0)
-      throw new Error("STAGE_PARENT_ISSUE_NUMBER が不正です。");
-    const parentNum = new IssueNumber(n),
-      [parent, h] = await Promise.all([
-        this.fetchIssue(repo, parentNum),
-        this.fetchHierarchy(repo, parentNum),
-      ]);
-    return this.buildAdvanceContext(
-      repo,
-      config,
-      parent.dto,
-      h.subIssues,
-      undefined,
-      ev,
-    );
+  loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
+    return this.parentLoader.loadAdvanceParentContext();
   }
   async loadResolveCacheContext(): Promise<ResolveCacheContextDto> {
     let packageManager: string | undefined;

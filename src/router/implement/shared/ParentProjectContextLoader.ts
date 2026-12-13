@@ -1,0 +1,146 @@
+import { inject, injectable, optional } from "inversify";
+import type {
+  AdvanceParentProjectContextDto,
+  AiLoopConfigDto,
+  ClientEventPayloadDto,
+  ClientIssueDto,
+  IssueContextDto,
+} from "../../../../core/entities/dto/index.ts";
+import {
+  type BranchName,
+  IssueNumber,
+  type RepositorySlug,
+} from "../../../../core/entities/vo/index.ts";
+import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
+import { DI_TYPES } from "../../../DITypes.ts";
+import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
+import type { IKanbanLogic } from "../../../logic/interfaces/IKanbanLogic.ts";
+import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
+import type {
+  IParentProjectContextLoader,
+  ParentHierarchy,
+} from "../../interfaces/shared/IParentProjectContextLoader.ts";
+import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+
+@injectable()
+export class ParentProjectContextLoader implements IParentProjectContextLoader {
+  private readonly env: NodeJS.ProcessEnv;
+  constructor(
+    @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource: IRouterConfigSource,
+    @inject(DI_TYPES.IssueContextResolver)
+    private readonly issueResolver: IIssueContextResolver,
+    @inject(DI_TYPES.ClientIssueApi)
+    private readonly issueApi: IClientIssueApi,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi: IClientPullRequestApi,
+    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+  ) {
+    this.env = env ?? {};
+  }
+  async fetchHierarchy(
+    repo: RepositorySlug,
+    num: IssueNumber,
+  ): Promise<ParentHierarchy> {
+    const h = await this.issueApi.getHierarchy(repo, num),
+      mapDto = (x: ClientIssueDto): IssueContextDto =>
+        this.issueResolver.toIssueDto(repo, {
+          number: x.issueNumber.getValue(),
+          title: x.title?.getValue(),
+          body: x.body?.getValue(),
+          state: x.state,
+          labels: x.labels,
+        });
+    return {
+      parent: h.parent ? mapDto(h.parent) : null,
+      subIssues: h.subIssues.map(mapDto),
+      parentSubIssues: h.parentSubIssues.map(mapDto),
+    };
+  }
+  async buildParentAdvanceContext(
+    repo: RepositorySlug,
+    config: AiLoopConfigDto,
+    childNum: IssueNumber,
+    defaultBranch?: BranchName,
+    ev?: ClientEventPayloadDto | null,
+  ): Promise<AdvanceParentProjectContextDto | null> {
+    const h = await this.fetchHierarchy(repo, childNum);
+    if (!h.parent) return null;
+    return this.buildAdvanceContext(
+      repo,
+      config,
+      h.parent,
+      h.parentSubIssues,
+      defaultBranch,
+      ev,
+    );
+  }
+  async buildAdvanceContext(
+    repo: RepositorySlug,
+    config: AiLoopConfigDto,
+    parent: IssueContextDto,
+    subIssues: IssueContextDto[],
+    defaultBranch?: BranchName,
+    ev?: ClientEventPayloadDto | null,
+  ): Promise<AdvanceParentProjectContextDto> {
+    const defBranch =
+        defaultBranch ??
+        (await this.configSource.resolveDefaultBranch(repo, ev)),
+      intBranch = this.branchLogic.expandPattern(
+        config.branches.projectBase.getValue(),
+        parent.issueNumber,
+      ),
+      exists = await this.prApi
+        .branchExists(repo, intBranch)
+        .catch(() => false);
+    const existingPr = exists
+      ? await this.prApi
+          .findOpenByHead(repo, intBranch, defBranch)
+          .catch(() => null)
+      : null;
+    const parentLabels = parent.labels.map((l) => l.getValue()),
+      parentEvents = this.kanbanLogic.needsEventsForDisambiguation(parentLabels)
+        ? await this.issueResolver
+            .fetchIssueEvents(repo, parent.issueNumber)
+            .catch(() => [])
+        : [];
+    return {
+      repository: repo,
+      config,
+      defaultBranch: defBranch,
+      hierarchy: {
+        parent,
+        subIssues,
+        integrationBranch: exists ? intBranch : null,
+      },
+      parentEvents,
+      existingIntegrationPrNumber: existingPr?.pullRequestNumber ?? null,
+    };
+  }
+  async loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
+    const repo = this.configSource.repo(),
+      config = this.configSource.loadConfig(),
+      ev = this.configSource.readEventPayload(),
+      n = Number(
+        this.env.STAGE_PARENT_ISSUE_NUMBER || this.env.STAGE_ISSUE_NUMBER,
+      );
+    if (!Number.isSafeInteger(n) || n <= 0)
+      throw new Error("STAGE_PARENT_ISSUE_NUMBER が不正です。");
+    const parentNum = new IssueNumber(n),
+      [parent, h] = await Promise.all([
+        this.issueResolver.fetchIssue(repo, parentNum),
+        this.fetchHierarchy(repo, parentNum),
+      ]);
+    return this.buildAdvanceContext(
+      repo,
+      config,
+      parent.dto,
+      h.subIssues,
+      undefined,
+      ev,
+    );
+  }
+}
