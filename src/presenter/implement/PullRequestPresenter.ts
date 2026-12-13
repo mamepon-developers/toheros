@@ -10,6 +10,12 @@ import {
   LINKED_ISSUE_REFERENCE_PATTERN,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
 } from "../../../core/entities/constants/index.ts";
+import type {
+  ClientCreatePullRequestResultDto,
+  IssuePrRenderInputDto,
+  ProjectIntegrationPrRenderInputDto,
+  RenderedPullRequestDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
   getMessages,
@@ -25,21 +31,22 @@ import {
   BodyVo,
   BranchCreateResultVo,
   type BranchName,
+  type CommitSha,
+  FlagVo,
   type IssueNumber,
   type LabelName,
   type PullRequestNumber,
   type RepositorySlug,
-  type TemplatePathVo,
   TitleVo,
+  type VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
 import type {
-  CreatedPullRequestDto,
   IPullRequestPresenter,
-  ProjectIntegrationPrRenderInputDto,
+  ReleaseCandidatePrRenderInput,
 } from "../interfaces/IPullRequestPresenter.ts";
 
 const sanitizeTitle = (raw: string): string =>
@@ -157,22 +164,37 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       sanitizeTitle(this.tpl.renderTemplateString(fallbackTemplate, v))
     );
   }
+  private formatIssueReferenceText(
+    issueNumber: number,
+    keyword: "Refs" | "Closes",
+    issueKeyPrefix?: string,
+    issueTitle?: string,
+  ): string {
+    const prefix = String(issueKeyPrefix ?? "").trim(),
+      ref = prefix ? `${prefix}-${issueNumber}` : `#${issueNumber}`,
+      cleanTitle = String(issueTitle ?? "")
+        .replace(/\s+/g, " ")
+        .trim();
+    return cleanTitle ? `${keyword} ${ref} ${cleanTitle}` : `${keyword} ${ref}`;
+  }
   ensureLinkedIssueReference(
     body: string,
     issueNumber: IssueNumber,
     keyword: "Refs" | "Closes" = "Refs",
     issueKeyPrefix?: string,
+    issueTitle?: string,
   ): string {
     const num = issueNumber.getValue(),
       cur = String(body ?? ""),
-      pattern = issueKeyPrefix
-        ? buildLinkedIssueReferencePattern(issueKeyPrefix)
+      prefix = String(issueKeyPrefix ?? "").trim(),
+      pattern = prefix
+        ? buildLinkedIssueReferencePattern(prefix)
         : LINKED_ISSUE_REFERENCE_PATTERN,
-      ref = issueKeyPrefix ? `${issueKeyPrefix}-${num}` : `#${num}`,
       m = cur.matchAll(pattern).next().value;
     if (m && Number(m[1]) === num) return cur;
-    const rest = cur.replace(/^\s*\n/, "");
-    return rest ? `${keyword} ${ref}\n\n${rest}` : `${keyword} ${ref}`;
+    const line = `- ${this.formatIssueReferenceText(num, keyword, prefix, issueTitle)}`,
+      rest = cur.replace(/^\s*\n/, "");
+    return rest ? `${line}\n\n${rest}` : line;
   }
   renderIssuePr(
     {
@@ -185,15 +207,16 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       repoRoot,
       locale: inputLocale,
       issueKeyPrefix,
-    }: Parameters<IPullRequestPresenter["renderIssuePr"]>[0],
+    }: IssuePrRenderInputDto,
     locale?: SupportedLocale,
-  ): {
-    readonly title: string;
-    readonly body: string;
-  } {
-    const resolvedLocale = locale ?? inputLocale ?? DEFAULT_LOCALE,
+  ): RenderedPullRequestDto {
+    const resolvedLocale = locale ?? inputLocale?.getValue() ?? DEFAULT_LOCALE,
       msg = getMessages(resolvedLocale),
       num = issueNumber.getValue(),
+      rawTitle = issueTitle.getValue(),
+      prefix = issueKeyPrefix?.getValue(),
+      issueRef = this.formatIssueReferenceText(num, "Refs", prefix, rawTitle),
+      repoRootStr = repoRoot?.getValue(),
       note = parentProjectIssueNumber?.isValid()
         ? `\n\n${msg.parentProjectBaseBranchNote(parentProjectIssueNumber.getValue(), baseBranch.getValue())}`
         : "";
@@ -201,34 +224,36 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       template?.titleTemplate,
       {
         ISSUE_NUMBER: num,
-        ISSUE_TITLE: issueTitle,
+        ISSUE_TITLE: rawTitle,
         HEAD_BRANCH: headBranch.getValue(),
         BASE_BRANCH: baseBranch.getValue(),
       },
       DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
     );
     return {
-      title,
-      body: this.ensureLinkedIssueReference(
-        this.tpl.renderMarkdownTemplateWithOverride(
-          "github/pull-request/body.md",
-          typeof template?.bodyTemplatePath === "string"
-            ? template.bodyTemplatePath
-            : template?.bodyTemplatePath?.getValue(),
-          {
-            ISSUE_NUMBER: num,
-            ISSUE_TITLE: issueTitle,
-            HEAD_BRANCH: headBranch.getValue(),
-            BASE_BRANCH: baseBranch.getValue(),
-            BASE_BRANCH_NOTE: note,
-          },
-          resolvedLocale !== DEFAULT_LOCALE
-            ? { repoRoot, locale: resolvedLocale }
-            : { repoRoot },
+      title: new TitleVo(title),
+      body: new BodyVo(
+        this.ensureLinkedIssueReference(
+          this.tpl.renderMarkdownTemplateWithOverride(
+            "github/pull-request/body.md",
+            template?.bodyTemplatePath?.getValue(),
+            {
+              ISSUE_NUMBER: num,
+              ISSUE_TITLE: rawTitle,
+              ISSUE_REFERENCE: issueRef,
+              HEAD_BRANCH: headBranch.getValue(),
+              BASE_BRANCH: baseBranch.getValue(),
+              BASE_BRANCH_NOTE: note,
+            },
+            resolvedLocale !== DEFAULT_LOCALE
+              ? { repoRoot: repoRootStr, locale: resolvedLocale }
+              : { repoRoot: repoRootStr },
+          ),
+          issueNumber,
+          "Refs",
+          prefix,
+          rawTitle,
         ),
-        issueNumber,
-        "Refs",
-        issueKeyPrefix,
       ),
     };
   }
@@ -246,32 +271,41 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       issueKeyPrefix,
     }: ProjectIntegrationPrRenderInputDto,
     locale?: SupportedLocale,
-  ): {
-    readonly title: string;
-    readonly body: string;
-  } {
-    const resolvedLocale = locale ?? inputLocale ?? DEFAULT_LOCALE,
+  ): RenderedPullRequestDto {
+    const resolvedLocale = locale ?? inputLocale?.getValue() ?? DEFAULT_LOCALE,
       msg = getMessages(resolvedLocale),
       num = parentIssueNumber.getValue(),
-      cleanTitle = String(parentTitle ?? "")
-        .replace(/\s+/g, " ")
-        .trim(),
-      sorted = [...subIssues].sort((a, b) => a.number - b.number);
+      prefix = issueKeyPrefix?.getValue(),
+      repoRootStr = repoRoot?.getValue(),
+      cleanTitle = parentTitle.getValue().replace(/\s+/g, " ").trim(),
+      issueRef = this.formatIssueReferenceText(
+        num,
+        "Closes",
+        prefix,
+        cleanTitle,
+      ),
+      sorted = [...subIssues].sort(
+        (a, b) => a.issueNumber.getValue() - b.issueNumber.getValue(),
+      );
     const list =
       sorted.length === 0
         ? msg.noSubIssues
         : sorted
             .map((s) => {
-              const t = String(s.title ?? "")
-                .replace(/\s+/g, " ")
-                .trim();
-              return t ? `- #${s.number} ${t}` : `- #${s.number}`;
+              const t = (s.title?.getValue() ?? "").replace(/\s+/g, " ").trim(),
+                subNum = s.issueNumber.getValue();
+              return `- ${this.formatIssueReferenceText(subNum, "Refs", prefix, t)}`;
             })
             .join("\n");
     const vars = {
       ISSUE_NUMBER: num,
       ISSUE_TITLE: cleanTitle,
-      PROJECT_OVERVIEW: extractOverview(parentBody, 1500, resolvedLocale),
+      ISSUE_REFERENCE: issueRef,
+      PROJECT_OVERVIEW: extractOverview(
+        parentBody?.getValue(),
+        1500,
+        resolvedLocale,
+      ),
       SUB_ISSUE_LIST: list,
       HEAD_BRANCH: headBranch.getValue(),
       BASE_BRANCH: baseBranch.getValue(),
@@ -281,23 +315,267 @@ export class PullRequestPresenter implements IPullRequestPresenter {
         ? DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
         : DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE;
     return {
-      title: this.renderTitle(template?.titleTemplate, vars, fallbackTitle),
-      body: this.ensureLinkedIssueReference(
-        this.tpl.renderMarkdownTemplateWithOverride(
-          "github/pull-request/project-body.md",
-          typeof template?.bodyTemplatePath === "string"
-            ? template.bodyTemplatePath
-            : template?.bodyTemplatePath?.getValue(),
-          vars,
-          resolvedLocale !== DEFAULT_LOCALE
-            ? { repoRoot, locale: resolvedLocale }
-            : { repoRoot },
+      title: new TitleVo(
+        this.renderTitle(template?.titleTemplate, vars, fallbackTitle),
+      ),
+      body: new BodyVo(
+        this.ensureLinkedIssueReference(
+          this.tpl.renderMarkdownTemplateWithOverride(
+            "github/pull-request/project-body.md",
+            template?.bodyTemplatePath?.getValue(),
+            vars,
+            resolvedLocale !== DEFAULT_LOCALE
+              ? { repoRoot: repoRootStr, locale: resolvedLocale }
+              : { repoRoot: repoRootStr },
+          ),
+          parentIssueNumber,
+          "Closes",
+          prefix,
+          cleanTitle,
         ),
-        parentIssueNumber,
-        "Closes",
-        issueKeyPrefix,
       ),
     };
+  }
+  /**
+   * 収録 PR を バージョン → 親 PR → 子 PR のネストリストに整形する。
+   * parentNumber を持つ PR が無い場合は従来どおりフラットな一覧とする。
+   */
+  private renderIncludedPrList(
+    version: string,
+    prs: ReleaseCandidatePrRenderInput["includedPullRequests"],
+  ): string {
+    const sorted = [...prs].sort((a, b) => a.number - b.number),
+      line = (s: { number: number; title?: string | null }, indent: string) => {
+        const t = String(s.title ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return t
+          ? `${indent}- Refs #${s.number} ${t}`
+          : `${indent}- Refs #${s.number}`;
+      };
+    if (!sorted.some((s) => s.parentNumber != null))
+      return sorted.map((s) => line(s, "")).join("\n");
+    const numbers = new Set(sorted.map((s) => s.number)),
+      isChild = (s: { number: number; parentNumber?: number | null }) =>
+        s.parentNumber != null &&
+        s.parentNumber !== s.number &&
+        numbers.has(s.parentNumber),
+      lines = [`- v${version.replace(/^v/, "")}`];
+    for (const root of sorted.filter((s) => !isChild(s))) {
+      lines.push(line(root, "  "));
+      for (const child of sorted.filter(
+        (c) => isChild(c) && c.parentNumber === root.number,
+      ))
+        lines.push(line(child, "    "));
+    }
+    return lines.join("\n");
+  }
+  renderReleaseCandidatePr(
+    {
+      version,
+      bump,
+      headBranch,
+      baseBranch,
+      includedPullRequests,
+      closesIssueNumbers = [],
+      template,
+      repoRoot,
+      locale: inputLocale,
+    }: ReleaseCandidatePrRenderInput,
+    locale?: SupportedLocale,
+  ): {
+    readonly title: string;
+    readonly body: string;
+  } {
+    const resolvedLocale = locale ?? inputLocale ?? DEFAULT_LOCALE,
+      msg = getMessages(resolvedLocale),
+      list =
+        includedPullRequests.length === 0
+          ? msg.noSubIssues
+          : this.renderIncludedPrList(version, includedPullRequests),
+      vars = {
+        VERSION: version,
+        VERSION_LABEL: bump.toLabel(),
+        INCLUDED_PR_LIST: list,
+        HEAD_BRANCH: headBranch.getValue(),
+        BASE_BRANCH: baseBranch.getValue(),
+      };
+    const renderedBody = this.tpl.renderMarkdownTemplateWithOverride(
+        "github/pull-request/release-body.md",
+        typeof template?.bodyTemplatePath === "string"
+          ? template.bodyTemplatePath
+          : template?.bodyTemplatePath?.getValue(),
+        vars,
+        resolvedLocale !== DEFAULT_LOCALE
+          ? { repoRoot, locale: resolvedLocale }
+          : { repoRoot },
+      ),
+      closesLines = [...new Set(closesIssueNumbers)]
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+        .sort((a, b) => a - b)
+        .map((n) => `- Closes #${n}`);
+    return {
+      title: this.renderTitle(
+        template?.titleTemplate,
+        { ISSUE_NUMBER: 0, ISSUE_TITLE: version, ...vars },
+        `release: v${version}`,
+      ),
+      body:
+        closesLines.length > 0
+          ? `${closesLines.join("\n")}\n\n${renderedBody}`
+          : renderedBody,
+    };
+  }
+  private parseExistingReleaseCandidateBody(existingBody: string): {
+    readonly prs: ReadonlyArray<{ number: number; title?: string | null }>;
+    readonly closes: readonly number[];
+  } {
+    const prs: Array<{ number: number; title?: string | null }> = [],
+      closes: number[] = [];
+    for (const rawLine of existingBody.split(/\r?\n/)) {
+      const closeMatch = /^\s*(?:[-*]\s+)?Closes\s+#(\d+)(?:\s+.*)?$/i.exec(
+        rawLine,
+      );
+      if (closeMatch) {
+        closes.push(Number(closeMatch[1]));
+        continue;
+      }
+      const prMatch = /^\s*-\s+(?:Refs\s+)?#(\d+)(?:\s+(.*))?$/i.exec(rawLine);
+      if (prMatch) {
+        prs.push({
+          number: Number(prMatch[1]),
+          title: prMatch[2]?.trim() || null,
+        });
+      }
+    }
+    return { prs, closes };
+  }
+
+  async createOrUpdateReleaseCandidatePr(
+    repository: RepositorySlug,
+    input: ReleaseCandidatePrRenderInput & {
+      readonly reviewers?: readonly string[];
+    },
+  ): Promise<{
+    readonly pullRequestNumber: PullRequestNumber;
+    readonly htmlUrl: string;
+    readonly created?: boolean;
+  }> {
+    const existing = await this.prApi.findOpenByHead(
+      repository,
+      input.headBranch,
+    );
+    let mergedInput: ReleaseCandidatePrRenderInput = input;
+    if (existing && typeof this.prApi.get === "function") {
+      const current = await this.prApi
+        .get(repository, existing.pullRequestNumber)
+        .catch(() => null);
+      if (current) {
+        const parsed = this.parseExistingReleaseCandidateBody(
+            current.body.getValue(),
+          ),
+          byNum = new Map<
+            number,
+            {
+              number: number;
+              title?: string | null;
+              parentNumber?: number | null;
+            }
+          >();
+        for (const p of parsed.prs) byNum.set(p.number, p);
+        for (const p of input.includedPullRequests) byNum.set(p.number, p);
+        mergedInput = {
+          ...input,
+          includedPullRequests: [...byNum.values()],
+          closesIssueNumbers: [
+            ...parsed.closes,
+            ...(input.closesIssueNumbers ?? []),
+          ],
+        };
+      }
+    }
+    const { title, body } = this.renderReleaseCandidatePr(mergedInput);
+    let result: {
+      readonly pullRequestNumber: PullRequestNumber;
+      readonly htmlUrl: string;
+      readonly created?: boolean;
+    };
+    if (existing) {
+      const updated = await this.prApi.update(
+        repository,
+        existing.pullRequestNumber,
+        {
+          title: new TitleVo(title),
+          body: new BodyVo(body),
+          baseBranch: input.baseBranch,
+        },
+      );
+      result = {
+        pullRequestNumber: updated.pullRequestNumber,
+        htmlUrl: updated.htmlUrl.getValue(),
+        created: false,
+      };
+    } else {
+      const createdRes = await this.createOrUpdatePullRequest(repository, {
+          headBranch: input.headBranch,
+          baseBranch: input.baseBranch,
+          title,
+          body,
+          skipExistingLookup: true,
+        }),
+        pr = createdRes.pullRequest;
+      if (!pr)
+        throw new Error("Release candidate pull request was not returned.");
+      result = {
+        pullRequestNumber: pr.pullRequestNumber,
+        htmlUrl: pr.htmlUrl.getValue(),
+        created: createdRes.created.getValue(),
+      };
+    }
+    await this.requestReviewers(
+      repository,
+      result.pullRequestNumber,
+      input.reviewers ?? [],
+    );
+    await this.syncVersionLabel(
+      repository,
+      result.pullRequestNumber,
+      input.bump,
+    );
+    return result;
+  }
+  async syncVersionLabel(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    bump: VersionBumpVo,
+  ): Promise<void> {
+    await this.kanbanPresenter.syncVersionLabel(
+      repository,
+      pullRequestNumber,
+      bump,
+      { target: "pull_request" },
+    );
+  }
+  async updatePullRequestBase(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    baseBranch: BranchName,
+  ): Promise<void> {
+    const current = await this.prApi.get(repository, pullRequestNumber);
+    await this.prApi.update(repository, pullRequestNumber, {
+      title: new TitleVo(current.title.getValue()),
+      body: current.body,
+      baseBranch,
+    });
+  }
+  async listTags(repository: RepositorySlug): Promise<string[]> {
+    return this.prApi.listTags(repository);
+  }
+  async remoteBranchExists(
+    repository: RepositorySlug,
+    branch: BranchName,
+  ): Promise<boolean> {
+    return this.prApi.branchExists(repository, branch);
   }
   async createRemoteBranchFromBase(
     repository: RepositorySlug,
@@ -329,7 +607,9 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       body,
       skipExistingLookup,
     }: Parameters<IPullRequestPresenter["createOrUpdatePullRequest"]>[1],
-  ): Promise<CreatedPullRequestDto> {
+  ): Promise<ClientCreatePullRequestResultDto> {
+    const titleVo = title instanceof TitleVo ? title : new TitleVo(title),
+      bodyVo = body instanceof BodyVo ? body : new BodyVo(body);
     if (!skipExistingLookup) {
       const existing = await this.prApi.findOpenByHead(
         repository,
@@ -340,27 +620,23 @@ export class PullRequestPresenter implements IPullRequestPresenter {
         const updated = await this.prApi.update(
           repository,
           existing.pullRequestNumber,
-          { title: new TitleVo(title), body: new BodyVo(body) },
+          { title: titleVo, body: bodyVo },
         );
         return {
-          pullRequestNumber: updated.pullRequestNumber,
-          htmlUrl: updated.htmlUrl.getValue(),
-          created: false,
+          created: new FlagVo(false),
+          pullRequest: updated,
+          conflictReason: null,
         };
       }
     }
     const res = await this.prApi.create(repository, {
       headBranch,
       baseBranch,
-      title: new TitleVo(title),
-      body: new BodyVo(body),
+      title: titleVo,
+      body: bodyVo,
     });
     if (res.created.getValue() && res.pullRequest) {
-      return {
-        pullRequestNumber: res.pullRequest.pullRequestNumber,
-        htmlUrl: res.pullRequest.htmlUrl.getValue(),
-        created: true,
-      };
+      return res;
     }
     const raced = await this.prApi.findOpenByHead(
       repository,
@@ -369,9 +645,9 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     );
     if (raced) {
       return {
-        pullRequestNumber: raced.pullRequestNumber,
-        htmlUrl: raced.htmlUrl.getValue(),
-        created: false,
+        created: new FlagVo(false),
+        pullRequest: raced,
+        conflictReason: res.conflictReason,
       };
     }
     throw new Error(
@@ -468,7 +744,13 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    expectedHeadSha?: CommitSha,
   ): Promise<void> {
-    await this.prApi.squashMerge(repository, pullRequestNumber, commitTitle);
+    await this.prApi.squashMerge(
+      repository,
+      pullRequestNumber,
+      commitTitle,
+      expectedHeadSha,
+    );
   }
 }

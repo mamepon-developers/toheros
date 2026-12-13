@@ -10,18 +10,21 @@ import {
   type IGitHubHttpClient,
 } from "../core/entities/utility/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   BranchCreateResultVo,
   BranchName,
   ClientActorVo,
   CountVo,
   FlagVo,
+  IssueEventTypeVo,
   IssueNumber,
   IssueStateFilterVo,
   ItemStateVo,
   LabelColorVo,
   LabelName,
   LabelTargetVo,
+  PullRequestMergeableStateVo,
   PullRequestNumber,
   RepositorySlug,
   TextVo,
@@ -165,12 +168,14 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
       issue.subIssueCount instanceof CountVo &&
         issue.subIssueCount.getValue() === 3,
     );
-    assert.ok(issue.authorAssociation instanceof TextVo);
+    assert.ok(issue.authorAssociation instanceof AuthorAssociationVo);
     assert.ok(issue.user instanceof ClientActorVo && issue.user.isValid());
 
     const [ev] = await api.listEvents(repo, new IssueNumber(10));
     assert.ok(ev.id instanceof CountVo && ev.id.getValue() === 7);
-    assert.ok(ev.event instanceof TextVo && ev.event.getValue() === "labeled");
+    assert.ok(
+      ev.event instanceof IssueEventTypeVo && ev.event.getValue() === "labeled",
+    );
     assert.ok(ev.createdAt instanceof TextVo);
     assert.ok(
       ev.label instanceof LabelName && ev.label.getValue() === "status:ready",
@@ -181,7 +186,7 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
       cm.body instanceof BodyVo && cm.body.getValue() === "human comment",
     );
     assert.ok(
-      cm.authorAssociation instanceof TextVo &&
+      cm.authorAssociation instanceof AuthorAssociationVo &&
         cm.authorAssociation.getValue() === "MEMBER",
     );
     assert.ok(cm.user instanceof ClientActorVo && cm.user.isValid());
@@ -261,7 +266,7 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
     assert.ok(pr.title instanceof TextVo);
     assert.ok(pr.body instanceof BodyVo);
     assert.ok(pr.mergeable instanceof FlagVo && pr.mergeable.getValue());
-    assert.ok(pr.mergeableState instanceof TextVo);
+    assert.ok(pr.mergeableState instanceof PullRequestMergeableStateVo);
 
     const [file] = await prApi.listChangedFiles(repo, prNum);
     assert.ok(file.filename instanceof TextVo);

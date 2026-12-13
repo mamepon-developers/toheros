@@ -8,13 +8,22 @@ import {
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type { ReviseDecisionDto } from "../../../core/entities/dto/index.ts";
+import type {
+  ReviseDecisionDto,
+  RevisePrContextDto,
+  RevisePrPrepareDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
-import { FlagVo, TextVo } from "../../../core/entities/vo/index.ts";
+import {
+  FlagVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
@@ -31,10 +40,6 @@ import type {
   ReviseDecideOutput,
   ReviseDecisionResultPayload,
 } from "../interfaces/IReviseDecideHandler.ts";
-import type {
-  RevisePrContextDto,
-  RevisePrPrepareDto,
-} from "../interfaces/IRevisePrHandler.ts";
 import { DECISION_RESULT_FILENAME } from "./ImplementDecideHandler.ts";
 
 type ParsedReviseDeciderJson = {
@@ -123,25 +128,26 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
                 .join("\n\n")
             : m.none,
         feedbackMarkdown =
-          prepared?.feedbackMarkdown ||
+          prepared?.feedbackMarkdown.getValue() ||
           revision.feedbackMarkdown ||
           m.noFeedbackBody;
 
       const raw = await this.claudeRepo.runJson<unknown>({
-        promptFileName: "revise-decider.md",
-        tools: CLAUDE_TOOLS_NONE,
-        allowedTools: CLAUDE_TOOLS_NONE,
-        maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-        model:
+        promptFileName: new TextVo("revise-decider.md"),
+        tools: new TextVo(CLAUDE_TOOLS_NONE),
+        allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+        model: new TextVo(
           anth?.models?.reviseDecider?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.reviseDecider,
-        effort: anth?.efforts?.reviseDecider?.getValue(),
+            CLAUDE_DEFAULT_MODELS.reviseDecider,
+        ),
+        effort: anth?.efforts?.reviseDecider,
         maxBudgetUsd: anth?.maxBudgetUsd
-          ? (anth.maxBudgetUsd.reviseDecider?.getValue() ?? null)
+          ? (anth.maxBudgetUsd.reviseDecider ?? null)
           : undefined,
-        oidcConfig: anth?.oidc?.toPlain(),
+        oidcConfig: anth?.oidc,
         cwd: ctx.cwd,
-        variables: {
+        variables: TemplateVariablesVo.fromPlain({
           PR_NUMBER: pr.pullRequestNumber.getValue(),
           ISSUE_NUMBER: linkedIssue?.issueNumber.getValue() ?? "N/A",
           ISSUE_TITLE: linkedIssue?.title.getValue() || pr.title.getValue(),
@@ -152,8 +158,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
             locale,
           ),
           WAIT_RESUME_ANSWERS: waitAnswersText,
-          ITERATION: prepared?.iteration ?? revision.iteration,
-          MAX_ITERATIONS: prepared?.maxIterations ?? revision.maxIterations,
+          ITERATION: prepared?.iteration.getValue() ?? revision.iteration,
+          MAX_ITERATIONS:
+            prepared?.maxIterations.getValue() ?? revision.maxIterations,
           REVIEW_FEEDBACK_MARKDOWN: feedbackMarkdown,
           REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
           PROTECTED_GLOBS:
@@ -163,7 +170,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
                   .join(", ")
               : m.none,
           OUTPUT_LANGUAGE: config.language.getValue(),
-        },
+        }),
       });
 
       const parsed = parseReviseDeciderJson(raw),
@@ -234,10 +241,11 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
       },
       resultJson = JSON.stringify(payload, null, 2);
 
-    if (ctx.artifactDir) {
-      mkdirSync(ctx.artifactDir, { recursive: true });
+    const artifactDir = ctx.artifactDir?.getValue();
+    if (artifactDir) {
+      mkdirSync(artifactDir, { recursive: true });
       writeFileSync(
-        join(ctx.artifactDir, DECISION_RESULT_FILENAME),
+        join(artifactDir, DECISION_RESULT_FILENAME),
         resultJson,
         "utf8",
       );

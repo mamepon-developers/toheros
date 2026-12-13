@@ -4,19 +4,22 @@ import {
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_PROTECTED_GLOBS,
 } from "../../../core/entities/constants/index.ts";
-import { parseThinkResult } from "../../../core/entities/dto/index.ts";
+import {
+  type PatchVerificationDto,
+  parseThinkResult,
+} from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   fail,
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { CountVo, TextVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../interfaces/IDiffGuardrailLogic.ts";
 import type {
   IPatchVerificationLogic,
-  PatchVerificationDto,
-  VerifyPatchInputDto,
+  VerifyPatchInput,
 } from "../interfaces/IPatchVerificationLogic.ts";
 
 type FileBlock = {
@@ -97,7 +100,7 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     return [...out];
   }
 
-  verify(input: VerifyPatchInputDto): LogicResult<PatchVerificationDto> {
+  verify(input: VerifyPatchInput): LogicResult<PatchVerificationDto> {
     const { artifact, expectedBaseSha, guardrails = {} } = input;
     const violations: string[] = [];
 
@@ -194,8 +197,8 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     if (violations.length > 0 || !think.success || !think.data)
       return fail(ErrorCode.ValidationError, violations.join("\n"));
     return ok(ErrorCode.Success, {
-      changedFiles: [...paths],
-      totalLinesChanged: totalLines,
+      changedFiles: [...paths].map((p) => new TextVo(p)),
+      totalLinesChanged: new CountVo(totalLines),
       thinkResult: think.data,
     });
   }

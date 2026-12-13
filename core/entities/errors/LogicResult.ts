@@ -1,3 +1,4 @@
+import { ValueObject } from "../vo/ValueObject.ts";
 import { ErrorCode } from "./AppError.ts";
 
 /** Result of a domain/logic operation without throwing. */
@@ -22,9 +23,10 @@ export function ok<T>(
 /** Builds a failed result. */
 export function fail<T = never>(
   code: ErrorCode,
-  message?: string,
+  message?: ValueObject<string> | string,
 ): LogicResult<T> {
-  return message === undefined
+  const text = message instanceof ValueObject ? message.getValue() : message;
+  return text === undefined
     ? { success: false, code }
-    : { success: false, code, message };
+    : { success: false, code, message: text };
 }

@@ -172,6 +172,8 @@ export const deMessages: MessageCatalog = {
   gate3ReasonDirty: "Der PR hat Konflikte mit dem Basis-Branch.",
   gate3ReasonUnresolvedReviewComments:
     "Es gibt noch ungelöste Review-Kommentare.",
+  gate3ReasonReleaseCandidatePr:
+    "Release-Kandidaten-PRs (feature/tag-*) werden nie automatisch gemergt.",
   gate3ReasonParentProjectPr:
     "Dies ist ein Integrations-PR eines übergeordneten Projects.",
   gate3MergedComment: (pr): string =>
@@ -188,6 +190,8 @@ export const deMessages: MessageCatalog = {
     `Auto-Merge für PR #${pr} angehalten: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "Der direkte Merge ist fehlgeschlagen und der automatische Rebase ist deaktiviert.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} wurde automatisch auf den neuesten Stand von \`${base}\` rebased, hat die Quality Gates und die erneute Guardrail-Prüfung bestanden und wurde automatisch gemergt**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

@@ -1,13 +1,11 @@
 import { inject, injectable } from "inversify";
+import type { ResolveCacheContextDto } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { ICacheLogic } from "../../logic/interfaces/ICacheLogic.ts";
 import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
-import type {
-  IResolveCacheHandler,
-  ResolveCacheContextDto,
-} from "../interfaces/IResolveCacheHandler.ts";
+import type { IResolveCacheHandler } from "../interfaces/IResolveCacheHandler.ts";
 
 @injectable()
 export class ResolveCacheHandler implements IResolveCacheHandler {

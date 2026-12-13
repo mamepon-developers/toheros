@@ -1,32 +1,25 @@
 import type {
   AiLoopConfigDto,
+  ClientIssueCommentDto,
+  ClientIssueEventDto,
+  ImplementPrepareDto,
+  ImplementResultDto,
+  ImplementReviewResumeDto,
+  ImplementStageContextDto,
+  ImplementThinkOutputDto,
   IssueContextDto,
-  PatchArtifactDto,
-  ThinkResultDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   BranchName,
-  CommitSha,
+  GitAuthorVo,
   IssueNumber,
   LabelName,
-  PullRequestNumber,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type {
-  IssueCommentInputDto,
-  IssueEventInputDto,
-} from "../../logic/interfaces/IKanbanLogic.ts";
-import type {
-  PullRequestInlineCommentInputDto,
-  PullRequestReviewInputDto,
-  RevisionReplyDto,
-} from "../../logic/interfaces/IPrMergeLogic.ts";
-export type ImplementReviewResumeDto = {
-  readonly pullRequestNumber: PullRequestNumber;
-  readonly targetReview: PullRequestReviewInputDto;
-  readonly inlineComments: readonly PullRequestInlineCommentInputDto[];
-  readonly reviewFeedbackMarkdown: string;
-  readonly iteration: number;
+/** apply が書き込み直前に Issue の最新状態を再読込するための関数を保持する実行時コンテキスト。 */
+export type ImplementReloadableContext = {
+  readonly reloadLatestIssue?: () => Promise<IssueContextDto>;
 };
 export type ImplementContextDto = {
   readonly issue: IssueContextDto;
@@ -34,70 +27,41 @@ export type ImplementContextDto = {
   readonly defaultBranch: BranchName;
   readonly parentIssueNumber?: IssueNumber | null;
   readonly parentLabels?: readonly (LabelName | string)[];
-  readonly parentEvents?: readonly IssueEventInputDto[];
+  readonly parentEvents?: readonly ClientIssueEventDto[];
   readonly projectBranchExists?: boolean;
-  readonly issueComments?: readonly IssueCommentInputDto[];
-  readonly commitAuthor?: { readonly name: string; readonly email: string };
+  readonly issueComments?: readonly ClientIssueCommentDto[];
+  readonly commitAuthor?: GitAuthorVo;
   readonly runUrl?: string;
   readonly cwd?: string;
   readonly repoRoot?: string;
   readonly artifactDir?: string;
+  readonly reloadLatestIssue?: () => Promise<IssueContextDto>;
   readonly reloadIssueBody?: () => Promise<string>;
   readonly detectReviewResume?: (
     workingBranch: BranchName,
   ) => Promise<ImplementReviewResumeDto | null>;
 };
-export type ImplementPrepareDto = {
-  readonly outcome: "skipped" | "escalated_wait" | "ready";
-  readonly workingBranch: BranchName | null;
-  readonly baseBranch: BranchName | null;
-  readonly isProjectBranch: boolean;
-  readonly lockKey: string;
-  readonly baseSha: CommitSha | null;
-  readonly expectedRemote: CommitSha | null;
-  readonly resume: ImplementReviewResumeDto | null;
-  readonly resumeDiff: string;
-  readonly currentIssueBody: string;
-  readonly pullRequestNumber?: PullRequestNumber | null;
-  readonly contextJson: string;
-};
-export type ImplementRevisionSummaryDto = {
-  readonly summary: string;
-  readonly replies: readonly RevisionReplyDto[];
-};
-export type ImplementThinkOutputDto = {
-  readonly artifact: PatchArtifactDto;
-  readonly thinkResult: ThinkResultDto;
-  readonly resultJson: string;
-  readonly verifiedChecklistIndices?: readonly number[];
-  readonly unmetRequiredIndices?: readonly number[];
-  readonly qualityGateErrorMessage?: string | null;
-  readonly revisionSummary?: ImplementRevisionSummaryDto | null;
-};
-export type ImplementResultDto = {
-  readonly outcome: "skipped" | "escalated_wait" | "implemented";
-  readonly pullRequestNumber: PullRequestNumber | null;
-  readonly workingBranch: BranchName | null;
-  readonly baseBranch: BranchName | null;
-  readonly resumedFromWait?: boolean;
-  readonly commitSha?: CommitSha;
-};
 export interface IImplementThinkHandler {
   think(
-    context: ImplementContextDto,
+    context: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
   ): Promise<LogicResult<ImplementThinkOutputDto>>;
 }
 export interface IImplementApplyHandler {
   apply(
-    context: ImplementContextDto,
+    context: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
     thought: ImplementThinkOutputDto,
   ): Promise<LogicResult<ImplementResultDto>>;
-  failThink?(
-    context: ImplementContextDto,
+  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 遷移を行う。 */
+  escalateWait?(
+    context: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
-    reason: string,
+  ): Promise<LogicResult<ImplementResultDto>>;
+  failThink?(
+    context: ImplementContextDto | ImplementStageContextDto,
+    prepared: ImplementPrepareDto,
+    reason: TextVo | string,
   ): Promise<LogicResult<ImplementResultDto>>;
 }
 export interface IImplementHandler

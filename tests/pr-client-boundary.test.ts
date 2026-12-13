@@ -97,6 +97,7 @@ function buildHarness(opts?: {
       issueNumber: new vo.IssueNumber(1),
       htmlUrl: new vo.TextVo("https://e.test/1"),
     }),
+    getCollaboratorPermission: async () => vo.CollaboratorPermissionVo.None,
     linkSubIssue: noop,
   });
 
@@ -109,6 +110,7 @@ function buildHarness(opts?: {
   ).toConstantValue({
     branchExists: async () => false,
     createBranchFromBase: async () => vo.BranchCreateResultVo.Created,
+    listTags: async () => [],
     findOpenByHead: async () => (opts?.openPr ? prRef(opts.openPr) : null),
     get: async (_r, pullRequestNumber) => ({
       pullRequestNumber,
@@ -119,16 +121,16 @@ function buildHarness(opts?: {
       baseBranch: DEV,
       labels: [new vo.LabelName("AI")],
       mergeable: new vo.FlagVo(true),
-      mergeableState: new vo.TextVo("clean"),
+      mergeableState: vo.PullRequestMergeableStateVo.Clean,
     }),
     listReviews: async () => [
       {
         id: new vo.CountVo(77),
-        state: new vo.TextVo("CHANGES_REQUESTED"),
+        state: vo.PullRequestReviewStateVo.ChangesRequested,
         body: new vo.BodyVo("Fix"),
         submittedAt: new vo.TextVo("2026-12-09T00:00:00Z"),
         htmlUrl: null,
-        authorAssociation: new vo.TextVo("MEMBER"),
+        authorAssociation: vo.AuthorAssociationVo.Member,
         user: vo.ClientActorVo.fromPlain({ login: "rev" }),
       },
     ],
@@ -158,7 +160,10 @@ function buildHarness(opts?: {
     listChangedFiles: async () => [],
     isHeadCiSucceeded: async () => false,
     countUnresolvedReviewThreads: async () => 0,
-    getCollaboratorPermission: async () => "none",
+    getCollaboratorPermission: async (_r, login) =>
+      login === "rev"
+        ? vo.CollaboratorPermissionVo.Write
+        : vo.CollaboratorPermissionVo.None,
     squashMerge: noop,
   });
 
@@ -221,7 +226,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
     severity: vo.RiskSeverity.Low,
   };
   const makeEvent = (labels: readonly string[]): ClientEventPayloadDto => ({
-    action: new vo.TextVo("labeled"),
+    action: vo.EventActionVo.Labeled,
     label: new vo.LabelName("AI"),
     sender: null,
     issue: {
@@ -251,7 +256,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
       config: hNorm.config,
       defaultBranch: DEV,
     });
-    assert.equal(norm.success && norm.data?.outcome, "implemented");
+    assert.equal(norm.success && norm.data?.outcome.getValue(), "implemented");
     assert.deepEqual(hNorm.labelLog.prAdds, [{ n: 901, labels: ["AI"] }]);
     assert.equal(
       hNorm.labelLog.issueAdds.some((e) => e.n === 901),
@@ -267,7 +272,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
     const res = await hRes.implement.handle(
       await hRes.loader.loadImplementContext(),
     );
-    assert.equal(res.success && res.data?.resumedFromWait, true);
+    assert.equal(res.success && res.data?.resumedFromWait?.getValue(), true);
     assert.deepEqual(hRes.prLog.listComments, [{ n: 900, isPr: true }]);
     assert.deepEqual(hRes.issueLog.listComments, [419]);
     assert.equal(hRes.prLog.createComment.length, 1);
@@ -300,15 +305,18 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
       config: h.config,
       reviews: [
         {
-          id: 88,
-          state: "CHANGES_REQUESTED",
-          body: "Fix",
-          user: { login: "alice" },
+          id: new vo.CountVo(88),
+          state: vo.PullRequestReviewStateVo.ChangesRequested,
+          body: new vo.BodyVo("Fix"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: vo.ClientActorVo.fromPlain({ login: "alice" }),
         },
       ],
       inlineComments: [],
     });
-    assert.equal(res.success && res.data?.outcome, "revised");
+    assert.equal(res.success && res.data?.outcome.getValue(), "revised");
     assert.equal(h.prLog.createComment.length, 1);
     assert.equal(h.prLog.createComment[0]?.n, 902);
     assert.equal(h.prLog.createComment[0]?.isPr, true);

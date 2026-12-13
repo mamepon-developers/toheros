@@ -8,8 +8,10 @@ import {
   CLAUDE_CODE_NPM_PACKAGE,
   CONFIG_PATH_CANDIDATES,
 } from "../core/entities/constants/index.ts";
+import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
 import type { LogicResult } from "../core/entities/errors/index.ts";
 import {
+  type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
   type IShellExecutor,
@@ -17,6 +19,7 @@ import {
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
+import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "./client/implement/GitHubActionsRunContext.ts";
 import { GitHubIssueApi } from "./client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
@@ -39,29 +42,49 @@ import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
-import type {
-  ITranslateReadmeHandler,
-  TranslateReadmeContextDto,
-} from "./handler/interfaces/ITranslateReadmeHandler.ts";
+import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateReadmeHandler.ts";
 import { BranchLogic } from "./logic/implement/BranchLogic.ts";
 import { CacheLogic } from "./logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "./logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
+import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "./logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "./logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "./logic/implement/ProjectLogic.ts";
 import { ReadmeTranslationLogic } from "./logic/implement/ReadmeTranslationLogic.ts";
 import { RiskLogic } from "./logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "./logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "./logic/implement/VersionLogic.ts";
+import { WorkflowPinLogic } from "./logic/implement/WorkflowPinLogic.ts";
 import type { ICacheLogic } from "./logic/interfaces/ICacheLogic.ts";
 import type { IConfigLogic } from "./logic/interfaces/IConfigLogic.ts";
 import { ActionOutputPresenter } from "./presenter/implement/ActionOutputPresenter.ts";
 import { IssuePresenter } from "./presenter/implement/IssuePresenter.ts";
 import { KanbanPresenter } from "./presenter/implement/KanbanPresenter.ts";
 import { PullRequestPresenter } from "./presenter/implement/PullRequestPresenter.ts";
-import type { ClaudeCliSetupFn } from "./repository/dto/InternalClaudeInvocationDto.ts";
 import { ClaudeRepositoryImpl } from "./repository/implement/ClaudeRepositoryImpl.ts";
 import { OidcAuthProviderImpl } from "./repository/implement/OidcAuthProviderImpl.ts";
+import { IssueContextResolver } from "./router/implement/shared/IssueContextResolver.ts";
+import { ParentProjectContextLoader } from "./router/implement/shared/ParentProjectContextLoader.ts";
+import { PrBundleLoader } from "./router/implement/shared/PrBundleLoader.ts";
+import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";
+import { ThinkPatchArtifactReader } from "./router/implement/shared/ThinkPatchArtifactReader.ts";
+import { TrustPolicy } from "./router/implement/shared/TrustPolicy.ts";
+import { AcceptanceContextLoader } from "./router/implement/stages/AcceptanceContextLoader.ts";
+import { AutoMergeGate3ContextLoader } from "./router/implement/stages/AutoMergeGate3ContextLoader.ts";
+import { DecomposeProjectContextLoader } from "./router/implement/stages/DecomposeProjectContextLoader.ts";
+import { DeployAndDiscoverContextLoader } from "./router/implement/stages/DeployAndDiscoverContextLoader.ts";
+import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGateContextLoader.ts";
+import { ImplementBundleLoader } from "./router/implement/stages/ImplementBundleLoader.ts";
+import { ImplementContextLoader } from "./router/implement/stages/ImplementContextLoader.ts";
+import { PromoteReleaseBundleLoader } from "./router/implement/stages/PromoteReleaseBundleLoader.ts";
+import { PromoteReleaseContextLoader } from "./router/implement/stages/PromoteReleaseContextLoader.ts";
+import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCacheContextLoader.ts";
+import { RevisePrBundleLoader } from "./router/implement/stages/RevisePrBundleLoader.ts";
+import { RevisePrContextLoader } from "./router/implement/stages/RevisePrContextLoader.ts";
+import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanContextLoader.ts";
+import { WriteSpecContextLoader } from "./router/implement/stages/WriteSpecContextLoader.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
 import type {
@@ -102,13 +125,11 @@ export function createClaudeCliSetup(
       cachedBinaryExists: Boolean(prefix && fileExists(`${prefix}/bin/claude`)),
       packageName: CLAUDE_CODE_NPM_PACKAGE,
     });
-    if (plan.action === "install") shell.run(plan.command);
-    if (
-      "binDir" in plan &&
-      plan.binDir &&
-      !(pathEnv.PATH ?? "").split(delimiter).includes(plan.binDir)
-    )
-      pathEnv.PATH = `${plan.binDir}${delimiter}${pathEnv.PATH ?? ""}`;
+    if (plan.action.getValue() === "install")
+      shell.run(plan.command.getValue());
+    const binDir = plan.binDir.getValue();
+    if (binDir && !(pathEnv.PATH ?? "").split(delimiter).includes(binDir))
+      pathEnv.PATH = `${binDir}${delimiter}${pathEnv.PATH ?? ""}`;
   };
 }
 
@@ -153,12 +174,16 @@ export function buildBaseContainer(
     [DI_TYPES.BranchLogic, BranchLogic],
     [DI_TYPES.ReadmeTranslationLogic, ReadmeTranslationLogic],
     [DI_TYPES.CacheLogic, CacheLogic],
+    [DI_TYPES.EngineOriginLogic, EngineOriginLogic],
+    [DI_TYPES.WorkflowPinLogic, WorkflowPinLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.OidcAuthProvider, OidcAuthProviderImpl],
     [DI_TYPES.ClaudeRepository, ClaudeRepositoryImpl],
     [DI_TYPES.ClientLabelApi, GitHubLabelApi],
@@ -182,6 +207,26 @@ export function buildBaseContainer(
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
     [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
     [DI_TYPES.TranslateReadmeHandler, TranslateReadmeHandler],
+    [DI_TYPES.TrustPolicy, TrustPolicy],
+    [DI_TYPES.ThinkPatchArtifactReader, ThinkPatchArtifactReader],
+    [DI_TYPES.RouterConfigSource, RouterConfigSource],
+    [DI_TYPES.IssueContextResolver, IssueContextResolver],
+    [DI_TYPES.ParentProjectContextLoader, ParentProjectContextLoader],
+    [DI_TYPES.ResolveCacheContextLoader, ResolveCacheContextLoader],
+    [DI_TYPES.SyncKanbanContextLoader, SyncKanbanContextLoader],
+    [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
+    [DI_TYPES.WriteSpecContextLoader, WriteSpecContextLoader],
+    [DI_TYPES.ImplementContextLoader, ImplementContextLoader],
+    [DI_TYPES.RevisePrBundleLoader, RevisePrBundleLoader],
+    [DI_TYPES.PromoteReleaseBundleLoader, PromoteReleaseBundleLoader],
+    [DI_TYPES.PromoteReleaseContextLoader, PromoteReleaseContextLoader],
+    [DI_TYPES.RevisePrContextLoader, RevisePrContextLoader],
+    [DI_TYPES.ImplementBundleLoader, ImplementBundleLoader],
+    [DI_TYPES.DecomposeProjectContextLoader, DecomposeProjectContextLoader],
+    [DI_TYPES.AutoMergeGate3ContextLoader, AutoMergeGate3ContextLoader],
+    [DI_TYPES.DeployAndDiscoverContextLoader, DeployAndDiscoverContextLoader],
+    [DI_TYPES.AcceptanceContextLoader, AcceptanceContextLoader],
+    [DI_TYPES.PrBundleLoader, PrBundleLoader],
     [DI_TYPES.WorkflowContextLoader, WorkflowContextLoader],
     [DI_TYPES.WorkflowRouter, WorkflowRouter],
   ] as const)
@@ -263,6 +308,11 @@ export const TRANSLATE_README_STAGE = "translate-readme";
 export const DECIDE_STAGES = ["implement-decide", "revise-pr-decide"] as const;
 export type DecideStageName = (typeof DECIDE_STAGES)[number];
 
+/** 親 Project 統合の進行ステージ名。 */
+export const ADVANCE_PARENT_STAGE = "advance-parent";
+/** lockKey と受付判定 outcome を Read-Only で返すステージ名。 */
+export const RESOLVE_LOCK_STAGE = "resolve-lock";
+
 export type ComposedStageName =
   | WorkflowStageName
   | typeof TRANSLATE_README_STAGE
@@ -285,10 +335,12 @@ function loadTranslateReadmeContext(
   );
   return {
     config,
-    beforeSha: (env.TRANSLATE_README_BEFORE ?? "").trim(),
-    headSha: (env.TRANSLATE_README_SHA ?? "").trim(),
-    readmePath: env.TRANSLATE_README_PATH?.trim() || "README.md",
-    englishReadmePath: env.TRANSLATE_README_EN_PATH?.trim() || "README.en.md",
+    beforeSha: CommitSha.of((env.TRANSLATE_README_BEFORE ?? "").trim()),
+    headSha: CommitSha.of((env.TRANSLATE_README_SHA ?? "").trim()),
+    readmePath: new TextVo(env.TRANSLATE_README_PATH?.trim() || "README.md"),
+    englishReadmePath: new TextVo(
+      env.TRANSLATE_README_EN_PATH?.trim() || "README.en.md",
+    ),
   };
 }
 
@@ -315,6 +367,15 @@ export async function runWorkflowStage(
       : isThinkStage
         ? buildThinkContainer(env)
         : createContainer(env));
+  if (
+    options.container &&
+    options.env &&
+    container.isBound(DI_TYPES.ProcessEnv)
+  ) {
+    container
+      .rebind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv)
+      .toConstantValue(options.env);
+  }
   const res =
     stage === TRANSLATE_README_STAGE
       ? await container

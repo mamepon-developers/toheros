@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   type IssueContextDto,
+  type KanbanLabelSyncRequestDto,
   type PatchArtifactDto,
   parseThinkResult,
   THINK_RESULT_SCHEMA_VERSION,
@@ -18,6 +19,8 @@ import {
   BodyVo,
   BranchName,
   CommitSha,
+  CountVo,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
@@ -29,6 +32,7 @@ import {
   RiskSeverity,
   TextVo,
   ThinkResultStatusVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { buildApplyContainer, buildThinkContainer } from "../src/di.config.ts";
@@ -40,12 +44,10 @@ import type {
 } from "../src/handler/interfaces/IImplementHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
-import type {
-  IKanbanPresenter,
-  KanbanLabelSyncRequestDto,
-} from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 
@@ -54,8 +56,20 @@ const COMMIT_SHA = "c".repeat(40);
 const VALID_PATCH =
   "diff --git a/src/foo.ts b/src/foo.ts\nindex 1111111..2222222 100644\n--- a/src/foo.ts\n+++ b/src/foo.ts\n@@ -1 +1,2 @@\n export const x = 1;\n+export const y = 2;\n";
 
-function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
-  const c = buildApplyContainer({});
+function buildHarness(opts?: {
+  patchText?: string;
+  changedFiles?: string[];
+  agentError?: string;
+  acceptanceError?: string;
+  hasChanges?: boolean;
+  acceptance?: { verified_indices: number[]; unmet_required_indices: number[] };
+  issueBody?: string;
+  checklistItems?: { index: number; text: string; details: string }[];
+  env?: NodeJS.ProcessEnv;
+  pushError?: string;
+  gate1Reject?: boolean;
+}) {
+  const c = buildApplyContainer(opts?.env ?? {});
   const log = {
     shell: [] as string[],
     claude: [] as string[],
@@ -63,6 +77,9 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
     git: [] as string[],
     prComments: [] as string[],
     prGateLabels: [] as boolean[],
+    updatedBodies: [] as string[],
+    waitReasons: [] as string[],
+    jsonRequests: [] as Parameters<IClaudeRepository["runJson"]>[0][],
   };
   const artifact: PatchArtifactDto = {
     baseSha: CommitSha.of(BASE_SHA),
@@ -86,16 +103,25 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
   c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runAgent: async (req) => {
-      log.claude.push(`agent:${req.promptFileName}`);
+      log.claude.push(`agent:${req.promptFileName?.getValue()}`);
+      if (opts?.agentError) throw new Error(opts.agentError);
     },
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-      log.claude.push(`json:${req.promptFileName}`);
-      return { verified_indices: [0], unmet_required_indices: [] } as T;
+      const promptName = req.promptFileName?.getValue();
+      log.claude.push(`json:${promptName}`);
+      log.jsonRequests.push(req);
+      if (promptName === "acceptance-checker.md" && opts?.acceptanceError) {
+        throw new Error(opts.acceptanceError);
+      }
+      return (opts?.acceptance ?? {
+        verified_indices: [0],
+        unmet_required_indices: [],
+      }) as T;
     },
   });
   c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue({
     checkoutBranch: (_b, w, from) => {
-      log.git.push(`checkout:${w}:${from}`);
+      log.git.push(`checkout:${w.getValue()}:${from}`);
     },
     diffAgainst: () => VALID_PATCH,
     changedFiles: () => artifact.changedFiles.map((f) => f.getValue()),
@@ -105,7 +131,7 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
       artifact.changedFiles.map((f) => f.getValue()),
     numstatAgainst: () => "1\t0\tsrc/foo.ts",
     conflictedFiles: () => [],
-    hasUncommittedChanges: () => true,
+    hasUncommittedChanges: () => opts?.hasChanges ?? true,
     headSha: () => CommitSha.of(BASE_SHA),
     exportPatch: () => {
       log.git.push("exportPatch");
@@ -117,7 +143,9 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
       log.git.push("applyVerified");
       return CommitSha.of(COMMIT_SHA);
     },
-    push: (branch, expected) => {
+    push: (branch, expected, pushOpts) => {
+      if (opts?.pushError) throw new Error(opts.pushError);
+      log.git.push(`pushOpts:newBranch=${pushOpts?.expectNewBranch ?? false}`);
       log.git.push(`push:${branch.getValue()}:${expected?.getValue() ?? "-"}`);
     },
     rebaseOnto: () => {
@@ -131,15 +159,35 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
     },
     syncIssueKanban: async () => ({ projectItemId: "P1" }),
   } as unknown as IKanbanPresenter);
+  const checklistItems = opts?.checklistItems ?? [
+    { index: 0, text: "AC1", details: "" },
+  ];
   c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-    extractUncheckedChecklist: () => [{ index: 0, text: "AC1", details: "" }],
-    applyVerifiedChecklist: (md: string) => md.replace("[ ]", "[x]"),
+    extractUncheckedChecklist: () =>
+      checklistItems.map((c) => ({
+        index: new CountVo(c.index),
+        text: new TextVo(c.text),
+        details: new TextVo(c.details),
+      })),
+    applyVerifiedChecklist: (md: string, indices: number[]) =>
+      indices.reduce((acc, idx) => {
+        const item = checklistItems.find((c) => c.index === idx);
+        return item
+          ? acc.replace(`- [ ] ${item.text}`, `- [x] ${item.text}`)
+          : acc;
+      }, md),
     upsertPullRequestSection: (md: string, url: string) => `${md}\nPR: ${url}`,
-    updateIssueBody: async () => {
+    updateIssueBody: async (_r: RepositorySlug, _n: IssueNumber, b: string) => {
       log.githubWrites.push("issue:updateBody");
+      log.updatedBodies.push(b);
     },
-    postWaitComment: async () => {
+    postWaitComment: async (
+      _r: RepositorySlug,
+      _n: IssueNumber,
+      reason: string,
+    ) => {
       log.githubWrites.push("issue:postWait");
+      log.waitReasons.push(reason);
     },
     postComment: async () => {
       log.githubWrites.push("issue:postComment");
@@ -167,14 +215,22 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
       log.githubWrites.push("pr:comment");
       log.prComments.push(body);
     },
-    renderIssuePr: () => ({ title: "feat: #471", body: "Refs #471" }),
+    renderIssuePr: () => ({
+      title: new TitleVo("feat: #471"),
+      body: new BodyVo("Refs #471"),
+    }),
     createOrUpdatePullRequest: async () => {
       log.githubWrites.push("pr:upsert");
       return {
-        pullRequestNumber: new PullRequestNumber(700),
-        htmlUrl: "https://github.com/o/r/pull/700",
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(700),
+          htmlUrl: new TextVo("https://github.com/o/r/pull/700"),
+        },
+        conflictReason: null,
       };
     },
+    syncVersionLabel: async () => {},
     addLabels: async () => {
       log.githubWrites.push("pr:addLabels");
     },
@@ -196,22 +252,28 @@ function buildHarness(opts?: { patchText?: string; changedFiles?: string[] }) {
     issueNumber: new IssueNumber(471),
     state: ItemStateVo.Open,
     title: new TextVo("Split ImplementHandler"),
-    body: new BodyVo("- [ ] AC1"),
+    body: new BodyVo(opts?.issueBody ?? "- [ ] AC1"),
     labels: [
       new LabelName("AI"),
-      new LabelName("impact:low"),
-      new LabelName("severity:low"),
+      new LabelName(opts?.gate1Reject ? "impact:high" : "impact:low"),
+      new LabelName(opts?.gate1Reject ? "severity:high" : "severity:low"),
       new LabelName("status:ready"),
     ],
     status: KanbanStatus.Ready,
     impact: RiskImpact.Low,
     severity: RiskSeverity.Low,
   };
-  const makeCtx = (artifactDir?: string): ImplementContextDto => ({
+  const makeCtx = (
+    artifactDir?: string,
+    latest?: Partial<IssueContextDto>,
+  ): ImplementContextDto => ({
     issue,
     config,
     defaultBranch: new BranchName("develop"),
     artifactDir,
+    ...(latest
+      ? { reloadLatestIssue: async () => ({ ...issue, ...latest }) }
+      : {}),
   });
   return {
     c,
@@ -232,7 +294,7 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       const ctx = h.makeCtx(dir);
       const prep = await h.handler.prepare(ctx);
       assert.ok(prep.success && prep.data);
-      assert.equal(prep.data.outcome, "ready");
+      assert.equal(prep.data.outcome.getValue(), "ready");
 
       h.log.githubWrites.length = 0;
       h.log.git.length = 0;
@@ -243,7 +305,8 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       assert.deepEqual(h.log.git, ["exportPatch"]);
       assert.equal(thought.data.artifact.baseSha.getValue(), BASE_SHA);
       assert.equal(
-        parseThinkResult(JSON.parse(thought.data.resultJson)).success,
+        parseThinkResult(JSON.parse(thought.data.resultJson.getValue()))
+          .success,
         true,
       );
 
@@ -274,7 +337,10 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
     h.log.claude.length = 0;
     h.log.git.length = 0;
     const applied = await h.applyOnly.apply(ctx, prep.data, thought.data);
-    assert.equal(applied.success && applied.data?.outcome, "implemented");
+    assert.equal(
+      applied.success && applied.data?.outcome.getValue(),
+      "implemented",
+    );
     assert.deepEqual(h.log.shell, []);
     assert.deepEqual(h.log.claude, []);
     assert.ok(h.log.git.includes("applyVerified"));
@@ -301,7 +367,7 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
           qualityGates: [],
           acceptanceCriteria: [],
         },
-        resultJson: "{}",
+        resultJson: new TextVo("{}"),
       },
     );
     assert.equal(res.success, false);
@@ -335,5 +401,326 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
     const thinkContainer = buildThinkContainer({});
     assert.ok(thinkContainer.get(DI_TYPES.ImplementThinkHandler));
     assert.equal(thinkContainer.isBound(DI_TYPES.GitPublisher), false);
+  });
+
+  it("(a) runAgent 例外 + 変更あり: think は acceptance-checker を呼ばずパッチと agentErrorMessage を出力し、apply は PR 作成・コメント・Wait・fail を行う (#680)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "impl-agent-err-"));
+    try {
+      const h = buildHarness({
+        agentError:
+          "Claude Code implementation agent exited with code 1\nError: Reached max turns (50)",
+        hasChanges: true,
+        env: { STAGE_ARTIFACT_DIR: dir },
+      });
+      const ctx = h.makeCtx(dir);
+      const prep = await h.handler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+
+      const thought = await h.thinkOnly.think(ctx, prep.data);
+      assert.ok(thought.success && thought.data);
+      assert.deepEqual(h.log.claude, ["agent:implementer.md"]);
+      assert.match(
+        thought.data.agentErrorMessage?.getValue() ?? "",
+        /Reached max turns \(50\)/,
+      );
+      assert.equal(
+        thought.data.thinkResult.status.equals(ThinkResultStatusVo.Failed),
+        true,
+      );
+
+      // 成果物 JSON 往復（WorkflowContextLoader.loadImplementApplyInput）でも agentErrorMessage が復元される
+      const loaded = await h.c
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadImplementApplyInput();
+      assert.ok(loaded.thought);
+      assert.match(
+        loaded.thought.agentErrorMessage?.getValue() ?? "",
+        /Reached max turns \(50\)/,
+      );
+
+      h.log.githubWrites.length = 0;
+      const applied = await h.applyOnly.apply(ctx, prep.data, loaded.thought);
+      assert.equal(applied.success, false);
+      assert.match(applied.message ?? "", /Reached max turns \(50\)/);
+      assert.ok(h.log.git.includes("applyVerified"));
+      assert.ok(h.log.git.some((g) => g.startsWith("push:ai/issue-471:")));
+      assert.ok(h.log.githubWrites.includes("pr:upsert"));
+      assert.ok(h.log.githubWrites.includes("pr:addLabels"));
+      assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
+      assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
+      assert.ok(h.log.githubWrites.includes("kanban:wait"));
+      assert.equal(h.log.prComments.length, 1);
+      assert.match(h.log.prComments[0] ?? "", /Reached max turns \(50\)/);
+      assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("(b) runAgent 例外 + 変更なし: think は fail を返し、PR は作成されず Wait になる (#680)", async () => {
+    const h = buildHarness({
+      agentError: "Error: Reached max turns (50)",
+      hasChanges: false,
+    });
+    const ctx = h.makeCtx();
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+
+    const thought = await h.thinkOnly.think(ctx, prep.data);
+    assert.equal(thought.success, false);
+    assert.equal(thought.message, "Error: Reached max turns (50)");
+    assert.deepEqual(h.log.claude, ["agent:implementer.md"]);
+
+    const hCompat = buildHarness({
+      agentError: "Error: Reached max turns (50)",
+      hasChanges: false,
+    });
+    const res = await hCompat.handler.handle(hCompat.makeCtx());
+    assert.equal(res.success, false);
+    assert.equal(hCompat.log.githubWrites.includes("pr:upsert"), false);
+    assert.ok(hCompat.log.githubWrites.includes("kanban:wait"));
+  });
+
+  it("(c) unmet あり: apply は検証済みチェックリストを Issue 本文へ反映しつつ PR 作成・コメント投稿・Wait・fail を行う (#680)", async () => {
+    const h = buildHarness({
+      issueBody: "- [ ] AC1\n- [ ] AC2",
+      checklistItems: [
+        { index: 0, text: "AC1", details: "" },
+        { index: 1, text: "AC2", details: "" },
+      ],
+      acceptance: { verified_indices: [0], unmet_required_indices: [1] },
+    });
+    const ctx = h.makeCtx();
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.thinkOnly.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+    assert.equal(
+      thought.data.thinkResult.status.equals(ThinkResultStatusVo.Wait),
+      true,
+    );
+
+    h.log.githubWrites.length = 0;
+    const applied = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(applied.success, false);
+    assert.equal(
+      applied.message,
+      "Unmet required acceptance criteria indices: [1]",
+    );
+    assert.ok(h.log.git.includes("applyVerified"));
+    assert.ok(h.log.git.some((g) => g.startsWith("push:ai/issue-471:")));
+    assert.ok(h.log.githubWrites.includes("pr:upsert"));
+    assert.ok(h.log.githubWrites.includes("pr:addLabels"));
+    assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
+    assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
+    assert.deepEqual(h.log.updatedBodies, ["- [x] AC1\n- [ ] AC2"]);
+    assert.equal(h.log.prComments.length, 1);
+    assert.match(h.log.prComments[0] ?? "", /\[1\]/);
+    assert.match(h.log.prComments[0] ?? "", /- \[ \] AC2/);
+    assert.ok(h.log.githubWrites.includes("kanban:wait"));
+    assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
+  });
+
+  it("unmet または agentError でも PatchVerificationLogic 失敗時は push・PR 作成を行わず Wait にする (#680)", async () => {
+    const h = buildHarness({
+      patchText:
+        "diff --git a/.github/workflows/evil.yml b/.github/workflows/evil.yml\n--- a/.github/workflows/evil.yml\n+++ b/.github/workflows/evil.yml\n@@ -1 +1 @@\n-a\n+b\n",
+      changedFiles: [".github/workflows/evil.yml"],
+      agentError: "Error: Reached max turns (50)",
+    });
+    const ctx = h.makeCtx();
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.thinkOnly.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+
+    h.log.githubWrites.length = 0;
+    const res = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(res.success, false);
+    assert.equal(h.log.git.includes("applyVerified"), false);
+    assert.equal(
+      h.log.git.some((g) => g.startsWith("push:")),
+      false,
+    );
+    assert.equal(h.log.githubWrites.includes("pr:upsert"), false);
+    assert.ok(h.log.githubWrites.includes("kanban:wait"));
+  });
+
+  it("(d) unmet なし・全達成: PR 作成・reviewers 依頼・Issue PR リンク追記後に InReview へ遷移する (#680)", async () => {
+    const h = buildHarness({
+      issueBody: "- [ ] AC1",
+      checklistItems: [{ index: 0, text: "AC1", details: "" }],
+      acceptance: { verified_indices: [0], unmet_required_indices: [] },
+    });
+    const res = await h.handler.handle(h.makeCtx());
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
+    assert.ok(h.log.githubWrites.includes("pr:upsert"));
+    assert.ok(h.log.githubWrites.includes("pr:addLabels"));
+    assert.ok(h.log.githubWrites.includes("pr:reviewers"));
+    assert.deepEqual(h.log.updatedBodies, [
+      "- [x] AC1\nPR: https://github.com/o/r/pull/700",
+    ]);
+    assert.ok(h.log.githubWrites.includes("kanban:inreview"));
+    assert.equal(h.log.githubWrites.includes("kanban:wait"), false);
+  });
+});
+
+describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込 (#728)", () => {
+  it("prepare は Issue / PR / ラベルへの書き込みを一切行わず outcome と lockKey を返す", async () => {
+    const h = buildHarness();
+    const prep = await h.handler.prepare(h.makeCtx());
+    assert.ok(prep.success && prep.data);
+    assert.equal(prep.data.outcome.getValue(), "ready");
+    assert.equal(
+      prep.data.lockKey.getValue(),
+      "toheros-mamepon-developers/toheros-issue-471",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  it("Gate 1 不通過は prepare が escalate_wait を返すだけで書き込まず、apply 側 escalateWait が Wait 遷移する", async () => {
+    const h = buildHarness({ gate1Reject: true });
+    const ctx = h.makeCtx();
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    assert.equal(prep.data.outcome.getValue(), "escalated_wait");
+    assert.deepEqual(h.log.githubWrites, []);
+    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
+    assert.equal(
+      res?.success && res.data?.outcome.getValue(),
+      "escalated_wait",
+    );
+    assert.deepEqual(h.log.githubWrites, ["kanban:wait", "issue:postWait"]);
+  });
+
+  it("escalateWait は最新状態が Ready でない場合 skipped_stale_state で終了し Wait 上書きしない", async () => {
+    const h = buildHarness({ gate1Reject: true });
+    const ctx = h.makeCtx(undefined, { status: KanbanStatus.InReview });
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
+    assert.equal(
+      res?.success && res.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  for (const [name, latest] of [
+    ["Ready でない", { status: KanbanStatus.Wait }],
+    ["Closed", { state: ItemStateVo.Closed }],
+    ["AI ラベル無し", { labels: [new LabelName("status:ready")] }],
+  ] as const) {
+    it(`apply は最新 Issue が ${name} なら skipped_stale_state で書き込まず終了する`, async () => {
+      const h = buildHarness();
+      const ctx = h.makeCtx();
+      const prep = await h.handler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+      const thought = await h.handler.think(ctx, prep.data);
+      assert.ok(thought.success && thought.data);
+      h.log.git.length = 0;
+      const res = await h.applyOnly.apply(
+        h.makeCtx(undefined, latest),
+        prep.data,
+        thought.data,
+      );
+      assert.equal(
+        res.success && res.data?.outcome.getValue(),
+        "skipped_stale_state",
+      );
+      assert.deepEqual(h.log.githubWrites, []);
+      assert.deepEqual(h.log.git, []);
+    });
+  }
+
+  it("apply は push 成功後に InProgress を付与し、新規ブランチでは空 lease を使う", async () => {
+    const h = buildHarness();
+    const ctx = h.makeCtx(undefined, {});
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.handler.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+    const res = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
+    assert.ok(h.log.git.includes("pushOpts:newBranch=true"));
+    assert.equal(h.log.githubWrites[0], "kanban:inprogress");
+  });
+
+  it("push の lease 不一致は skipped_stale_state として現在状態を維持する", async () => {
+    const h = buildHarness({ pushError: "! [rejected] (stale info)" });
+    const ctx = h.makeCtx(undefined, {});
+    const prep = await h.handler.prepare(ctx);
+    assert.ok(prep.success && prep.data);
+    const thought = await h.handler.think(ctx, prep.data);
+    assert.ok(thought.success && thought.data);
+    const res = await h.applyOnly.apply(ctx, prep.data, thought.data);
+    assert.equal(
+      res.success && res.data?.outcome.getValue(),
+      "skipped_stale_state",
+    );
+    assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  it("acceptance-checker に tools=Read,Glob,Grep / maxTurns=15 を渡し、例外時もパッチ成果物を維持して PR 作成・失敗コメント・Wait 退避する (#806)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "impl-ac-err-"));
+    try {
+      const h = buildHarness({
+        acceptanceError:
+          "Claude Code CLI failed (exit 1): Reached maximum number of turns (15)",
+        hasChanges: true,
+        env: { STAGE_ARTIFACT_DIR: dir },
+      });
+      const ctx = h.makeCtx(dir);
+      const prep = await h.handler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+
+      const thought = await h.thinkOnly.think(ctx, prep.data);
+      assert.ok(thought.success && thought.data);
+      assert.deepEqual(h.log.claude, [
+        "agent:implementer.md",
+        "json:acceptance-checker.md",
+      ]);
+      const acReq = h.log.jsonRequests.find(
+        (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
+      );
+      assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
+      assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
+      assert.equal(acReq?.maxTurns?.getValue(), 15);
+      assert.match(
+        thought.data.agentErrorMessage?.getValue() ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.equal(
+        thought.data.thinkResult.status.equals(ThinkResultStatusVo.Failed),
+        true,
+      );
+
+      const loaded = await h.c
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadImplementApplyInput();
+      assert.ok(loaded.thought);
+      h.log.githubWrites.length = 0;
+      const applied = await h.applyOnly.apply(ctx, prep.data, loaded.thought);
+      assert.equal(applied.success, false);
+      assert.match(
+        applied.message ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.ok(h.log.git.includes("applyVerified"));
+      assert.ok(h.log.git.some((g) => g.startsWith("push:ai/issue-471:")));
+      assert.ok(h.log.githubWrites.includes("pr:upsert"));
+      assert.ok(h.log.githubWrites.includes("pr:addLabels"));
+      assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
+      assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
+      assert.ok(h.log.githubWrites.includes("kanban:wait"));
+      assert.equal(h.log.prComments.length, 1);
+      assert.match(
+        h.log.prComments[0] ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

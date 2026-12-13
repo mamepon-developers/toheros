@@ -1,4 +1,5 @@
 import type {
+  DiffFileStatDto,
   GuardrailEvaluationDto,
   GuardrailsConfigDto,
 } from "../../../core/entities/dto/index.ts";
@@ -14,13 +15,8 @@ import type {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 
-export type DiffFileStatDto = {
-  readonly filePath: string;
-  readonly added: number;
-  readonly deleted: number;
-};
 export type DiffGuardrailLimitInput = PositiveIntVo | number | null;
-export type EvaluateDiffGuardrailsInputDto = {
+export type EvaluateDiffGuardrailsInput = {
   readonly numstatOutput: string;
   readonly rawDiffOutput?: string;
   readonly guardrails?:
@@ -57,5 +53,5 @@ export interface IDiffGuardrailLogic {
   ): readonly string[];
   parseNumstat(numstatOutput: string): readonly DiffFileStatDto[];
   detectTestDeletions(rawDiffOutput: string): readonly string[];
-  evaluate(input: EvaluateDiffGuardrailsInputDto): GuardrailEvaluationDto;
+  evaluate(input: EvaluateDiffGuardrailsInput): GuardrailEvaluationDto;
 }

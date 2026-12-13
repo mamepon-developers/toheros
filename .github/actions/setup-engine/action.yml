@@ -1,0 +1,98 @@
+name: "Toheros - Setup AI Loop Engine"
+description: "Setup Node.js, install production dependencies for the engine, and optionally restore/save caches."
+
+inputs:
+  target-dir:
+    description: "Caller repository directory relative to GITHUB_WORKSPACE"
+    required: false
+    default: "caller"
+  config-path:
+    description: "Path to toheros.config.json inside target-dir"
+    required: false
+    default: ".github/toheros.config.json"
+  cache-mode:
+    description: "Cache behavior: none | restore-only (Think) | read-write (1-job stages)"
+    required: false
+    default: "none"
+  cache-pm:
+    description: "Whether to restore/cache package manager store (true | false)"
+    required: false
+    default: "true"
+  cache-claude:
+    description: "Whether to restore/cache Claude Code CLI prefix (true | false)"
+    required: false
+    default: "true"
+
+outputs:
+  claude-prefix:
+    description: "Resolved Claude Code CLI cache prefix directory"
+    value: ${{ steps.cache-config.outputs.claude-prefix }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js 26.15.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26.15.0"
+
+    - name: Install AI Loop Engine Dependencies
+      shell: bash
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      run: |
+        if [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
+          npm install -g corepack@latest
+          corepack enable
+          corepack prepare "pnpm@10.11.0" --activate
+          cd "${RUNNER_TEMP}/toheros-engine"
+          pnpm --dir "${RUNNER_TEMP}/toheros-engine" install --frozen-lockfile --prod
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
+          npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
+        fi
+
+    - name: Resolve Cache Configuration
+      id: cache-config
+      if: ${{ inputs.cache-mode != 'none' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      env:
+        STAGE_CONFIG_PATH: ${{ inputs.config-path }}
+      run: |
+        if [ -f "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts" ]; then
+          if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+            "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
+          else
+            node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
+          fi
+        fi
+
+    - name: Restore Package Manager Store Cache (Read-Only)
+      if: ${{ inputs.cache-mode == 'restore-only' && inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.pm-paths }}
+        key: ${{ steps.cache-config.outputs.pm-key }}
+        restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
+
+    - name: Restore Claude Code CLI Cache (Read-Only)
+      if: ${{ inputs.cache-mode == 'restore-only' && inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.claude-prefix }}
+        key: ${{ steps.cache-config.outputs.claude-key }}
+
+    - name: Cache Package Manager Store
+      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.pm-paths }}
+        key: ${{ steps.cache-config.outputs.pm-key }}
+        restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
+
+    - name: Cache Claude Code CLI
+      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.claude-prefix }}
+        key: ${{ steps.cache-config.outputs.claude-key }}

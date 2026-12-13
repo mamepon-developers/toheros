@@ -1,0 +1,59 @@
+name: "Toheros - Generate GitHub App Installation Token"
+description: "Mint a short-lived, repository-scoped GitHub App installation token with least-privilege permissions."
+
+inputs:
+  app-id:
+    description: "GitHub App ID (skipped when empty)"
+    required: false
+    default: ""
+  private-key:
+    description: "GitHub App Private Key (.pem)"
+    required: false
+    default: ""
+  repositories:
+    description: "Target repository name(s) scoped under github.repository_owner"
+    required: false
+    default: ${{ github.event.repository.name }}
+  contents:
+    description: "Repository contents permission (read | write)"
+    required: false
+    default: "write"
+  issues:
+    description: "Repository issues permission (read | write)"
+    required: false
+    default: "write"
+  pull-requests:
+    description: "Repository pull-requests permission (read | write)"
+    required: false
+    default: "write"
+  organization-projects:
+    description: "Organization projects permission (read | write | empty)"
+    required: false
+    default: "write"
+
+outputs:
+  token:
+    description: "Short-lived GitHub App installation token (empty when app-id is unset)"
+    value: ${{ steps.app-token.outputs.token }}
+  app-slug:
+    description: "GitHub App slug for bot commit authorship"
+    value: ${{ steps.app-token.outputs.app-slug }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Generate GitHub App Installation Token
+      id: app-token
+      if: ${{ inputs.app-id != '' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: ${{ github.repository_owner }}
+        # セキュリティ: トークンを指定リポジトリだけに限定し、最小権限のみを要求する
+        # （workflows / administration 等は要求しない）。Think ジョブからは呼び出さない。
+        repositories: ${{ inputs.repositories || github.event.repository.name }}
+        permission-contents: ${{ inputs.contents }}
+        permission-issues: ${{ inputs.issues }}
+        permission-pull-requests: ${{ inputs.pull-requests }}
+        permission-organization-projects: ${{ inputs.organization-projects }}

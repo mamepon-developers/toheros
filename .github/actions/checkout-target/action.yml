@@ -1,0 +1,61 @@
+name: "Toheros - Checkout Caller Repository"
+description: "Checkout the caller repository into an isolated subdirectory without persisting credentials."
+
+inputs:
+  path:
+    description: "Subdirectory under GITHUB_WORKSPACE to checkout the caller repository into"
+    required: false
+    default: "caller"
+  token:
+    description: "Custom GitHub token for checkout (leave empty in Think job to use default read-only token)"
+    required: false
+    default: ""
+  fetch-depth:
+    description: "Number of commits to fetch (0 for full history)"
+    required: false
+    default: "1"
+  sparse-checkout:
+    description: "Optional sparse-checkout patterns"
+    required: false
+    default: ""
+  configure-credential-helper:
+    description: "Configure env-scoped GH_TOKEN credential helper in local .git/config (true | false; must be false in Think)"
+    required: false
+    default: "true"
+
+outputs:
+  target-dir:
+    description: "Checked-out caller working directory relative to GITHUB_WORKSPACE"
+    value: ${{ inputs.path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Checkout Caller Repository (Read-Only)
+      if: ${{ inputs.token == '' }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        path: ${{ inputs.path }}
+        persist-credentials: false
+        fetch-depth: ${{ inputs.fetch-depth }}
+        sparse-checkout: ${{ inputs.sparse-checkout }}
+
+    - name: Checkout Caller Repository
+      if: ${{ inputs.token != '' }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        path: ${{ inputs.path }}
+        persist-credentials: false
+        token: ${{ inputs.token }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        sparse-checkout: ${{ inputs.sparse-checkout }}
+
+    # セキュリティ: checkout のトークンを .git/config に永続化せず（persist-credentials: false）、
+    # 信頼ジョブのみローカル .git/config で実行時環境変数 GH_TOKEN を参照する credential helper を設定する。
+    - name: Configure Git Credential Helper (env-scoped token)
+      if: ${{ inputs.configure-credential-helper == 'true' }}
+      working-directory: ${{ inputs.path }}
+      shell: bash
+      run: |
+        git config --local credential.helper ''
+        git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'

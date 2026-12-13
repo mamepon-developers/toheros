@@ -174,6 +174,8 @@ export const esMessages: MessageCatalog = {
   gate3ReasonDirty: "El PR tiene conflictos con la rama base.",
   gate3ReasonUnresolvedReviewComments:
     "Quedan comentarios de revisión sin resolver.",
+  gate3ReasonReleaseCandidatePr:
+    "Los PR candidatos a release (feature/tag-*) nunca se fusionan automáticamente.",
   gate3ReasonParentProjectPr: "Es un PR de integración de un Project padre.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: el PR #${pr} se fusionó automáticamente.**`,
@@ -189,6 +191,8 @@ export const esMessages: MessageCatalog = {
     `Se retuvo la fusión automática del PR #${pr}: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "La fusión directa falló y el rebase automático está desactivado.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **El PR #${pr} se rebasó automáticamente sobre el último \`${base}\`, superó las puertas de calidad y la reverificación de guardrails, y se fusionó automáticamente**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

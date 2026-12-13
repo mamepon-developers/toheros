@@ -168,6 +168,8 @@ export const enMessages: MessageCatalog = {
   gate3ReasonNotMergeable: "The PR is not mergeable.",
   gate3ReasonDirty: "The PR has conflicts with the base branch.",
   gate3ReasonUnresolvedReviewComments: "Unresolved review comments remain.",
+  gate3ReasonReleaseCandidatePr:
+    "Release candidate PRs (feature/tag-* to the default branch) are never auto-merged; a human must decide.",
   gate3ReasonParentProjectPr: "This is a parent Project integration PR.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} was auto-merged.**`,
@@ -183,6 +185,8 @@ export const enMessages: MessageCatalog = {
     `Held auto-merge for PR #${pr}: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "Direct merge failed and automatic rebase is disabled.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} was automatically rebased onto the latest \`${base}\`, passed quality gates & guardrail re-verification, and was auto-merged**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

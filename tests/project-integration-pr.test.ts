@@ -103,6 +103,7 @@ function createMockClient(
       new Response(JSON.stringify(body), { status });
 
     if (url === `${API}/graphql`) return json(200, hierarchyResponse());
+    if (url.startsWith(`${API}/repos/${REPO}/tags?`)) return json(200, []);
     if (url.startsWith(`${API}/repos/${REPO}/git/ref/heads/`)) {
       if (options.branchExists === false) {
         return json(404, { message: "Not Found" });
@@ -189,10 +190,10 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     const create = findCreatePrCall(calls);
     const body = create?.body as { head: string; base: string; title: string };
     assert.equal(body.head, `feature/base-issue-${PARENT}`);
-    assert.equal(body.base, "develop");
+    assert.equal(body.base, "feature/tag-0.1.0");
     assert.equal(
       body.title,
-      `Project #${PARENT}: 統合ブランチ feature/base-issue-${PARENT} を develop へマージ`,
+      `Project #${PARENT}: 統合ブランチ feature/base-issue-${PARENT} を feature/tag-0.1.0 へマージ`,
     );
   });
 
@@ -209,11 +210,11 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     const create = findCreatePrCall(calls);
     const body = create?.body as { title: string; body: string; head: string };
     assert.equal(body.title, `chore: integrate 設定駆動の PR (#${PARENT})`);
-    assert.match(body.body, new RegExp(`Closes #${PARENT}`));
+    assert.match(body.body, new RegExp(`- Closes #${PARENT} 設定駆動の PR`));
     assert.match(body.body, /## 概要/);
     assert.match(body.body, /ブランチ命名と PR テンプレートを設定駆動にする。/);
     assert.match(body.body, /## 変更内容/);
-    assert.match(body.body, /- #120 設定追加\n- #125 統合 PR 作成/);
+    assert.match(body.body, /- Refs #120 設定追加\n- Refs #125 統合 PR 作成/);
     assert.match(body.body, /## レビュー/);
     assert.ok(!body.body.includes("{{"), "all placeholders expanded");
     // Integration PRs must not get the AI label.
@@ -240,7 +241,7 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     assert.equal(body.head, `ai/project-${PARENT}`);
     assert.equal(
       body.title,
-      `Project #${PARENT}: 統合ブランチ ai/project-${PARENT} を develop へマージ`,
+      `Project #${PARENT}: 統合ブランチ ai/project-${PARENT} を feature/tag-0.1.0 へマージ`,
     );
     assert.ok(!calls.some((c) => c.url.includes("requested_reviewers")));
   });

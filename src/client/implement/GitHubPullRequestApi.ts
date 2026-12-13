@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import { GITHUB_MAX_PER_PAGE } from "../../../core/entities/constants/index.ts";
 import type {
   ClientBranchCreateResultDto,
@@ -17,16 +17,21 @@ import {
   type IGitHubHttpClient,
 } from "../../../core/entities/utility/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   BranchCreateResultVo,
   BranchName,
   ClientActorVo,
+  CollaboratorPermissionVo,
+  CommitSha,
   CountVo,
   FlagVo,
   ItemStateVo,
   LabelName,
   type Nullable,
+  PullRequestMergeableStateVo,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   type RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -46,6 +51,12 @@ const toNullableCount = (v: unknown): Nullable<CountVo> =>
     ? new CountVo(v)
     : null;
 
+const toNullableCommitSha = (v: unknown): CommitSha | null => {
+  if (typeof v !== "string") return null;
+  const sha = CommitSha.of(v.trim());
+  return sha.isValid() ? sha : null;
+};
+
 const toNullableText = (v: unknown): Nullable<TextVo> =>
   v === null || v === undefined ? null : new TextVo(String(v));
 
@@ -57,7 +68,16 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.ProcessEnv)
+    @optional()
+    private readonly env?: NodeJS.ProcessEnv,
   ) {}
+
+  /** CI 完了ポーリング時の待機関数（テストでは差し替えて待機を省略できる）。 */
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+  ciPollAttempts = 18;
+  ciPollIntervalMs = 10_000;
 
   async branchExists(
     repository: RepositorySlug,
@@ -107,6 +127,20 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     }
   }
 
+  async listTags(repository: RepositorySlug): Promise<string[]> {
+    const out: string[] = [];
+    // 1 ページ最大 100 件・最大 30 ページまで走査する。
+    for (let page = 1; page <= 30; page++) {
+      const rows = await this.http.rest<Array<{ name?: string }>>(
+        `/repos/${repository.getValue()}/tags?per_page=${GITHUB_MAX_PER_PAGE}&page=${page}`,
+      );
+      for (const r of Array.isArray(rows) ? rows : [])
+        if (typeof r?.name === "string" && r.name) out.push(r.name);
+      if (!Array.isArray(rows) || rows.length < GITHUB_MAX_PER_PAGE) break;
+    }
+    return out;
+  }
+
   async findOpenByHead(
     repository: RepositorySlug,
     headBranch: BranchName,
@@ -139,7 +173,8 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       body?: string | null;
       mergeable?: boolean | null;
       mergeable_state?: string | null;
-      head: { ref: string };
+      merged?: boolean | null;
+      head: { ref: string; sha?: string };
       base: { ref: string };
       labels?: ReadonlyArray<{ readonly name?: string } | string>;
     }>(`/repos/${repository.getValue()}/pulls/${pullRequestNumber.getValue()}`);
@@ -151,6 +186,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       title: new TextVo(raw.title ?? ""),
       body: new BodyVo(raw.body ?? ""),
       headBranch: new BranchName(raw.head.ref),
+      headSha: toNullableCommitSha(raw.head.sha),
       baseBranch: new BranchName(raw.base.ref),
       labels: (raw.labels ?? [])
         .map((l) => (typeof l === "string" ? l : (l?.name ?? "")))
@@ -161,10 +197,10 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         raw.mergeable === null || raw.mergeable === undefined
           ? null
           : new FlagVo(Boolean(raw.mergeable)),
-      mergeableState:
-        raw.mergeable_state === null || raw.mergeable_state === undefined
-          ? null
-          : new TextVo(String(raw.mergeable_state)),
+      mergeableState: PullRequestMergeableStateVo.fromNullable(
+        raw.mergeable_state,
+      ),
+      merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,
     };
   }
 
@@ -180,6 +216,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         submitted_at?: string | null;
         html_url?: string | null;
         author_association?: string | null;
+        commit_id?: string | null;
         user?: { login?: string | null; type?: string | null } | null;
       }>
     >(
@@ -187,12 +224,15 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     );
     return (Array.isArray(rows) ? rows : []).map((raw) => ({
       id: toNonNegCount(raw.id),
-      state: toNullableText(raw.state),
+      state: PullRequestReviewStateVo.fromNullable(raw.state),
       body: toNullableBody(raw.body),
       submittedAt: toNullableText(raw.submitted_at),
       htmlUrl: toNullableText(raw.html_url),
-      authorAssociation: toNullableText(raw.author_association),
+      authorAssociation: AuthorAssociationVo.fromNullable(
+        raw.author_association,
+      ),
       user: ClientActorVo.fromPlain(raw.user),
+      commitId: toNullableCommitSha(raw.commit_id),
     }));
   }
 
@@ -225,7 +265,9 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       originalLine: toNullableCount(raw.original_line),
       diffHunk: toNullableText(raw.diff_hunk),
       body: new BodyVo(String(raw.body ?? "")),
-      authorAssociation: toNullableText(raw.author_association),
+      authorAssociation: AuthorAssociationVo.fromNullable(
+        raw.author_association,
+      ),
       user: ClientActorVo.fromPlain(raw.user),
     }));
   }
@@ -253,10 +295,9 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         : {}),
       ...(raw.author_association !== undefined
         ? {
-            authorAssociation:
-              raw.author_association === null
-                ? null
-                : new TextVo(String(raw.author_association)),
+            authorAssociation: AuthorAssociationVo.fromNullable(
+              raw.author_association,
+            ),
           }
         : {}),
       ...(raw.user !== undefined
@@ -321,7 +362,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   async update(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
-    { title, body }: ClientUpdatePullRequestInputDto,
+    { title, body, baseBranch }: ClientUpdatePullRequestInputDto,
   ): Promise<ClientPullRequestRefDto> {
     const pr = await this.http.rest<{ number: number; html_url: string }>(
       `/repos/${repository.getValue()}/pulls/${pullRequestNumber.getValue()}`,
@@ -330,6 +371,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         body: JSON.stringify({
           title: title.getValue(),
           body: body.getValue(),
+          ...(baseBranch ? { base: baseBranch.getValue() } : {}),
         }),
       },
     );
@@ -395,19 +437,23 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     return out;
   }
 
-  async isHeadCiSucceeded(
+  private async inspectHeadCi(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
-  ): Promise<boolean> {
+  ): Promise<"succeeded" | "pending" | "failed"> {
     const slug = repository.getValue(),
       pr = await this.http.rest<{ head?: { sha?: string } }>(
         `/repos/${slug}/pulls/${pullRequestNumber.getValue()}`,
       ),
       sha = pr?.head?.sha;
-    if (!sha) return false;
+    if (!sha) return "failed";
     const runs = await this.http.rest<{
         total_count?: number;
-        check_runs?: Array<{ status?: string; conclusion?: string | null }>;
+        check_runs?: Array<{
+          status?: string;
+          conclusion?: string | null;
+          details_url?: string | null;
+        }>;
       }>(
         `/repos/${slug}/commits/${sha}/check-runs?per_page=${GITHUB_MAX_PER_PAGE}`,
       ),
@@ -415,20 +461,62 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         state?: string;
         total_count?: number;
       }>(`/repos/${slug}/commits/${sha}/status`),
-      checkRuns = runs?.check_runs ?? [];
+      allCheckRuns = runs?.check_runs ?? [];
     // ページングで取り切れない場合は成功と断定しない（安全側）。
-    if ((runs?.total_count ?? checkRuns.length) > checkRuns.length)
-      return false;
-    const runsOk = checkRuns.every(
+    if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
+      return "failed";
+    // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
+    const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
+      selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
+      checkRuns = selfRunId
+        ? allCheckRuns.filter(
+            (c) =>
+              !new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`).test(
+                String(c.details_url ?? ""),
+              ),
+          )
+        : allCheckRuns;
+    const totalSignals = checkRuns.length + (status?.total_count ?? 0);
+    if (totalSignals === 0) return "failed";
+    const hasFailedRun = checkRuns.some(
         (c) =>
           c.status === "completed" &&
-          ["success", "neutral", "skipped"].includes(String(c.conclusion)),
+          !["success", "neutral", "skipped"].includes(String(c.conclusion)),
       ),
-      statusOk =
-        (status?.total_count ?? 0) === 0 || status?.state === "success";
+      hasFailedStatus =
+        (status?.total_count ?? 0) > 0 &&
+        status?.state !== "success" &&
+        status?.state !== "pending";
+    if (hasFailedRun || hasFailedStatus) return "failed";
+    const hasPendingRun = checkRuns.some((c) => c.status !== "completed"),
+      hasPendingStatus =
+        (status?.total_count ?? 0) > 0 && status?.state === "pending";
+    return hasPendingRun || hasPendingStatus ? "pending" : "succeeded";
+  }
+
+  async isHeadCiSucceeded(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean> {
     return (
-      checkRuns.length + (status?.total_count ?? 0) > 0 && runsOk && statusOk
+      (await this.inspectHeadCi(repository, pullRequestNumber)) === "succeeded"
     );
+  }
+
+  async waitForHeadCiSucceeded(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean> {
+    const inActions =
+        (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
+      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
+      const state = await this.inspectHeadCi(repository, pullRequestNumber);
+      if (state === "succeeded") return true;
+      if (state === "failed") return false;
+    }
+    return false;
   }
 
   async countUnresolvedReviewThreads(
@@ -465,14 +553,14 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   async getCollaboratorPermission(
     repository: RepositorySlug,
     login: string,
-  ): Promise<string> {
+  ): Promise<CollaboratorPermissionVo> {
     try {
       const r = await this.http.rest<{ permission?: string }>(
         `/repos/${repository.getValue()}/collaborators/${encodeURIComponent(login)}/permission`,
       );
-      return String(r?.permission ?? "none").toLowerCase();
+      return CollaboratorPermissionVo.from(r?.permission ?? "none");
     } catch {
-      return "none";
+      return CollaboratorPermissionVo.None;
     }
   }
 
@@ -480,6 +568,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    expectedHeadSha?: CommitSha,
   ): Promise<void> {
     await this.http.rest(
       `/repos/${repository.getValue()}/pulls/${pullRequestNumber.getValue()}/merge`,
@@ -488,6 +577,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         body: JSON.stringify({
           merge_method: "squash",
           ...(commitTitle ? { commit_title: commitTitle } : {}),
+          ...(expectedHeadSha ? { sha: expectedHeadSha.getValue() } : {}),
         }),
       },
     );

@@ -3,25 +3,30 @@ import {
   getMessages,
   type MessageCatalog,
 } from "../../../core/entities/constants/index.ts";
+import type { AutoMergeGate3ResultDto } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import {
+  AutoMergeGate3OutcomeVo,
+  FlagVo,
+  type Gate3ReasonCodeValue,
+  Gate3ReasonCodeVo,
+  PromoteReleaseOutcomeVo,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type {
-  Gate3ReasonCode,
-  IPrMergeLogic,
-} from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type {
   AutoMergeGate3ContextDto,
-  AutoMergeGate3ResultDto,
   IAutoMergeGate3Handler,
 } from "../interfaces/IAutoMergeGate3Handler.ts";
 import type { IPromoteReleaseHandler } from "../interfaces/IPromoteReleaseHandler.ts";
 
-const reasonText = (m: MessageCatalog, code: Gate3ReasonCode): string => {
+const reasonText = (m: MessageCatalog, code: Gate3ReasonCodeValue): string => {
   switch (code) {
     case "ok":
       return m.gate3ReasonOk;
@@ -53,6 +58,8 @@ const reasonText = (m: MessageCatalog, code: Gate3ReasonCode): string => {
       return m.gate3ReasonDirty;
     case "unresolved_review_comments":
       return m.gate3ReasonUnresolvedReviewComments;
+    case "release_candidate_pr":
+      return m.gate3ReasonReleaseCandidatePr;
     case "parent_project_pr":
       return m.gate3ReasonParentProjectPr;
   }
@@ -66,6 +73,8 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.PromoteReleaseHandler)
     private readonly promoteRelease: IPromoteReleaseHandler,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
   async handle(
     ctx: AutoMergeGate3ContextDto,
@@ -73,10 +82,11 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
     const { pullRequest: pr, config } = ctx,
       gate3 = config.guardrails.gate3,
       m = getMessages(config.locale);
+    this.stateTransition.getRulesForStage("auto-merge-gate3");
     if (gate3?.enabled.getValue() !== true)
       return ok(ErrorCode.Success, {
-        outcome: "skipped",
-        reasonCode: "disabled",
+        outcome: AutoMergeGate3OutcomeVo.Skipped,
+        reasonCode: Gate3ReasonCodeVo.Disabled,
       });
     const decision = this.prMergeLogic.evaluateGate3AutoMerge({
       gate3: {
@@ -86,6 +96,7 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
         maxChangedLines: gate3.maxChangedLines?.getValue() ?? 0,
       },
       prLabels: pr.labels,
+      linkedIssueLabels: ctx.linkedIssue?.labels ?? [],
       changedFiles: ctx.changedFiles,
       changedLines: ctx.changedLines,
       protectedPathChanged: ctx.protectedPathChanged,
@@ -94,29 +105,33 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       ciSucceeded: ctx.ciSucceeded,
       unresolvedReviewComments: ctx.unresolvedReviewComments,
       isParentProjectPr: ctx.isParentProjectPr,
+      headBranch: pr.headBranch.getValue(),
+      tagPattern: config.branches.tag,
       aiLabel: config.aiLabel.getValue(),
     });
     const prNum = pr.pullRequestNumber;
-    if (!decision.shouldMerge) {
+    if (!decision.shouldMerge.getValue()) {
       await this.prPresenter.postComment(
         pr.repository,
         prNum,
         m.gate3NotAllowedComment(
           prNum.getValue(),
-          reasonText(m, decision.reasonCode),
+          reasonText(m, decision.reasonCode.getValue()),
         ),
       );
       return ok(ErrorCode.Success, {
-        outcome: "held",
+        outcome: AutoMergeGate3OutcomeVo.Held,
         reasonCode: decision.reasonCode,
       });
     }
     const merged = await this.promoteRelease.mergeEligible(ctx, {
         // Gate 3 は人間レビューなしで動くため、PR ヘッドのコードを実行する rebase 経路は使わない。
-        allowRebase: false,
+        allowRebase: new FlagVo(false),
       }),
       release = merged.success ? merged.data : undefined,
-      isMerged = release?.outcome === "merged";
+      isMerged = Boolean(
+        release?.outcome.equals(PromoteReleaseOutcomeVo.Merged),
+      );
     if (isMerged)
       await this.prPresenter.postComment(
         pr.repository,
@@ -124,7 +139,9 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
         m.gate3MergedComment(prNum.getValue()),
       );
     return ok(ErrorCode.Success, {
-      outcome: isMerged ? "merged" : "escalated_wait",
+      outcome: isMerged
+        ? AutoMergeGate3OutcomeVo.Merged
+        : AutoMergeGate3OutcomeVo.EscalatedWait,
       reasonCode: decision.reasonCode,
       release,
     });

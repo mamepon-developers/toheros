@@ -1,15 +1,16 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type { ImplementDecisionDto } from "../../../core/entities/dto/index.ts";
+import type {
+  ImplementDecisionDto,
+  ImplementPrepareDto,
+  ImplementStageContextDto,
+} from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   RiskLevelValue,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type { ImplementDecisionEvaluationDto } from "../../logic/interfaces/IRiskLogic.ts";
-import type {
-  ImplementContextDto,
-  ImplementPrepareDto,
-} from "./IImplementHandler.ts";
+import type { ImplementContextDto } from "./IImplementHandler.ts";
 
 export type DecideOutcome = "proceed" | "wait";
 
@@ -39,7 +40,7 @@ export interface ImplementDecideOutput {
 
 export interface IImplementDecideHandler {
   decide(
-    context: ImplementContextDto,
+    context: ImplementContextDto | ImplementStageContextDto,
     prepared?: ImplementPrepareDto | null,
   ): Promise<LogicResult<ImplementDecideOutput>>;
 }

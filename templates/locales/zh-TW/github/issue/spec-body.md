@@ -3,6 +3,8 @@
 | :---: | :---: | :--- |
 | **{{IMPACT}}** | **{{SEVERITY}}** | 請確認並編輯規格；若要由 AI 自主實作，請同時附加 **`{{AI_LABEL}}`** 與 **`status:ready`** 標籤（若由人工實作，請勿附加 `{{AI_LABEL}}` 標籤） |
 
+**Version impact (SemVer)**: `{{VERSION_BUMP}}`
+
 ## 1. 概述
 {{OVERVIEW_SECTION}}
 

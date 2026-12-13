@@ -10,16 +10,21 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   BranchName,
   ClientActorVo,
+  CommitSha,
   CountVo,
+  EventActionVo,
   FlagVo,
   IssueNumber,
   ItemStateVo,
   LabelName,
   type Nullable,
+  PullRequestMergeableStateVo,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -33,12 +38,6 @@ const isRecord = (v: unknown): v is PlainRecord =>
 
 const toNullableText = (v: unknown): Nullable<TextVo> =>
   typeof v === "string" ? new TextVo(v) : null;
-
-const toNullableNonEmptyText = (v: unknown): Nullable<TextVo> => {
-  if (typeof v !== "string") return null;
-  const trimmed = v.trim();
-  return trimmed ? new TextVo(trimmed) : null;
-};
 
 const toNullableBody = (v: unknown): Nullable<BodyVo> =>
   typeof v === "string" ? new BodyVo(v) : null;
@@ -85,6 +84,12 @@ const toNullableActor = (v: unknown): Nullable<ClientActorVo> =>
       })
     : null;
 
+const toNullableCommitSha = (v: unknown): Nullable<CommitSha> => {
+  if (typeof v !== "string") return null;
+  const sha = CommitSha.of(v.trim());
+  return sha.isValid() ? sha : null;
+};
+
 const parseEventIssue = (raw: unknown): Nullable<ClientEventIssueDto> => {
   if (!isRecord(raw) || typeof raw.number !== "number") return null;
   const issueNumber = new IssueNumber(raw.number);
@@ -107,7 +112,7 @@ const parseEventIssue = (raw: unknown): Nullable<ClientEventIssueDto> => {
     subIssueCount: isRecord(raw.sub_issues_summary)
       ? toNullableCount(raw.sub_issues_summary.total)
       : null,
-    authorAssociation: toNullableText(raw.author_association),
+    authorAssociation: AuthorAssociationVo.fromNullable(raw.author_association),
     user: toNullableActor(raw.user),
     labels: toLabelList(raw.labels),
   };
@@ -129,10 +134,13 @@ const parseEventPullRequest = (
     body: toNullableBody(raw.body),
     mergeable:
       typeof raw.mergeable === "boolean" ? new FlagVo(raw.mergeable) : null,
-    mergeableState: toNullableText(raw.mergeable_state),
+    mergeableState: PullRequestMergeableStateVo.fromNullable(
+      raw.mergeable_state,
+    ),
     headBranch: isRecord(raw.head) ? toNullableBranch(raw.head.ref) : null,
     baseBranch: isRecord(raw.base) ? toNullableBranch(raw.base.ref) : null,
     labels: toLabelList(raw.labels),
+    merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,
   };
 };
 
@@ -140,9 +148,12 @@ const parseEventReview = (raw: unknown): Nullable<ClientEventReviewDto> =>
   isRecord(raw)
     ? {
         id: toNullableCount(raw.id),
-        state: toNullableText(raw.state),
-        authorAssociation: toNullableText(raw.author_association),
+        state: PullRequestReviewStateVo.fromNullable(raw.state),
+        authorAssociation: AuthorAssociationVo.fromNullable(
+          raw.author_association,
+        ),
         user: toNullableActor(raw.user),
+        commitId: toNullableCommitSha(raw.commit_id),
       }
     : null;
 
@@ -162,7 +173,7 @@ export class GitHubActionsRunContext implements IClientRunContext {
       const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
       if (!isRecord(parsed)) return null;
       return {
-        action: toNullableNonEmptyText(parsed.action),
+        action: EventActionVo.fromNullable(parsed.action),
         label: toNullableLabel(parsed.label),
         sender: toNullableActor(parsed.sender),
         issue: parseEventIssue(parsed.issue),

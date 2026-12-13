@@ -453,3 +453,18 @@ export const guardrailsToPlain = (g: {
   forbidTestDeletion: g.forbidTestDeletion.getValue(),
   decision: { enabled: g.decision.enabled.getValue() },
 });
+
+/** Gate 1 / Gate 2 の既定リスクマトリクス（Low×Low / Low×Medium / Medium×Low を許可）。 */
+export const DEFAULT_RISK_MATRIX_DTO: RiskMatrixVo = RiskMatrixVo.fromPlain({
+  Low: { Low: true, Medium: true, High: false },
+  Medium: { Low: true, Medium: false, High: false },
+  High: { Low: false, Medium: false, High: false },
+});
+
+/** Gate 3 専用の既定リスクマトリクス（Low×Low のみ許可）。 */
+export const DEFAULT_GATE3_RISK_MATRIX_DTO: RiskMatrixVo =
+  RiskMatrixVo.fromPlain({
+    Low: { Low: true, Medium: false, High: false },
+    Medium: { Low: false, Medium: false, High: false },
+    High: { Low: false, Medium: false, High: false },
+  });

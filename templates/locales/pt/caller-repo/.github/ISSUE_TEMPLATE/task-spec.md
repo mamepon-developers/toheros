@@ -32,12 +32,12 @@ assignees: []
   - Entrada / condição:
   - Comportamento esperado:
 - [ ] Não modificar nem excluir casos de teste existentes.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` passam sem erros.
+- [ ] Todos os quality gates definidos em `commands` (`lint` / `typecheck` / `build` / `test`) passam sem erros.
 
 ## 4. Plano de testes
 - Liste os comandos de teste a executar e os pontos de verificação.
 
 ## 5. Justificativa do risco inicial
-- Estimativa de arquivos e linhas alterados (dentro dos limites de 12 arquivos / 400 linhas):
+- Estimativa de arquivos e linhas alterados (dentro dos limites de 25 arquivos / 500 linhas):
 - Confirmação de que os caminhos protegidos (`protectedGlobs`) não foram alterados:
 - Justificativa para `Impact` / `Severity`:

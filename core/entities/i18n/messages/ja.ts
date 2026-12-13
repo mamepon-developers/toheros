@@ -168,6 +168,8 @@ export const jaMessages: MessageCatalog = {
   gate3ReasonDirty: "ベースブランチと競合しています。",
   gate3ReasonUnresolvedReviewComments:
     "未解決のレビューコメントが残っています。",
+  gate3ReasonReleaseCandidatePr:
+    "リリース候補 PR（feature/tag-* → develop）は人間が判断するため自動マージできません。",
   gate3ReasonParentProjectPr: "親 Project 統合 PR です。",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} を自動マージしました。**`,
@@ -183,6 +185,8 @@ export const jaMessages: MessageCatalog = {
     `PR #${pr} の自動マージを保留しました: ${r}${log ? `\n${log}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "直接マージに失敗し、自動リベースが無効です。",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: 承認対象コミット(\`${sha}\`)以降に新しいコミットが push されているため自動マージを見送りました。最新コミットを再 Approve してください。`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} を \`${base}\` 最新コミットへ自動リベースし、品質ゲート＆ガードレール再検証を通過したため自動マージしました**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

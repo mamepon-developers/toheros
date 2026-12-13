@@ -60,12 +60,16 @@ function buildReleaseHarness(
   });
   bind(DI_TYPES.ClaudeRepository, {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async (inp: { variables?: Record<string, unknown> }) => {
-      vars.push(inp.variables ?? {});
+    runJson: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      vars.push(inp.variables?.toPlain() ?? {});
       return { summary: "Updated edge case", replies: [] };
     },
-    runAgent: async (inp: { variables?: Record<string, unknown> }) => {
-      vars.push(inp.variables ?? {});
+    runAgent: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      vars.push(inp.variables?.toPlain() ?? {});
     },
   });
   bind(
@@ -128,10 +132,13 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
     const h = buildReleaseHarness();
     const enCfg = h.cfg.normalizeConfig({ language: "English" });
     const rev = (id: number, body = "Please fix") => ({
-      id,
-      state: "CHANGES_REQUESTED",
-      body,
-      user: { login: "alice" },
+      id: new vo.CountVo(id),
+      state: vo.PullRequestReviewStateVo.ChangesRequested,
+      body: new vo.BodyVo(body),
+      submittedAt: null,
+      htmlUrl: null,
+      authorAssociation: null,
+      user: vo.ClientActorVo.fromPlain({ login: "alice" }),
     });
 
     await h.revise.handle({
@@ -157,7 +164,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
       inlineComments: [],
       config: enCfg,
     });
-    assert.equal(okRes.success && okRes.data?.outcome, "revised");
+    assert.equal(okRes.success && okRes.data?.outcome.getValue(), "revised");
     assert.equal(hOk.vars[0]?.ISSUE_BODY, "(no linked Issue body)");
     assert.match(hOk.comments[0].body, /### Revision Summary/);
     assert.match(hOk.comments[1].body, /PR #413 pushed with review fixes/);
@@ -170,7 +177,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
       reviews: [rev(1)],
       inlineComments: [],
       config: enCfg,
-      runUrl: "https://e/run/413",
+      runUrl: new vo.TextVo("https://e/run/413"),
     });
     assert.equal(errRes.success, false);
     assert.match(
@@ -225,7 +232,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
       defaultBranch: dev,
       config: enCfg,
     });
-    assert.equal(merged.success && merged.data?.outcome, "merged");
+    assert.equal(merged.success && merged.data?.outcome.getValue(), "merged");
     assert.match(
       hRebased.comments[0].body,
       /PR #413 was automatically rebased onto the latest `develop`/i,

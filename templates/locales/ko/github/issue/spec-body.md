@@ -3,6 +3,8 @@
 | :---: | :---: | :--- |
 | **{{IMPACT}}** | **{{SEVERITY}}** | 사양을 확인·편집한 후, AI가 자율 구현하도록 하려면 **`{{AI_LABEL}}`** 과 **`status:ready`** 라벨을 모두 부착하세요 (사람이 구현하는 경우 `{{AI_LABEL}}` 라벨 없이 진행합니다) |
 
+**Version impact (SemVer)**: `{{VERSION_BUMP}}`
+
 ## 1. 개요
 {{OVERVIEW_SECTION}}
 

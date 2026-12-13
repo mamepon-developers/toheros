@@ -7,6 +7,7 @@ import { Container } from "inversify";
 import type {
   AiLoopConfigDto,
   IssueContextDto,
+  KanbanLabelSyncRequestDto,
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import {
@@ -41,12 +42,10 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
-import type {
-  IKanbanPresenter,
-  KanbanLabelSyncRequestDto,
-} from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
@@ -65,6 +64,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
     [DI_TYPES.GitWorkspace, GitWorkspace],
@@ -131,7 +131,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
       state: ItemStateVo.Open,
       title: new TextVo("child"),
       body: new BodyVo(""),
-      labels: [new LabelName("AI")],
+      labels: ["AI", "impact:low", "severity:low"].map((l) => new LabelName(l)),
       status: KanbanStatus.Ready,
       impact: RiskImpact.Low,
       severity: RiskSeverity.Low,
@@ -146,7 +146,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
       body: new BodyVo("Closes #163"),
       labels: labels.map((l) => new LabelName(l)),
     }),
-    okLabels = ["AI", "auto-release:eligible", "impact:low", "severity:low"],
+    okLabels = ["AI", "auto-release:eligible"],
     ctx = (
       over: Partial<AutoMergeGate3ContextDto> = {},
       labels = okLabels,
@@ -174,6 +174,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     closedIssues,
     labelSyncs,
     ctx,
+    issue,
   };
 };
 
@@ -196,8 +197,8 @@ describe("AutoMergeGate3Handler", () => {
     const t = setup(false),
       r = await t.handler.handle(t.ctx());
     assert.ok(r.success);
-    assert.equal(r.data?.outcome, "skipped");
-    assert.equal(r.data?.reasonCode, "disabled");
+    assert.equal(r.data?.outcome.getValue(), "skipped");
+    assert.equal(r.data?.reasonCode.getValue(), "disabled");
     assert.equal(t.merges.length, 0);
     assert.equal(t.prComments.length, 0);
   });
@@ -205,8 +206,8 @@ describe("AutoMergeGate3Handler", () => {
     const t = setup(true),
       r = await t.handler.handle(t.ctx());
     assert.ok(r.success);
-    assert.equal(r.data?.outcome, "merged");
-    assert.equal(r.data?.reasonCode, "ok");
+    assert.equal(r.data?.outcome.getValue(), "merged");
+    assert.equal(r.data?.reasonCode.getValue(), "ok");
     assert.deepEqual(t.merges, [187]);
     assert.ok(
       t.labelSyncs.some((s) => s.startsWith("#163:") && s.includes("release")),
@@ -218,8 +219,8 @@ describe("AutoMergeGate3Handler", () => {
     const t = setup(true),
       r = await t.handler.handle(t.ctx({ ciSucceeded: false }));
     assert.ok(r.success);
-    assert.equal(r.data?.outcome, "held");
-    assert.equal(r.data?.reasonCode, "ci_not_success");
+    assert.equal(r.data?.outcome.getValue(), "held");
+    assert.equal(r.data?.reasonCode.getValue(), "ci_not_success");
     assert.equal(t.merges.length, 0);
     assert.equal(t.closedIssues.length, 0);
     assert.equal(t.prComments.length, 1);
@@ -227,24 +228,50 @@ describe("AutoMergeGate3Handler", () => {
   it("holds when risk labels are not allowed by the matrix", async () => {
     const t = setup(true),
       r = await t.handler.handle(
-        t.ctx({}, [
-          "AI",
-          "auto-release:eligible",
-          "impact:high",
-          "severity:high",
-        ]),
+        t.ctx({
+          linkedIssue: {
+            ...t.issue,
+            labels: ["AI", "impact:high", "severity:high"].map(
+              (l) => new LabelName(l),
+            ),
+          },
+        }),
       );
     assert.ok(r.success);
-    assert.equal(r.data?.outcome, "held");
-    assert.equal(r.data?.reasonCode, "risk_not_allowed");
+    assert.equal(r.data?.outcome.getValue(), "held");
+    assert.equal(r.data?.reasonCode.getValue(), "risk_not_allowed");
     assert.equal(t.merges.length, 0);
   });
   it("never falls back to rebase / PR-head code execution when the direct merge fails", async () => {
     const t = setup(true, true),
       r = await t.handler.handle(t.ctx());
     assert.ok(r.success);
-    assert.equal(r.data?.outcome, "escalated_wait");
+    assert.equal(r.data?.outcome.getValue(), "escalated_wait");
     assert.equal(t.merges.length, 0);
     assert.deepEqual(t.shellCmds, []);
+  });
+  it("merges when only the linked Issue carries risk labels", async () => {
+    const t = setup(true),
+      r = await t.handler.handle(t.ctx({}, ["AI", "auto-release:eligible"]));
+    assert.ok(r.success);
+    assert.equal(r.data?.outcome.getValue(), "merged");
+    assert.equal(t.merges.length, 1);
+  });
+  it("holds with missing_risk_labels when only the PR carries risk labels", async () => {
+    const t = setup(true),
+      r = await t.handler.handle(
+        t.ctx(
+          {
+            linkedIssue: {
+              ...t.issue,
+              labels: [new LabelName("AI")],
+            },
+          },
+          ["AI", "auto-release:eligible", "impact:low", "severity:low"],
+        ),
+      );
+    assert.ok(r.success);
+    assert.equal(r.data?.reasonCode.getValue(), "missing_risk_labels");
+    assert.equal(t.merges.length, 0);
   });
 });

@@ -1,11 +1,34 @@
 export type { AnthropicRepositoryConfigPlain as AnthropicConfigDto } from "../vo/ConfigVo.ts";
 export type { ThinkResultStatus } from "../vo/ThinkResultVo.ts";
 export type * from "./AiLoopConfigDto.ts";
+export type * from "./CacheDto.ts";
+export type * from "./ClaudeInvocationDto.ts";
+export type * from "./ClaudeResponseDto.ts";
+export {
+  emptyRevisionSummary,
+  filterRevisionReplies,
+  parseAcceptanceCheckOutput,
+  parseProjectDecomposerOutput,
+  parseReviewJudgeOutput,
+  parseRevisionSummary,
+  parseSpecWriterOutput,
+  serializeRevisionSummary,
+  unwrapParsed,
+} from "./ClaudeResponseDto.ts";
 export type * from "./ClientDto.ts";
 export type * from "./DecisionDto.ts";
+export type * from "./DiffGuardrailDto.ts";
+export type * from "./EngineOriginDto.ts";
+export type * from "./HandlerDto.ts";
 export type * from "./PatchArtifactDto.ts";
 export { serializePatchArtifact } from "./PatchArtifactDto.ts";
+export type * from "./PatchVerificationDto.ts";
+export type * from "./PresenterDto.ts";
+export type * from "./PrMergeDto.ts";
+export type * from "./ProjectDto.ts";
+export type * from "./ReadmeDto.ts";
 export type * from "./RebaseResultDto.ts";
+export type * from "./StateTransitionRuleDto.ts";
 export type * from "./ThinkResultDto.ts";
 export {
   parseThinkResult,
@@ -13,5 +36,7 @@ export {
   THINK_RESULT_SCHEMA_VERSION,
   THINK_RESULT_STATUSES,
 } from "./ThinkResultDto.ts";
+export type * from "./TransitionEvaluationResultDto.ts";
+export type * from "./WorkflowAcceptanceDto.ts";
 export type * from "./WorkflowContextDto.ts";
 export type * from "./WorkflowDecisionDto.ts";

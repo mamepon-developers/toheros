@@ -32,12 +32,12 @@ assignees: []
   - Eingabe / Bedingung:
   - Erwartetes Verhalten:
 - [ ] Bestehende Testfälle nicht ändern oder löschen.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` laufen alle fehlerfrei durch.
+- [ ] Alle in `commands` definierten Quality Gates (`lint` / `typecheck` / `build` / `test`) laufen fehlerfrei durch.
 
 ## 4. Testplan
 - Auszuführende Testbefehle und Prüfpunkte auflisten.
 
 ## 5. Begründung der initialen Risikobewertung
-- Geschätzte Anzahl geänderter Dateien und Zeilen (innerhalb der Limits von 12 Dateien / 400 Zeilen):
+- Geschätzte Anzahl geänderter Dateien und Zeilen (innerhalb der Limits von 25 Dateien / 500 Zeilen):
 - Bestätigung, dass geschützte Pfade (`protectedGlobs`) unberührt bleiben:
 - Begründung für `Impact` / `Severity`:

@@ -41,6 +41,7 @@
 - `ai_eligible`: AI がガードレール内で自動実装可能な場合は `true`、保護パス変更等で人間対応が必要な場合は `false`
 - `impact`: `"Low" | "Medium" | "High"`
 - `severity`: `"Low" | "Medium" | "High"`
+- `version_bump`: 子 Issue の SemVer 影響度（`"patch" | "minor" | "major"`。定義は後述）
 - `overview`: この子 Issue 単体で達成する目的と親 Project 内での位置づけ
 - `investigation`: 調査した関連ファイル（行番号・現状挙動）と、この子 Issue で変更する対象ファイル一覧
 - `acceptance_criteria`: 必ず **`- [ ] ...` 形式の Markdown チェックリスト** で検収条件・テストケース・品質ゲート通過条件を列挙する
@@ -48,9 +49,16 @@
 - `risk_rationale`: 見積もり変更ファイル数・行数（上限との比較）、保護パス非接触の確認、および `Impact` / `Severity` の判定根拠
 - `depends_on`: この子 Issue の前提となる先行タスクの推奨順序番号（`tasks` 配列内の 1 始まりの番号で、自分より前のみ）の配列。前提が無い場合は `[]`（例: 2 番目と 3 番目のタスクを前提とする場合は `[2, 3]`）
 
+## バージョン影響度（SemVer 3区分・`version_bump`）
+トップレベルの `version_bump` に親 Project 全体の影響度、各タスクの `version_bump` に子 Issue ごとの影響度を、次の 3 区分から判定して出力してください。
+- `major`: サービス外部での破壊的変更（公開 API・外部契約・利用者の設定/連携が壊れる変更。例: 公開 API のエンドポイント削除）
+- `minor`: サービス内部での後方非互換変更（既定。例: 内部インターフェース/DTO のシグネチャ変更、新機能追加）
+- `patch`: 後方互換のある非破壊的変更（例: バグ修正、ドキュメント・テスト・文言の修正）
+- 親 Project の値は子 Issue の最大影響度を目安にしてください。省略・不正値は `minor` として扱われます。
+
 ## 出力言語
 - `decision_reason` / `decomposition_summary` / 各タスクの `title` / `overview` / `investigation` / `acceptance_criteria` / `test_plan` / `risk_rationale` の文章は **{{OUTPUT_LANGUAGE}}** で書くこと。
-- ただし JSON のキー名、`ai_eligible` / `impact` / `severity` の値（`Low` / `Medium` / `High` 等）、ファイルパス、コード、`- [ ]` 記法は原文のままにすること。
+- ただし JSON のキー名、`ai_eligible` / `impact` / `severity` / `version_bump` の値（`Low` / `Medium` / `High` 等）、ファイルパス、コード、`- [ ]` 記法は原文のままにすること。
 
 ## 出力フォーマット（厳守）
 以下の JSON オブジェクト「のみ」を出力してください（前後の説明文や Markdown コードブロックは付けないでください）：
@@ -58,12 +66,14 @@
   "needs_human_decision": false,
   "decision_reason": "",
   "decomposition_summary": "分割方針と推奨着手順序の要約",
+  "version_bump": "patch | minor | major",
   "tasks": [
     {
       "title": "...",
       "ai_eligible": true,
       "impact": "Low",
       "severity": "Low",
+      "version_bump": "minor",
       "overview": "...",
       "investigation": "...",
       "acceptance_criteria": "- [ ] ...\n- [ ] ...",

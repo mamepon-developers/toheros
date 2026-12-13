@@ -12,16 +12,6 @@ on:
         required: false
         type: string
         default: ""
-      orchestrator-repo:
-        description: "Repository hosting toheros (owner/repo)"
-        required: false
-        type: string
-        default: "mamepon-developers/toheros"
-      orchestrator-ref:
-        description: "Git ref of toheros"
-        required: false
-        type: string
-        default: "develop"
       config-path:
         description: "Path to toheros.config.json in caller repo"
         required: false
@@ -72,7 +62,7 @@ on:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. Prepare: 信頼境界検証・修正反復判定・InProgress 遷移・PR ヘッド SHA 確定
+  # 1. Prepare: 専用 OIDC (toheros-engine-ref) によるエンジン解決・信頼境界検証・PR ヘッド SHA 確定
   #    - Claude および呼び出し元リポジトリの品質ゲートは一切実行しない。
   # ---------------------------------------------------------------------------
   prepare:
@@ -81,97 +71,159 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
     outputs:
       outcome: ${{ steps.run-prepare.outputs.outcome }}
+      lock-key: ${{ steps.run-prepare.outputs.lock-key }}
     steps:
-      - name: Generate GitHub App Installation Token
-        id: app-token
-        if: ${{ inputs.gh-app-id != '' }}
+      - name: Resolve Engine Origin from OIDC
+        id: engine-repo
+        env:
+          CALLER_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::OIDC token request environment variables are missing (id-token: write is required)."
+            exit 1
+          fi
+          case "${ACTIONS_ID_TOKEN_REQUEST_URL}" in
+            *\?*) OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=toheros-engine-ref" ;;
+            *)    OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}?audience=toheros-engine-ref" ;;
+          esac
+          curl -fsSL --retry 3 --retry-all-errors \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${OIDC_URL}" | node --input-type=commonjs -e '
+              const fs = require("node:fs");
+              const body = JSON.parse(fs.readFileSync(0, "utf8"));
+              const jwt = typeof body.value === "string" ? body.value : "";
+              const parts = jwt.split(".");
+              if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) {
+                console.error("::error::Invalid OIDC JWT format.");
+                process.exit(1);
+              }
+              const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+              const aud = Array.isArray(claims.aud) && claims.aud.length === 1 ? claims.aud[0] : claims.aud;
+              if (aud !== "toheros-engine-ref") {
+                console.error("::error::Unexpected OIDC aud claim.");
+                process.exit(1);
+              }
+              const sha = claims.job_workflow_sha;
+              if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
+                console.error("::error::Invalid OIDC job_workflow_sha claim.");
+                process.exit(1);
+              }
+              const refClaim = claims.job_workflow_ref;
+              const m = typeof refClaim === "string"
+                ? /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/\.github\/workflows\/[^@\s]+@([^\s@]+)$/.exec(refClaim)
+                : null;
+              if (!m) {
+                console.error("::error::Invalid OIDC job_workflow_ref claim.");
+                process.exit(1);
+              }
+              const [, engineRepo, engineRef] = m;
+              if (engineRef.startsWith("refs/heads/")) {
+                console.log(`::warning::job_workflow_ref "${engineRef}" is a mutable branch ref; resolved to commit ${sha}.`);
+              }
+              const [owner, repo] = engineRepo.split("/");
+              const callerOwner = (process.env.CALLER_OWNER || "").toLowerCase();
+              const out = [
+                `engine_repo=${engineRepo}`,
+                `engine_ref=${engineRef}`,
+                `engine_sha=${sha}`,
+              ];
+              if (owner && repo && owner.toLowerCase() === callerOwner) {
+                out.push(`repo=${repo}`);
+              }
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
+            '
+
+      - name: Generate Engine GitHub App Installation Token
+        id: engine-app-token
+        if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
+        continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ inputs.gh-app-id }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
-
-      - name: Checkout Caller Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
-          fetch-depth: 0
-
-      - name: Configure Git Credential Helper (env-scoped token)
-        run: |
-          git config --local credential.helper ''
-          git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'
-
-      - name: Setup Node.js 26.15.0
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.15.0"
+          # セキュリティ: 同一 owner のエンジンのみ対象とし、読み取り最小権限（contents: read のみ）に限定する。
+          repositories: ${{ steps.engine-repo.outputs.repo }}
+          permission-contents: read
 
       - name: Checkout AI Loop Engine Modules
         env:
-          ORCHESTRATOR_REPO: ${{ inputs.orchestrator-repo }}
-          ORCHESTRATOR_REF: ${{ inputs.orchestrator-ref }}
+          ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
+          ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
+          ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
+          ENGINE_APP_TOKEN: ${{ steps.engine-app-token.outputs.token }}
           FALLBACK_PAT: ${{ secrets.PROJECT_PAT }}
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
-          # セキュリティ: 可変ブランチ参照はエンジンが書き換わると即座に反映されるため警告する。
-          if [[ ! "${ORCHESTRATOR_REF}" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|[0-9a-f]{40})$ ]]; then
-            echo "::warning::orchestrator-ref '${ORCHESTRATOR_REF}' is a mutable ref. Pin it to a release tag (vX.Y.Z) or a full commit SHA."
-          fi
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
           fetch_engine() {
             rm -rf "${DEST}"
             git init -q "${DEST}"
             git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} \
-              fetch -q --depth 1 "https://github.com/${ORCHESTRATOR_REPO}.git" "${ORCHESTRATOR_REF}" &&
+              fetch -q --depth 1 "https://github.com/${ENGINE_REPO}.git" "${ENGINE_SHA}" &&
               git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
           }
-          if ! fetch_engine ""; then
+          helper() { printf '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${%s}"; }; f' "$1"; }
+          if { [ -z "${ENGINE_APP_TOKEN}" ] || ! fetch_engine "$(helper ENGINE_APP_TOKEN)"; } && ! fetch_engine ""; then
             if [ -z "${FALLBACK_PAT}" ]; then exit 1; fi
-            fetch_engine '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${FALLBACK_PAT}"; }; f'
+            fetch_engine "$(helper FALLBACK_PAT)"
           fi
-          echo "AI Loop Engine: ${ORCHESTRATOR_REPO}@${ORCHESTRATOR_REF} ($(git -C "${DEST}" rev-parse HEAD))"
+          unset ENGINE_APP_TOKEN FALLBACK_PAT
+          RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
+          if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ]; then
+            echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})."
+            exit 1
+          fi
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
 
-      - name: Install AI Loop Engine Dependencies
-        env:
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-        run: |
-          if [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
-            npm install -g corepack@latest
-            corepack enable
-            corepack prepare "pnpm@10.11.0" --activate
-            cd "${RUNNER_TEMP}/toheros-engine"
-            pnpm --dir "${RUNNER_TEMP}/toheros-engine" install --frozen-lockfile --prod
-          elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
-            npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
-          fi
+      - name: Generate GitHub App Installation Token
+        id: app-token
+        uses: ./.toheros/.github/actions/app-token
+        with:
+          app-id: ${{ inputs.gh-app-id }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
+
+      - name: Checkout Caller Repository
+        uses: ./.toheros/.github/actions/checkout-target
+        with:
+          path: caller
+          token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
+          fetch-depth: "0"
+          configure-credential-helper: "true"
+
+      - name: Setup AI Loop Engine
+        uses: ./.toheros/.github/actions/setup-engine
+        with:
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: none
 
       - name: Run PR Reviser Prepare Stage
         id: run-prepare
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
-          PROJECT_PAT: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
-          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug || '' }}
-          STAGE_PR_NUMBER: ${{ inputs.pr-number }}
-          STAGE_REVIEW_ID: ${{ inputs.review-id }}
-          STAGE_CONFIG_PATH: ${{ inputs.config-path }}
-          STAGE_ARTIFACT_DIR: ${{ runner.temp }}/toheros-artifacts/prepare
-        run: |
-          if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
-            "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-prepare.ts"
-          else
-            node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-prepare.ts"
-          fi
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: revise-pr-prepare
+          target-dir: caller
+          github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
+          app-slug: ${{ steps.app-token.outputs.app-slug || '' }}
+          pr-number: ${{ inputs.pr-number }}
+          review-id: ${{ inputs.review-id }}
+          config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
 
       - name: Upload Prepare Context Artifact
-        if: ${{ steps.run-prepare.outputs.outcome == 'ready' }}
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: revise-pr-prepare-${{ github.run_id }}-${{ github.run_attempt }}
@@ -179,61 +231,84 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      - name: Archive Prepared Engine Modules
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
+        env:
+          ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
+          ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
+          ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/toheros-artifacts/engine"
+          git -C "${RUNNER_TEMP}/toheros-engine" archive --format=tar HEAD -o "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar"
+          printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
+
+      - name: Upload Prepared Engine Modules Artifact
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: revise-pr-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.tar
+            ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.rev
+          retention-days: 1
+          if-no-files-found: error
+
   # ---------------------------------------------------------------------------
   # 2. Think: 隔離されたレビュー修正・品質ゲート・要約生成（書き込みトークン・secrets 無し）
-  #    - Anthropic 認証は OIDC 方式（README の (a): job_workflow_ref 除外方式）のみを採用。
+  #    - Prepare がアップロードしたエンジン tarball artifact を展開して使用する。
   #    - キャッシュは actions/cache/restore（読み取り専用）のみを使用し、save しない。
   # ---------------------------------------------------------------------------
   think:
     name: "Think (Claude PR Reviser & Quality Gates)"
     needs: [prepare]
-    if: ${{ needs.prepare.outputs.outcome == 'ready' }}
+    if: ${{ needs.prepare.outputs.outcome == 'ready' && needs.prepare.outputs.lock-key != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: ${{ needs.prepare.outputs.lock-key }}-think
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Checkout Caller Repository (Read-Only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download Prepared Engine Modules Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          persist-credentials: false
-          fetch-depth: 0
+          name: revise-pr-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/engine
 
-      - name: Setup Node.js 26.15.0
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.15.0"
-
-      - name: Checkout AI Loop Engine Modules
-        env:
-          ORCHESTRATOR_REPO: ${{ inputs.orchestrator-repo }}
-          ORCHESTRATOR_REF: ${{ inputs.orchestrator-ref }}
+      - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
-          if [[ ! "${ORCHESTRATOR_REF}" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|[0-9a-f]{40})$ ]]; then
-            echo "::warning::orchestrator-ref '${ORCHESTRATOR_REF}' is a mutable ref. Pin it to a release tag (vX.Y.Z) or a full commit SHA."
-          fi
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          ENGINE_REV="$(cat "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev")"
           rm -rf "${DEST}"
-          git init -q "${DEST}"
-          git -C "${DEST}" -c credential.helper= \
-            fetch -q --depth 1 "https://github.com/${ORCHESTRATOR_REPO}.git" "${ORCHESTRATOR_REF}" &&
-            git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
-          echo "AI Loop Engine: ${ORCHESTRATOR_REPO}@${ORCHESTRATOR_REF} ($(git -C "${DEST}" rev-parse HEAD))"
-
-      - name: Install AI Loop Engine Dependencies
-        env:
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-        run: |
-          if [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
-            npm install -g corepack@latest
-            corepack enable
-            corepack prepare "pnpm@10.11.0" --activate
-            cd "${RUNNER_TEMP}/toheros-engine"
-            pnpm --dir "${RUNNER_TEMP}/toheros-engine" install --frozen-lockfile --prod
-          elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
-            npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
+          mkdir -p "${DEST}"
+          tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
+          rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
           fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REV}"
+
+      - name: Checkout Caller Repository (Read-Only)
+        uses: ./.toheros/.github/actions/checkout-target
+        with:
+          path: caller
+          fetch-depth: "0"
+          configure-credential-helper: "false"
+
+      - name: Setup AI Loop Engine
+        id: setup-engine
+        uses: ./.toheros/.github/actions/setup-engine
+        with:
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: restore-only
 
       - name: Download Prepare Context Artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -241,52 +316,21 @@ jobs:
           name: revise-pr-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
 
-      - name: Resolve Cache Configuration
-        id: cache-config
-        env:
-          STAGE_CONFIG_PATH: ${{ inputs.config-path }}
-        run: |
-          if [ -f "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts" ]; then
-            if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
-              "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
-            else
-              node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
-            fi
-          fi
-
-      - name: Restore Package Manager Store Cache (Read-Only)
-        if: steps.cache-config.outputs.pm-enabled == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache-config.outputs.pm-paths }}
-          key: ${{ steps.cache-config.outputs.pm-key }}
-          restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
-
-      - name: Restore Claude Code CLI Cache (Read-Only)
-        if: steps.cache-config.outputs.claude-enabled == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache-config.outputs.claude-prefix }}
-          key: ${{ steps.cache-config.outputs.claude-key }}
-
       - name: Run PR Reviser Think Stage
-        env:
-          AI_LOOP_CLAUDE_CLI_PREFIX: ${{ steps.cache-config.outputs.claude-prefix }}
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
-          ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
-          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
-          ANTHROPIC_WORKSPACE_ID: ${{ inputs.anthropic-workspace-id }}
-          ANTHROPIC_OIDC_AUDIENCE: ${{ inputs.anthropic-oidc-audience }}
-          STAGE_PR_NUMBER: ${{ inputs.pr-number }}
-          STAGE_REVIEW_ID: ${{ inputs.review-id }}
-          STAGE_CONFIG_PATH: ${{ inputs.config-path }}
-          STAGE_ARTIFACT_DIR: ${{ runner.temp }}/toheros-artifacts
-        run: |
-          if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
-            "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-think.ts"
-          else
-            node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-think.ts"
-          fi
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: revise-pr-think
+          target-dir: caller
+          pr-number: ${{ inputs.pr-number }}
+          review-id: ${{ inputs.review-id }}
+          config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
+          anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
+          anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
+          anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
+          anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
+          anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
 
       - name: Upload Think Patch & Result Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -299,85 +343,67 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # 3. Apply: 名前指定で取得したパッチと結果 JSON を厳格検証し、commit / push / レビュー返信
-  #    - Claude および呼び出し元リポジトリの品質ゲートは一切実行しない。
+  # 3. Apply: Prepare と同一のエンジン tarball を使用し、パッチ検証・push・レビュー返信を実行
+  #    - id-token 権限を付与せず、Claude および呼び出し元の品質ゲートは一切実行しない。
   # ---------------------------------------------------------------------------
   apply:
     name: "Apply (Verify Patch, Push & Post Summary)"
     needs: [prepare, think]
-    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.outcome == 'ready' }}
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.lock-key != '' && needs.think.result != 'cancelled' && (needs.prepare.outputs.outcome == 'ready' || needs.prepare.outputs.outcome == 'escalated_wait' || needs.prepare.outputs.outcome == 'escalate_wait') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: ${{ needs.prepare.outputs.lock-key }}
+      cancel-in-progress: false
     permissions:
       contents: read
     steps:
+      - name: Download Prepared Engine Modules Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: revise-pr-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/engine
+
+      - name: Extract Prepared AI Loop Engine Modules
+        run: |
+          DEST="${RUNNER_TEMP}/toheros-engine"
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          ENGINE_REV="$(cat "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev")"
+          rm -rf "${DEST}"
+          mkdir -p "${DEST}"
+          tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
+          rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REV}"
+
       - name: Generate GitHub App Installation Token
         id: app-token
-        if: ${{ inputs.gh-app-id != '' }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: ./.toheros/.github/actions/app-token
         with:
           app-id: ${{ inputs.gh-app-id }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
+          organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
 
       - name: Checkout Caller Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: ./.toheros/.github/actions/checkout-target
         with:
-          persist-credentials: false
+          path: caller
           token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
-          fetch-depth: 0
+          fetch-depth: "0"
+          configure-credential-helper: "true"
 
-      - name: Configure Git Credential Helper (env-scoped token)
-        run: |
-          git config --local credential.helper ''
-          git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'
-
-      - name: Setup Node.js 26.15.0
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Setup AI Loop Engine
+        uses: ./.toheros/.github/actions/setup-engine
         with:
-          node-version: "26.15.0"
-
-      - name: Checkout AI Loop Engine Modules
-        env:
-          ORCHESTRATOR_REPO: ${{ inputs.orchestrator-repo }}
-          ORCHESTRATOR_REF: ${{ inputs.orchestrator-ref }}
-          FALLBACK_PAT: ${{ secrets.PROJECT_PAT }}
-        run: |
-          DEST="${RUNNER_TEMP}/toheros-engine"
-          if [[ ! "${ORCHESTRATOR_REF}" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+.*|[0-9a-f]{40})$ ]]; then
-            echo "::warning::orchestrator-ref '${ORCHESTRATOR_REF}' is a mutable ref. Pin it to a release tag (vX.Y.Z) or a full commit SHA."
-          fi
-          fetch_engine() {
-            rm -rf "${DEST}"
-            git init -q "${DEST}"
-            git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} \
-              fetch -q --depth 1 "https://github.com/${ORCHESTRATOR_REPO}.git" "${ORCHESTRATOR_REF}" &&
-              git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
-          }
-          if ! fetch_engine ""; then
-            if [ -z "${FALLBACK_PAT}" ]; then exit 1; fi
-            fetch_engine '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${FALLBACK_PAT}"; }; f'
-          fi
-          echo "AI Loop Engine: ${ORCHESTRATOR_REPO}@${ORCHESTRATOR_REF} ($(git -C "${DEST}" rev-parse HEAD))"
-
-      - name: Install AI Loop Engine Dependencies
-        env:
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-        run: |
-          if [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
-            npm install -g corepack@latest
-            corepack enable
-            corepack prepare "pnpm@10.11.0" --activate
-            cd "${RUNNER_TEMP}/toheros-engine"
-            pnpm --dir "${RUNNER_TEMP}/toheros-engine" install --frozen-lockfile --prod
-          elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
-            npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
-          fi
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: none
 
       - name: Download Prepare Context Artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -393,18 +419,14 @@ jobs:
           path: ${{ runner.temp }}/toheros-artifacts
 
       - name: Run PR Reviser Apply Stage
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
-          PROJECT_PAT: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
-          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug || '' }}
-          STAGE_PR_NUMBER: ${{ inputs.pr-number }}
-          STAGE_REVIEW_ID: ${{ inputs.review-id }}
-          STAGE_CONFIG_PATH: ${{ inputs.config-path }}
-          STAGE_ARTIFACT_DIR: ${{ runner.temp }}/toheros-artifacts
-          STAGE_THINK_JOB_RESULT: ${{ needs.think.result }}
-        run: |
-          if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
-            "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-apply.ts"
-          else
-            node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/revise-pr-apply.ts"
-          fi
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: revise-pr-apply
+          target-dir: caller
+          github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
+          app-slug: ${{ steps.app-token.outputs.app-slug || '' }}
+          pr-number: ${{ inputs.pr-number }}
+          review-id: ${{ inputs.review-id }}
+          config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          think-job-result: ${{ needs.think.result }}

@@ -3,14 +3,13 @@
 このドキュメントは、Claude Code が本リポジトリで自律調査・自動実装・差分監査を行う際のプロジェクト規約を定義します。
 
 ## 1. 必須品質ゲートコマンド
-コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された以下のコマンドを実行し、すべてエラーゼロで通過させてください。
+<!-- 対象リポジトリの言語・ランタイム（Go / Python / Rust / Java / Ruby / Node.js 等）に合わせ、`.github/toheros.config.json` の `commands`（`setup` / `install` / `lint` / `typecheck` / `build` / `test`）を設定し、必要に応じて以下の項目も実際のコマンド名に書き換えてください -->
+コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された品質ゲートコマンドを上から順に実行し、すべてエラーゼロで通過させてください（空文字 `""` のステップはスキップ）。
 
-```bash
-pnpm lint          # 静的解析・フォーマットチェック
-pnpm typecheck     # 型チェック (tsc --noEmit 等)
-pnpm build         # ビルド検証
-pnpm test          # 単体テスト実行
-```
+- `commands.lint`: 静的解析・フォーマットチェック
+- `commands.typecheck`: 型チェック（未設定 `""` 時はスキップ）
+- `commands.build`: ビルド検証（未設定 `""` 時はスキップ）
+- `commands.test`: 単体テスト実行
 
 ## 2. アーキテクチャ・コーディング規約
 <!-- プロダクト固有のディレクトリ構成・フレームワーク・設計規約に合わせて編集してください -->
@@ -19,11 +18,16 @@ pnpm test          # 単体テスト実行
 - 機能追加・バグ修正を行う際は、対応する単体テストを追加または更新すること。
 
 ## 3. 自動実装のリスク判定と保護領域（変更禁止パス）
-- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `Low×Low` / `Low×Medium` / `Medium×Low` のタスクのみ** です。
-- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
+<!-- 導入先で使用する言語のマニフェスト・ロックファイル（例: go.mod / go.sum、pyproject.toml / uv.lock、Cargo.toml / Cargo.lock 等）も `.github/toheros.config.json` の `guardrails.protectedGlobs` に追加してください -->
+- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `.github/toheros.config.json` の `guardrails.gate1.riskMatrix` で許可されたタスク（スターター設定: `Low×Low` / `Low×Medium` / `Medium×Low` / `Medium×Medium`、Gate 2 は `Low×Low` / `Low×Medium` / `Medium×Low`）のみ** です。
+- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、`CLAUDE.md`・`.claude/**`・`prompts/**`、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
 - 既存のテストファイルや既存テストケース（`it()` / `test()`）を削除しないでください（新規テストケースの追加は推奨）。
 
 ## 4. ブランチ運用（Project 統合ブランチ）
+- **4 階層ブランチ運用**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` が SemVer に置き換わります） ← `feature/base-issue-<親Issue番号>`（`branches.projectBase`） ← `feature/issue-<子Issue番号>`（`branches.childIssue`）の順にマージされます。`develop` へ直接マージしないでください。
+- **SemVer 3 区分（`version:*` ラベル）**: `version:major`（破壊的変更）/ `version:minor`（後方互換のある機能追加）/ `version:patch`（後方互換のある修正）。Issue ごとに 1 つ付与します。
+- **tag ブランチの再利用・繰り上げ**: 次バージョンは最新リリースタグに、未リリースの対象 Issue の最大区分を適用して算出します。同じバージョンの tag ブランチが既にあれば再利用し、より大きな区分（patch → minor → major）の Issue が加わった場合は新しいバージョンへ繰り上げます。
+- **リリース手順**: tag ブランチ → `develop` のリリース PR は **人間が内容を確認してマージするかを判断します**（AI は自動マージしません）。
 - ブランチ名は `.github/toheros.config.json` の `branches.*` 設定に従います（`{{ISSUE_NUMBER}}` が Issue 番号に置き換わります）。既定値は `branches.issue` / `branches.childIssue` が `ai/issue-{{ISSUE_NUMBER}}`、`branches.projectBase` が `ai/project-{{ISSUE_NUMBER}}` です。
 - 単体 Issue の実装ブランチは `branches.issue` の名前（既定: `ai/issue-<番号>`）とし、PR はベースブランチ向けに作成されます。
 - 親 Issue（`Project`）を子 Issue に分割すると、`branches.projectBase` の名前（既定: `ai/project-<親Issue番号>`）で統合ブランチが作成されます。子 Issue のブランチ（`branches.childIssue`、既定: `ai/issue-<番号>`）の PR はこの統合ブランチ向けに作成され、子 Issue の変更は統合ブランチ上に順に積み上がります。
@@ -37,4 +41,6 @@ pnpm test          # 単体テスト実行
 
 ## 6. 設定ファイルとプライベート運用
 - 設定ファイルは `.github/toheros.config.json` です。旧名 `.github/toheros.config.json` も後方互換のフォールバックとして読み込まれますが、新規導入では `toheros.config.json` を使用してください。
-- エンジンを private fork で運用する場合、`uses:` は `${{ }}` で変数化できないため、導入先ごとに `.github/workflows/*.yml` の `uses:` を fork に書き換えてください。`orchestrator-repo` は `.github/toheros.config.json` の `orchestratorRepo` を fork に書き換え（caller の `resolve-config` ジョブがデフォルトブランチの値を読みます）、private 側の Actions アクセス許可（Settings → Actions → General → Access）も設定してください。
+- エンジンのバージョン固定は、各ワークフローの `uses: ...@<40桁SHA> # vX.Y.Z` の 1 箇所のみで行います。Renovate（`github-actions` マネージャー）または Dependabot（`package-ecosystem: "github-actions"`）で SHA とタグコメントを自動更新し、更新 PR は人間がレビューしてからマージしてください。
+- エンジンを private fork で運用する場合、`uses:` は `${{ }}` で変数化できないため、導入先ごとに `.github/workflows/*.yml` の `uses:` のリポジトリパスのみを fork に書き換え、private 側の Actions アクセス許可（Settings → Actions → General → Access）も設定してください。
+- reusable workflow の Prepare ジョブは専用 audience `toheros-engine-ref` の OIDC で呼び出し元エンジンの SHA を検証します。この audience は Prepare 専用で、他の OIDC とは分離されています。

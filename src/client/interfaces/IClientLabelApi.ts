@@ -6,8 +6,6 @@ import type {
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
 
-export type ClientLabelDefinitionOptions = ClientLabelDefinitionDto;
-
 export interface IClientLabelApi {
   ensureLabel(
     repository: RepositorySlug,

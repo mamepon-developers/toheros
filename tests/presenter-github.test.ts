@@ -16,8 +16,10 @@ import {
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
 import {
+  BodyVo,
   BranchCreateResultVo,
   BranchName,
+  CollaboratorPermissionVo,
   CountVo,
   FlagVo,
   IssueNumber,
@@ -179,27 +181,33 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     const prPres = c.get<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter),
       renderedPr = prPres.renderIssuePr({
         issueNumber: issueNum,
-        issueTitle: 'feat: presenter "$test"',
+        issueTitle: new TextVo('feat: presenter "$test"'),
         headBranch: new BranchName("feature/issue-160"),
         baseBranch: new BranchName("feature/base-issue-152"),
         parentProjectIssueNumber: new IssueNumber(152),
       });
-    assert.equal(renderedPr.title, "feat: feat: presenter test (#160)");
-    assert.match(renderedPr.body, /Refs #160[\s\S]*親 Project #152/);
+    assert.equal(
+      renderedPr.title.getValue(),
+      "feat: feat: presenter test (#160)",
+    );
+    assert.match(
+      renderedPr.body.getValue(),
+      /- Refs #160 feat: presenter "\$test"[\s\S]*親 Project #152/,
+    );
     const projPr = prPres.renderProjectIntegrationPr({
       parentIssueNumber: new IssueNumber(152),
-      parentTitle: "6-Layer DIP",
-      parentBody: "## 1. 概要・目的\nDIP architecture",
+      parentTitle: new TextVo("6-Layer DIP"),
+      parentBody: new BodyVo("## 1. 概要・目的\nDIP architecture"),
       subIssues: [
-        { number: 160, title: "Presenter" },
-        { number: 154, title: "VO" },
+        { issueNumber: new IssueNumber(160), title: new TextVo("Presenter") },
+        { issueNumber: new IssueNumber(154), title: new TextVo("VO") },
       ],
       headBranch: new BranchName("feature/base-issue-152"),
       baseBranch: new BranchName("develop"),
     });
     assert.match(
-      projPr.body,
-      /Closes #152[\s\S]*DIP architecture[\s\S]*- #154 VO\n- #160 Presenter/,
+      projPr.body.getValue(),
+      /- Closes #152 6-Layer DIP[\s\S]*DIP architecture[\s\S]*- Refs #154 VO\n- Refs #160 Presenter/,
     );
     prPres.pushBranch(new BranchName("feature/issue-160"), {
       forceWithLease: true,
@@ -279,6 +287,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
         log.push(`ensure:${String(label)}`);
       },
       syncIssueLabels: async () => {},
+      syncVersionLabel: async () => {},
       syncIssueKanban: async () => ({ projectItemId: null }),
     });
     c.bind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue({
@@ -322,6 +331,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
           htmlUrl: new TextVo("https://example.test/issues/201"),
         };
       },
+      getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       linkSubIssue: async (_repo, input) => {
         log.push(
           `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}`,
@@ -384,6 +394,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     const fakePrApi: IClientPullRequestApi = {
       branchExists: async () => false,
       createBranchFromBase: async () => BranchCreateResultVo.Created,
+      listTags: async () => [],
       findOpenByHead: async (_repo, head, base) => {
         log.push(`find:${head.getValue()}->${base?.getValue() ?? ""}`);
         return lookupQueue.shift() ?? null;
@@ -408,7 +419,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       listChangedFiles: async () => [],
       isHeadCiSucceeded: async () => false,
       countUnresolvedReviewThreads: async () => 0,
-      getCollaboratorPermission: async () => "none",
+      getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       squashMerge: async () => {},
     };
     const pres = new PullRequestPresenter(
@@ -432,13 +443,15 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     lookupQueue = [ref(300)];
     const updated = await call("updated");
     assert.equal(
-      updated.created === false && updated.pullRequestNumber.getValue() === 300,
+      updated.created.getValue() === false &&
+        updated.pullRequest?.pullRequestNumber.getValue() === 300,
       true,
     );
     lookupQueue = [null];
     const created = await call("new");
     assert.equal(
-      created.created === true && created.pullRequestNumber.getValue() === 301,
+      created.created.getValue() === true &&
+        created.pullRequest?.pullRequestNumber.getValue() === 301,
       true,
     );
     lookupQueue = [null, ref(302)];
@@ -449,7 +462,8 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     };
     const raced = await call("raced");
     assert.equal(
-      raced.created === false && raced.pullRequestNumber.getValue() === 302,
+      raced.created.getValue() === false &&
+        raced.pullRequest?.pullRequestNumber.getValue() === 302,
       true,
     );
     assert.deepEqual(log, [
@@ -502,6 +516,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
         );
       },
       syncIssueLabels: async () => {},
+      syncVersionLabel: async () => {},
       syncIssueKanban: async () => ({ projectItemId: null }),
     });
     c.bind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue({
@@ -532,6 +547,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     ).toConstantValue({
       branchExists: async () => false,
       createBranchFromBase: async () => BranchCreateResultVo.Exists,
+      listTags: async () => [],
       findOpenByHead: async () => null,
       get: async () => {
         throw new Error("unexpected get");
@@ -563,7 +579,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       listChangedFiles: async () => [],
       isHeadCiSucceeded: async () => false,
       countUnresolvedReviewThreads: async () => 0,
-      getCollaboratorPermission: async () => "none",
+      getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       squashMerge: async (_r, num, title) => {
         log.push(`merge:${num.getValue()}:${title ?? ""}`);
       },

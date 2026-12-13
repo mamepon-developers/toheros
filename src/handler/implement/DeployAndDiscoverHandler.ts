@@ -7,6 +7,7 @@ import {
   LABEL_AI_DISCOVERED,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
+import type { DeployAndDiscoverResultDto } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   fail,
@@ -19,21 +20,26 @@ import {
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
+  CountVo,
   type IssueNumber,
-  KanbanStatus,
+  ItemStateVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
-import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   DeployAndDiscoverContextDto,
-  DeployAndDiscoverResultDto,
   IDeployAndDiscoverHandler,
 } from "../interfaces/IDeployAndDiscoverHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 @injectable()
 export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
@@ -46,9 +52,11 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
-    @inject(DI_TYPES.AdvanceParentProjectHandler)
-    private readonly advanceParentHandler: IAdvanceParentProjectHandler,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.ProjectLogic)
+    private readonly projectLogic: IProjectLogic,
   ) {}
   async handle(
     ctx: DeployAndDiscoverContextDto,
@@ -57,7 +65,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       locale = config.locale.getValue(),
       msg = getMessages(locale),
       releasedIssueNumbers: IssueNumber[] = [];
-    let advancedParentCount = 0;
+    const parentIssueNumbers: IssueNumber[] = [],
+      skippedStaleIssueNumbers: IssueNumber[] = [];
+    const advancedParentCount = 0;
     if (!ctx.discoverOnly) {
       try {
         // smoke test / build は AI がマージしたコードを実行するため、トークン・デプロイ鍵を除去した環境で実行する。
@@ -79,26 +89,38 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             });
         }
         if (ctx.sshDeploy) {
-          const ssh = ctx.sshDeploy;
-          if (!ssh.knownHosts)
+          const ssh = ctx.sshDeploy,
+            knownHosts = ssh.knownHosts?.getValue();
+          if (!knownHosts)
             console.warn(
               "::warning::DEPLOY_SSH_KNOWN_HOSTS is not set; the deploy host key is not verified (StrictHostKeyChecking=accept-new). Register the host key to prevent MITM.",
             );
           // 鍵ファイルは ssh 実行中だけ存在させ、後続の AI 実行（issue-discoverer 等）から読めないようにする。
           withPrivateTempFiles(
-            { key: ssh.privateKey, known_hosts: ssh.knownHosts },
+            { key: ssh.privateKey.getValue(), known_hosts: knownHosts },
             (paths) => {
               const hostKeyOpts = paths.known_hosts
                 ? `-o StrictHostKeyChecking=yes -o UserKnownHostsFile=${shellQuote(paths.known_hosts)}`
                 : "-o StrictHostKeyChecking=accept-new";
               this.shell.run(
-                `ssh -i ${shellQuote(paths.key ?? "")} -o IdentitiesOnly=yes -o BatchMode=yes ${hostKeyOpts} ${shellQuote(`${ssh.user || "ubuntu"}@${ssh.host}`)} ${shellQuote(ssh.command)}`,
+                `ssh -i ${shellQuote(paths.key ?? "")} -o IdentitiesOnly=yes -o BatchMode=yes ${hostKeyOpts} ${shellQuote(`${ssh.user?.getValue() || "ubuntu"}@${ssh.host.getValue()}`)} ${shellQuote(ssh.command.getValue())}`,
                 { cwd: ctx.cwd },
               );
             },
           );
         }
         for (const target of ctx.releaseTargets) {
+          // 書き込み直前に最新状態を再読込し、既にクローズ済みなら非破壊でスキップする。
+          const latest = ctx.loadLatestIssue
+            ? await ctx.loadLatestIssue(target.issueNumber).catch(() => null)
+            : null;
+          if (latest?.state.equals(ItemStateVo.Closed)) {
+            skippedStaleIssueNumbers.push(target.issueNumber);
+            continue;
+          }
+          const terminalStatus = this.projectLogic.resolveTerminalStatus({
+            currentLabels: latest?.labels ?? [],
+          });
           await this.issuePresenter.postComment(
             repo,
             target.issueNumber,
@@ -107,28 +129,31 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           await this.kanbanPresenter.syncIssueLabels({
             repository: repo,
             issueNumber: target.issueNumber,
-            status: KanbanStatus.Release,
+            ...configuredBoardOption(config.board),
+            status: terminalStatus,
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
+          // 親統合はインプロセスで行わず、親 Issue 番号のみを収集する（advance-parent ステージが担う）。
           const advCtx =
             target.parentAdvanceContext ??
             (ctx.loadParentAdvanceContext
               ? await ctx.loadParentAdvanceContext(target.issueNumber)
               : null);
-          if (advCtx) {
-            const adv = await this.advanceParentHandler.handle(advCtx);
-            if (adv.success && adv.data?.action === "opened_integration_pr")
-              advancedParentCount += 1;
-          }
+          const parentNum = advCtx?.hierarchy?.parent.issueNumber;
+          if (parentNum && !parentIssueNumbers.some((n) => n.equals(parentNum)))
+            parentIssueNumbers.push(parentNum);
         }
       } catch (err) {
+        const waitStatus =
+          this.stateTransition.resolveFailureStatus("deploy-and-loop");
         for (const target of ctx.releaseTargets) {
           await this.kanbanPresenter
             .syncIssueLabels({
               repository: repo,
               issueNumber: target.issueNumber,
-              status: KanbanStatus.Wait,
+              ...configuredBoardOption(config.board),
+              status: waitStatus,
             })
             .catch(() => {});
           await this.issuePresenter
@@ -138,6 +163,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
               msg.releaseDeployErrorWaitReason(msg.runLogSuffix(ctx.runUrl)),
               locale,
               WaitReasonCategory.ExecutionError,
+              config.aiLabel,
             )
             .catch(() => {});
         }
@@ -157,23 +183,25 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     )
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
-        advancedParentCount,
+        advancedParentCount: new CountVo(advancedParentCount),
+        parentIssueNumbers,
+        skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
     const discovery = await this.claudeRepo.runJson<{ title?: string }>({
-      promptFileName: "issue-discoverer.md",
-      allowedTools: CLAUDE_TOOLS_READONLY,
-      maxTurns: CLAUDE_MAX_TURNS.ISSUE_DISCOVERER,
-      model:
+      promptFileName: new TextVo("issue-discoverer.md"),
+      tools: new TextVo(CLAUDE_TOOLS_READONLY),
+      allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+      maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ISSUE_DISCOVERER),
+      model: new TextVo(
         config.anthropic?.models?.issueDiscoverer?.getValue() ??
-        CLAUDE_DEFAULT_MODELS.issueDiscoverer,
-      effort: config.anthropic?.efforts?.issueDiscoverer?.getValue(),
-      maxBudgetUsd: config.anthropic?.maxBudgetUsd
-        ? (config.anthropic.maxBudgetUsd.issueDiscoverer?.getValue() ?? null)
-        : undefined,
-      oidcConfig: config.anthropic?.oidc?.toPlain(),
-      cwd: ctx.cwd,
-      variables: {
+          CLAUDE_DEFAULT_MODELS.issueDiscoverer,
+      ),
+      effort: config.anthropic?.efforts?.issueDiscoverer,
+      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.issueDiscoverer,
+      oidcConfig: config.anthropic?.oidc,
+      cwd: ctx.cwd !== undefined ? new TextVo(ctx.cwd) : undefined,
+      variables: TemplateVariablesVo.fromPlain({
         FOCUS_AREAS:
           config.loop.focusAreas.map((a) => a.getValue()).join(", ") ||
           msg.discoveryDefaultFocusAreas,
@@ -181,13 +209,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         RECENT_ISSUES_LIST:
           ctx.recentIssueTitles.map((t) => `- ${t}`).join("\n") || msg.none,
         OUTPUT_LANGUAGE: config.language.getValue(),
-      },
+      }),
     });
     const newTitle = String(discovery.title ?? "").trim();
     if (!newTitle)
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
-        advancedParentCount,
+        advancedParentCount: new CountVo(advancedParentCount),
+        parentIssueNumbers,
+        skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
     const created = await this.issuePresenter.createIssue(repo, {
@@ -197,7 +227,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     });
     return ok(ErrorCode.Success, {
       releasedIssueNumbers,
-      advancedParentCount,
+      advancedParentCount: new CountVo(advancedParentCount),
+      parentIssueNumbers,
+      skippedStaleIssueNumbers,
       discoveredIssueNumber: created.issueNumber,
     });
   }

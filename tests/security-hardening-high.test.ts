@@ -8,7 +8,7 @@ import {
   ShellExecutor,
   withPrivateTempFiles,
 } from "../core/entities/utility/index.ts";
-import { RepositorySlug } from "../core/entities/vo/index.ts";
+import { RepositorySlug, TextVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
@@ -143,11 +143,11 @@ describe("Security (H3): DeployAndDiscoverHandler SSH deploy", () => {
     const res = await handler.handle({
       ...base(config),
       sshDeploy: {
-        host: "prod.example.com",
-        user: "deploy",
-        privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----",
-        knownHosts: "prod.example.com ssh-ed25519 AAAA",
-        command: "./deploy.sh",
+        host: new TextVo("prod.example.com"),
+        user: new TextVo("deploy"),
+        privateKey: new TextVo("-----BEGIN OPENSSH PRIVATE KEY-----"),
+        knownHosts: new TextVo("prod.example.com ssh-ed25519 AAAA"),
+        command: new TextVo("./deploy.sh"),
       },
     });
     assert.equal(res.success, true);
@@ -168,9 +168,9 @@ describe("Security (H3): DeployAndDiscoverHandler SSH deploy", () => {
     await handler.handle({
       ...base(config),
       sshDeploy: {
-        host: "prod.example.com",
-        privateKey: "KEY",
-        command: "./deploy.sh",
+        host: new TextVo("prod.example.com"),
+        privateKey: new TextVo("KEY"),
+        command: new TextVo("./deploy.sh"),
       },
     });
     const ssh = runs.find((r) => r.cmd.startsWith("ssh "));

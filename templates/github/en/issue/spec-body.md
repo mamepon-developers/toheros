@@ -3,6 +3,8 @@
 | :---: | :---: | :--- |
 | **{{IMPACT}}** | **{{SEVERITY}}** | Review and edit the specification, then add both **`{{AI_LABEL}}`** and **`status:ready`** labels for autonomous AI implementation (omit `{{AI_LABEL}}` if a human will implement it) |
 
+**Version impact (SemVer)**: `{{VERSION_BUMP}}`
+
 ## 1. Overview
 {{OVERVIEW_SECTION}}
 

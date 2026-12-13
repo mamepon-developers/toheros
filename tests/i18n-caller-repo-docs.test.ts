@@ -27,6 +27,43 @@ describe("README and templates/caller-repo i18n documentation & starter template
     assert.equal(normalized.language.getValue(), "Japanese");
   });
 
+  it("スターター設定の gate1/gate2/gate3 変更規模上限が引き上げ後の値で正規化される", () => {
+    const raw = readFileSync(
+      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const g = configLogic.normalizeConfig(
+      configLogic.parseConfigJson(raw, "caller-repo config"),
+    ).guardrails;
+    assert.equal(g.gate1.riskMatrix.toPlain().Medium.Medium, true);
+    assert.deepEqual(
+      [
+        g.gate1.maxChangedFiles?.getValue(),
+        g.gate1.maxChangedLines?.getValue(),
+      ],
+      [25, 500],
+    );
+    assert.equal(g.gate2.riskMatrix.toPlain().Medium.Medium, false);
+    assert.deepEqual(
+      [
+        g.gate2.maxChangedFiles?.getValue(),
+        g.gate2.maxChangedLines?.getValue(),
+      ],
+      [40, 800],
+    );
+    assert.equal(g.gate3.enabled.getValue(), true);
+    assert.deepEqual(
+      [
+        g.gate3.maxChangedFiles?.getValue(),
+        g.gate3.maxChangedLines?.getValue(),
+      ],
+      [25, 500],
+    );
+  });
+
   it("configures unified language: ja in .github/toheros.config.json and normalizes via ConfigLogic", () => {
     const raw = readFileSync(
       join(ROOT, ".github", "toheros.config.json"),

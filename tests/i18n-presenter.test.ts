@@ -40,7 +40,7 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
 
     const gate = {
       pullRequestNumber: new vo.PullRequestNumber(318),
-      aiReason: "Reason",
+      aiReason: new vo.TextVo("Reason"),
       guardrail: {
         passed: new vo.FlagVo(false),
         changedFilesCount: new vo.CountVo(2),
@@ -84,27 +84,32 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
       base = new vo.BranchName("feature/base-issue-264"),
       args = {
         issueNumber: new vo.IssueNumber(299),
-        issueTitle: "Localize",
+        issueTitle: new vo.TextVo("Localize"),
         headBranch: new vo.BranchName("feature/issue-299"),
         baseBranch: base,
         parentProjectIssueNumber: parent,
       };
     assert.deepEqual(pr.renderIssuePr(args), pr.renderIssuePr(args, "ja"));
-    assert.match(pr.renderIssuePr(args, "en").body, /parent Project #264/);
+    assert.match(
+      pr.renderIssuePr(args, "en").body.getValue(),
+      /parent Project #264/,
+    );
 
     const projEn = pr.renderProjectIntegrationPr(
       {
         parentIssueNumber: parent,
-        parentTitle: "Project i18n",
-        parentBody: "## 1. Overview\nInternationalize.\n\n## 2. Next\nSkip",
+        parentTitle: new vo.TextVo("Project i18n"),
+        parentBody: new vo.BodyVo(
+          "## 1. Overview\nInternationalize.\n\n## 2. Next\nSkip",
+        ),
         subIssues: [],
         headBranch: base,
         baseBranch: new vo.BranchName("develop"),
       },
       "en",
     );
-    assert.match(projEn.title, /Merge integration branch/);
-    assert.match(projEn.body, /\(no sub-issues\)/);
+    assert.match(projEn.title.getValue(), /Merge integration branch/);
+    assert.match(projEn.body.getValue(), /\(no sub-issues\)/);
 
     for (const h of [
       "## 1. 概要・目的",

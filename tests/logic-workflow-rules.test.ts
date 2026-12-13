@@ -5,11 +5,17 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import {
+  BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
   FlagVo,
+  IssueEventTypeVo,
   IssueNumber,
   KanbanStatus,
+  LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RiskImpact,
   RiskSeverity,
 } from "../core/entities/vo/index.ts";
@@ -157,8 +163,16 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .resolveLatestStatus(
           ["status:ready", "status:inprogress"],
           [
-            { id: 10, event: "labeled", label: { name: "status:inprogress" } },
-            { id: 20, event: "labeled", label: { name: "status:ready" } },
+            {
+              id: new CountVo(10),
+              event: IssueEventTypeVo.Labeled,
+              label: new LabelName("status:inprogress"),
+            },
+            {
+              id: new CountVo(20),
+              event: IssueEventTypeVo.Labeled,
+              label: new LabelName("status:ready"),
+            },
           ],
         )
         ?.equals(KanbanStatus.Ready),
@@ -186,9 +200,18 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     );
     assert.match(
       kanban.formatHumanIssueComments([
-        { body: "⚠️ **auto**", user: { login: "u" } },
-        { body: "bot", user: { login: "app[bot]", type: "Bot" } },
-        { body: "Use feature branch", user: { login: "alice" } },
+        {
+          body: new BodyVo("⚠️ **auto**"),
+          user: ClientActorVo.fromPlain({ login: "u" }),
+        },
+        {
+          body: new BodyVo("bot"),
+          user: ClientActorVo.fromPlain({ login: "app[bot]", type: "Bot" }),
+        },
+        {
+          body: new BodyVo("Use feature branch"),
+          user: ClientActorVo.fromPlain({ login: "alice" }),
+        },
       ]),
       /@alice[\s\S]*Use feature branch/,
     );
@@ -235,32 +258,38 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       true,
     );
     assert.equal(
-      proj.evaluateProjectIntegrationAction({
-        projectBranchExists: true,
-        existingIntegrationPrNumber: null,
-      }).action,
+      proj
+        .evaluateProjectIntegrationAction({
+          projectBranchExists: true,
+          existingIntegrationPrNumber: null,
+        })
+        .action.getValue(),
       "open_integration_pr",
     );
     assert.equal(
-      proj.evaluateProjectIntegrationAction({
-        projectBranchExists: true,
-        existingIntegrationPrNumber: new PullRequestNumber(170),
-      }).action,
+      proj
+        .evaluateProjectIntegrationAction({
+          projectBranchExists: true,
+          existingIntegrationPrNumber: new PullRequestNumber(170),
+        })
+        .action.getValue(),
       "already_open",
     );
     assert.equal(pr.extractLinkedIssueNumber("Closes #158")?.getValue(), 158);
+    const mkRev = (id: number, body: string) => ({
+      id: new CountVo(id),
+      state: PullRequestReviewStateVo.ChangesRequested,
+      body: new BodyVo(body),
+      submittedAt: null,
+      htmlUrl: null,
+      authorAssociation: null,
+      user: ClientActorVo.fromPlain({ login: "bob" }),
+    });
     assert.equal(
       pr.evaluateReviewRevision({
         prState: "open",
         prLabels: ["AI"],
-        reviews: [
-          {
-            id: 1,
-            state: "CHANGES_REQUESTED",
-            body: "Split interface",
-            user: { login: "bob" },
-          },
-        ],
+        reviews: [mkRev(1, "Split interface")],
         maxReviewIterations: 2,
       }).shouldRevise,
       true,
@@ -269,20 +298,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       pr.evaluateReviewRevision({
         prState: "open",
         prLabels: ["AI"],
-        reviews: [
-          {
-            id: 1,
-            state: "CHANGES_REQUESTED",
-            body: "a",
-            user: { login: "bob" },
-          },
-          {
-            id: 2,
-            state: "CHANGES_REQUESTED",
-            body: "b",
-            user: { login: "bob" },
-          },
-        ],
+        reviews: [mkRev(1, "a"), mkRev(2, "b")],
         maxReviewIterations: 1,
       }).escalateToWait,
       true,
@@ -298,11 +314,13 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       true,
     );
     assert.equal(
-      pr.evaluateMergeConflictAction({
-        mergeable: false,
-        mergeableState: "dirty",
-        autoRebaseOnConflict: true,
-      }).action,
+      pr
+        .evaluateMergeConflictAction({
+          mergeable: false,
+          mergeableState: "dirty",
+          autoRebaseOnConflict: true,
+        })
+        .action.getValue(),
       "rebase_and_merge",
     );
     assert.equal(

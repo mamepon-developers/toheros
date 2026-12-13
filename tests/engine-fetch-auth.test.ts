@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import {
+  expandLocalCompositeSteps,
+  parseWorkflowYaml,
+} from "./helpers/workflow-yaml-parser.ts";
+
+const REPO_ROOT = join(import.meta.dirname, "..");
+const WORKFLOWS_DIR = join(REPO_ROOT, ".github", "workflows");
+const ACTIONS_DIR = join(REPO_ROOT, ".github", "actions");
+
+const workflowFiles = readdirSync(WORKFLOWS_DIR)
+  .filter((name) => /^reusable-.*\.yml$/.test(name))
+  .sort();
+
+/** YAML パーサー依存を追加しないため、`- name:` 単位でステップ本文を分割する。 */
+function splitSteps(source: string): string[] {
+  return source
+    .split(/^(?=\s*- name: )/m)
+    .filter((chunk) => /^\s*- name: /.test(chunk));
+}
+
+function stepsByName(source: string, name: string): string[] {
+  return splitSteps(source).filter((step) =>
+    new RegExp(`^\\s*- name: ${name}\\b`).test(step),
+  );
+}
+
+describe("reusable workflow のエンジン取得認証", () => {
+  it("reusable-*.yml が 9 本存在する", () => {
+    assert.equal(workflowFiles.length, 9, workflowFiles.join(", "));
+  });
+
+  for (const file of workflowFiles) {
+    describe(file, () => {
+      const source = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+      const tokenSteps = stepsByName(
+        source,
+        "Generate Engine GitHub App Installation Token",
+      );
+      const checkoutSteps = stepsByName(
+        source,
+        "Checkout AI Loop Engine Modules",
+      );
+
+      it("エンジン用トークン発行ステップが存在する", () => {
+        assert.ok(tokenSteps.length >= 1);
+        for (const step of tokenSteps) {
+          assert.match(step, /id: engine-app-token/);
+          assert.match(step, /uses: actions\/create-github-app-token@/);
+        }
+      });
+
+      it("permission-contents: read のみを要求する", () => {
+        for (const step of tokenSteps) {
+          const perms = step.match(/^\s*permission-[\w-]+:.*$/gm) ?? [];
+          assert.deepEqual(
+            perms.map((p) => p.trim()),
+            ["permission-contents: read"],
+          );
+        }
+      });
+
+      it("repositories が OIDC engine-repo 由来である", () => {
+        for (const step of tokenSteps) {
+          assert.match(
+            step,
+            /repositories: \$\{\{ steps\.engine-repo\.outputs\.repo \}\}/,
+          );
+        }
+        assert.match(source, /id: engine-repo/);
+        assert.match(source, /audience=toheros-engine-ref/);
+        assert.match(source, /ACTIONS_ID_TOKEN_REQUEST_URL/);
+        assert.match(source, /job_workflow_ref/);
+        assert.match(source, /job_workflow_sha/);
+      });
+
+      it("owner 一致時のみ発行する条件が付いている", () => {
+        for (const step of tokenSteps) {
+          const cond = step.match(/^\s*if: (.*)$/m)?.[1] ?? "";
+          assert.match(
+            source,
+            /CALLER_OWNER: \$\{\{ github\.repository_owner \}\}/,
+          );
+          assert.match(cond, /steps\.engine-repo\.outputs\.repo != ''/);
+          assert.match(step, /owner: \$\{\{ github\.repository_owner \}\}/);
+        }
+      });
+
+      it("取得順が App → 匿名 → PROJECT_PAT である", () => {
+        assert.equal(checkoutSteps.length, tokenSteps.length);
+        for (const step of checkoutSteps) {
+          const app = step.indexOf('fetch_engine "$(helper ENGINE_APP_TOKEN)"');
+          const anon = step.indexOf('fetch_engine ""');
+          const pat = step.indexOf('fetch_engine "$(helper FALLBACK_PAT)"');
+          assert.ok(app >= 0 && anon > app && pat > anon);
+          assert.match(step, /FALLBACK_PAT: \$\{\{ secrets\.PROJECT_PAT \}\}/);
+          assert.match(
+            step,
+            /ENGINE_APP_TOKEN: \$\{\{ steps\.engine-app-token\.outputs\.token \}\}/,
+          );
+        }
+      });
+
+      it(".git/config にトークンを残さず credential helper を fetch 限りで使う", () => {
+        for (const step of checkoutSteps) {
+          assert.match(step, /git -C "\$\{DEST\}" -c credential\.helper= /);
+          assert.match(step, /-c "credential\.helper=\$1"/);
+          assert.doesNotMatch(step, /git (-C \S+ )?config /);
+          assert.doesNotMatch(step, /x-access-token:\$\{?[A-Z_]*TOKEN/);
+        }
+      });
+
+      it("ブートストラップを行う全ジョブに id-token: write を明示し、./.toheros 読み取り専用化と ./caller 分離を行う (#694)", () => {
+        const doc = parseWorkflowYaml(source);
+        const wfInputs = (
+          doc.on?.workflow_call as
+            | { inputs?: Record<string, unknown> }
+            | undefined
+        )?.inputs;
+        assert.ok(wfInputs);
+        assert.equal("orchestrator-repo" in wfInputs, false);
+        assert.equal("orchestrator-ref" in wfInputs, false);
+
+        for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+          const hasOidcBootstrap = (job.steps ?? []).some(
+            (s) => s.id === "engine-repo",
+          );
+          if (hasOidcBootstrap) {
+            assert.equal(
+              typeof job.permissions === "object" &&
+                job.permissions["id-token"] === "write",
+              true,
+              `${file} job "${jobId}" must declare permissions.id-token: write`,
+            );
+          }
+          assert.match(
+            JSON.stringify(job),
+            /chmod -R a-w.*\$\{GITHUB_WORKSPACE\}\/\.toheros/,
+            `${file} job "${jobId}" must make ./.toheros read-only`,
+          );
+          const coStep = (job.steps ?? []).find(
+            (s) => s.uses === "./.toheros/.github/actions/checkout-target",
+          );
+          assert.ok(coStep, `${file} job "${jobId}" must use checkout-target`);
+          assert.equal(coStep.with?.path, "caller");
+        }
+      });
+    });
+  }
+
+  it("reusable-kanban-sync.yml に permissions: { contents: read, id-token: write } を明記し、spec-writer / kanban-sync の App トークンを contents: read に限定する (#694)", () => {
+    const kanbanDoc = parseWorkflowYaml(
+      readFileSync(join(WORKFLOWS_DIR, "reusable-kanban-sync.yml"), "utf8"),
+    );
+    assert.deepEqual(kanbanDoc.jobs?.["sync-kanban"]?.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+
+    for (const [file, jobId] of [
+      ["reusable-spec-writer.yml", "write-spec"],
+      ["reusable-kanban-sync.yml", "sync-kanban"],
+    ] as const) {
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const appTokenStep = (doc.jobs?.[jobId]?.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/app-token",
+      );
+      assert.ok(appTokenStep, `${file} must call app-token composite action`);
+      assert.equal(appTokenStep.with?.contents, "read");
+    }
+  });
+
+  it("ANTHROPIC_API_KEY と DEPLOY_SSH_* を composite action の既定値に含めず、該当ステップの env: からのみ渡す (#694)", () => {
+    for (const actionName of [
+      "app-token",
+      "checkout-target",
+      "setup-engine",
+      "run-stage",
+    ]) {
+      const actionDoc = parseWorkflowYaml(
+        readFileSync(join(ACTIONS_DIR, actionName, "action.yml"), "utf8"),
+      );
+      const serialized = JSON.stringify({
+        inputs: (actionDoc as Record<string, unknown>).inputs,
+        runs: (actionDoc as Record<string, unknown>).runs,
+      });
+      assert.doesNotMatch(serialized, /\bANTHROPIC_API_KEY\b/);
+      assert.doesNotMatch(serialized, /\bDEPLOY_SSH_/);
+    }
+
+    for (const [file, jobId] of [
+      ["reusable-spec-writer.yml", "write-spec"],
+      ["reusable-project-decomposer.yml", "decompose-project"],
+      ["reusable-review-gate.yml", "review-gate"],
+      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3"],
+      ["reusable-deploy-and-loop.yml", "deploy-verify-and-loop"],
+    ] as const) {
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const job = doc.jobs?.[jobId];
+      assert.ok(job);
+      const runStageStep = (job.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/run-stage",
+      );
+      assert.ok(runStageStep);
+      assert.ok("ANTHROPIC_API_KEY" in (runStageStep.env ?? {}));
+      const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
+      assert.ok(JSON.stringify(expanded).includes("ANTHROPIC_API_KEY"));
+    }
+
+    const deployDoc = parseWorkflowYaml(
+      readFileSync(join(WORKFLOWS_DIR, "reusable-deploy-and-loop.yml"), "utf8"),
+    );
+    for (const jobId of [
+      "deploy-verify-and-loop",
+      "deploy-verify-and-loop-protected",
+    ] as const) {
+      const runStageStep = (deployDoc.jobs?.[jobId]?.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/run-stage",
+      );
+      assert.ok(runStageStep);
+      for (const sshVar of [
+        "DEPLOY_SSH_HOST",
+        "DEPLOY_SSH_USER",
+        "DEPLOY_SSH_KEY",
+        "DEPLOY_SSH_COMMAND",
+        "DEPLOY_SSH_KNOWN_HOSTS",
+      ]) {
+        assert.ok(
+          sshVar in (runStageStep.env ?? {}),
+          `${jobId} run-stage step env must pass ${sshVar}`,
+        );
+      }
+    }
+  });
+});

@@ -21,6 +21,10 @@ import {
 import { DECIDE_STAGES } from "../src/di.config.ts";
 import { WORKFLOW_STAGES } from "../src/router/interfaces/IWorkflowRouter.ts";
 import { loadRepoConfig } from "./helpers/di-policy-adapters.ts";
+import {
+  expandLocalCompositeSteps,
+  parseWorkflowYaml,
+} from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 
@@ -78,19 +82,25 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       projectBase: "feature/base-issue-{{ISSUE_NUMBER}}",
       issue: "feature/issue-{{ISSUE_NUMBER}}",
       childIssue: "feature/issue-{{ISSUE_NUMBER}}",
+      tag: "feature/tag-{{VERSION}}",
     });
   });
 
-  it("configures gate1 (12 files / 400 lines) and gate2 (15 files / 500 lines) in .github/toheros.config.json (#425)", () => {
+  it("configures gate1 (25 files / 500 lines, Medium×Medium enabled), gate2 (40 files / 800 lines), and gate3 (enabled, 25 files / 500 lines) in .github/toheros.config.json", () => {
     const config = loadRepoConfig(
       join(REPO_ROOT, ".github", "toheros.config.json"),
     );
-    assert.equal(config.guardrails.gate1.maxChangedFiles, 12);
-    assert.equal(config.guardrails.gate1.maxChangedLines, 400);
-    assert.equal(config.guardrails.gate2.maxChangedFiles, 15);
-    assert.equal(config.guardrails.gate2.maxChangedLines, 500);
-    assert.equal(config.guardrails.maxChangedFiles, 15);
-    assert.equal(config.guardrails.maxChangedLines, 500);
+    assert.equal(config.guardrails.gate1.riskMatrix.Medium.Medium, true);
+    assert.equal(config.guardrails.gate1.maxChangedFiles, 25);
+    assert.equal(config.guardrails.gate1.maxChangedLines, 500);
+    assert.equal(config.guardrails.gate2.riskMatrix.Medium.Medium, false);
+    assert.equal(config.guardrails.gate2.maxChangedFiles, 40);
+    assert.equal(config.guardrails.gate2.maxChangedLines, 800);
+    assert.equal(config.guardrails.gate3.enabled, true);
+    assert.equal(config.guardrails.gate3.maxChangedFiles, 25);
+    assert.equal(config.guardrails.gate3.maxChangedLines, 500);
+    assert.equal(config.guardrails.maxChangedFiles, 40);
+    assert.equal(config.guardrails.maxChangedLines, 800);
   });
 
   it("enables decorator metadata and core/**/*.ts in tsconfig.json", () => {
@@ -117,11 +127,27 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
+        `${file} must use setup-engine composite action`,
+      );
+      assert.match(
+        content,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/run-stage/,
+        `${file} must use run-stage composite action`,
+      );
+      const doc = parseWorkflowYaml(content);
+      const expandedSerialized = JSON.stringify(
+        Object.values(doc.jobs ?? {}).map((job) =>
+          expandLocalCompositeSteps(job, REPO_ROOT),
+        ),
+      );
+      assert.match(
+        expandedSerialized,
         /Install AI Loop Engine Dependencies/,
         `${file} must install engine dependencies`,
       );
       assert.match(
-        content,
+        expandedSerialized,
         /node_modules\/\.bin\/tsx/,
         `${file} must execute stages via tsx`,
       );

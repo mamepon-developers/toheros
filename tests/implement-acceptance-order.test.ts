@@ -2,7 +2,10 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
-import type { IssueContextDto } from "../core/entities/dto/index.ts";
+import type {
+  IssueContextDto,
+  KanbanLabelSyncRequestDto,
+} from "../core/entities/dto/index.ts";
 import {
   type IShellExecutor,
   ShellExecutor,
@@ -10,15 +13,20 @@ import {
 import {
   BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { ImplementHandler } from "../src/handler/implement/ImplementHandler.ts";
@@ -33,12 +41,10 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
-import type {
-  IKanbanPresenter,
-  KanbanLabelSyncRequestDto,
-} from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
@@ -56,33 +62,57 @@ type Scenario = {
   linkFail?: boolean;
   gateMessage?: string;
   prCommentFail?: boolean;
+  changedFilesOutput?: string;
+  useRealShellRunForGates?: boolean;
+  agentErrorMessage?: string;
+  acceptanceErrorMessage?: string;
 };
 
 const runImplement = async (scenario: Scenario) => {
   const calls: string[] = [],
     bodies: string[] = [],
     prComments: { pr: number; body: string }[] = [],
-    waitReasons: string[] = [];
+    waitReasons: string[] = [],
+    jsonRequests: Parameters<IClaudeRepository["runJson"]>[0][] = [];
   const mockClaude: IClaudeRepository = {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-      calls.push(`runJson:${req.promptFileName}`);
+      const promptName = req.promptFileName?.getValue();
+      calls.push(`runJson:${promptName}`);
+      jsonRequests.push(req);
+      if (
+        promptName === "acceptance-checker.md" &&
+        scenario.acceptanceErrorMessage
+      ) {
+        throw new Error(scenario.acceptanceErrorMessage);
+      }
       return (
-        req.promptFileName === "acceptance-checker.md"
+        promptName === "acceptance-checker.md"
           ? scenario.acceptance
           : { summary: "ok", replies: [] }
       ) as T;
     },
     runAgent: async () => {
       calls.push("runAgent");
+      if (scenario.agentErrorMessage) {
+        throw new Error(scenario.agentErrorMessage);
+      }
     },
   };
   const mockIssue = {
     extractUncheckedChecklist: () =>
       scenario.checklist
         ? [
-            { index: 0, text: "A", details: "" },
-            { index: 1, text: "B", details: "" },
+            {
+              index: new CountVo(0),
+              text: new TextVo("A"),
+              details: new TextVo(""),
+            },
+            {
+              index: new CountVo(1),
+              text: new TextVo("B"),
+              details: new TextVo(""),
+            },
           ]
         : [],
     applyVerifiedChecklist: (md: string, idx: number[]) =>
@@ -141,19 +171,34 @@ const runImplement = async (scenario: Scenario) => {
     addLabels: async () => {
       calls.push("addLabels");
     },
-    renderIssuePr: () => ({ title: "feat: #243", body: "Refs #243" }),
+    renderIssuePr: () => ({
+      title: new TitleVo("feat: #243"),
+      body: new BodyVo("Refs #243"),
+    }),
     createOrUpdatePullRequest: async () => {
       calls.push("createOrUpdatePullRequest");
       return {
-        pullRequestNumber: new PullRequestNumber(500),
-        htmlUrl: "https://github.com/o/r/pull/500",
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(500),
+          htmlUrl: new TextVo("https://github.com/o/r/pull/500"),
+        },
+        conflictReason: null,
       };
     },
     replyToReviewComment: async () => {},
   } as unknown as IPullRequestPresenter;
+  const realShell = new ShellExecutor();
   const mockShell = new ShellExecutor({
-    runFn: (cmd) => {
-      if (cmd.includes("git commit")) calls.push("commit");
+    runFn: (cmd, opts) => {
+      if (cmd.includes("git commit")) {
+        calls.push("commit");
+        return;
+      }
+      if (scenario.useRealShellRunForGates && cmd.startsWith("gate-real:")) {
+        realShell.run(cmd.slice("gate-real:".length), opts);
+        return;
+      }
       if (cmd === "run-gate-test" && scenario.gateFail)
         throw new Error(scenario.gateMessage ?? "quality gate failed");
     },
@@ -162,7 +207,9 @@ const runImplement = async (scenario: Scenario) => {
         ? scenario.noChanges
           ? ""
           : "M src/a.ts"
-        : "abc1234",
+        : cmd.includes("diff --name-only") && scenario.changedFilesOutput
+          ? scenario.changedFilesOutput
+          : "abc1234",
   });
   const c = new Container();
   for (const [t, impl] of [
@@ -171,6 +218,7 @@ const runImplement = async (scenario: Scenario) => {
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
     [DI_TYPES.ImplementHandler, ImplementHandler],
@@ -201,7 +249,14 @@ const runImplement = async (scenario: Scenario) => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
   const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
     reviewers: ["alice"],
-    commands: scenario.gateFail ? { test: "run-gate-test" } : {},
+    guardrails: {
+      protectedGlobs: [".github/**", "core/entities/utility/ShellExecutor.ts"],
+    },
+    commands: scenario.useRealShellRunForGates
+      ? { lint: "gate-real:printf 'lint error: %s\\n' foo >&2 && exit 1" }
+      : scenario.gateFail
+        ? { test: "run-gate-test" }
+        : {},
   });
   const issue: IssueContextDto = {
     repository: repo,
@@ -235,14 +290,17 @@ const runImplement = async (scenario: Scenario) => {
           detectReviewResume: async () => ({
             pullRequestNumber: new PullRequestNumber(500),
             targetReview: {
-              id: 7,
-              state: "CHANGES_REQUESTED",
-              body: "fix",
-              user: { login: "bob" },
+              id: new CountVo(7),
+              state: PullRequestReviewStateVo.ChangesRequested,
+              body: new BodyVo("fix"),
+              submittedAt: null,
+              htmlUrl: null,
+              authorAssociation: null,
+              user: ClientActorVo.fromPlain({ login: "bob" }),
             },
             inlineComments: [],
-            reviewFeedbackMarkdown: "fix",
-            iteration: 1,
+            reviewFeedbackMarkdown: new TextVo("fix"),
+            iteration: new CountVo(1),
           }),
         }
       : {}),
@@ -250,7 +308,7 @@ const runImplement = async (scenario: Scenario) => {
   const res = await c
     .get<IImplementHandler>(DI_TYPES.ImplementHandler)
     .handle(ctx);
-  return { res, calls, bodies, prComments, waitReasons };
+  return { res, calls, bodies, prComments, waitReasons, jsonRequests };
 };
 
 const count = (calls: string[], name: string) =>
@@ -262,7 +320,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       checklist: true,
       acceptance: { verified_indices: [0, 1], unmet_required_indices: [] },
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     const idx = (n: string) => calls.indexOf(n);
     const check = idx("runJson:acceptance-checker.md");
     assert.ok(idx("commit") >= 0 && idx("commit") < check);
@@ -280,16 +338,26 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     );
   });
 
-  it("does not push or create a PR and retreats to Wait when required criteria are unmet", async () => {
-    const { res, calls, bodies } = await runImplement({
+  it("pushes, creates a PR with unmet comment, updates checklist, and retreats to Wait when required criteria are unmet (#680)", async () => {
+    const { res, calls, bodies, prComments, waitReasons } = await runImplement({
       checklist: true,
       acceptance: { verified_indices: [0], unmet_required_indices: [1] },
     });
     assert.equal(res.success, false);
-    assert.equal(count(calls, "pushBranch"), 0);
-    assert.equal(count(calls, "createOrUpdatePullRequest"), 0);
-    assert.equal(count(calls, "addLabels"), 0);
+    assert.equal(
+      res.message,
+      "Unmet required acceptance criteria indices: [1]",
+    );
+    assert.equal(count(calls, "pushBranch"), 1);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
+    assert.equal(count(calls, "addLabels"), 1);
+    assert.equal(count(calls, "requestReviewers"), 0);
     assert.deepEqual(bodies, ["- [x] A\n- [ ] B"]);
+    assert.equal(prComments.length, 1);
+    assert.equal(prComments[0]?.pr, 500);
+    assert.match(prComments[0]?.body ?? "", /\[1\]/);
+    assert.match(prComments[0]?.body ?? "", /- \[ \] B/);
+    assert.match(waitReasons[0] ?? "", /PR: #500/);
     assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
     assert.equal(calls.at(-1), "postWaitComment");
     assert.equal(
@@ -303,25 +371,29 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       checklist: false,
       acceptance: { verified_indices: [], unmet_required_indices: [] },
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.equal(count(calls, "runJson:acceptance-checker.md"), 0);
     assert.equal(count(calls, "pushBranch"), 1);
     assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
     assert.equal(count(calls, "addLabels"), 1);
   });
 
-  it("does not push on the resume path when required criteria are unmet", async () => {
-    const { res, calls } = await runImplement({
+  it("updates the PR with unmet comment without revision-summarizer on the resume path when required criteria are unmet (#680)", async () => {
+    const { res, calls, prComments } = await runImplement({
       checklist: true,
       acceptance: { verified_indices: [], unmet_required_indices: [0] },
       resume: true,
     });
     assert.equal(res.success, false);
-    assert.equal(count(calls, "pushBranch"), 0);
-    assert.equal(count(calls, "createOrUpdatePullRequest"), 0);
+    assert.equal(count(calls, "pushBranch"), 1);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
+    assert.equal(count(calls, "addLabels"), 1);
     assert.equal(count(calls, "runJson:revision-summarizer.md"), 0);
-    assert.equal(count(calls, "postComment"), 0);
+    assert.equal(count(calls, "requestReviewers"), 0);
+    assert.equal(count(calls, "postComment"), 1);
+    assert.match(prComments[0]?.body ?? "", /\[0\]/);
     assert.equal(count(calls, "updateIssueBody"), 0);
+    assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
     assert.equal(calls.at(-1), "postWaitComment");
   });
 
@@ -448,7 +520,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       acceptance: { verified_indices: [], unmet_required_indices: [] },
       parent: 200,
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.equal(
       count(calls, "linkParent:200:https://github.com/o/r/pull/500"),
       1,
@@ -460,7 +532,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       checklist: false,
       acceptance: { verified_indices: [], unmet_required_indices: [] },
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.equal(calls.filter((c) => c.startsWith("linkParent")).length, 0);
   });
 
@@ -471,7 +543,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       parent: 200,
       noProjectBranch: true,
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.equal(calls.filter((c) => c.startsWith("linkParent")).length, 0);
   });
 
@@ -482,7 +554,143 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       parent: 200,
       linkFail: true,
     });
-    assert.equal(res.success && res.data?.outcome, "implemented");
+    assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.ok(calls.includes(`sync:${KanbanStatus.InReview.getValue()}`));
+  });
+
+  it("保護パス（ShellExecutor.ts）変更時は push・PR 作成を行わず理由を明示して Wait にする (#585)", async () => {
+    const { res, calls, waitReasons } = await runImplement({
+      checklist: false,
+      acceptance: { verified_indices: [], unmet_required_indices: [] },
+      changedFilesOutput: "core/entities/utility/ShellExecutor.ts",
+    });
+    assert.equal(res.success, false);
+    assert.match(
+      res.message ?? "",
+      /Refusing to push changes to protected paths: core\/entities\/utility\/ShellExecutor\.ts/,
+    );
+    assert.equal(count(calls, "pushBranch"), 0);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 0);
+    assert.match(
+      waitReasons[0] ?? "",
+      /Refusing to push changes to protected paths: core\/entities\/utility\/ShellExecutor\.ts/,
+    );
+  });
+
+  it("実 ShellExecutor の品質ゲート失敗時に出力末尾を二重表示せず PR コメントと Wait コメントへ載せる (#585)", async () => {
+    const { res, prComments, waitReasons } = await runImplement({
+      checklist: false,
+      acceptance: { verified_indices: [], unmet_required_indices: [] },
+      useRealShellRunForGates: true,
+    });
+    assert.equal(res.success, false);
+    const prBody = prComments[0]?.body ?? "";
+    const waitBody = waitReasons[0] ?? "";
+    assert.match(prBody, /Command failed \(exit 1\):/);
+    assert.ok(prBody.includes("lint error: foo"));
+    assert.equal(prBody.split("lint error: foo").length - 1, 1);
+    assert.ok(waitBody.includes("PR: #500"));
+    assert.ok(waitBody.includes("lint error: foo"));
+    assert.equal(waitBody.split("lint error: foo").length - 1, 1);
+  });
+
+  it("runAgent 例外（Reached max turns 等）でも変更があれば品質ゲート後に PR を作成し、失敗コメントを投稿して Wait + fail にする (#680)", async () => {
+    const { res, calls, prComments, waitReasons } = await runImplement({
+      checklist: true,
+      acceptance: { verified_indices: [0, 1], unmet_required_indices: [] },
+      agentErrorMessage:
+        "Claude Code implementation agent exited with code 1\nError: Reached max turns (50)",
+    });
+    assert.equal(res.success, false);
+    assert.match(res.message ?? "", /Reached max turns \(50\)/);
+    assert.equal(count(calls, "runJson:acceptance-checker.md"), 0);
+    assert.equal(count(calls, "pushBranch"), 1);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
+    assert.equal(count(calls, "addLabels"), 1);
+    assert.equal(count(calls, "requestReviewers"), 0);
+    assert.equal(prComments.length, 1);
+    assert.match(prComments[0]?.body ?? "", /Reached max turns \(50\)/);
+    assert.match(waitReasons[0] ?? "", /PR: #500/);
+    assert.match(waitReasons[0] ?? "", /Reached max turns \(50\)/);
+    assert.equal(
+      calls.includes(`sync:${KanbanStatus.InReview.getValue()}`),
+      false,
+    );
+    assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
+    assert.equal(calls.at(-1), "postWaitComment");
+  });
+
+  it("runAgent 例外かつ変更がない場合は PR を作成せず Wait + fail にする (#680)", async () => {
+    const { res, calls } = await runImplement({
+      checklist: true,
+      acceptance: { verified_indices: [], unmet_required_indices: [] },
+      agentErrorMessage: "Error: Reached max turns (50)",
+      noChanges: true,
+    });
+    assert.equal(res.success, false);
+    assert.equal(res.message, "Error: Reached max turns (50)");
+    assert.equal(count(calls, "runJson:acceptance-checker.md"), 0);
+    assert.equal(count(calls, "pushBranch"), 0);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 0);
+    assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
+    assert.equal(calls.at(-1), "postWaitComment");
+  });
+
+  it("未達または runAgent 例外でも保護パス変更時は push・PR 作成を行わず Wait にする (#680)", async () => {
+    const unmetProt = await runImplement({
+      checklist: true,
+      acceptance: { verified_indices: [0], unmet_required_indices: [1] },
+      changedFilesOutput: "core/entities/utility/ShellExecutor.ts",
+    });
+    assert.equal(unmetProt.res.success, false);
+    assert.equal(count(unmetProt.calls, "pushBranch"), 0);
+    assert.equal(count(unmetProt.calls, "createOrUpdatePullRequest"), 0);
+    assert.equal(count(unmetProt.calls, "updateIssueBody"), 0);
+
+    const agentProt = await runImplement({
+      checklist: false,
+      acceptance: { verified_indices: [], unmet_required_indices: [] },
+      agentErrorMessage: "Error: Reached max turns (50)",
+      changedFilesOutput: ".github/workflows/ci.yml",
+    });
+    assert.equal(agentProt.res.success, false);
+    assert.equal(count(agentProt.calls, "pushBranch"), 0);
+    assert.equal(count(agentProt.calls, "createOrUpdatePullRequest"), 0);
+  });
+
+  it("acceptance-checker 例外時も変更コミットを push し PR 作成・失敗コメント・Wait 退避を行う (#806)", async () => {
+    const { res, calls, prComments, waitReasons, jsonRequests } =
+      await runImplement({
+        checklist: true,
+        acceptance: { verified_indices: [0, 1], unmet_required_indices: [] },
+        acceptanceErrorMessage:
+          "Claude Code CLI failed (exit 1): Reached maximum number of turns (15)",
+      });
+    const acReq = jsonRequests.find(
+      (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
+    );
+    assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
+    assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
+    assert.equal(acReq?.maxTurns?.getValue(), 15);
+    assert.equal(res.success, false);
+    assert.match(res.message ?? "", /Reached maximum number of turns \(15\)/);
+    assert.equal(count(calls, "runJson:acceptance-checker.md"), 1);
+    assert.equal(count(calls, "runJson:revision-summarizer.md"), 0);
+    assert.equal(count(calls, "pushBranch"), 1);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
+    assert.equal(count(calls, "addLabels"), 1);
+    assert.equal(count(calls, "requestReviewers"), 0);
+    assert.equal(prComments.length, 1);
+    assert.match(
+      prComments[0]?.body ?? "",
+      /Reached maximum number of turns \(15\)/,
+    );
+    assert.match(waitReasons[0] ?? "", /PR: #500/);
+    assert.equal(
+      calls.includes(`sync:${KanbanStatus.InReview.getValue()}`),
+      false,
+    );
+    assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
+    assert.equal(calls.at(-1), "postWaitComment");
   });
 });

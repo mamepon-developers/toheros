@@ -8,7 +8,11 @@ import {
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type { ImplementDecisionDto } from "../../../core/entities/dto/index.ts";
+import type {
+  ImplementDecisionDto,
+  ImplementPrepareDto,
+  ImplementStageContextDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   type LogicResult,
@@ -16,7 +20,9 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import {
   FlagVo,
+  PositiveIntVo,
   type RiskLevelValue,
+  TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -35,12 +41,12 @@ import type {
   ImplementDecideOutput,
   ImplementDecisionResultPayload,
 } from "../interfaces/IImplementDecideHandler.ts";
-import type {
-  ImplementContextDto,
-  ImplementPrepareDto,
-} from "../interfaces/IImplementHandler.ts";
+import type { ImplementContextDto } from "../interfaces/IImplementHandler.ts";
 
 export const DECISION_RESULT_FILENAME = "decision-result.json";
+
+const optStr = (v?: TextVo | string): string | undefined =>
+  v instanceof TextVo ? v.getValue() : v;
 
 type ParsedImplementDeciderJson = {
   readonly canImplement: boolean;
@@ -102,13 +108,14 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
   ) {}
 
   async decide(
-    ctx: ImplementContextDto,
+    ctx: ImplementContextDto | ImplementStageContextDto,
     prepared?: ImplementPrepareDto | null,
   ): Promise<LogicResult<ImplementDecideOutput>> {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       m = getMessages(locale),
       anth = config.anthropic,
+      cwd = optStr(ctx.cwd),
       gate1 = this.riskLogic.evaluateGate1({
         labels: issue.labels,
         aiLabel: config.aiLabel,
@@ -141,30 +148,32 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         reviewSection = resume
           ? m.implementResumeReviewSection(
               resume.pullRequestNumber.getValue(),
-              resume.reviewFeedbackMarkdown || m.noFeedbackBody,
-              prepared?.resumeDiff || m.noDiff,
+              resume.reviewFeedbackMarkdown.getValue() || m.noFeedbackBody,
+              prepared?.resumeDiff.getValue() || m.noDiff,
             )
           : m.none;
 
       const raw = await this.claudeRepo.runJson<unknown>({
-        promptFileName: "implement-decider.md",
-        tools: CLAUDE_TOOLS_NONE,
-        allowedTools: CLAUDE_TOOLS_NONE,
-        maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-        model:
+        promptFileName: new TextVo("implement-decider.md"),
+        tools: new TextVo(CLAUDE_TOOLS_NONE),
+        allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+        model: new TextVo(
           anth?.models?.implementDecider?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.implementDecider,
-        effort: anth?.efforts?.implementDecider?.getValue(),
+            CLAUDE_DEFAULT_MODELS.implementDecider,
+        ),
+        effort: anth?.efforts?.implementDecider,
         maxBudgetUsd: anth?.maxBudgetUsd
-          ? (anth.maxBudgetUsd.implementDecider?.getValue() ?? null)
+          ? (anth.maxBudgetUsd.implementDecider ?? null)
           : undefined,
-        oidcConfig: anth?.oidc?.toPlain(),
-        cwd: ctx.cwd,
-        variables: {
+        oidcConfig: anth?.oidc,
+        cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+        variables: TemplateVariablesVo.fromPlain({
           ISSUE_NUMBER: issue.issueNumber.getValue(),
           ISSUE_TITLE: issue.title.getValue(),
           ISSUE_BODY:
-            (prepared?.currentIssueBody ?? issue.body.getValue()) || m.noBody,
+            (prepared?.currentIssueBody.getValue() ?? issue.body.getValue()) ||
+            m.noBody,
           HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
             comments,
             undefined,
@@ -180,7 +189,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
                   .join(", ")
               : m.none,
           OUTPUT_LANGUAGE: config.language.getValue(),
-        },
+        }),
       });
 
       const parsed = parseImplementDeciderJson(raw),
@@ -225,7 +234,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
   }
 
   private finalize(
-    ctx: ImplementContextDto,
+    ctx: ImplementContextDto | ImplementStageContextDto,
     evaluation: ImplementDecisionEvaluationDto,
     candidatePaths: readonly string[],
     protectedCandidatePaths: readonly string[],
@@ -234,6 +243,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
     const proceed = evaluation.action === "proceed",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
       reason = proceed ? "" : evaluation.reason,
+      artifactDir = optStr(ctx.artifactDir),
       decision: ImplementDecisionDto = {
         proceed: new FlagVo(proceed),
         needsHumanDecision: new FlagVo(!proceed),
@@ -258,10 +268,10 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
       },
       resultJson = JSON.stringify(payload, null, 2);
 
-    if (ctx.artifactDir) {
-      mkdirSync(ctx.artifactDir, { recursive: true });
+    if (artifactDir) {
+      mkdirSync(artifactDir, { recursive: true });
       writeFileSync(
-        join(ctx.artifactDir, DECISION_RESULT_FILENAME),
+        join(artifactDir, DECISION_RESULT_FILENAME),
         resultJson,
         "utf8",
       );

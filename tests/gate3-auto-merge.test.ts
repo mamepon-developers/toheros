@@ -1,14 +1,12 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Gate3ReasonCodeValue } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
-import type {
-  Gate3AutoMergeInputDto,
-  Gate3ReasonCode,
-} from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { Gate3AutoMergeInputDto } from "../src/logic/interfaces/IPrMergeLogic.ts";
 
 const kanban = new KanbanLogic(),
   logic = new PrMergeLogic(
@@ -16,15 +14,12 @@ const kanban = new KanbanLogic(),
     kanban,
     new DiffGuardrailLogic(),
   ),
-  baseLabels = [
-    "AI",
-    "auto-release:eligible",
-    "impact:low",
-    "severity:low",
-  ] as const,
+  baseLabels = ["AI", "auto-release:eligible"] as const,
+  issueBaseLabels = ["impact:low", "severity:low"] as const,
   base: Gate3AutoMergeInputDto = {
     gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 400 },
     prLabels: baseLabels,
+    linkedIssueLabels: issueBaseLabels,
     changedFiles: 12,
     changedLines: 400,
     protectedPathChanged: false,
@@ -36,10 +31,12 @@ const kanban = new KanbanLogic(),
   },
   without = (...names: string[]): string[] =>
     baseLabels.filter((l) => !names.includes(l)),
+  issueWithout = (...names: string[]): string[] =>
+    issueBaseLabels.filter((l) => !names.includes(l)),
   rejectCases: readonly [
     string,
     Partial<Gate3AutoMergeInputDto>,
-    Gate3ReasonCode,
+    Gate3ReasonCodeValue,
   ][] = [
     ["enabled=false", { gate3: { ...base.gate3, enabled: false } }, "disabled"],
     ["AI ラベルなし", { prLabels: without("AI") }, "missing_ai_label"],
@@ -56,22 +53,26 @@ const kanban = new KanbanLogic(),
     ["Wait あり", { prLabels: [...baseLabels, "status:wait"] }, "wait_label"],
     [
       "Impact ラベルなし",
-      { prLabels: without("impact:low") },
+      { linkedIssueLabels: issueWithout("impact:low") },
       "missing_risk_labels",
     ],
     [
       "Severity ラベルなし",
-      { prLabels: without("severity:low") },
+      { linkedIssueLabels: issueWithout("severity:low") },
       "missing_risk_labels",
     ],
     [
       "Low×Medium は既定で不許可",
-      { prLabels: [...without("severity:low"), "severity:medium"] },
+      {
+        linkedIssueLabels: [...issueWithout("severity:low"), "severity:medium"],
+      },
       "risk_not_allowed",
     ],
     [
       "Medium×Low は既定で不許可",
-      { prLabels: [...without("impact:low"), "impact:medium"] },
+      {
+        linkedIssueLabels: [...issueWithout("impact:low"), "impact:medium"],
+      },
       "risk_not_allowed",
     ],
     ["ファイル数 13", { changedFiles: 13 }, "too_many_files"],
@@ -95,17 +96,15 @@ const kanban = new KanbanLogic(),
 describe("PrMergeLogic.evaluateGate3AutoMerge", () => {
   for (const [name, patch, code] of rejectCases)
     it(`${name} は shouldMerge=false / ${code}`, () => {
-      assert.deepEqual(logic.evaluateGate3AutoMerge({ ...base, ...patch }), {
-        shouldMerge: false,
-        reasonCode: code,
-      });
+      const res = logic.evaluateGate3AutoMerge({ ...base, ...patch });
+      assert.equal(res.shouldMerge.getValue(), false);
+      assert.equal(res.reasonCode.getValue(), code);
     });
 
   it("全条件を満たす境界値入力（Low×Low / 12 ファイル / 400 行）は shouldMerge=true", () => {
-    assert.deepEqual(logic.evaluateGate3AutoMerge(base), {
-      shouldMerge: true,
-      reasonCode: "ok",
-    });
+    const res = logic.evaluateGate3AutoMerge(base);
+    assert.equal(res.shouldMerge.getValue(), true);
+    assert.equal(res.reasonCode.getValue(), "ok");
   });
 
   it("gate3.riskMatrix で Low×Medium を許可すると Low×Medium の PR が通る", () => {
@@ -119,9 +118,9 @@ describe("PrMergeLogic.evaluateGate3AutoMerge", () => {
           High: { Low: false, Medium: false, High: false },
         },
       },
-      prLabels: [...without("severity:low"), "severity:medium"],
+      linkedIssueLabels: [...issueWithout("severity:low"), "severity:medium"],
     });
-    assert.equal(res.shouldMerge, true);
+    assert.equal(res.shouldMerge.getValue(), true);
   });
 
   it("上限値 0 は無制限として扱う", () => {
@@ -131,13 +130,86 @@ describe("PrMergeLogic.evaluateGate3AutoMerge", () => {
       changedFiles: 9999,
       changedLines: 999999,
     });
-    assert.equal(res.shouldMerge, true);
+    assert.equal(res.shouldMerge.getValue(), true);
   });
 
   it("mergeable=null（未確定）は不許可", () => {
     assert.equal(
-      logic.evaluateGate3AutoMerge({ ...base, mergeable: null }).reasonCode,
+      logic
+        .evaluateGate3AutoMerge({ ...base, mergeable: null })
+        .reasonCode.getValue(),
       "not_mergeable",
     );
+  });
+
+  it("PR にリスクなし・Issue に impact:low+severity:low なら ok", () => {
+    const res = logic.evaluateGate3AutoMerge(base);
+    assert.equal(res.reasonCode.getValue(), "ok");
+  });
+
+  it("PR のみにリスクがあり Issue に無い場合は missing_risk_labels", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      prLabels: [...baseLabels, "impact:low", "severity:low"],
+      linkedIssueLabels: [],
+    });
+    assert.equal(res.shouldMerge.getValue(), false);
+    assert.equal(res.reasonCode.getValue(), "missing_risk_labels");
+  });
+
+  it("linkedIssueLabels 未指定は missing_risk_labels", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      linkedIssueLabels: undefined,
+    });
+    assert.equal(res.reasonCode.getValue(), "missing_risk_labels");
+  });
+
+  it("Issue の impact:high は risk_not_allowed", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      linkedIssueLabels: ["impact:high", "severity:low"],
+    });
+    assert.equal(res.reasonCode.getValue(), "risk_not_allowed");
+  });
+
+  it("AI ラベルが Issue のみにあっても通り、どちらにも無ければ missing_ai_label", () => {
+    const issueAi = logic.evaluateGate3AutoMerge({
+      ...base,
+      prLabels: without("AI"),
+      linkedIssueLabels: [...issueBaseLabels, "AI"],
+    });
+    assert.equal(issueAi.reasonCode.getValue(), "ok");
+    const none = logic.evaluateGate3AutoMerge({
+      ...base,
+      prLabels: without("AI"),
+    });
+    assert.equal(none.reasonCode.getValue(), "missing_ai_label");
+  });
+
+  it("status:wait が Issue のみにあっても wait_label", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      linkedIssueLabels: [...issueBaseLabels, "status:wait"],
+    });
+    assert.equal(res.reasonCode.getValue(), "wait_label");
+  });
+});
+
+describe("evaluateGate3AutoMerge: リリース候補 PR (feature/tag-*) は自動マージ禁止 (#626)", () => {
+  it("gate3 が有効でも feature/tag-<x.y.z> head の PR は release_candidate_pr で拒否する", () => {
+    const d = logic.evaluateGate3AutoMerge({
+      ...base,
+      headBranch: "feature/tag-1.2.0",
+    });
+    assert.equal(d.shouldMerge.getValue(), false);
+    assert.equal(d.reasonCode.getValue(), "release_candidate_pr");
+  });
+  it("通常の feature/issue-* head は従来どおりマージ可能", () => {
+    const d = logic.evaluateGate3AutoMerge({
+      ...base,
+      headBranch: "feature/issue-1",
+    });
+    assert.equal(d.shouldMerge.getValue(), true);
   });
 });

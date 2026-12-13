@@ -6,35 +6,35 @@ import {
   getMessages,
   LABEL_HUMAN_DECISION_REQUIRED,
 } from "../../../core/entities/constants/index.ts";
+import {
+  parseSpecWriterOutput,
+  unwrapParsed,
+  type WriteSpecResultDto,
+} from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
-import { KanbanStatus } from "../../../core/entities/vo/index.ts";
+import {
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
+  VersionBumpVo,
+  WriteSpecOutcomeVo,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type {
   IWriteSpecHandler,
   WriteSpecContextDto,
-  WriteSpecResultDto,
 } from "../interfaces/IWriteSpecHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
-type SpecWriterJson = {
-  impact?: string;
-  severity?: string;
-  needs_human_decision?: boolean;
-  decision_reason?: string;
-  spec_markdown?: string;
-  overview?: string;
-  investigation?: string;
-  acceptance_criteria?: string;
-  test_plan?: string;
-  risk_rationale?: string;
-};
-const stripHeading = (t?: string): string =>
+const stripHeading = (t?: string | null): string =>
   String(t ?? "")
     .trim()
     .replace(/^##\s*\d+\..*\r?\n+/, "")
@@ -56,6 +56,8 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   async handle(
@@ -80,7 +82,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     });
     if (!elig.eligible) {
       return ok(ErrorCode.Success, {
-        outcome: "skipped",
+        outcome: WriteSpecOutcomeVo.Skipped,
         status: elig.effectiveStatus,
       });
     }
@@ -89,19 +91,19 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     try {
       const authorNotes = stripHtmlComments(issue.body.getValue()).trim(),
         g = config.guardrails;
-      const spec = await this.claudeRepo.runJson<SpecWriterJson>({
-        promptFileName: "spec-writer.md",
-        allowedTools: CLAUDE_TOOLS_READONLY,
-        maxTurns: CLAUDE_MAX_TURNS.SPEC_WRITER,
-        model:
+      const specRaw = await this.claudeRepo.runJson<unknown>({
+        promptFileName: new TextVo("spec-writer.md"),
+        tools: new TextVo(CLAUDE_TOOLS_READONLY),
+        allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.SPEC_WRITER),
+        model: new TextVo(
           config.anthropic?.models?.specWriter?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.specWriter,
-        effort: config.anthropic?.efforts?.specWriter?.getValue(),
-        maxBudgetUsd: config.anthropic?.maxBudgetUsd
-          ? (config.anthropic.maxBudgetUsd.specWriter?.getValue() ?? null)
-          : undefined,
-        oidcConfig: config.anthropic?.oidc?.toPlain(),
-        variables: {
+            CLAUDE_DEFAULT_MODELS.specWriter,
+        ),
+        effort: config.anthropic?.efforts?.specWriter,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.specWriter,
+        oidcConfig: config.anthropic?.oidc,
+        variables: TemplateVariablesVo.fromPlain({
           ISSUE_TITLE: issue.title.getValue(),
           ISSUE_NOTES: authorNotes || msg.none,
           HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
@@ -121,12 +123,26 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           MAX_CHANGED_LINES: g.gate1.maxChangedLines
             ? String(g.gate1.maxChangedLines.getValue())
             : msg.unlimited,
-        },
+        }),
       });
+      const out = unwrapParsed(parseSpecWriterOutput(specRaw)),
+        spec = {
+          impact: out.impact?.getValue(),
+          severity: out.severity?.getValue(),
+          version_bump: out.versionBump?.getValue(),
+          decision_reason: out.decisionReason?.getValue(),
+          spec_markdown: out.specMarkdown?.getValue(),
+          overview: out.overview?.getValue(),
+          investigation: out.investigation?.getValue(),
+          acceptance_criteria: out.acceptanceCriteria?.getValue(),
+          test_plan: out.testPlan?.getValue(),
+          risk_rationale: out.riskRationale?.getValue(),
+        };
       const impact = this.riskLogic.normalizeImpact(spec.impact, "Medium"),
         severity = this.riskLogic.normalizeSeverity(spec.severity, "Medium"),
-        targetStatus = this.riskLogic.evaluateSpecInitialStatus(),
-        needsDecision = spec.needs_human_decision === true;
+        versionBump = VersionBumpVo.fromValue(spec.version_bump),
+        targetStatus = this.stateTransition.resolveTargetStatus("spec-writer"),
+        needsDecision = out.needsHumanDecision.getValue();
       if (ctx.reloadLatestState) {
         const l = await ctx.reloadLatestState(),
           recheck = this.riskLogic.evaluateSpecWriteEligibility({
@@ -136,13 +152,13 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             currentLabels: l.issue.labels,
             issueEvents: l.issueEvents ?? ctx.issueEvents,
             aiLabel: config.aiLabel,
-            hasParent: l.hasParent,
-            subIssueCount: l.subIssueCount,
+            hasParent: l.hasParent.getValue(),
+            subIssueCount: l.subIssueCount.getValue(),
             locale,
           });
         if (!recheck.eligible)
           return ok(ErrorCode.Success, {
-            outcome: "skipped",
+            outcome: WriteSpecOutcomeVo.SkippedStaleState,
             status: recheck.effectiveStatus,
           });
       }
@@ -160,6 +176,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
         AI_LABEL: aiLabel,
         IMPACT: impact.getValue(),
         SEVERITY: severity.getValue(),
+        VERSION_BUMP: versionBump.toLabel(),
         OVERVIEW_SECTION:
           stripHeading(spec.overview) || stripHeading(spec.spec_markdown),
         INVESTIGATION_SECTION:
@@ -182,12 +199,14 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: targetStatus,
         impact,
         severity,
       });
+      await this.kanbanPresenter.syncVersionLabel(repo, num, versionBump);
       return ok(ErrorCode.Success, {
-        outcome: "written",
+        outcome: WriteSpecOutcomeVo.Written,
         status: targetStatus,
       });
     } catch (err) {
@@ -201,11 +220,15 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       await this.issuePresenter
         .addLabels(repo, num, [LABEL_HUMAN_DECISION_REQUIRED])
         .catch(() => {});
+      await Promise.resolve(
+        this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
+      ).catch(() => {});
       await this.kanbanPresenter
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
-          status: KanbanStatus.Backlog,
+          ...configuredBoardOption(config.board),
+          status: this.stateTransition.resolveTargetStatus("spec-writer"),
         })
         .catch(() => {});
       return fail(

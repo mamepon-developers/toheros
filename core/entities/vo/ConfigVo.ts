@@ -4,8 +4,10 @@ import {
   type ClaudeRoleKey,
 } from "../constants/WorkflowDefaultsConst.ts";
 import { BranchName } from "./GitHubTargetVo.ts";
+import type { GuardrailsPlain } from "./GuardrailsVo.ts";
 import type { Nullable } from "./NullableVo.ts";
 import { StructVo } from "./StructVo.ts";
+import { TagBranchPatternVo } from "./TagBranchPatternVo.ts";
 import { TextVo, TitleVo } from "./TextVo.ts";
 import { ValueObject } from "./ValueObject.ts";
 import {
@@ -110,6 +112,7 @@ export class StatusOptionMapVo extends StructVo<
 }
 
 export const REPO_COMMAND_KEYS = [
+  "setup",
   "install",
   "lint",
   "typecheck",
@@ -125,9 +128,18 @@ export type RepoCommandsPlain = Readonly<Record<RepoCommandKey, string>>;
 export class RepoCommandsVo extends StructVo<
   Readonly<Record<RepoCommandKey, TextVo>>
 > {
-  static fromPlain(plain: RepoCommandsPlain): RepoCommandsVo {
+  static fromPlain(
+    plain: Omit<RepoCommandsPlain, "setup"> & { readonly setup?: string },
+  ): RepoCommandsVo {
     const members = {} as Record<RepoCommandKey, TextVo>;
-    for (const key of REPO_COMMAND_KEYS) members[key] = new TextVo(plain[key]);
+    for (const key of REPO_COMMAND_KEYS)
+      members[key] = new TextVo(
+        key === "setup"
+          ? plain.setup === undefined
+            ? ""
+            : plain.setup
+          : plain[key],
+      );
     return new RepoCommandsVo(members);
   }
 
@@ -141,6 +153,9 @@ export class RepoCommandsVo extends StructVo<
     );
   }
 
+  get setup(): TextVo {
+    return this.value.setup;
+  }
   get install(): TextVo {
     return this.value.install;
   }
@@ -189,20 +204,27 @@ export class BranchPatternVo extends ValueObject<string> {
 }
 
 export type BranchPatternsPlain = Readonly<
-  Record<"projectBase" | "issue" | "childIssue", string>
+  Record<"projectBase" | "issue" | "childIssue" | "tag", string>
 >;
 
-/** プロジェクト統合ブランチ / Issue / 子 Issue のブランチ名パターン。 */
+/** プロジェクト統合ブランチ / Issue / 子 Issue / tag ブランチのブランチ名パターン。 */
 export class BranchPatternsVo extends StructVo<{
   readonly projectBase: BranchPatternVo;
   readonly issue: BranchPatternVo;
   readonly childIssue: BranchPatternVo;
+  readonly tag: TagBranchPatternVo;
 }> {
-  static fromPlain(plain: BranchPatternsPlain): BranchPatternsVo {
+  static fromPlain(
+    plain: Omit<BranchPatternsPlain, "tag"> & { readonly tag?: string },
+  ): BranchPatternsVo {
     return new BranchPatternsVo({
       projectBase: new BranchPatternVo(plain.projectBase),
       issue: new BranchPatternVo(plain.issue),
       childIssue: new BranchPatternVo(plain.childIssue),
+      tag:
+        plain.tag === undefined
+          ? TagBranchPatternVo.default()
+          : new TagBranchPatternVo(plain.tag),
     });
   }
 
@@ -215,12 +237,16 @@ export class BranchPatternsVo extends StructVo<{
   get childIssue(): BranchPatternVo {
     return this.value.childIssue;
   }
+  get tag(): TagBranchPatternVo {
+    return this.value.tag;
+  }
 
   toPlain(): BranchPatternsPlain {
     return {
       projectBase: this.projectBase.getValue(),
       issue: this.issue.getValue(),
       childIssue: this.childIssue.getValue(),
+      tag: this.tag.getValue(),
     };
   }
 }
@@ -323,6 +349,8 @@ export type AnthropicRepositoryConfigPlain = {
   readonly oidc: AnthropicOidcPlain;
 };
 
+const DEFAULT_ANTHROPIC_OIDC_AUDIENCE = "https://api.anthropic.com";
+
 export class AnthropicOidcVo extends StructVo<{
   readonly federationRuleId: TextVo;
   readonly organizationId: TextVo;
@@ -337,6 +365,19 @@ export class AnthropicOidcVo extends StructVo<{
       serviceAccountId: new TextVo(plain.serviceAccountId),
       workspaceId: new TextVo(plain.workspaceId),
       audience: new TitleVo(plain.audience),
+    });
+  }
+
+  static fromPartial(
+    plain?: Partial<AnthropicOidcPlain> | null,
+  ): AnthropicOidcVo {
+    const rawAudience = (plain?.audience ?? "").trim();
+    return AnthropicOidcVo.fromPlain({
+      federationRuleId: plain?.federationRuleId ?? "",
+      organizationId: plain?.organizationId ?? "",
+      serviceAccountId: plain?.serviceAccountId ?? "",
+      workspaceId: plain?.workspaceId ?? "",
+      audience: rawAudience || DEFAULT_ANTHROPIC_OIDC_AUDIENCE,
     });
   }
 
@@ -672,3 +713,14 @@ export class AnthropicConfigVo extends StructVo<{
     };
   }
 }
+
+/** プロンプト（`REPO_CONFIG_JSON`）へ埋め込むための平文リポジトリ設定。 */
+export type PromptRepoConfigPlain = {
+  readonly aiLabel: string;
+  readonly language: string;
+  readonly commands: RepoCommandsPlain;
+  readonly guardrails: GuardrailsPlain;
+  readonly loop: {
+    readonly focusAreas: readonly string[];
+  };
+};

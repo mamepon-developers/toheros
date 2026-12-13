@@ -13,15 +13,20 @@ import {
 import {
   BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
@@ -91,7 +96,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       ].join("\n"),
     );
     assert.deepEqual(
-      stats.map((s) => s.filePath),
+      stats.map((s) => s.filePath.getValue()),
       [".github/new/ci.yml", "src/new.ts", "src/leaf.ts"],
     );
     const blocked = guard.evaluate({
@@ -122,16 +127,21 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     const prMerge = c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
     const reviews = [
       {
-        id: 7,
-        state: "CHANGES_REQUESTED",
-        body: "Please handle null",
-        submitted_at: "2026-12-07T10:00:00Z",
-        html_url: "https://github.com/o/r/pull/55#pullrequestreview-7",
-        user: { login: "bob" },
+        id: new CountVo(7),
+        state: PullRequestReviewStateVo.ChangesRequested,
+        body: new BodyVo("Please handle null"),
+        submittedAt: new TextVo("2026-12-07T10:00:00Z"),
+        htmlUrl: new TextVo(
+          "https://github.com/o/r/pull/55#pullrequestreview-7",
+        ),
+        authorAssociation: null,
+        user: ClientActorVo.fromPlain({ login: "bob" }),
       },
     ];
     assert.equal(
-      prMerge.selectPendingRevisionReview({ reviews, prComments: [] })?.id,
+      prMerge
+        .selectPendingRevisionReview({ reviews, prComments: [] })
+        ?.id.getValue(),
       7,
     );
     assert.equal(
@@ -139,8 +149,8 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
         reviews,
         prComments: [
           {
-            body: REVISION_SUMMARY_COMMENT_MARKER,
-            created_at: "2026-12-07T10:00:00Z",
+            body: new BodyVo(REVISION_SUMMARY_COMMENT_MARKER),
+            createdAt: new TextVo("2026-12-07T10:00:00Z"),
           },
         ],
       }),
@@ -154,7 +164,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(s: string) => JSON.parse(s) as T,
       runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-        capturedVars.push(req.variables ?? {});
+        capturedVars.push(req.variables?.toPlain() ?? {});
         return {
           impact: "Low",
           severity: "Low",
@@ -165,12 +175,13 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
         } as T;
       },
       runAgent: async (req) => {
-        capturedVars.push(req.variables ?? {});
+        capturedVars.push(req.variables?.toPlain() ?? {});
       },
     });
     c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
       async ensureLabel() {},
       async syncIssueLabels() {},
+      async syncVersionLabel() {},
       async syncIssueKanban() {
         return { projectItemId: "P1" };
       },
@@ -194,10 +205,10 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       addLabels: async () => {},
       linkSubIssue: async () => {},
       createIssue: async () => ({
-        id: 1,
-        nodeId: "N1",
+        id: new CountVo(1),
+        nodeId: new TextVo("N1"),
         issueNumber: new IssueNumber(1),
-        htmlUrl: "https://github.com/o/r/issues/1",
+        htmlUrl: new TextVo("https://github.com/o/r/issues/1"),
       }),
     });
     c.rebind<IPullRequestPresenter>(
@@ -205,8 +216,22 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     ).toConstantValue({
       renderTitle: () => "t",
       ensureLinkedIssueReference: (b) => b,
-      renderIssuePr: () => ({ title: "t", body: "Refs #188" }),
-      renderProjectIntegrationPr: () => ({ title: "t", body: "b" }),
+      renderIssuePr: () => ({
+        title: new TitleVo("t"),
+        body: new BodyVo("Refs #188"),
+      }),
+      renderProjectIntegrationPr: () => ({
+        title: new TitleVo("t"),
+        body: new BodyVo("b"),
+      }),
+      renderReleaseCandidatePr: () => ({ title: "t", body: "b" }),
+      createOrUpdateReleaseCandidatePr: async () => ({
+        pullRequestNumber: new PullRequestNumber(1),
+        htmlUrl: "",
+      }),
+      syncVersionLabel: async () => {},
+      listTags: async () => [],
+      remoteBranchExists: async () => true,
       createRemoteBranchFromBase: async () => ({ created: true }),
       pushBranch: () => {},
       requestReviewers: async () => {},
@@ -217,13 +242,18 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       },
       addLabels: async () => {},
       createOrUpdatePullRequest: async () => ({
-        pullRequestNumber: new PullRequestNumber(55),
-        htmlUrl: "https://github.com/o/r/pull/55",
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(55),
+          htmlUrl: new TextVo("https://github.com/o/r/pull/55"),
+        },
+        conflictReason: null,
       }),
       replyToReviewComment: async (_r, _p, id, body) => {
         replies.push({ id, body });
       },
       squashMerge: async () => {},
+      updatePullRequestBase: async () => {},
     });
     c.rebind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({
@@ -286,20 +316,26 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           targetReview: reviews[0],
           inlineComments: [
             {
-              id: 22,
-              in_reply_to_id: 20,
-              pull_request_review_id: 7,
-              path: "src/x.ts",
-              line: 12,
-              body: "Check null",
-              user: { login: "bob" },
+              id: new CountVo(22),
+              inReplyToId: new CountVo(20),
+              pullRequestReviewId: new CountVo(7),
+              path: new TextVo("src/x.ts"),
+              line: new CountVo(12),
+              originalLine: null,
+              diffHunk: null,
+              body: new BodyVo("Check null"),
+              authorAssociation: null,
+              user: ClientActorVo.fromPlain({ login: "bob" }),
             },
           ],
-          reviewFeedbackMarkdown: "### 指摘\nPlease handle null",
-          iteration: 2,
+          reviewFeedbackMarkdown: new TextVo("### 指摘\nPlease handle null"),
+          iteration: new CountVo(2),
         }),
       });
-    assert.equal(implRes.success && implRes.data?.resumedFromWait, true);
+    assert.equal(
+      implRes.success && implRes.data?.resumedFromWait?.getValue(),
+      true,
+    );
     assert.match(
       String(capturedVars[1]?.REVIEW_FEEDBACK_SECTION ?? ""),
       /Wait からの再開/,

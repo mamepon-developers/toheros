@@ -16,10 +16,13 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CountVo,
   FlagVo,
+  IssueEventTypeVo,
   IssueNumber,
   IssueStateFilterVo,
   ItemStateVo,
@@ -93,10 +96,9 @@ const toClientIssueDto = (
     ...(subTotal !== undefined ? { subIssueCount: new CountVo(subTotal) } : {}),
     ...(issue.author_association !== undefined
       ? {
-          authorAssociation:
-            issue.author_association === null
-              ? null
-              : new TextVo(String(issue.author_association)),
+          authorAssociation: AuthorAssociationVo.fromNullable(
+            issue.author_association,
+          ),
         }
       : {}),
     ...(issue.user !== undefined
@@ -109,7 +111,7 @@ const toClientIssueEventDto = (
   raw: RawGitHubIssueEvent,
 ): ClientIssueEventDto => ({
   id: new CountVo(toNonNegInt(raw.id) ?? 0),
-  event: new TextVo(String(raw.event ?? "")),
+  event: IssueEventTypeVo.from(raw.event),
   ...(raw.created_at !== undefined
     ? { createdAt: new TextVo(String(raw.created_at)) }
     : {}),
@@ -133,10 +135,9 @@ export const toClientIssueCommentDto = (
     : {}),
   ...(raw.author_association !== undefined
     ? {
-        authorAssociation:
-          raw.author_association === null
-            ? null
-            : new TextVo(String(raw.author_association)),
+        authorAssociation: AuthorAssociationVo.fromNullable(
+          raw.author_association,
+        ),
       }
     : {}),
   ...(raw.user !== undefined
@@ -347,6 +348,20 @@ export class GitHubIssueApi implements IClientIssueApi {
         `/repos/${slug}/issues/${parentIssueNumber.getValue()}/sub_issues`,
         { method: "POST", body: JSON.stringify({ sub_issue_id: cDb }) },
       );
+    }
+  }
+
+  async getCollaboratorPermission(
+    repository: RepositorySlug,
+    login: string,
+  ): Promise<CollaboratorPermissionVo> {
+    try {
+      const r = await this.http.rest<{ permission?: string }>(
+        `/repos/${repository.getValue()}/collaborators/${encodeURIComponent(login)}/permission`,
+      );
+      return CollaboratorPermissionVo.from(r?.permission ?? "none");
+    } catch {
+      return CollaboratorPermissionVo.None;
     }
   }
 }

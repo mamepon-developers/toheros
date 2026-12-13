@@ -9,10 +9,12 @@ import {
   DEFAULT_MAX_REVIEW_ITERATIONS,
   DEFAULT_OUTPUT_LANGUAGE,
 } from "../core/entities/constants/index.ts";
-import { guardrailsToPlain } from "../core/entities/vo/index.ts";
+import {
+  DEFAULT_RISK_MATRIX_DTO,
+  guardrailsToPlain,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
-import { DEFAULT_RISK_MATRIX_DTO } from "../src/logic/implement/ConfigLogic.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import {
   DEFAULT_CONFIG,
@@ -260,6 +262,34 @@ describe("normalizeConfig branches", () => {
       },
     });
     assert.equal(config.branches.childIssue, "feature/issue-{{ISSUE_NUMBER}}");
+  });
+
+  it("fills default branches.tag when omitted and rejects values without {{VERSION}}", () => {
+    assert.equal(normalizeConfig({}).branches.tag, "feature/tag-{{VERSION}}");
+    const repoCfg = loadRepoConfig(
+      join(import.meta.dirname, "..", ".github", "toheros.config.json"),
+    );
+    assert.equal(repoCfg.branches.tag, "feature/tag-{{VERSION}}");
+    assert.equal(
+      normalizeConfig({ branches: { tag: "  release/tag-{{VERSION}}  " } })
+        .branches.tag,
+      "release/tag-{{VERSION}}",
+    );
+    for (const tag of [
+      "",
+      "feature/tag",
+      "feature/tag-1.0.0",
+      "feature/tag-{{ISSUE_NUMBER}}",
+      "feature/tag-{{VERSION}}-{{VERSION}}",
+      "feature/bad..{{VERSION}}",
+      123,
+      null,
+    ]) {
+      assert.throws(
+        () => normalizeConfig({ branches: { tag } } as PartialAiLoopConfig),
+        /branches\.tag/,
+      );
+    }
   });
 });
 
@@ -1276,5 +1306,47 @@ describe("Decision ロール・トグル設定", () => {
     assert.equal(normalizeConfig({}).guardrails.decision.enabled, true);
     assert.equal(g({ enabled: false }), false);
     assert.equal(g({ enabled: "x" }), true);
+  });
+});
+
+describe("normalizeConfig non-Node runtime setup (commands.setup / packageManager / no nodeVersion)", () => {
+  it("commands.setup 未指定時は空文字かつ既存既定値を維持し、nodeVersion を出力しない", () => {
+    const def = normalizeConfig({});
+    assert.equal("nodeVersion" in def, false);
+    assert.equal(def.packageManager, "pnpm@10.11.0");
+    assert.equal(def.commands.setup, "");
+    assert.equal(def.commands.install, "pnpm install --frozen-lockfile");
+  });
+
+  it("commands.setup に文字列を保持し、非文字列（不正値）は既定の空文字にフォールバックする", () => {
+    const configured = normalizeConfig({
+      commands: { setup: "rustup component add clippy rustfmt" },
+    });
+    assert.equal(
+      configured.commands.setup,
+      "rustup component add clippy rustfmt",
+    );
+    for (const bad of [null, 123, true, ["cmd"], { cmd: "x" }]) {
+      const normalized = normalizeConfig({
+        commands: { setup: bad as unknown as string },
+      });
+      assert.equal(normalized.commands.setup, "");
+    }
+  });
+
+  it("packageManager は空文字・空白指定時は空文字になり、未指定・非文字列は既定値へフォールバックする", () => {
+    assert.equal(normalizeConfig({ packageManager: "" }).packageManager, "");
+    assert.equal(normalizeConfig({ packageManager: "   " }).packageManager, "");
+    assert.equal(
+      normalizeConfig({ packageManager: " uv " }).packageManager,
+      "uv",
+    );
+    for (const bad of [undefined, null, 42, false, [], {}]) {
+      assert.equal(
+        normalizeConfig({ packageManager: bad as unknown as string })
+          .packageManager,
+        "pnpm@10.11.0",
+      );
+    }
   });
 });

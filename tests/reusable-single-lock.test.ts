@@ -1,0 +1,269 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import {
+  parseWorkflowYaml,
+  validateThreeJobWorkflowIsolation,
+  type YamlObject,
+} from "./helpers/workflow-yaml-parser.ts";
+
+const REPO_ROOT = join(import.meta.dirname, "..");
+const WORKFLOWS_DIR = join(REPO_ROOT, ".github", "workflows");
+const gha = (inner: string) => `${"$"}{{ ${inner} }}`;
+
+type ConcurrencySpec = {
+  readonly group?: string;
+  readonly "cancel-in-progress"?: boolean;
+};
+
+type JobWithConcurrency = {
+  readonly concurrency?: ConcurrencySpec;
+  readonly needs?: string | readonly string[];
+  readonly if?: string;
+  readonly permissions?: Readonly<Record<string, string>>;
+  readonly outputs?: Readonly<Record<string, string>>;
+  readonly steps?: readonly {
+    readonly id?: string;
+    readonly if?: string;
+    readonly uses?: string;
+    readonly with?: Readonly<Record<string, unknown>>;
+  }[];
+};
+
+function readReusable(file: string): {
+  readonly raw: YamlObject;
+  readonly jobs: Readonly<Record<string, JobWithConcurrency>>;
+} {
+  const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+  const parsed = parseWorkflowYaml(src) as unknown as YamlObject;
+  return {
+    raw: parsed,
+    jobs: (parsed.jobs ?? {}) as unknown as Readonly<
+      Record<string, JobWithConcurrency>
+    >,
+  };
+}
+
+describe("reusable-*.yml 単一ロック設計 (#734)", () => {
+  const allReusable = readdirSync(WORKFLOWS_DIR)
+    .filter((f) => /^reusable-.*\.yml$/.test(f))
+    .sort();
+
+  it("全 9 本でワークフローレベルの concurrency を持たず、設定された全ジョブ concurrency が cancel-in-progress: false である", () => {
+    assert.equal(allReusable.length, 9);
+    for (const file of allReusable) {
+      const { raw, jobs } = readReusable(file);
+      assert.equal(
+        "concurrency" in raw,
+        false,
+        `${file} must not declare workflow-level concurrency`,
+      );
+      for (const [jobId, job] of Object.entries(jobs)) {
+        if (!job.concurrency) continue;
+        assert.equal(
+          job.concurrency["cancel-in-progress"],
+          false,
+          `${file} job "${jobId}" must set cancel-in-progress: false`,
+        );
+        assert.ok(
+          typeof job.concurrency.group === "string" &&
+            job.concurrency.group.length > 0,
+          `${file} job "${jobId}" must set a non-empty concurrency.group`,
+        );
+      }
+    }
+  });
+
+  it("3 ジョブ系 3 本で prepare はロックなし、think は <lock-key>-think、apply は <lock-key> を取得し、直行・スキップ条件と権限分離を維持する", () => {
+    const threeJobSpecs = [
+      { file: "reusable-implementer.yml", allowReadyDirect: false },
+      { file: "reusable-revise-pr.yml", allowReadyDirect: false },
+      { file: "reusable-approve-release.yml", allowReadyDirect: true },
+    ] as const;
+
+    for (const spec of threeJobSpecs) {
+      const src = readFileSync(join(WORKFLOWS_DIR, spec.file), "utf8");
+      const doc = parseWorkflowYaml(src);
+      assert.deepEqual(
+        validateThreeJobWorkflowIsolation(doc, {
+          repoRoot: REPO_ROOT,
+          allowOidcInThink: true,
+          allowPrepareEngineOidc: true,
+        }),
+        [],
+        spec.file,
+      );
+
+      const { jobs } = readReusable(spec.file);
+      const { prepare, think, apply } = jobs;
+      assert.ok(prepare && think && apply, spec.file);
+
+      // Prepare: ロックなし・outcome と lock-key を出力
+      assert.equal(prepare.concurrency, undefined, `${spec.file} prepare`);
+      assert.ok(prepare.outputs?.outcome?.includes(".outputs.outcome"));
+      assert.ok(prepare.outputs?.["lock-key"]?.includes(".outputs.lock-key"));
+
+      // Think: <lock-key>-think、outcome == 'ready' のみ起動
+      assert.deepEqual(think.concurrency, {
+        group: `${gha("needs.prepare.outputs.lock-key")}-think`,
+        "cancel-in-progress": false,
+      });
+      assert.match(
+        think.if ?? "",
+        /needs\.prepare\.outputs\.outcome == 'ready'/,
+      );
+      assert.doesNotMatch(think.if ?? "", /ready_direct|escalated?_wait/);
+
+      // Apply: <lock-key>、ready + escalated_wait (+ approve-release は ready_direct) で起動し skipped* は起動しない
+      assert.deepEqual(apply.concurrency, {
+        group: gha("needs.prepare.outputs.lock-key"),
+        "cancel-in-progress": false,
+      });
+      const applyIf = apply.if ?? "";
+      assert.match(applyIf, /needs\.prepare\.outputs\.outcome == 'ready'/);
+      assert.match(
+        applyIf,
+        /needs\.prepare\.outputs\.outcome == 'escalated_wait'/,
+      );
+      if (spec.allowReadyDirect) {
+        assert.match(
+          applyIf,
+          /needs\.prepare\.outputs\.outcome == 'ready_direct'/,
+        );
+      }
+      assert.doesNotMatch(applyIf, /skipped/);
+
+      // Prepare の成果物アップロード条件も apply 直行ケースをカバーする
+      const uploads = (prepare.steps ?? []).filter((s) =>
+        (s.uses ?? "").startsWith("actions/upload-artifact@"),
+      );
+      assert.equal(uploads.length, 2, spec.file);
+      for (const u of uploads) {
+        assert.match(u.if ?? "", /escalated_wait/);
+        if (spec.allowReadyDirect) {
+          assert.match(u.if ?? "", /ready_direct/);
+        }
+      }
+    }
+  });
+
+  it("PR 起点 1 ジョブ系 (review-gate / auto-merge-gate3) は先頭にロックなし・Read-Only の resolve-lock を持ち、後続が lock-key で排他される", () => {
+    for (const [file, mainJobId, targetStage] of [
+      ["reusable-review-gate.yml", "review-gate", "review-gate"],
+      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3", "auto-merge-gate3"],
+    ] as const) {
+      const { jobs } = readReusable(file);
+      const jobKeys = Object.keys(jobs);
+      assert.equal(jobKeys[0], "resolve-lock", file);
+
+      const resolveLock = jobs["resolve-lock"];
+      const mainJob = jobs[mainJobId];
+      assert.ok(resolveLock && mainJob, file);
+
+      assert.equal(resolveLock.concurrency, undefined, `${file} resolve-lock`);
+      assert.deepEqual(resolveLock.permissions, {
+        contents: "read",
+        "id-token": "write",
+      });
+      assert.ok(resolveLock.outputs?.outcome?.includes(".outputs.outcome"));
+      assert.ok(
+        resolveLock.outputs?.["lock-key"]?.includes(".outputs.lock-key"),
+      );
+
+      const appToken = (resolveLock.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/app-token",
+      );
+      assert.ok(appToken, `${file} resolve-lock app-token`);
+      assert.equal(appToken.with?.contents, "read");
+      assert.equal(appToken.with?.issues, "read");
+      assert.equal(appToken.with?.["pull-requests"], "read");
+
+      const runStage = (resolveLock.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/run-stage",
+      );
+      assert.equal(runStage?.with?.stage, "resolve-lock");
+      assert.equal(runStage?.with?.["target-stage"], targetStage);
+
+      assert.deepEqual(mainJob.needs, ["resolve-lock"]);
+      assert.deepEqual(mainJob.concurrency, {
+        group: gha("needs.resolve-lock.outputs.lock-key"),
+        "cancel-in-progress": false,
+      });
+      assert.match(
+        mainJob.if ?? "",
+        /needs\.resolve-lock\.outputs\.lock-key != ''/,
+      );
+      assert.match(mainJob.if ?? "", /skipped_untrusted/);
+    }
+  });
+
+  it("Issue 起点 1 ジョブ系 (spec-writer / project-decomposer / kanban-sync) が toheros-<repo>-issue-<N> と cancel-in-progress: false を使う", () => {
+    const expectedGroup = `toheros-${gha("github.repository")}-issue-${gha("inputs.issue-number")}`;
+    for (const [file, jobId] of [
+      ["reusable-spec-writer.yml", "write-spec"],
+      ["reusable-project-decomposer.yml", "decompose-project"],
+      ["reusable-kanban-sync.yml", "sync-kanban"],
+    ] as const) {
+      const { jobs } = readReusable(file);
+      assert.deepEqual(
+        jobs[jobId]?.concurrency,
+        {
+          group: expectedGroup,
+          "cancel-in-progress": false,
+        },
+        `${file} ${jobId}`,
+      );
+    }
+  });
+
+  it("deploy-and-loop の両ジョブが toheros-<repo>-deploy と cancel-in-progress: false で直列化される", () => {
+    const { jobs } = readReusable("reusable-deploy-and-loop.yml");
+    const expected = {
+      group: `toheros-${gha("github.repository")}-deploy`,
+      "cancel-in-progress": false,
+    };
+    assert.deepEqual(jobs["deploy-verify-and-loop"]?.concurrency, expected);
+    assert.deepEqual(
+      jobs["deploy-verify-and-loop-protected"]?.concurrency,
+      expected,
+    );
+  });
+
+  it("approve-release / auto-merge-gate3 / kanban-sync 末尾の advance-parent ジョブが親 Issue キーで排他される", () => {
+    for (const [file, prevJobId] of [
+      ["reusable-approve-release.yml", "apply"],
+      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3"],
+      ["reusable-kanban-sync.yml", "sync-kanban"],
+    ] as const) {
+      const { jobs } = readReusable(file);
+      const prev = jobs[prevJobId];
+      const adv = jobs["advance-parent"];
+      assert.ok(prev && adv, file);
+      assert.ok(
+        prev.outputs?.["parent-issue-number"]?.includes(
+          ".outputs.parent-issue-number",
+        ),
+        `${file} ${prevJobId} must output parent-issue-number`,
+      );
+
+      const parentExpr = `needs.${prevJobId}.outputs.parent-issue-number`;
+      assert.deepEqual(adv.needs, [prevJobId]);
+      assert.equal(adv.if, gha(`${parentExpr} != ''`));
+      assert.deepEqual(adv.concurrency, {
+        group: `toheros-${gha("github.repository")}-issue-${gha(parentExpr)}`,
+        "cancel-in-progress": false,
+      });
+
+      const runStage = (adv.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/run-stage",
+      );
+      assert.equal(runStage?.with?.stage, "advance-parent");
+      assert.equal(
+        runStage?.with?.["parent-issue-number"],
+        gha(parentExpr),
+        file,
+      );
+    }
+  });
+});

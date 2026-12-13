@@ -1,15 +1,18 @@
 import type {
   BodyVo,
   BranchName,
+  CountVo,
   IssueNumber,
   KanbanStatus,
   LabelName,
+  Nullable,
   PullRequestNumber,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
   TextVo,
 } from "../vo/index.ts";
+import type { BoardConfigDto } from "./AiLoopConfigDto.ts";
 import type { ClientItemStateDto } from "./ClientDto.ts";
 
 /** @deprecated Use `ClientItemStateDto` instead. */
@@ -48,6 +51,22 @@ export interface KanbanSyncDto {
   readonly toStatus: KanbanStatus | null;
   readonly impact: RiskImpact | null;
   readonly severity: RiskSeverity | null;
+}
+
+/** 排他ラベル（`status:` / `impact:` / `severity:`）の同期リクエスト。`board` 指定時は Projects v2 ボードも同一プロセスで同期する。 */
+export interface KanbanLabelSyncRequestDto {
+  readonly repository: RepositorySlug;
+  readonly issueNumber: IssueNumber;
+  readonly status?: Nullable<KanbanStatus>;
+  readonly impact?: Nullable<RiskImpact>;
+  readonly severity?: Nullable<RiskSeverity>;
+  readonly board?: Nullable<BoardConfigDto>;
+}
+
+/** カンバン（排他ラベル + Projects v2 ボードフィールド）同期リクエスト。 */
+export interface KanbanSyncRequestDto extends KanbanLabelSyncRequestDto {
+  readonly board: BoardConfigDto;
+  readonly projectNumberOverride?: Nullable<CountVo>;
 }
 
 /** Parent Project Issue and its sub-issues. */

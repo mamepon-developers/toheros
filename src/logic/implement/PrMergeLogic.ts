@@ -13,7 +13,12 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  ClientPullRequestReviewDto,
+  ClientReviewCommentDto,
+  Gate3AutoMergeDecisionDto,
+  MergeConflictActionDto,
   ReleasePromotionDecisionDto,
+  RevisionReplyDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import {
@@ -22,11 +27,19 @@ import {
 } from "../../../core/entities/i18n/index.ts";
 import {
   BranchName,
+  type CommitSha,
   CountVo,
+  DEFAULT_GATE3_RISK_MATRIX_DTO,
+  DEFAULT_TAG_BRANCH_PATTERN,
   FlagVo,
+  type Gate3ReasonCodeValue,
+  Gate3ReasonCodeVo,
   IssueNumber,
+  MergeConflictActionVo,
   PositiveIntVo,
+  PullRequestReviewStateVo,
   RiskMatrixVo,
+  TagBranchPatternVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -34,25 +47,14 @@ import type { IDiffGuardrailLogic } from "../interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../interfaces/IKanbanLogic.ts";
 import type {
   DiscoveryQuotaDecisionDto,
-  Gate3AutoMergeDecisionDto,
   Gate3AutoMergeInputDto,
-  Gate3ReasonCode,
   IPrMergeLogic,
-  MergeConflictActionDto,
-  PullRequestInlineCommentInputDto,
-  PullRequestReviewInputDto,
   ReviewRevisionDecisionDto,
   RevisionDecisionEvaluationDto,
-  RevisionReplyDto,
 } from "../interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
-const DEFAULT_GATE3_RISK_MATRIX: RiskMatrixDto = RiskMatrixVo.fromPlain({
-    Low: { Low: true, Medium: false, High: false },
-    Medium: { Low: false, Medium: false, High: false },
-    High: { Low: false, Medium: false, High: false },
-  }),
-  branchStr = (b: BranchName | string): string =>
+const branchStr = (b: BranchName | string): string =>
     (b instanceof BranchName ? b.getValue() : String(b ?? "")).trim(),
   MAX_SUMMARY_CHARS = 60_000;
 
@@ -64,6 +66,31 @@ export class PrMergeLogic implements IPrMergeLogic {
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
   ) {}
+  resolveLatestApprovedCommitId(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): CommitSha | null {
+    let approved: CommitSha | null = null;
+    for (const r of reviews) {
+      const st = r.state;
+      if (st?.equals(PullRequestReviewStateVo.Approved))
+        approved = r.commitId ?? null;
+      else if (
+        st?.equals(PullRequestReviewStateVo.ChangesRequested) ||
+        st?.equals(PullRequestReviewStateVo.Dismissed)
+      )
+        approved = null;
+    }
+    return approved;
+  }
+  countHumanChangesRequestedReviews(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): number {
+    return reviews.filter(
+      (r) =>
+        r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
+        !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
+    ).length;
+  }
   extractLinkedIssueNumber(
     text?: string | null,
     issueKeyPrefix?: string,
@@ -79,17 +106,21 @@ export class PrMergeLogic implements IPrMergeLogic {
     return null;
   }
   selectRevisionReplyTargetComments(
-    inlineComments: readonly PullRequestInlineCommentInputDto[] = [],
-    targetReviewId?: number | null,
-  ): readonly PullRequestInlineCommentInputDto[] {
+    inlineComments: readonly ClientReviewCommentDto[] = [],
+    targetReviewId?: CountVo | number | null,
+  ): readonly ClientReviewCommentDto[] {
+    const revId =
+      targetReviewId instanceof CountVo
+        ? targetReviewId.getValue()
+        : targetReviewId;
     const human = inlineComments.filter(
       (c) =>
         !this.kanbanLogic.isBotLogin(c.user?.login, c.user?.type) &&
-        Boolean(String(c.body ?? "").trim()),
+        Boolean(c.body.getValue().trim()),
     );
-    if (!targetReviewId) return human;
+    if (!revId) return human;
     const rel = human.filter(
-      (c) => c.pull_request_review_id === targetReviewId,
+      (c) => c.pullRequestReviewId?.getValue() === revId,
     );
     return rel.length > 0 ? rel : human;
   }
@@ -116,7 +147,7 @@ export class PrMergeLogic implements IPrMergeLogic {
         text
       ) {
         seen.add(id);
-        out.push({ comment_id: id, reply: text });
+        out.push({ commentId: new CountVo(id), reply: new TextVo(text) });
       }
     }
     return out;
@@ -126,31 +157,31 @@ export class PrMergeLogic implements IPrMergeLogic {
     prComments = [],
   }: Parameters<
     IPrMergeLogic["selectPendingRevisionReview"]
-  >[0]): PullRequestReviewInputDto | null {
-    const toTime = (v?: string | null): number =>
-      Date.parse(String(v ?? "")) || 0;
-    let latest: PullRequestReviewInputDto | null = null;
+  >[0]): ClientPullRequestReviewDto | null {
+    const toTime = (v?: TextVo | string | null): number =>
+      Date.parse(v instanceof TextVo ? v.getValue() : String(v ?? "")) || 0;
+    let latest: ClientPullRequestReviewDto | null = null;
     for (const r of reviews) {
       if (
-        String(r.state ?? "").toUpperCase() !== "CHANGES_REQUESTED" ||
+        !r.state?.equals(PullRequestReviewStateVo.ChangesRequested) ||
         this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type)
       )
         continue;
-      if (!latest || toTime(r.submitted_at) >= toTime(latest.submitted_at))
+      if (!latest || toTime(r.submittedAt) >= toTime(latest.submittedAt))
         latest = r;
     }
     if (!latest) return null;
-    const revTime = toTime(latest.submitted_at);
+    const revTime = toTime(latest.submittedAt);
     const answered = prComments.some(
       (c) =>
-        String(c.body ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER) &&
-        toTime(c.created_at) >= revTime,
+        (c.body?.getValue() ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER) &&
+        toTime(c.createdAt) >= revTime,
     );
     const approvedLater = reviews.some(
       (r) =>
-        String(r.state ?? "").toUpperCase() === "APPROVED" &&
+        r.state?.equals(PullRequestReviewStateVo.Approved) &&
         !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type) &&
-        toTime(r.submitted_at) > revTime,
+        toTime(r.submittedAt) > revTime,
     );
     return answered || approvedLater ? null : latest;
   }
@@ -185,7 +216,7 @@ export class PrMergeLogic implements IPrMergeLogic {
       msg.revisionSummaryIntro(mention, revRef, iteration, maxIterations),
       ...(resumedFromWait ? [msg.revisionResumedFromWaitNote] : []),
       "",
-      msg.revisionCommitLabel(commitSha),
+      msg.revisionCommitLabel(commitSha.getValue() || "HEAD"),
       "",
       msg.revisionSummaryHeading,
       String(summary ?? "").trim() || msg.revisionSummaryFailed,
@@ -207,28 +238,40 @@ export class PrMergeLogic implements IPrMergeLogic {
     }: Parameters<IPrMergeLogic["formatReviewFeedback"]>[0],
     localeOverride?: Parameters<IPrMergeLogic["formatReviewFeedback"]>[1],
   ): string {
-    const msg = getMessages(localeOverride ?? locale),
+    const revId =
+        targetReviewId instanceof CountVo
+          ? targetReviewId.getValue()
+          : targetReviewId,
+      msg = getMessages(localeOverride ?? locale),
       humanRevs = reviews.filter(
         (r) =>
-          String(r.state ?? "").toUpperCase() === "CHANGES_REQUESTED" &&
+          r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
           !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
       );
     const target =
-        (targetReviewId
-          ? humanRevs.find((r) => r.id === targetReviewId)
+        (revId
+          ? humanRevs.find((r) => r.id.getValue() === revId)
           : undefined) ?? humanRevs.at(-1),
       sections: string[] = [];
-    if (target && String(target.body ?? "").trim())
+    const targetBody = (target?.body?.getValue() ?? "").trim();
+    if (target && targetBody)
       sections.push(
-        `${msg.reviewOverallCommentHeading(target.user?.login || "reviewer")}\n${String(target.body).trim()}`,
+        `${msg.reviewOverallCommentHeading(target.user?.login?.getValue() || "reviewer")}\n${targetBody}`,
       );
     const inline = this.selectRevisionReplyTargetComments(
       inlineComments,
-      target?.id ?? targetReviewId ?? null,
+      target?.id ?? revId ?? null,
     );
     if (inline.length > 0)
       sections.push(
-        `${msg.reviewInlineCommentsHeading}\n\n${inline.map((c, i) => `${msg.reviewInlineItemHeading(i + 1, (c.line ?? c.original_line) ? `${c.path}:${c.line ?? c.original_line}` : c.path, c.user?.login || "reviewer")}${c.diff_hunk ? `\n\`\`\`diff\n${c.diff_hunk.slice(-800)}\n\`\`\`` : ""}\n${c.body.trim()}`).join("\n\n")}`,
+        `${msg.reviewInlineCommentsHeading}\n\n${inline
+          .map((c, i) => {
+            const ln = c.line?.getValue() ?? c.originalLine?.getValue() ?? null,
+              p = c.path.getValue(),
+              hunk = c.diffHunk?.getValue() ?? "";
+            return `${msg.reviewInlineItemHeading(i + 1, ln ? `${p}:${ln}` : p, c.user?.login?.getValue() || "reviewer")}${hunk ? `\n\`\`\`diff\n${hunk.slice(-800)}\n\`\`\`` : ""}\n${c.body.getValue().trim()}`;
+          })
+          .join("\n\n")}`,
       );
     return sections.join("\n\n").trim();
   }
@@ -292,13 +335,17 @@ export class PrMergeLogic implements IPrMergeLogic {
         feedbackMarkdown: "",
         reason: "Skipped.",
       };
+    const revId =
+      targetReviewId instanceof CountVo
+        ? targetReviewId.getValue()
+        : targetReviewId;
     const humanRevs = reviews.filter(
       (r) =>
-        String(r.state ?? "").toUpperCase() === "CHANGES_REQUESTED" &&
+        r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
         !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
     );
-    const matched = targetReviewId
-      ? reviews.find((r) => r.id === targetReviewId)
+    const matched = revId
+      ? reviews.find((r) => r.id.getValue() === revId)
       : undefined;
     if (
       matched &&
@@ -388,15 +435,31 @@ export class PrMergeLogic implements IPrMergeLogic {
       ),
     };
   }
+  private isReleaseCandidatePr(input: Gate3AutoMergeInputDto): boolean {
+    const head = String(input.headBranch ?? "").trim();
+    if (!head) return false;
+    const pattern =
+      input.tagPattern instanceof TagBranchPatternVo
+        ? input.tagPattern
+        : new TagBranchPatternVo(
+            input.tagPattern ?? DEFAULT_TAG_BRANCH_PATTERN,
+          );
+    return pattern.isValid()
+      ? pattern.extractVersion(head) !== null
+      : TagBranchPatternVo.default().extractVersion(head) !== null;
+  }
   evaluateGate3AutoMerge(
     input: Gate3AutoMergeInputDto,
   ): Gate3AutoMergeDecisionDto {
     const { gate3, prLabels } = input,
-      no = (reasonCode: Gate3ReasonCode): Gate3AutoMergeDecisionDto => ({
-        shouldMerge: false,
-        reasonCode,
+      issueLabels = input.linkedIssueLabels ?? [],
+      no = (reasonCode: Gate3ReasonCodeValue): Gate3AutoMergeDecisionDto => ({
+        shouldMerge: new FlagVo(false),
+        reasonCode: new Gate3ReasonCodeVo(reasonCode),
       }),
       has = (l: string): boolean => this.riskLogic.hasLabel(prLabels, l),
+      hasInIssue = (l: string): boolean =>
+        this.riskLogic.hasLabel(issueLabels, l),
       exceeds = (
         value: number,
         max?: PositiveIntVo | number | null,
@@ -408,19 +471,23 @@ export class PrMergeLogic implements IPrMergeLogic {
         gate3?.enabled instanceof FlagVo
           ? gate3.enabled.getValue()
           : gate3?.enabled;
+    // リリース候補 PR（tag ブランチ head）は gate3 設定に関わらず自動マージ禁止（develop へのマージは人間が判断する）。
+    if (this.isReleaseCandidatePr(input)) return no("release_candidate_pr");
     if (gate3Enabled !== true) return no("disabled");
-    if (!has(String(input.aiLabel ?? DEFAULT_AI_LABEL)))
-      return no("missing_ai_label");
+    const aiLabel = String(input.aiLabel ?? DEFAULT_AI_LABEL);
+    if (!has(aiLabel) && !hasInIssue(aiLabel)) return no("missing_ai_label");
     if (!has(LABEL_AUTO_RELEASE_ELIGIBLE)) return no("missing_eligible_label");
     if (has(LABEL_AUTO_RELEASE_BLOCKED)) return no("blocked_label");
-    if (has(LABEL_STATUS_WAIT)) return no("wait_label");
-    const { impact, severity } = this.riskLogic.extractRiskFromLabels(prLabels);
+    if (has(LABEL_STATUS_WAIT) || hasInIssue(LABEL_STATUS_WAIT))
+      return no("wait_label");
+    const { impact, severity } =
+      this.riskLogic.extractRiskFromLabels(issueLabels);
     if (!impact || !severity) return no("missing_risk_labels");
     if (
       !this.riskLogic.isAllowedInMatrix(
         impact,
         severity,
-        gate3.riskMatrix ?? DEFAULT_GATE3_RISK_MATRIX,
+        gate3.riskMatrix ?? DEFAULT_GATE3_RISK_MATRIX_DTO,
       )
     )
       return no("risk_not_allowed");
@@ -440,7 +507,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     if (input.unresolvedReviewComments > 0)
       return no("unresolved_review_comments");
     if (input.isParentProjectPr) return no("parent_project_pr");
-    return { shouldMerge: true, reasonCode: "ok" };
+    return { shouldMerge: new FlagVo(true), reasonCode: Gate3ReasonCodeVo.Ok };
   }
   evaluateMergeConflictAction(
     {
@@ -462,13 +529,21 @@ export class PrMergeLogic implements IPrMergeLogic {
           : autoRebaseOnConflict;
     return mergeable === false || state === "dirty" || state === "behind"
       ? allowRebase
-        ? { action: "rebase_and_merge", reason: "Rebase required." }
-        : {
-            action: "escalate_wait",
-            reason: getMessages(localeOverride ?? locale)
-              .autoRebaseDisabledWaitReason,
+        ? {
+            action: MergeConflictActionVo.RebaseAndMerge,
+            reason: new TextVo("Rebase required."),
           }
-      : { action: "merge_direct", reason: "Mergeable." };
+        : {
+            action: MergeConflictActionVo.EscalateWait,
+            reason: new TextVo(
+              getMessages(localeOverride ?? locale)
+                .autoRebaseDisabledWaitReason,
+            ),
+          }
+      : {
+          action: MergeConflictActionVo.MergeDirect,
+          reason: new TextVo("Mergeable."),
+        };
   }
   canAttemptAiConflictResolution(
     {
@@ -516,12 +591,21 @@ export class PrMergeLogic implements IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge({
     baseBranch,
     defaultBranch,
+    tagPattern,
   }: Parameters<
     IPrMergeLogic["shouldExplicitlyCloseLinkedIssueAfterMerge"]
   >[0]): boolean {
     const b = branchStr(baseBranch),
       d = branchStr(defaultBranch);
-    return Boolean(b && d && b !== d);
+    if (!b || !d || b === d) return false;
+    const pat =
+      tagPattern instanceof TagBranchPatternVo
+        ? tagPattern
+        : new TagBranchPatternVo(tagPattern ?? DEFAULT_TAG_BRANCH_PATTERN);
+    const isTagBase = pat.isValid()
+      ? pat.extractVersion(b) !== null
+      : TagBranchPatternVo.default().extractVersion(b) !== null;
+    return !isTagBase;
   }
   evaluateDiscoveryQuota({
     loopConfig = {},

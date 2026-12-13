@@ -32,12 +32,12 @@ assignees: []
   - 輸入／條件：
   - 預期行為：
 - [ ] 不修改或刪除現有測試案例。
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` 皆無錯誤通過。
+- [ ] `commands` 中定義的品質關卡（`lint` / `typecheck` / `build` / `test`）皆無錯誤通過。
 
 ## 4. 測試計畫
 - 列出要執行的測試指令與驗證重點。
 
 ## 5. 初始風險評估依據
-- 預估變更檔案數與行數（上限 12 個檔案 / 400 行以內）：
+- 預估變更檔案數與行數（上限 25 個檔案 / 500 行以內）：
 - 確認未觸及受保護路徑（`protectedGlobs`）：
 - `Impact` / `Severity` 的判斷依據：

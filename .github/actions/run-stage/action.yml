@@ -1,0 +1,219 @@
+name: "Toheros - Run Workflow Stage"
+description: "Execute a Toheros stage entrypoint inside the caller working directory with phase-appropriate environment isolation."
+
+inputs:
+  stage:
+    description: "Stage entrypoint name under src/stages/ (without .ts)"
+    required: true
+  target-dir:
+    description: "Caller repository directory relative to GITHUB_WORKSPACE"
+    required: false
+    default: "caller"
+  github-token:
+    description: "GitHub token for trusted API / Git operations (never passed in Think)"
+    required: false
+    default: ""
+  app-slug:
+    description: "GitHub App slug for bot commit authorship"
+    required: false
+    default: ""
+  issue-number:
+    description: "Target Issue number"
+    required: false
+    default: ""
+  parent-issue-number:
+    description: "Parent Project Issue number (for advance-parent stage)"
+    required: false
+    default: ""
+  pr-number:
+    description: "Target Pull Request number"
+    required: false
+    default: ""
+  review-id:
+    description: "Triggering Pull Request review ID"
+    required: false
+    default: ""
+  event-action:
+    description: "Triggering GitHub event action"
+    required: false
+    default: ""
+  trigger-label:
+    description: "Triggering label name"
+    required: false
+    default: ""
+  target-stage:
+    description: "Target workflow stage name for resolve-lock acceptance check"
+    required: false
+    default: ""
+  transition-event:
+    description: "Triggering transition event (<event>.<action>) for resolve-lock"
+    required: false
+    default: ""
+  config-path:
+    description: "Path to toheros.config.json inside target-dir"
+    required: false
+    default: ".github/toheros.config.json"
+  artifact-dir:
+    description: "Directory for 3-job Prepare / Think / Apply artifacts"
+    required: false
+    default: ""
+  think-job-result:
+    description: "Result of the upstream Think job (for Apply stages)"
+    required: false
+    default: ""
+  conflict-ai-enabled:
+    description: "Whether AI rebase conflict resolution is configured (true | false)"
+    required: false
+    default: ""
+  discover-only:
+    description: "Skip deployment and run backlog discovery only (true | false)"
+    required: false
+    default: ""
+  claude-prefix:
+    description: "Claude Code CLI cache prefix directory"
+    required: false
+    default: ""
+  anthropic-federation-rule-id:
+    description: "Anthropic OIDC Workload Identity Federation Rule ID"
+    required: false
+    default: ""
+  anthropic-organization-id:
+    description: "Anthropic Organization UUID"
+    required: false
+    default: ""
+  anthropic-service-account-id:
+    description: "Anthropic Service Account ID"
+    required: false
+    default: ""
+  anthropic-workspace-id:
+    description: "Anthropic Workspace ID"
+    required: false
+    default: ""
+  anthropic-oidc-audience:
+    description: "OIDC audience for Anthropic Workload Identity"
+    required: false
+    default: "https://api.anthropic.com"
+
+outputs:
+  outcome:
+    description: "Stage outcome written to GITHUB_OUTPUT (e.g. ready | ready_direct | escalated_wait | merged | skipped)"
+    value: ${{ steps.run-deterministic.outputs.outcome || steps.run-think.outputs.outcome || steps.run-hybrid.outputs.outcome }}
+  lock-key:
+    description: "Resolved concurrency lock key (toheros-<owner>/<repo>-issue-<N> or -pr-<M>)"
+    value: ${{ steps.run-deterministic.outputs.lock-key || steps.run-hybrid.outputs.lock-key }}
+  parent-issue-number:
+    description: "Parent Project Issue number when a child Issue reaches Release (empty otherwise)"
+    value: ${{ steps.run-deterministic.outputs.parent-issue-number || steps.run-hybrid.outputs.parent-issue-number }}
+
+runs:
+  using: "composite"
+  steps:
+    # 1. 決定論的ステージ（*-prepare / *-apply / sync-kanban / resolve-lock / advance-parent）: Anthropic / Claude 環境変数を一切渡さない。
+    - name: Run Deterministic Workflow Stage
+      id: run-deterministic
+      if: ${{ endsWith(inputs.stage, '-prepare') || endsWith(inputs.stage, '-apply') || inputs.stage == 'sync-kanban' || inputs.stage == 'resolve-lock' || inputs.stage == 'advance-parent' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      env:
+        STAGE_NAME: ${{ inputs.stage }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PROJECT_PAT: ${{ inputs.github-token }}
+        GH_APP_SLUG: ${{ inputs.app-slug }}
+        STAGE_ISSUE_NUMBER: ${{ inputs.issue-number }}
+        STAGE_PARENT_ISSUE_NUMBER: ${{ inputs.parent-issue-number }}
+        STAGE_PR_NUMBER: ${{ inputs.pr-number }}
+        STAGE_REVIEW_ID: ${{ inputs.review-id }}
+        STAGE_EVENT_NAME: ${{ github.event_name }}
+        STAGE_EVENT_ACTION: ${{ inputs.event-action || github.event.action }}
+        STAGE_TRIGGER_LABEL: ${{ inputs.trigger-label }}
+        STAGE_TARGET_STAGE: ${{ inputs.target-stage }}
+        STAGE_TRANSITION_EVENT: ${{ inputs.transition-event }}
+        STAGE_CONFIG_PATH: ${{ inputs.config-path }}
+        STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+        STAGE_THINK_JOB_RESULT: ${{ inputs.think-job-result }}
+        STAGE_CONFLICT_AI_ENABLED: ${{ inputs.conflict-ai-enabled }}
+        STAGE_DISCOVER_ONLY: ${{ inputs.discover-only }}
+      run: |
+        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
+          echo "::error::Invalid stage name: ${STAGE_NAME}"
+          exit 1
+        fi
+        STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
+        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
+        else
+          node --experimental-strip-types "${STAGE_SCRIPT}"
+        fi
+
+    # 2. 隔離された Think ステージ（*-think）: GitHub トークン環境変数（GH_TOKEN / PROJECT_PAT）を一切渡さない。
+    - name: Run Isolated Think Workflow Stage
+      id: run-think
+      if: ${{ endsWith(inputs.stage, '-think') }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      env:
+        STAGE_NAME: ${{ inputs.stage }}
+        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
+        ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
+        ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
+        ANTHROPIC_WORKSPACE_ID: ${{ inputs.anthropic-workspace-id }}
+        ANTHROPIC_OIDC_AUDIENCE: ${{ inputs.anthropic-oidc-audience }}
+        STAGE_ISSUE_NUMBER: ${{ inputs.issue-number }}
+        STAGE_PR_NUMBER: ${{ inputs.pr-number }}
+        STAGE_REVIEW_ID: ${{ inputs.review-id }}
+        STAGE_CONFIG_PATH: ${{ inputs.config-path }}
+        STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+      run: |
+        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
+          echo "::error::Invalid stage name: ${STAGE_NAME}"
+          exit 1
+        fi
+        STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
+        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
+        else
+          node --experimental-strip-types "${STAGE_SCRIPT}"
+        fi
+
+    # 3. 1 ジョブ系ステージ（write-spec / decompose-project / evaluate-gate / auto-merge-gate3 / deploy-and-discover）
+    #    ANTHROPIC_API_KEY や DEPLOY_SSH_* は既定値に含めず、呼び出し側ステップの env: からのみ渡す。
+    - name: Run Single-Job Workflow Stage
+      id: run-hybrid
+      if: ${{ !endsWith(inputs.stage, '-prepare') && !endsWith(inputs.stage, '-apply') && !endsWith(inputs.stage, '-think') && inputs.stage != 'sync-kanban' && inputs.stage != 'resolve-lock' && inputs.stage != 'advance-parent' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      env:
+        STAGE_NAME: ${{ inputs.stage }}
+        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
+        ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
+        ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
+        ANTHROPIC_WORKSPACE_ID: ${{ inputs.anthropic-workspace-id }}
+        ANTHROPIC_OIDC_AUDIENCE: ${{ inputs.anthropic-oidc-audience }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        PROJECT_PAT: ${{ inputs.github-token }}
+        GH_APP_SLUG: ${{ inputs.app-slug }}
+        STAGE_ISSUE_NUMBER: ${{ inputs.issue-number }}
+        STAGE_PR_NUMBER: ${{ inputs.pr-number }}
+        STAGE_REVIEW_ID: ${{ inputs.review-id }}
+        STAGE_EVENT_NAME: ${{ github.event_name }}
+        STAGE_EVENT_ACTION: ${{ inputs.event-action || github.event.action }}
+        STAGE_TRIGGER_LABEL: ${{ inputs.trigger-label }}
+        STAGE_CONFIG_PATH: ${{ inputs.config-path }}
+        STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+        STAGE_DISCOVER_ONLY: ${{ inputs.discover-only }}
+      run: |
+        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
+          echo "::error::Invalid stage name: ${STAGE_NAME}"
+          exit 1
+        fi
+        STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
+        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
+        else
+          node --experimental-strip-types "${STAGE_SCRIPT}"
+        fi

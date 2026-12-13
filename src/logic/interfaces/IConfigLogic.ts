@@ -7,21 +7,10 @@ import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
   BranchPatternsVo,
   DisplayLocale,
-  GuardrailsPlain,
+  PromptRepoConfigPlain,
   PullRequestTemplatesVo,
-  RepoCommandsPlain,
   RiskMatrixPlain,
 } from "../../../core/entities/vo/index.ts";
-
-export interface PromptRepoConfigDto {
-  readonly aiLabel: string;
-  readonly language: string;
-  readonly commands: RepoCommandsPlain;
-  readonly guardrails: GuardrailsPlain;
-  readonly loop: {
-    readonly focusAreas: readonly string[];
-  };
-}
 
 export interface IConfigLogic {
   parseConfigJson(
@@ -51,6 +40,6 @@ export interface IConfigLogic {
     raw?: Readonly<Record<string, unknown>>,
     locale?: SupportedLocale,
   ): PullRequestTemplatesVo;
-  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigDto;
+  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain;
   buildPromptRepoConfigJson(config: AiLoopConfigDto): string;
 }

@@ -268,31 +268,37 @@ describe("formatPullRequestBaseBranchNote", () => {
     });
     const projectBody = renderMarkdownTemplate("github/pull-request/body.md", {
       ISSUE_NUMBER: 73,
+      ISSUE_REFERENCE: "Refs #73 子タスク",
       BASE_BRANCH_NOTE: formatPullRequestBaseBranchNote({
         decision,
         parentIssueNumber: 64,
       }),
     });
-    assert.ok(projectBody.includes("Refs #73"));
+    assert.ok(projectBody.includes("- Refs #73 子タスク"));
     assert.ok(projectBody.includes("親 Project #64"));
     assert.ok(projectBody.includes("`ai/project-64`"));
     assert.ok(!projectBody.includes("{{BASE_BRANCH_NOTE}}"));
     assert.ok(!projectBody.includes("\n\n\n"), "no consecutive blank lines");
     assert.ok(
       projectBody.startsWith(
-        "## 概要\nRefs #73\n\n> 🔀 親 Project #64 の統合ブランチ向け PR です（base: `ai/project-64`）。\n\nClaude Code",
+        "## Issue\n- Refs #73 子タスク\n\n> 🔀 親 Project #64 の統合ブランチ向け PR です（base: `ai/project-64`）。\n\n## 概要\nClaude Code",
       ),
     );
 
     const defaultBody = renderMarkdownTemplate("github/pull-request/body.md", {
       ISSUE_NUMBER: 73,
+      ISSUE_REFERENCE: "Refs #73 子タスク",
       BASE_BRANCH_NOTE: "",
     });
-    assert.ok(defaultBody.includes("Refs #73"));
+    assert.ok(defaultBody.includes("- Refs #73 子タスク"));
     assert.ok(!defaultBody.includes("親 Project"));
     assert.ok(!defaultBody.includes("{{BASE_BRANCH_NOTE}}"));
     assert.ok(!defaultBody.includes("\n\n\n"), "no consecutive blank lines");
-    assert.ok(defaultBody.startsWith("## 概要\nRefs #73\n\nClaude Code"));
+    assert.ok(
+      defaultBody.startsWith(
+        "## Issue\n- Refs #73 子タスク\n\n## 概要\nClaude Code",
+      ),
+    );
   });
 });
 

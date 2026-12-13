@@ -1,0 +1,410 @@
+import type {
+  AdvanceParentProjectActionVo,
+  AutoMergeGate3OutcomeVo,
+  BodyVo,
+  BranchName,
+  CommitSha,
+  CountVo,
+  DecomposeProjectOutcomeVo,
+  EvaluateGateOutcomeVo,
+  FlagVo,
+  Gate3ReasonCodeVo,
+  GitAuthorVo,
+  ImplementOutcomeVo,
+  ImplementPrepareOutcomeVo,
+  IssueNumber,
+  ItemStateVo,
+  KanbanStatus,
+  LabelName,
+  Nullable,
+  PromoteReleaseOutcomeVo,
+  PromoteReleasePrepareOutcomeVo,
+  PullRequestMergeableStateVo,
+  PullRequestNumber,
+  RepositorySlug,
+  RevisePrOutcomeVo,
+  RevisePrPrepareOutcomeVo,
+  TextVo,
+  TranslateReadmeOutcomeVo,
+  VersionBumpVo,
+  WriteSpecOutcomeVo,
+} from "../vo/index.ts";
+import type { AiLoopConfigDto } from "./AiLoopConfigDto.ts";
+import type { CachePlanInputDto } from "./CacheDto.ts";
+import type { RevisionSummaryDto } from "./ClaudeResponseDto.ts";
+import type {
+  ClientIssueCommentDto,
+  ClientIssueEventDto,
+  ClientItemStateDto,
+  ClientPullRequestReviewDto,
+  ClientReviewCommentDto,
+} from "./ClientDto.ts";
+import type { PatchArtifactDto } from "./PatchArtifactDto.ts";
+import type { ThinkResultDto } from "./ThinkResultDto.ts";
+import type {
+  IssueContextDto,
+  ParentProjectHierarchyDto,
+  PullRequestContextDto,
+} from "./WorkflowContextDto.ts";
+import type { ReviewGateVerdictDto } from "./WorkflowDecisionDto.ts";
+
+/** AdvanceParentProjectHandler の純粋データ入力コンテキスト。 */
+export interface AdvanceParentProjectContextDto {
+  readonly repository: RepositorySlug;
+  readonly config: AiLoopConfigDto;
+  readonly defaultBranch: BranchName;
+  readonly hierarchy: Nullable<ParentProjectHierarchyDto>;
+  readonly parentEvents?: readonly ClientIssueEventDto[];
+  readonly existingIntegrationPrNumber?: Nullable<PullRequestNumber>;
+  readonly repoRoot?: TextVo;
+}
+
+/** AdvanceParentProjectHandler の実行結果。 */
+export interface AdvanceParentProjectResultDto {
+  readonly action: AdvanceParentProjectActionVo;
+  readonly integrationPrNumber: Nullable<PullRequestNumber>;
+}
+
+/** PromoteReleaseHandler の終端結果。 */
+export interface PromoteReleaseResultDto {
+  readonly outcome: PromoteReleaseOutcomeVo;
+  readonly rebased: FlagVo;
+  readonly explicitlyClosedIssue: FlagVo;
+  readonly advancedParent: FlagVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+}
+
+/** PromoteReleaseHandler.apply が書き込み直前に再読込した最新状態。 */
+export interface PromoteReleaseLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  /** 最新の有効な write+ による APPROVED レビューの commitId（無ければ null）。 */
+  readonly approvedCommitId: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly prLabels?: readonly LabelName[];
+  readonly prMerged?: Nullable<FlagVo>;
+}
+
+/** PromoteReleaseHandler.prepare のステージ結果。 */
+export interface PromoteReleasePrepareDto {
+  readonly outcome: PromoteReleasePrepareOutcomeVo;
+  readonly directMergeError: TextVo;
+  readonly rebaseClean: FlagVo;
+  readonly conflictedFiles: readonly TextVo[];
+  readonly baseSha: Nullable<CommitSha>;
+  readonly expectedRemote: Nullable<CommitSha>;
+  readonly result: Nullable<PromoteReleaseResultDto>;
+  readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
+}
+
+/** PromoteReleaseHandler.mergeEligible のオプション。 */
+export interface MergeEligibleOptionsDto {
+  readonly allowRebase?: FlagVo;
+}
+
+/** PromoteRelease 3-job パイプライン（think / apply）の純粋データコンテキスト。 */
+export interface PromoteReleaseStageContextDto {
+  readonly pullRequest: PullRequestContextDto;
+  readonly prState: ClientItemStateDto;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly config: AiLoopConfigDto;
+  readonly defaultBranch: BranchName;
+  readonly mergeable?: Nullable<FlagVo>;
+  readonly mergeableState?: Nullable<PullRequestMergeableStateVo>;
+  readonly prMerged?: Nullable<FlagVo>;
+  readonly hasAnthropicAuth?: FlagVo;
+  readonly commitAuthor?: GitAuthorVo;
+  readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;
+  readonly runUrl?: TextVo;
+  readonly cwd?: TextVo;
+  readonly artifactDir?: TextVo;
+  readonly thinkResult?: Nullable<ThinkResultDto>;
+}
+
+/** AutoMergeGate3Handler の実行結果。 */
+export interface AutoMergeGate3ResultDto {
+  readonly outcome: AutoMergeGate3OutcomeVo;
+  readonly reasonCode: Gate3ReasonCodeVo;
+  readonly release?: PromoteReleaseResultDto;
+}
+
+/** DecomposeProjectHandler の最新 Issue・階層状態スナップショット。 */
+export interface DecomposeProjectLatestStateDto {
+  readonly issue: IssueContextDto;
+  readonly issueNodeId?: TextVo;
+  readonly issueEvents: readonly ClientIssueEventDto[];
+  readonly hasParent: FlagVo;
+  readonly existingSubIssueCount: CountVo;
+}
+
+/** DecomposeProjectHandler の実行結果。 */
+export interface DecomposeProjectResultDto {
+  readonly outcome: DecomposeProjectOutcomeVo;
+  readonly createdChildNumbers: readonly IssueNumber[];
+  readonly integrationBranch: Nullable<BranchName>;
+}
+
+/** DeployAndDiscoverHandler の SSH デプロイ接続設定。 */
+export interface SshDeployConfigDto {
+  readonly host: TextVo;
+  readonly user?: TextVo;
+  readonly privateKey: TextVo;
+  readonly knownHosts?: TextVo;
+  readonly command: TextVo;
+}
+
+/** DeployAndDiscoverHandler のリリース対象 Issue 指定。 */
+export interface ReleaseTargetInputDto {
+  readonly issueNumber: IssueNumber;
+  readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;
+}
+
+/** DeployAndDiscoverHandler の実行結果。 */
+export interface DeployAndDiscoverResultDto {
+  readonly releasedIssueNumbers: readonly IssueNumber[];
+  readonly advancedParentCount: CountVo;
+  readonly discoveredIssueNumber: Nullable<IssueNumber>;
+  /** Release へ到達した子の親 Issue 番号（重複なし。親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumbers?: readonly IssueNumber[];
+  /** 最新状態が既に閉じられている等で書き込みを行わなかった Issue（skipped_stale_state）。 */
+  readonly skippedStaleIssueNumbers?: readonly IssueNumber[];
+}
+
+/** EvaluateGateHandler の純粋データ入力コンテキスト。 */
+export interface EvaluateGateContextDto {
+  readonly pullRequest: PullRequestContextDto;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly linkedIssueComments?: readonly ClientIssueCommentDto[];
+  readonly config: AiLoopConfigDto;
+  readonly numstatOutput?: TextVo;
+  readonly rawDiffOutput?: TextVo;
+  readonly cwd?: TextVo;
+  /** デフォルトブランチ（version 昇格時の tag ブランチ作成元 / base 切替可否判定）。 */
+  readonly defaultBranch?: BranchName;
+  readonly runUrl?: TextVo;
+}
+
+/** EvaluateGateHandler の最新状態スナップショット。 */
+export interface EvaluateGateLatestStateDto {
+  readonly pullRequestState: ItemStateVo;
+  readonly pullRequestLabels: readonly LabelName[];
+  readonly linkedIssue: Nullable<IssueContextDto>;
+}
+
+/** EvaluateGateHandler の実行結果。 */
+export interface EvaluateGateResultDto {
+  readonly outcome: EvaluateGateOutcomeVo;
+  /** Gate 2 で version:* を昇格した場合の昇格先（昇格なしは undefined）。 */
+  readonly promotedVersionBump?: VersionBumpVo;
+  readonly verdict: Nullable<ReviewGateVerdictDto>;
+}
+
+/** ImplementHandler の Wait 再開時レビュー情報。 */
+export interface ImplementReviewResumeDto {
+  readonly pullRequestNumber: PullRequestNumber;
+  readonly targetReview: ClientPullRequestReviewDto;
+  readonly inlineComments: readonly ClientReviewCommentDto[];
+  readonly reviewFeedbackMarkdown: TextVo;
+  readonly iteration: CountVo;
+}
+
+/** Implement 3-job パイプライン（think / apply）の純粋データコンテキスト。 */
+export interface ImplementStageContextDto {
+  readonly issue: IssueContextDto;
+  readonly config: AiLoopConfigDto;
+  readonly defaultBranch: BranchName;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  readonly parentLabels?: readonly LabelName[];
+  readonly parentEvents?: readonly ClientIssueEventDto[];
+  readonly projectBranchExists?: FlagVo;
+  readonly issueComments?: readonly ClientIssueCommentDto[];
+  readonly commitAuthor?: GitAuthorVo;
+  readonly runUrl?: TextVo;
+  readonly cwd?: TextVo;
+  readonly repoRoot?: TextVo;
+  readonly artifactDir?: TextVo;
+}
+
+/** ImplementHandler.prepare のステージ結果。 */
+export interface ImplementPrepareDto {
+  readonly outcome: ImplementPrepareOutcomeVo;
+  readonly workingBranch: Nullable<BranchName>;
+  readonly baseBranch: Nullable<BranchName>;
+  readonly isProjectBranch: FlagVo;
+  readonly lockKey: TextVo;
+  readonly baseSha: Nullable<CommitSha>;
+  readonly expectedRemote: Nullable<CommitSha>;
+  readonly resume: Nullable<ImplementReviewResumeDto>;
+  readonly resumeDiff: TextVo;
+  readonly currentIssueBody: BodyVo;
+  readonly pullRequestNumber?: Nullable<PullRequestNumber>;
+  readonly contextJson: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalate_wait のとき apply が適用する Wait 理由・遷移先。 */
+  readonly escalationReason?: Nullable<TextVo>;
+  readonly escalationStatus?: Nullable<KanbanStatus>;
+}
+
+/** ImplementHandler.think の出力成果物。 */
+export interface ImplementThinkOutputDto {
+  readonly artifact: PatchArtifactDto;
+  readonly thinkResult: ThinkResultDto;
+  readonly resultJson: TextVo;
+  readonly verifiedChecklistIndices?: readonly CountVo[];
+  readonly unmetRequiredIndices?: readonly CountVo[];
+  readonly qualityGateErrorMessage?: Nullable<TextVo>;
+  readonly agentErrorMessage?: Nullable<TextVo>;
+  readonly revisionSummary?: Nullable<RevisionSummaryDto>;
+}
+
+/** ImplementHandler の終端結果。 */
+export interface ImplementResultDto {
+  readonly outcome: ImplementOutcomeVo;
+  readonly pullRequestNumber: Nullable<PullRequestNumber>;
+  readonly workingBranch: Nullable<BranchName>;
+  readonly baseBranch: Nullable<BranchName>;
+  readonly resumedFromWait?: FlagVo;
+  readonly commitSha?: CommitSha;
+}
+
+/** ResolveCacheHandler の純粋データ入力コンテキスト。 */
+export interface ResolveCacheContextDto extends CachePlanInputDto {
+  readonly outputFilePath?: TextVo;
+}
+
+/** RevisePrHandler の純粋データ入力コンテキスト。 */
+export interface RevisePrContextDto {
+  readonly pullRequest: PullRequestContextDto;
+  readonly prState: ClientItemStateDto;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly linkedIssueComments?: readonly ClientIssueCommentDto[];
+  readonly config: AiLoopConfigDto;
+  readonly reviews: readonly ClientPullRequestReviewDto[];
+  readonly inlineComments: readonly ClientReviewCommentDto[];
+  readonly targetReviewId?: Nullable<CountVo>;
+  readonly commitAuthor?: GitAuthorVo;
+  readonly runUrl?: TextVo;
+  readonly cwd?: TextVo;
+  readonly artifactDir?: TextVo;
+  readonly revisionSummary?: Nullable<RevisionSummaryDto>;
+  readonly thinkResult?: Nullable<ThinkResultDto>;
+  readonly qualityGateErrorMessage?: Nullable<TextVo>;
+}
+
+/** apply 直前に再読込した PR / 紐付き Issue の最新状態。 */
+export interface RevisePrLatestStateDto {
+  readonly prState: ClientItemStateDto;
+  readonly headSha: Nullable<CommitSha>;
+  readonly linkedIssue: Nullable<IssueContextDto>;
+}
+
+/** RevisePrHandler.prepare のステージ結果。 */
+export interface RevisePrPrepareDto {
+  readonly outcome: RevisePrPrepareOutcomeVo;
+  readonly iteration: CountVo;
+  readonly maxIterations: CountVo;
+  readonly feedbackMarkdown: TextVo;
+  readonly expectedRemote: Nullable<CommitSha>;
+  readonly contextJson: TextVo;
+  readonly lockKey?: TextVo;
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
+  readonly escalationReason?: Nullable<TextVo>;
+}
+
+/** RevisePrHandler.apply の結果。 */
+export interface RevisePrApplyResultDto {
+  readonly outcome: RevisePrOutcomeVo;
+  readonly iteration: CountVo;
+  readonly commitSha: Nullable<CommitSha>;
+}
+
+/** RevisePrHandler の終端結果。 */
+export interface RevisePrResultDto {
+  readonly outcome: RevisePrOutcomeVo;
+  readonly iteration: CountVo;
+}
+
+/** SyncKanbanHandler の実行結果。 */
+export interface SyncKanbanResultDto {
+  readonly synced: FlagVo;
+  readonly status: Nullable<KanbanStatus>;
+  readonly advancedParent: FlagVo;
+  /** 子が Release に達し、親が単一解決できた場合の親 Issue 番号（親統合は advance-parent ステージが担う）。 */
+  readonly parentIssueNumber?: Nullable<IssueNumber>;
+}
+
+/** TranslateReadmeHandler の純粋データ入力コンテキスト。 */
+export interface TranslateReadmeContextDto {
+  readonly config: AiLoopConfigDto;
+  readonly beforeSha: CommitSha;
+  readonly headSha: CommitSha;
+  readonly readmePath: TextVo;
+  readonly englishReadmePath: TextVo;
+}
+
+/** TranslateReadmeHandler の実行結果。 */
+export interface TranslateReadmeResultDto {
+  readonly outcome: TranslateReadmeOutcomeVo;
+  readonly fullTranslation: FlagVo;
+}
+
+/** WriteSpecHandler の最新 Issue 状態スナップショット。 */
+export interface WriteSpecLatestStateDto {
+  readonly issue: IssueContextDto;
+  readonly hasParent: FlagVo;
+  readonly subIssueCount: CountVo;
+  readonly issueEvents?: readonly ClientIssueEventDto[];
+}
+
+/** WriteSpecHandler の実行結果。 */
+export interface WriteSpecResultDto {
+  readonly outcome: WriteSpecOutcomeVo;
+  readonly status: Nullable<KanbanStatus>;
+}
+
+/** implement-think ステージ入力。 */
+export interface ImplementThinkStageInputDto {
+  readonly context: ImplementStageContextDto;
+  readonly prepared: ImplementPrepareDto;
+}
+
+/** implement-apply ステージ入力。 */
+export interface ImplementApplyStageInputDto {
+  readonly context: ImplementStageContextDto;
+  readonly prepared: ImplementPrepareDto;
+  readonly thought: Nullable<ImplementThinkOutputDto>;
+  readonly thinkFailedReason?: Nullable<TextVo>;
+}
+
+/** revise-pr-think ステージ入力。 */
+export interface RevisePrThinkStageInputDto {
+  readonly context: RevisePrContextDto;
+  readonly prepared: RevisePrPrepareDto;
+}
+
+/** revise-pr-apply ステージ入力。 */
+export interface RevisePrApplyStageInputDto {
+  readonly context: RevisePrContextDto;
+  readonly prepared: RevisePrPrepareDto;
+  readonly patch: Nullable<PatchArtifactDto>;
+  readonly thinkFailedReason?: Nullable<TextVo>;
+}
+
+/** promote-release-think ステージ入力。 */
+export interface PromoteReleaseThinkStageInputDto {
+  readonly context: PromoteReleaseStageContextDto;
+  readonly prepared: PromoteReleasePrepareDto;
+}
+
+/** promote-release-apply ステージ入力。 */
+export interface PromoteReleaseApplyStageInputDto {
+  readonly context: PromoteReleaseStageContextDto;
+  readonly prepared: PromoteReleasePrepareDto;
+  readonly patch: Nullable<PatchArtifactDto>;
+  readonly thinkFailedReason?: Nullable<TextVo>;
+}

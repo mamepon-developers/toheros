@@ -5,6 +5,8 @@ import { describe, it } from "node:test";
 import * as constantsModule from "../core/entities/constants/index.ts";
 import {
   CLAUDE_MAX_TURNS,
+  CLAUDE_TOOLS_JUDGE,
+  CLAUDE_TOOLS_READONLY,
   DEFAULT_AI_LABEL,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
@@ -35,8 +37,8 @@ const readRepoFile = (rel: string): string =>
   readFileSync(join(repoRoot, rel), "utf8");
 
 describe("constants module integrity & backward-compatible re-exports", () => {
-  it("defines all 19 standard workflow labels in LABEL_COLORS (including status:project)", () => {
-    assert.equal(Object.keys(LABEL_COLORS).length, 19);
+  it("defines all 22 standard workflow labels in LABEL_COLORS (including status:project)", () => {
+    assert.equal(Object.keys(LABEL_COLORS).length, 22);
     assert.ok(LABEL_COLORS[DEFAULT_AI_LABEL]);
     assert.ok(LABEL_COLORS[LABEL_STATUS_PROJECT]);
     assert.ok(LABEL_COLORS["status:backlog"]);
@@ -87,19 +89,46 @@ describe("constants module integrity & backward-compatible re-exports", () => {
       IMPLEMENTER: 50,
       PR_REVISER: 50,
       CONFLICT_RESOLVER: 15,
-      ACCEPTANCE_CHECKER: 6,
+      ACCEPTANCE_CHECKER: 15,
       REVISION_SUMMARIZER: 6,
       REVIEW_JUDGE: 8,
       ISSUE_DISCOVERER: 12,
     });
   });
+
+  it("includes Glob in CLAUDE_TOOLS_JUDGE, raises ACCEPTANCE_CHECKER to 15, and passes tools in read-only/judge runJson handlers (#806)", () => {
+    assert.equal(CLAUDE_TOOLS_JUDGE, "Read,Glob,Grep");
+    assert.equal(CLAUDE_TOOLS_JUDGE, CLAUDE_TOOLS_READONLY);
+    assert.equal(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER, 15);
+    for (const [relPath, expectedConst] of [
+      ["src/handler/implement/ImplementThinkHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/ImplementHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/EvaluateGateHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/WriteSpecHandler.ts", "CLAUDE_TOOLS_READONLY"],
+      [
+        "src/handler/implement/DecomposeProjectHandler.ts",
+        "CLAUDE_TOOLS_READONLY",
+      ],
+      [
+        "src/handler/implement/DeployAndDiscoverHandler.ts",
+        "CLAUDE_TOOLS_READONLY",
+      ],
+    ] as const) {
+      const src = readRepoFile(relPath);
+      assert.match(
+        src,
+        new RegExp(`tools:\\s*(?:new\\s+TextVo\\(\\s*)?${expectedConst}\\b`),
+        `${relPath} must pass tools: ${expectedConst}`,
+      );
+    }
+  });
 });
 
 describe("standard label definitions stay in sync across constants, setup-labels.sh, and README", () => {
-  it("defines LABEL_DESCRIPTIONS with exactly the same 19 keys as LABEL_COLORS", () => {
+  it("defines LABEL_DESCRIPTIONS with exactly the same 22 keys as LABEL_COLORS", () => {
     const descKeys = Object.keys(LABEL_DESCRIPTIONS).sort();
     const colorKeys = Object.keys(LABEL_COLORS).sort();
-    assert.equal(descKeys.length, 19);
+    assert.equal(descKeys.length, 22);
     assert.deepEqual(descKeys, colorKeys);
     for (const key of descKeys) {
       assert.ok(
@@ -127,8 +156,8 @@ describe("standard label definitions stay in sync across constants, setup-labels
     const rawLines = script
       .split("\n")
       .filter((line) => /^create_label\s/.test(line));
-    assert.equal(rawLines.length, 19);
-    assert.equal(entries.length, 19);
+    assert.equal(rawLines.length, 22);
+    assert.equal(entries.length, 22);
     assert.deepEqual(
       entries.map((e) => e.name).sort(),
       Object.keys(LABEL_COLORS).sort(),
@@ -143,7 +172,7 @@ describe("standard label definitions stay in sync across constants, setup-labels
     }
   });
 
-  it("lists all 19 labels in the always-visible README table with matching colors", () => {
+  it("lists all 22 labels in the always-visible README table with matching colors", () => {
     const readme = readRepoFile("README.md");
     const stepStart = readme.indexOf("### Step 3. ラベルとカンバンの作成");
     const stepEnd = readme.indexOf("### Step 4.", stepStart);
@@ -195,7 +224,7 @@ describe("standard label definitions stay in sync across constants, setup-labels
           line.trim() ===
           "| ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |",
       ).length;
-    assert.equal(headerCount, 5);
+    assert.equal(headerCount, 6);
   });
 
   it("splits the README label list into one table per label category", () => {
@@ -229,6 +258,10 @@ describe("standard label definitions stay in sync across constants, setup-labels
         labels: ["severity:low", "severity:medium", "severity:high"],
       },
       {
+        heading: "バージョン影響度 / SemVer（1つだけ）",
+        labels: ["version:major", "version:minor", "version:patch"],
+      },
+      {
         heading: "PR ゲート・自律ループ制御",
         labels: [
           "auto-release:eligible",
@@ -255,7 +288,7 @@ describe("standard label definitions stay in sync across constants, setup-labels
     const header =
       "| ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |";
     const allLabels = groups.flatMap((g) => g.labels);
-    assert.equal(allLabels.length, 19);
+    assert.equal(allLabels.length, 22);
     assert.deepEqual([...allLabels].sort(), Object.keys(LABEL_COLORS).sort());
 
     groups.forEach(({ heading, labels }, i) => {

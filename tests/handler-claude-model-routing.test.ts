@@ -13,15 +13,20 @@ import {
 import {
   BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
@@ -65,13 +70,20 @@ describe("Handler Claude model and effort routing (#381)", () => {
     c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
       ensureLabel: async () => {},
       syncIssueLabels: async () => {},
+      syncVersionLabel: async () => {},
       syncIssueKanban: async () => ({ projectItemId: "P_1" }),
     } as unknown as IKanbanPresenter);
     c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
       renderSpecBody: () => "<!-- ai-spec-generated -->\nSpec",
       renderReviewGateComment: () => "Gate OK",
       formatProjectIntegrationPrLine: () => "統合 PR: 未作成",
-      extractUncheckedChecklist: () => [{ index: 0, text: "A", details: "" }],
+      extractUncheckedChecklist: () => [
+        {
+          index: new CountVo(0),
+          text: new TextVo("A"),
+          details: new TextVo(""),
+        },
+      ],
       applyVerifiedChecklist: (md: string) => md.replace("[ ]", "[x]"),
       upsertPullRequestSection: (md: string) => md,
       upsertChildPullRequestLink: (b: string) => b,
@@ -83,12 +95,11 @@ describe("Handler Claude model and effort routing (#381)", () => {
       closeIssue: async () => {},
       addLabels: async () => {},
       linkSubIssue: async () => {},
-      createIssue: async (_r: RepositorySlug, inp: { title: string }) => ({
-        id: 1,
-        nodeId: "N_1",
+      createIssue: async () => ({
+        id: new CountVo(1),
+        nodeId: new TextVo("N_1"),
         issueNumber: new IssueNumber(400),
-        htmlUrl: "https://github.com/o/r/issues/400",
-        title: inp.title,
+        htmlUrl: new TextVo("https://github.com/o/r/issues/400"),
       }),
     } as unknown as IIssuePresenter);
     c.rebind<IPullRequestPresenter>(
@@ -101,11 +112,21 @@ describe("Handler Claude model and effort routing (#381)", () => {
       postComment: async () => {},
       addLabels: async () => {},
       createRemoteBranchFromBase: async () => ({ created: true }),
-      renderIssuePr: () => ({ title: "feat", body: "Closes #1" }),
-      renderProjectIntegrationPr: () => ({ title: "proj", body: "Closes #2" }),
+      renderIssuePr: () => ({
+        title: new TitleVo("feat"),
+        body: new BodyVo("Closes #1"),
+      }),
+      renderProjectIntegrationPr: () => ({
+        title: new TitleVo("proj"),
+        body: new BodyVo("Closes #2"),
+      }),
       createOrUpdatePullRequest: async () => ({
-        pullRequestNumber: new PullRequestNumber(50),
-        htmlUrl: "https://github.com/o/r/pull/50",
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(50),
+          htmlUrl: new TextVo("https://github.com/o/r/pull/50"),
+        },
+        conflictReason: null,
       }),
       replyToReviewComment: async () => {},
       squashMerge: async () => {},
@@ -203,10 +224,18 @@ describe("Handler Claude model and effort routing (#381)", () => {
       defaultBranch: baseBranch,
       detectReviewResume: async () => ({
         pullRequestNumber: new PullRequestNumber(30),
-        targetReview: { id: 1, state: "CHANGES_REQUESTED", body: "Fix" },
+        targetReview: {
+          id: new CountVo(1),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Fix"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: null,
+        },
         inlineComments: [],
-        reviewFeedbackMarkdown: "Fix",
-        iteration: 1,
+        reviewFeedbackMarkdown: new TextVo("Fix"),
+        iteration: new CountVo(1),
       }),
     });
 
@@ -215,8 +244,8 @@ describe("Handler Claude model and effort routing (#381)", () => {
       pullRequest: prCtx,
       linkedIssue: ready,
       config,
-      numstatOutput: "2\t1\tsrc/a.ts",
-      rawDiffOutput: "",
+      numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+      rawDiffOutput: new TextVo(""),
     });
 
     h.setJson({ summary: "Revised" });
@@ -227,10 +256,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
       config,
       reviews: [
         {
-          id: 2,
-          state: "CHANGES_REQUESTED",
-          body: "Nit",
-          user: { login: "alice" },
+          id: new CountVo(2),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Nit"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: ClientActorVo.fromPlain({ login: "alice" }),
         },
       ],
       inlineComments: [],
@@ -263,7 +295,11 @@ describe("Handler Claude model and effort routing (#381)", () => {
       });
 
     assert.deepEqual(
-      h.calls.map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["spec-writer.md", "sonnet", ""],
         ["project-decomposer.md", "sonnet", ""],
@@ -290,10 +326,12 @@ describe("Handler Claude model and effort routing (#381)", () => {
       "issue-discoverer.md",
     ];
     for (const promptName of repoConfigPrompts) {
-      const call = h.calls.find((r) => r.promptFileName === promptName);
+      const call = h.calls.find(
+        (r) => r.promptFileName?.getValue() === promptName,
+      );
       assert.ok(call, promptName);
       assert.equal(
-        call.variables?.REPO_CONFIG_JSON,
+        call.variables?.get("REPO_CONFIG_JSON")?.getValue(),
         expectedRepoConfigJson,
         promptName,
       );
@@ -324,7 +362,11 @@ describe("Handler Claude model and effort routing (#381)", () => {
       defaultBranch: baseBranch,
     });
     assert.deepEqual(
-      h.calls.map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["implementer.md", "opus", "high"],
         ["acceptance-checker.md", "sonnet", ""],
@@ -341,7 +383,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
       defaultBranch: baseBranch,
     });
     assert.deepEqual(
-      h.calls.slice(2).map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls
+        .slice(2)
+        .map((r) => [
+          r.promptFileName?.getValue(),
+          r.model?.getValue(),
+          r.effort?.getValue(),
+        ]),
       [
         ["implementer.md", "sonnet", undefined],
         ["acceptance-checker.md", "haiku", undefined],

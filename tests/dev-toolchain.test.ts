@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import {
+  expandLocalCompositeSteps,
+  parseWorkflowYaml,
+} from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 
@@ -144,11 +148,22 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
+        `${file} must delegate dependency setup to setup-engine composite action`,
+      );
+      const doc = parseWorkflowYaml(content);
+      const expandedSerialized = JSON.stringify(
+        Object.values(doc.jobs ?? {}).map((job) =>
+          expandLocalCompositeSteps(job, REPO_ROOT),
+        ),
+      );
+      assert.match(
+        expandedSerialized,
         /Install AI Loop Engine Dependencies/,
         `${file} must install engine dependencies`,
       );
       assert.ok(
-        content.includes("pnpm-lock.yaml"),
+        expandedSerialized.includes("pnpm-lock.yaml"),
         `${file} must reference pnpm-lock.yaml`,
       );
     }

@@ -3,6 +3,8 @@
 | :---: | :---: | :--- |
 | **{{IMPACT}}** | **{{SEVERITY}}** | Revise e edite a especificação e, para implementação autônoma por IA, adicione os rótulos **`{{AI_LABEL}}`** e **`status:ready`** (omita `{{AI_LABEL}}` se um humano for implementá-la) |
 
+**Version impact (SemVer)**: `{{VERSION_BUMP}}`
+
 ## 1. Visão geral
 {{OVERVIEW_SECTION}}
 

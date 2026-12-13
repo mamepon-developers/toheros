@@ -1,5 +1,4 @@
 {
-  "orchestratorRepo": "<orchestrator-owner>/toheros",
   "aiLabel": "AI",
   "language": "ja",
   "board": {
@@ -21,14 +20,14 @@
       "done": "Done"
     }
   },
-  "nodeVersion": "24",
-  "packageManager": "pnpm@10.11.0",
+  "packageManager": "",
   "commands": {
-    "install": "pnpm install --frozen-lockfile",
-    "lint": "pnpm lint",
-    "typecheck": "pnpm typecheck",
-    "build": "pnpm build",
-    "test": "pnpm test",
+    "setup": "",
+    "install": "",
+    "lint": "",
+    "typecheck": "",
+    "build": "",
+    "test": "",
     "smokeTest": "bash .github/scripts/smoke-test.sh"
   },
   "guardrails": {
@@ -36,12 +35,12 @@
       "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,
-      "maxChangedFiles": 12,
-      "maxChangedLines": 400
+      "maxChangedFiles": 25,
+      "maxChangedLines": 500
     },
     "gate2": {
       "enabled": true,
@@ -52,29 +51,29 @@
       },
       "checkRiskMatrix": true,
       "checkSpecAlignment": true,
-      "maxChangedFiles": 15,
-      "maxChangedLines": 500
+      "maxChangedFiles": 40,
+      "maxChangedLines": 800
     },
     "gate3": {
-      "enabled": false,
+      "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 12,
-      "maxChangedLines": 400
+      "maxChangedFiles": 25,
+      "maxChangedLines": 500
     },
     "maxReviewIterations": 3,
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     "forbidTestDeletion": true
   },
@@ -87,7 +86,8 @@
   "branches": {
     "projectBase": "ai/project-{{ISSUE_NUMBER}}",
     "issue": "ai/issue-{{ISSUE_NUMBER}}",
-    "childIssue": "ai/issue-{{ISSUE_NUMBER}}"
+    "childIssue": "ai/issue-{{ISSUE_NUMBER}}",
+    "tag": "feature/tag-{{VERSION}}"
   },
   "pullRequest": {
     "issue": {

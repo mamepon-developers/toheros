@@ -11,24 +11,36 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container, injectable } from "inversify";
-import type { ITemplateRenderer } from "../core/entities/utility/index.ts";
-import { TemplateRenderer } from "../core/entities/utility/index.ts";
-import { DI_TYPES } from "../src/DITypes.ts";
+import type {
+  OidcConfigDto,
+  ResolvedAnthropicAuthDto,
+} from "../core/entities/dto/index.ts";
 import type {
   ClaudeProcessRunnerFn,
-  OidcConfigDto,
-  PreparedClaudeAuthEnvDto,
-  ResolvedAnthropicAuthDto,
-} from "../src/repository/dto/InternalClaudeInvocationDto.ts";
+  ITemplateRenderer,
+  PreparedClaudeAuthEnv,
+} from "../core/entities/utility/index.ts";
+import { TemplateRenderer } from "../core/entities/utility/index.ts";
+import {
+  AnthropicAuthModeVo,
+  AnthropicOidcVo,
+  ExitCodeVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
+  UsdBudgetVo,
+} from "../core/entities/vo/index.ts";
+import { DI_TYPES } from "../src/DITypes.ts";
 import { ClaudeRepositoryImpl } from "../src/repository/implement/ClaudeRepositoryImpl.ts";
 import { OidcAuthProviderImpl } from "../src/repository/implement/OidcAuthProviderImpl.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 
 describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
-  it("keeps src/repository/ free of router / handler / presenter / logic / legacy dependencies", () => {
+  it("keeps src/repository/ free of dto/ subdirectory and router / handler / presenter / logic / legacy dependencies", () => {
     const repoRoot = join(import.meta.dirname, "..", "src", "repository");
-    for (const sub of ["dto", "interfaces", "implement"]) {
+    assert.equal(existsSync(join(repoRoot, "dto")), false);
+    for (const sub of ["interfaces", "implement"]) {
       for (const file of readdirSync(join(repoRoot, sub))) {
         const src = readFileSync(join(repoRoot, sub, file), "utf8");
         assert.doesNotMatch(
@@ -49,6 +61,45 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     );
   });
 
+  it("validates ExitCodeVo, TemplateVariablesVo, and AnthropicOidcVo.fromPartial value objects", () => {
+    assert.equal(new ExitCodeVo(0).isValid(), true);
+    assert.equal(new ExitCodeVo(1).isValid(), true);
+    assert.equal(new ExitCodeVo(-1).isValid(), true);
+    assert.equal(new ExitCodeVo(1.5).isValid(), false);
+    assert.equal(new ExitCodeVo(Number.NaN).isValid(), false);
+    assert.equal(new ExitCodeVo(0).equals(new ExitCodeVo(0)), true);
+
+    const varsA = TemplateVariablesVo.fromPlain({
+      TARGET: "issue-830",
+      COUNT: 3,
+      FLAG: true,
+      EMPTY: null,
+    });
+    const varsB = TemplateVariablesVo.fromPlain({
+      TARGET: "issue-830",
+      COUNT: "3",
+      FLAG: "true",
+      EMPTY: "",
+    });
+    assert.equal(varsA.isValid(), true);
+    assert.equal(varsA.equals(varsB), true);
+    assert.equal(varsA.get("TARGET")?.getValue(), "issue-830");
+    assert.deepEqual(varsA.toPlain(), {
+      TARGET: "issue-830",
+      COUNT: "3",
+      FLAG: "true",
+      EMPTY: "",
+    });
+
+    const partialOidc = AnthropicOidcVo.fromPartial({
+      federationRuleId: "fdrl_x",
+      organizationId: "org_x",
+    });
+    assert.equal(partialOidc.isValid(), true);
+    assert.equal(partialOidc.audience.getValue(), "https://api.anthropic.com");
+    assert.equal(partialOidc.serviceAccountId.getValue(), "");
+  });
+
   it("resolves OidcAuthProviderImpl via Inversify and handles OIDC / ANTHROPIC_API_KEY fallback & profile writing", async () => {
     const c = new Container();
     c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider)
@@ -60,12 +111,17 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       ANTHROPIC_FEDERATION_RULE_ID: "fdrl_1",
       ANTHROPIC_ORGANIZATION_ID: "org_1",
     });
-    assert.equal(resolvedOidc.mode, "oidc");
-    if (resolvedOidc.mode === "oidc")
-      assert.equal(resolvedOidc.oidc.audience, "https://api.anthropic.com");
+    assert.equal(resolvedOidc.mode.equals(AnthropicAuthModeVo.Oidc), true);
+    assert.equal(
+      resolvedOidc.oidc?.audience.getValue(),
+      "https://api.anthropic.com",
+    );
+    assert.equal(resolvedOidc.apiKey, null);
 
     const resolvedKey = oidc.resolveAuth({ ANTHROPIC_API_KEY: "sk-ant-key" });
-    assert.deepEqual(resolvedKey, { mode: "api-key", apiKey: "sk-ant-key" });
+    assert.equal(resolvedKey.mode.equals(AnthropicAuthModeVo.ApiKey), true);
+    assert.equal(resolvedKey.oidc, null);
+    assert.equal(resolvedKey.apiKey?.getValue(), "sk-ant-key");
     assert.equal(
       oidc.hasConfiguredAuth({ ANTHROPIC_API_KEY: "sk-ant-key" }),
       true,
@@ -84,13 +140,16 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
 
     const dir = mkdtempSync(join(tmpdir(), "repo-oidc-"));
     try {
-      const profileDir = oidc.writeFederationProfile(dir, {
-        federationRuleId: "f",
-        organizationId: "o",
-        serviceAccountId: "s",
-        workspaceId: "w",
-        audience: "https://api.anthropic.com",
-      });
+      const profileDir = oidc.writeFederationProfile(
+        dir,
+        AnthropicOidcVo.fromPlain({
+          federationRuleId: "f",
+          organizationId: "o",
+          serviceAccountId: "s",
+          workspaceId: "w",
+          audience: "https://api.anthropic.com",
+        }),
+      );
       const profilePath = join(profileDir, "configs", "default.json");
       assert.equal(existsSync(profilePath), true);
       assert.deepEqual(JSON.parse(readFileSync(profilePath, "utf8")), {
@@ -114,7 +173,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     @injectable()
     class MockOidcAuth implements IOidcAuthProvider {
       resolveAuth(): ResolvedAnthropicAuthDto {
-        return { mode: "api-key", apiKey: "mock-key" };
+        return {
+          mode: AnthropicAuthModeVo.ApiKey,
+          oidc: null,
+          apiKey: new TextVo("mock-key"),
+        };
       }
       hasConfiguredAuth(): boolean {
         return true;
@@ -125,7 +188,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       writeFederationProfile(baseDir: string, _o: OidcConfigDto): string {
         return baseDir;
       }
-      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnvDto> {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
         return {
           env: { MOCK_TOKEN: "oidc-ok" },
           cleanup: () => {
@@ -148,7 +211,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         is_error: false,
         result: '```json\n{"impact":"Low","ok":true}\n```',
       });
-      return { code: 0, stdout: envelope, stderr: "" };
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo(envelope),
+        stderr: new TextVo(""),
+      };
     };
 
     const c = new Container();
@@ -167,9 +234,9 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
 
     const repo = c.get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
     const jsonRes = await repo.runJson<{ impact: string; ok: boolean }>({
-      prompt: "Evaluate {{TARGET}}",
-      variables: { TARGET: "issue-159" },
-      maxTurns: 8,
+      prompt: new TextVo("Evaluate {{TARGET}}"),
+      variables: TemplateVariablesVo.fromPlain({ TARGET: "issue-159" }),
+      maxTurns: new PositiveIntVo(8),
     });
     assert.deepEqual(jsonRes, { impact: "Low", ok: true });
     assert.equal(calls[0]?.args[1], "Evaluate issue-159");
@@ -177,9 +244,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     assert.equal(calls[0]?.token, "oidc-ok");
 
     await repo.runAgent({
-      promptFileName: "review-judge.md",
-      variables: { OUTPUT_LANGUAGE: "Japanese" },
-      maxTurns: 5,
+      promptFileName: new TextVo("review-judge.md"),
+      variables: TemplateVariablesVo.fromPlain({
+        OUTPUT_LANGUAGE: "Japanese",
+      }),
+      maxTurns: new PositiveIntVo(5),
     });
     assert.equal(calls[1]?.inheritStdio, true);
     assert.equal(cleanedUp, 2);
@@ -250,7 +319,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     @injectable()
     class StubOidcAuth implements IOidcAuthProvider {
       resolveAuth(): ResolvedAnthropicAuthDto {
-        return { mode: "api-key", apiKey: "mock-key" };
+        return {
+          mode: AnthropicAuthModeVo.ApiKey,
+          oidc: null,
+          apiKey: new TextVo("mock-key"),
+        };
       }
       hasConfiguredAuth(): boolean {
         return true;
@@ -261,14 +334,18 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       writeFederationProfile(baseDir: string, _o: OidcConfigDto): string {
         return baseDir;
       }
-      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnvDto> {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
         return { env: {}, cleanup: () => {} };
       }
     }
 
     const fakeRunner: ClaudeProcessRunnerFn = async (_cmd, args) => {
       recordedArgs.push(args);
-      return { code: 0, stdout: '{"ok":true}', stderr: "" };
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo('{"ok":true}'),
+        stderr: new TextVo(""),
+      };
     };
 
     const c = new Container();
@@ -287,7 +364,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
 
     const repo = c.get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
 
-    await repo.runJson({ prompt: "No tools", tools: "", maxTurns: 1 });
+    await repo.runJson({
+      prompt: new TextVo("No tools"),
+      tools: new TextVo(""),
+      maxTurns: new PositiveIntVo(1),
+    });
     assert.deepEqual(recordedArgs[0], [
       "-p",
       "No tools",
@@ -299,7 +380,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       "json",
     ]);
 
-    await repo.runJson({ prompt: "Strict", tools: "Read", maxTurns: 2 });
+    await repo.runJson({
+      prompt: new TextVo("Strict"),
+      tools: new TextVo("Read"),
+      maxTurns: new PositiveIntVo(2),
+    });
     assert.deepEqual(recordedArgs[1]?.slice(2, 6), [
       "--tools",
       "Read",
@@ -308,11 +393,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     ]);
 
     await repo.runJson({
-      prompt: "Check JSON",
-      allowedTools: "Read",
-      maxTurns: 6,
-      model: "  haiku  ",
-      effort: " low ",
+      prompt: new TextVo("Check JSON"),
+      allowedTools: new TextVo("Read"),
+      maxTurns: new PositiveIntVo(6),
+      model: new TextVo("  haiku  "),
+      effort: new TextVo(" low "),
     });
     assert.deepEqual(recordedArgs[2], [
       "-p",
@@ -330,11 +415,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     ]);
 
     await repo.runJson({
-      prompt: "Check JSON default",
-      allowedTools: "Read",
-      maxTurns: 6,
-      model: "   ",
-      effort: "",
+      prompt: new TextVo("Check JSON default"),
+      allowedTools: new TextVo("Read"),
+      maxTurns: new PositiveIntVo(6),
+      model: new TextVo("   "),
+      effort: new TextVo(""),
     });
     assert.deepEqual(recordedArgs[3], [
       "-p",
@@ -348,11 +433,11 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     ]);
 
     await repo.runAgent({
-      prompt: "Run agent",
-      allowedTools: "Read,Edit",
-      maxTurns: 10,
-      model: "sonnet",
-      effort: "high",
+      prompt: new TextVo("Run agent"),
+      allowedTools: new TextVo("Read,Edit"),
+      maxTurns: new PositiveIntVo(10),
+      model: new TextVo("sonnet"),
+      effort: new TextVo("high"),
     });
     assert.deepEqual(recordedArgs[4], [
       "-p",
@@ -368,9 +453,9 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     ]);
 
     await repo.runAgent({
-      prompt: "Run agent default",
-      allowedTools: "Read,Edit",
-      maxTurns: 10,
+      prompt: new TextVo("Run agent default"),
+      allowedTools: new TextVo("Read,Edit"),
+      maxTurns: new PositiveIntVo(10),
     });
     assert.deepEqual(recordedArgs[5], [
       "-p",
@@ -381,18 +466,23 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       "10",
     ]);
   });
+
   it("maxBudgetUsd が正の有限数のときのみ --max-budget-usd を付与し、予算超過エラーを明瞭に送出する", async () => {
     const recorded: (readonly string[])[] = [];
     let stdout = '{"ok":true}';
     let code: number | null = 0;
     const stubAuth = {
-      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnvDto> {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
         return { env: {}, cleanup: () => {} };
       },
     } as unknown as IOidcAuthProvider;
     const runner: ClaudeProcessRunnerFn = async (_cmd, args) => {
       recorded.push(args);
-      return { code, stdout, stderr: "" };
+      return {
+        code: code === null ? null : new ExitCodeVo(code),
+        stdout: new TextVo(stdout),
+        stderr: new TextVo(""),
+      };
     };
     const repo = new ClaudeRepositoryImpl(
       stubAuth,
@@ -400,11 +490,20 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       runner,
     );
 
-    await repo.runJson({ prompt: "p", maxBudgetUsd: 1.5 });
-    await repo.runAgent({ prompt: "p", maxBudgetUsd: 2 });
-    await repo.runJson({ prompt: "p" });
-    await repo.runJson({ prompt: "p", maxBudgetUsd: null });
-    await repo.runAgent({ prompt: "p", maxBudgetUsd: 0 });
+    await repo.runJson({
+      prompt: new TextVo("p"),
+      maxBudgetUsd: new UsdBudgetVo(1.5),
+    });
+    await repo.runAgent({
+      prompt: new TextVo("p"),
+      maxBudgetUsd: new UsdBudgetVo(2),
+    });
+    await repo.runJson({ prompt: new TextVo("p") });
+    await repo.runJson({ prompt: new TextVo("p"), maxBudgetUsd: null });
+    await repo.runAgent({
+      prompt: new TextVo("p"),
+      maxBudgetUsd: new UsdBudgetVo(0),
+    });
     const idx = (a: readonly string[]) => a.indexOf("--max-budget-usd");
     assert.equal(recorded[0]?.[idx(recorded[0]) + 1], "1.5");
     assert.equal(recorded[1]?.[idx(recorded[1]) + 1], "2");
@@ -419,10 +518,18 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       result: "budget",
     });
     await assert.rejects(
-      repo.runJson({ prompt: "p", maxBudgetUsd: 1 }),
+      repo.runJson({
+        prompt: new TextVo("p"),
+        maxBudgetUsd: new UsdBudgetVo(1),
+      }),
       /budget limit.*error_max_budget_usd/,
     );
     code = 1;
-    await assert.rejects(repo.runAgent({ prompt: "p", maxBudgetUsd: 1 }));
+    await assert.rejects(
+      repo.runAgent({
+        prompt: new TextVo("p"),
+        maxBudgetUsd: new UsdBudgetVo(1),
+      }),
+    );
   });
 });

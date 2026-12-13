@@ -29,15 +29,23 @@
 - `test_plan`: 実行すべきテストコマンドと合格基準を記載する。
 - `risk_rationale`: 変更ファイル数・変更行数の見積もり（`maxChangedFiles` / `maxChangedLines` との比較）、保護パス非接触の確認、および `Impact` / `Severity` 判定理由を箇条書きで記載する。
 
+## バージョン影響度（SemVer 3区分・`version_bump`）
+この Issue のリリース時バージョン影響度を次の 3 区分から 1 つ判定し、`version_bump` に出力してください。
+- `major`: サービス外部での破壊的変更（公開 API・外部契約・利用者の設定/連携が壊れる変更。例: 公開 API のエンドポイント削除、設定キーの非互換な変更）
+- `minor`: サービス内部での後方非互換変更（既定）。内部構造・内部 IF の非互換な変更や機能追加（例: 内部インターフェース/DTO のシグネチャ変更、新機能追加）
+- `patch`: 後方互換のある非破壊的変更（例: バグ修正、ドキュメント・テスト・文言の修正、内部リファクタリング）
+- 判断に迷う場合、または省略・不正値の場合は `minor` として扱われます。
+
 ## 出力言語
 - `overview` / `investigation` / `acceptance_criteria` / `test_plan` / `risk_rationale` / `decision_reason` の文章は **{{OUTPUT_LANGUAGE}}** で書くこと。
-- ただし JSON のキー名、`impact` / `severity` の値（`Low` / `Medium` / `High`）、ファイルパス、コード、`- [ ]` 記法は原文のままにすること。
+- ただし JSON のキー名、`impact` / `severity` / `version_bump` の値（`Low` / `Medium` / `High`）、ファイルパス、コード、`- [ ]` 記法は原文のままにすること。
 
 ## 出力フォーマット（厳守）
 以下の JSON オブジェクト「のみ」を出力してください（前後の説明文や Markdown コードブロックは付けないでください）：
 {
   "impact": "Low | Medium | High",
   "severity": "Low | Medium | High",
+  "version_bump": "patch | minor | major",
   "needs_human_decision": false,
   "decision_reason": "",
   "overview": "...",

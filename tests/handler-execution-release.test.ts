@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { Container } from "inversify";
 import type {
   IssueContextDto,
+  KanbanLabelSyncRequestDto,
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import {
@@ -15,15 +16,20 @@ import {
 import {
   BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
@@ -42,12 +48,10 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
-import type {
-  IKanbanPresenter,
-  KanbanLabelSyncRequestDto,
-} from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
@@ -89,12 +93,16 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       },
       runAgent: async (req) => {
         claudeCalls.push(req);
-        agentPrompts.push(req.promptFileName ?? "");
+        agentPrompts.push(req.promptFileName?.getValue() ?? "");
       },
     };
     const mockIssue = {
       extractUncheckedChecklist: () => [
-        { index: 0, text: "tests pass", details: "" },
+        {
+          index: new CountVo(0),
+          text: new TextVo("tests pass"),
+          details: new TextVo(""),
+        },
       ],
       applyVerifiedChecklist: (md: string) => md.replace("[ ]", "[x]"),
       upsertPullRequestSection: (md: string, url: string) => `${url}\n${md}`,
@@ -109,10 +117,10 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       },
       addLabels: async () => {},
       createIssue: async (_r: RepositorySlug, inp: { title: string }) => ({
-        id: 301,
-        nodeId: "N_301",
+        id: new CountVo(301),
+        nodeId: new TextVo("N_301"),
         issueNumber: new IssueNumber(301),
-        htmlUrl: `https://github.com/o/r/issues/301?${inp.title}`,
+        htmlUrl: new TextVo(`https://github.com/o/r/issues/301?${inp.title}`),
       }),
     } as unknown as IIssuePresenter;
     const mockPr = {
@@ -122,22 +130,33 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       clearAutoReleaseGateLabels: async () => {},
       postComment: async () => {},
       addLabels: async () => {},
-      renderIssuePr: () => ({ title: "feat: #163", body: "Refs #163" }),
+      renderIssuePr: () => ({
+        title: new TitleVo("feat: #163"),
+        body: new BodyVo("Refs #163"),
+      }),
       renderProjectIntegrationPr: (inp: {
-        template?: { titleTemplate?: string };
+        template?: { titleTemplate?: TitleVo };
         parentIssueNumber: IssueNumber;
       }) => ({
-        title: `${inp.template?.titleTemplate ?? "default"}:#${inp.parentIssueNumber.getValue()}`,
-        body: "Closes #152",
+        title: new TitleVo(
+          `${inp.template?.titleTemplate?.getValue() ?? "default"}:#${inp.parentIssueNumber.getValue()}`,
+        ),
+        body: new BodyVo("Closes #152"),
       }),
       createOrUpdatePullRequest: async (
         _r: RepositorySlug,
-        inp: { title: string },
+        inp: { title: TitleVo | string },
       ) => {
-        if (inp.title.includes("#152")) integrationPrTitles.push(inp.title);
+        const titleStr =
+          inp.title instanceof TitleVo ? inp.title.getValue() : inp.title;
+        if (titleStr.includes("#152")) integrationPrTitles.push(titleStr);
         return {
-          pullRequestNumber: new PullRequestNumber(300),
-          htmlUrl: "https://github.com/o/r/pull/300",
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(300),
+            htmlUrl: new TextVo("https://github.com/o/r/pull/300"),
+          },
+          conflictReason: null,
         };
       },
       replyToReviewComment: async (
@@ -171,6 +190,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
       [DI_TYPES.KanbanLogic, KanbanLogic],
       [DI_TYPES.RiskLogic, RiskLogic],
+      [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.PrMergeLogic, PrMergeLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
@@ -274,7 +294,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       implRes.success &&
-        implRes.data?.outcome === "implemented" &&
+        implRes.data?.outcome.getValue() === "implemented" &&
         implRes.data.baseBranch?.getValue() === "feature/base-issue-152",
       true,
     );
@@ -302,19 +322,33 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         config,
         reviews: [
           {
-            id: 1,
-            state: "CHANGES_REQUESTED",
-            body: "Fix type",
-            user: { login: "alice" },
+            id: new CountVo(1),
+            state: PullRequestReviewStateVo.ChangesRequested,
+            body: new BodyVo("Fix type"),
+            submittedAt: null,
+            htmlUrl: null,
+            authorAssociation: null,
+            user: ClientActorVo.fromPlain({ login: "alice" }),
           },
         ],
         inlineComments: [
-          { id: 10, path: "src/a.ts", body: "Nit", user: { login: "alice" } },
+          {
+            id: new CountVo(10),
+            pullRequestReviewId: null,
+            inReplyToId: null,
+            path: new TextVo("src/a.ts"),
+            line: null,
+            originalLine: null,
+            diffHunk: null,
+            body: new BodyVo("Nit"),
+            authorAssociation: null,
+            user: ClientActorVo.fromPlain({ login: "alice" }),
+          },
         ],
       });
     assert.equal(
       revRes.success &&
-        revRes.data?.outcome === "revised" &&
+        revRes.data?.outcome.getValue() === "revised" &&
         replies[0] === "Done",
       true,
     );
@@ -335,10 +369,10 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       promoRes.success &&
-        promoRes.data?.outcome === "merged" &&
-        promoRes.data.rebased &&
-        promoRes.data.explicitlyClosedIssue &&
-        promoRes.data.advancedParent &&
+        promoRes.data?.outcome.getValue() === "merged" &&
+        promoRes.data.rebased.getValue() &&
+        promoRes.data.explicitlyClosedIssue.getValue() &&
+        promoRes.data.advancedParent.getValue() &&
         agentPrompts.includes("conflict-resolver.md") &&
         closedIssues.includes(163),
       true,
@@ -358,12 +392,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       depRes.success &&
-        depRes.data?.advancedParentCount === 1 &&
+        depRes.data?.parentIssueNumbers?.[0]?.getValue() === 152 &&
         depRes.data.discoveredIssueNumber?.getValue() === 301,
       true,
     );
+    // DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
     assert.deepEqual(integrationPrTitles, [
-      "CustomIntegrate {{ISSUE_NUMBER}}:#152",
       "CustomIntegrate {{ISSUE_NUMBER}}:#152",
     ]);
     const expectedRepoConfigJson = c
@@ -400,7 +434,11 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       await runExecutionReleaseFlow();
 
     assert.deepEqual(
-      claudeCalls.map((r) => [r.promptFileName, r.model, r.effort]),
+      claudeCalls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["implementer.md", "sonnet", ""],
         ["acceptance-checker.md", "haiku", ""],
@@ -418,9 +456,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       "issue-discoverer.md",
     ]);
     for (const call of claudeCalls) {
-      if (!repoConfigPrompts.has(call.promptFileName ?? "")) continue;
-      const rawJson = String(call.variables?.REPO_CONFIG_JSON ?? "");
-      assert.equal(rawJson, expectedRepoConfigJson, call.promptFileName);
+      const promptName = call.promptFileName?.getValue() ?? "";
+      if (!repoConfigPrompts.has(promptName)) continue;
+      const rawJson = String(
+        call.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "",
+      );
+      assert.equal(rawJson, expectedRepoConfigJson, promptName);
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
       for (const excluded of [
         "board",
@@ -428,11 +469,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         "branches",
         "pullRequest",
       ]) {
-        assert.equal(
-          excluded in parsed,
-          false,
-          `${call.promptFileName}:${excluded}`,
-        );
+        assert.equal(excluded in parsed, false, `${promptName}:${excluded}`);
       }
     }
 
@@ -460,20 +497,27 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       detectReviewResume: async () => ({
         pullRequestNumber: new PullRequestNumber(199),
         targetReview: {
-          id: 9,
-          state: "CHANGES_REQUESTED",
-          body: "Fix edge case",
-          user: { login: "alice" },
+          id: new CountVo(9),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Fix edge case"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: ClientActorVo.fromPlain({ login: "alice" }),
         },
         inlineComments: [],
-        reviewFeedbackMarkdown: "Fix edge case",
-        iteration: 1,
+        reviewFeedbackMarkdown: new TextVo("Fix edge case"),
+        iteration: new CountVo(1),
       }),
     });
     assert.deepEqual(
       claudeCalls
         .slice(beforeCount)
-        .map((r) => [r.promptFileName, r.model, r.effort]),
+        .map((r) => [
+          r.promptFileName?.getValue(),
+          r.model?.getValue(),
+          r.effort?.getValue(),
+        ]),
       [
         ["implementer.md", "opus", "high"],
         ["acceptance-checker.md", "sonnet", ""],

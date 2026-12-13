@@ -1,0 +1,319 @@
+import {
+  AppError,
+  ErrorCode,
+  fail,
+  type LogicResult,
+  ok,
+} from "../errors/index.ts";
+import { CountVo, FlagVo, TextVo } from "../vo/index.ts";
+import type { RevisionReplyDto } from "./PrMergeDto.ts";
+
+/** spec-writer の応答。欠落した任意フィールドは null。 */
+export interface SpecWriterOutputDto {
+  readonly impact: TextVo | null;
+  readonly severity: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly needsHumanDecision: FlagVo;
+  readonly decisionReason: TextVo | null;
+  readonly specMarkdown: TextVo | null;
+  readonly overview: TextVo | null;
+  readonly investigation: TextVo | null;
+  readonly acceptanceCriteria: TextVo | null;
+  readonly testPlan: TextVo | null;
+  readonly riskRationale: TextVo | null;
+}
+
+/** project-decomposer が提案する子タスク 1 件。 */
+export interface DecomposedTaskDto {
+  readonly title: TextVo;
+  readonly impact: TextVo | null;
+  readonly severity: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly aiEligible: FlagVo | null;
+  readonly specMarkdown: TextVo | null;
+  /** depends_on が配列で指定されたか（未指定は旧形式の直列チェーン扱い）。 */
+  readonly hasDependsOn: FlagVo;
+  readonly dependsOn: readonly TextVo[];
+  readonly overview: TextVo | null;
+  readonly investigation: TextVo | null;
+  readonly acceptanceCriteria: TextVo | null;
+  readonly testPlan: TextVo | null;
+  readonly riskRationale: TextVo | null;
+}
+
+/** project-decomposer の応答。 */
+export interface ProjectDecomposerOutputDto {
+  readonly needsHumanDecision: FlagVo;
+  readonly decisionReason: TextVo | null;
+  readonly decompositionSummary: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly tasks: readonly DecomposedTaskDto[];
+}
+
+/** acceptance-checker の応答（0 始まりのチェックリスト index）。 */
+export interface AcceptanceCheckOutputDto {
+  readonly verifiedIndices: readonly CountVo[];
+  readonly unmetRequiredIndices: readonly CountVo[];
+}
+
+/** revision-summarizer の応答（修正サマリーとインライン返信）。 */
+export interface RevisionSummaryDto {
+  readonly summary: TextVo;
+  readonly replies: readonly RevisionReplyDto[];
+}
+
+/** review-judge の応答。 */
+export interface ReviewJudgeOutputDto {
+  readonly impact: TextVo | null;
+  readonly severity: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly specAligned: FlagVo | null;
+  readonly reason: TextVo | null;
+}
+
+/** パース結果を取り出す。失敗時は AppError を投げる（ワークフローを停止させたい境界用）。 */
+export function unwrapParsed<T>(result: LogicResult<T>): T {
+  if (!result.success || result.data === undefined)
+    throw new AppError(
+      result.success ? ErrorCode.ValidationError : result.code,
+      result.success ? "empty parse result" : result.message,
+    );
+  return result.data;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const bad = <T>(label: string, reason: string): LogicResult<T> =>
+  fail<T>(ErrorCode.ValidationError, `${label}: ${reason}`);
+
+/** 任意の文字列フィールド。未指定/null は null、型違いは undefined。 */
+function optText(
+  raw: Record<string, unknown>,
+  key: string,
+): TextVo | null | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null) return null;
+  return typeof v === "string" ? new TextVo(v) : undefined;
+}
+function optFlag(
+  raw: Record<string, unknown>,
+  key: string,
+): FlagVo | null | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null) return null;
+  return typeof v === "boolean" ? new FlagVo(v) : undefined;
+}
+/** 型違いのフィールド名を返す。 */
+function firstInvalid(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+  kind: "text" | "flag",
+) {
+  return keys.find(
+    (k) => (kind === "text" ? optText(raw, k) : optFlag(raw, k)) === undefined,
+  );
+}
+function indices(raw: Record<string, unknown>, key: string): CountVo[] | null {
+  const v = raw[key];
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) return null;
+  return v
+    .filter((n): n is number => Number.isInteger(n) && (n as number) >= 0)
+    .map((n) => new CountVo(n));
+}
+
+const SPEC_TEXT_KEYS = [
+  "impact",
+  "severity",
+  "version_bump",
+  "decision_reason",
+  "spec_markdown",
+  "overview",
+  "investigation",
+  "acceptance_criteria",
+  "test_plan",
+  "risk_rationale",
+] as const;
+
+export function parseSpecWriterOutput(
+  input: unknown,
+): LogicResult<SpecWriterOutputDto> {
+  const label = "SpecWriterOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const badText = firstInvalid(input, SPEC_TEXT_KEYS, "text");
+  if (badText) return bad(label, `invalid ${badText}`);
+  if (optFlag(input, "needs_human_decision") === undefined)
+    return bad(label, "invalid needs_human_decision");
+  return ok(ErrorCode.Success, {
+    impact: optText(input, "impact") ?? null,
+    severity: optText(input, "severity") ?? null,
+    versionBump: optText(input, "version_bump") ?? null,
+    needsHumanDecision: new FlagVo(input.needs_human_decision === true),
+    decisionReason: optText(input, "decision_reason") ?? null,
+    specMarkdown: optText(input, "spec_markdown") ?? null,
+    overview: optText(input, "overview") ?? null,
+    investigation: optText(input, "investigation") ?? null,
+    acceptanceCriteria: optText(input, "acceptance_criteria") ?? null,
+    testPlan: optText(input, "test_plan") ?? null,
+    riskRationale: optText(input, "risk_rationale") ?? null,
+  });
+}
+
+export function parseProjectDecomposerOutput(
+  input: unknown,
+): LogicResult<ProjectDecomposerOutputDto> {
+  const label = "ProjectDecomposerOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const badText = firstInvalid(
+    input,
+    ["decision_reason", "decomposition_summary", "version_bump"],
+    "text",
+  );
+  if (badText) return bad(label, `invalid ${badText}`);
+  if (optFlag(input, "needs_human_decision") === undefined)
+    return bad(label, "invalid needs_human_decision");
+  const rawTasks = input.tasks ?? [];
+  if (!Array.isArray(rawTasks)) return bad(label, "invalid tasks");
+  const tasks: DecomposedTaskDto[] = [];
+  for (const t of rawTasks) {
+    if (!isRecord(t)) return bad(label, "invalid task entry");
+    const tBad =
+      firstInvalid(t, ["title", ...SPEC_TEXT_KEYS], "text") ??
+      firstInvalid(t, ["ai_eligible"], "flag");
+    if (tBad) return bad(label, `invalid task.${tBad}`);
+    let dependsOn: TextVo[] = [],
+      hasDependsOn = false;
+    if (t.depends_on !== undefined && t.depends_on !== null) {
+      if (
+        !Array.isArray(t.depends_on) ||
+        !t.depends_on.every(
+          (d) => typeof d === "number" || typeof d === "string",
+        )
+      )
+        return bad(label, "invalid task.depends_on");
+      dependsOn = t.depends_on.map((d) => new TextVo(String(d)));
+      hasDependsOn = true;
+    }
+    tasks.push({
+      title: new TextVo(String(t.title ?? "")),
+      impact: optText(t, "impact") ?? null,
+      severity: optText(t, "severity") ?? null,
+      versionBump: optText(t, "version_bump") ?? null,
+      aiEligible: optFlag(t, "ai_eligible") ?? null,
+      specMarkdown: optText(t, "spec_markdown") ?? null,
+      hasDependsOn: new FlagVo(hasDependsOn),
+      dependsOn,
+      overview: optText(t, "overview") ?? null,
+      investigation: optText(t, "investigation") ?? null,
+      acceptanceCriteria: optText(t, "acceptance_criteria") ?? null,
+      testPlan: optText(t, "test_plan") ?? null,
+      riskRationale: optText(t, "risk_rationale") ?? null,
+    });
+  }
+  return ok(ErrorCode.Success, {
+    needsHumanDecision: new FlagVo(input.needs_human_decision === true),
+    decisionReason: optText(input, "decision_reason") ?? null,
+    decompositionSummary: optText(input, "decomposition_summary") ?? null,
+    versionBump: optText(input, "version_bump") ?? null,
+    tasks,
+  });
+}
+
+export function parseAcceptanceCheckOutput(
+  input: unknown,
+): LogicResult<AcceptanceCheckOutputDto> {
+  const label = "AcceptanceCheckOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const verified = indices(input, "verified_indices");
+  if (verified === null) return bad(label, "invalid verified_indices");
+  const unmet = indices(input, "unmet_required_indices");
+  if (unmet === null) return bad(label, "invalid unmet_required_indices");
+  return ok(ErrorCode.Success, {
+    verifiedIndices: verified,
+    unmetRequiredIndices: unmet,
+  });
+}
+
+/** 不正な返信エントリ（comment_id が整数でない / 本文が空）は読み飛ばす。 */
+export function parseRevisionSummary(
+  input: unknown,
+): LogicResult<RevisionSummaryDto> {
+  const label = "RevisionSummary";
+  if (!isRecord(input)) return bad(label, "object expected");
+  if (input.summary !== undefined && typeof input.summary !== "string")
+    return bad(label, "invalid summary");
+  if (
+    input.replies !== undefined &&
+    input.replies !== null &&
+    !Array.isArray(input.replies)
+  )
+    return bad(label, "invalid replies");
+  const replies: RevisionReplyDto[] = [];
+  for (const item of (input.replies as unknown[] | undefined) ?? []) {
+    if (!isRecord(item)) continue;
+    const id = item.comment_id;
+    const text = typeof item.reply === "string" ? item.reply.trim() : "";
+    if (typeof id === "number" && Number.isInteger(id) && id >= 0 && text)
+      replies.push({ commentId: new CountVo(id), reply: new TextVo(text) });
+  }
+  return ok(ErrorCode.Success, {
+    summary: new TextVo(input.summary ?? ""),
+    replies,
+  });
+}
+
+/** 要約生成に失敗した場合のフォールバック（空サマリー・返信なし）。 */
+export function emptyRevisionSummary(): RevisionSummaryDto {
+  return { summary: new TextVo(""), replies: [] };
+}
+
+/** 返信対象コメント ID に絞り込み、重複 ID を除去する。 */
+export function filterRevisionReplies(
+  dto: RevisionSummaryDto,
+  allowedIds: Iterable<number>,
+): RevisionSummaryDto {
+  const allowed = new Set(allowedIds),
+    seen = new Set<number>();
+  return {
+    summary: dto.summary,
+    replies: dto.replies.filter((r) => {
+      const id = r.commentId.getValue();
+      if (!allowed.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    }),
+  };
+}
+
+/** `parseRevisionSummary` が読み戻せる JSON 値へ変換する。 */
+export function serializeRevisionSummary(dto: RevisionSummaryDto): unknown {
+  return {
+    summary: dto.summary.getValue(),
+    replies: dto.replies.map((r) => ({
+      comment_id: r.commentId.getValue(),
+      reply: r.reply.getValue(),
+    })),
+  };
+}
+
+export function parseReviewJudgeOutput(
+  input: unknown,
+): LogicResult<ReviewJudgeOutputDto> {
+  const label = "ReviewJudgeOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const badText = firstInvalid(
+    input,
+    ["impact", "severity", "version_bump", "reason"],
+    "text",
+  );
+  if (badText) return bad(label, `invalid ${badText}`);
+  if (optFlag(input, "spec_aligned") === undefined)
+    return bad(label, "invalid spec_aligned");
+  return ok(ErrorCode.Success, {
+    impact: optText(input, "impact") ?? null,
+    severity: optText(input, "severity") ?? null,
+    versionBump: optText(input, "version_bump") ?? null,
+    specAligned: optFlag(input, "spec_aligned") ?? null,
+    reason: optText(input, "reason") ?? null,
+  });
+}

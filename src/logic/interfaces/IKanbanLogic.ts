@@ -1,25 +1,18 @@
+import type {
+  ClientIssueCommentDto,
+  ClientIssueEventDto,
+} from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  AuthorAssociationVo,
+  ClientActorTypeVo,
+  ClientActorVo,
   KanbanStatus,
   LabelName,
   RiskImpact,
   RiskSeverity,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
-export type IssueEventInputDto = {
-  readonly id: number;
-  readonly event: string;
-  readonly created_at?: string;
-  readonly label?: { readonly name: string };
-};
-export type IssueCommentInputDto = {
-  readonly body?: string | null;
-  readonly created_at?: string;
-  readonly author_association?: string | null;
-  readonly user?: {
-    readonly login?: string | null;
-    readonly type?: string | null;
-  };
-};
 export type HumanWaitAnswerDto = {
   readonly author: string;
   readonly createdAt: string;
@@ -37,22 +30,30 @@ export type KanbanSyncDecisionDto = {
   readonly reason: string;
 };
 export interface IKanbanLogic {
+  /** 追跡プレフィックス（status/impact/severity/version）のラベルが複数あり、イベント履歴で競合解決が必要か。 */
+  needsEventsForDisambiguation(
+    labels: readonly (LabelName | string)[],
+    triggerLabel?: string,
+  ): boolean;
   pickLatestPrefixedValue(
     labels: readonly (LabelName | string)[],
     prefix: "status:" | "impact:" | "severity:",
     validSuffixes: ReadonlySet<string>,
-    issueEvents?: readonly IssueEventInputDto[],
+    issueEvents?: readonly ClientIssueEventDto[],
     triggerLabel?: string,
   ): string;
   resolveLatestStatus(
     labels: readonly (LabelName | string)[],
-    issueEvents?: readonly IssueEventInputDto[],
+    issueEvents?: readonly ClientIssueEventDto[],
     triggerLabel?: string,
   ): KanbanStatus | null;
-  isBotLogin(login?: string | null, userType?: string | null): boolean;
+  isBotLogin(
+    login?: TextVo | string | null,
+    userType?: ClientActorTypeVo | string | null,
+  ): boolean;
   /** `author_association` が信頼済み（既定: OWNER / MEMBER / COLLABORATOR）かを判定する。 */
   isTrustedAuthorAssociation(
-    association?: string | null,
+    association?: AuthorAssociationVo | string | null,
     trusted?: readonly string[],
   ): boolean;
   /**
@@ -61,21 +62,18 @@ export interface IKanbanLogic {
    */
   filterTrustedAuthors<
     T extends {
-      readonly author_association?: string | null;
-      readonly user?: {
-        readonly login?: string | null;
-        readonly type?: string | null;
-      };
+      readonly authorAssociation?: AuthorAssociationVo | null;
+      readonly user?: ClientActorVo | null;
     },
   >(items: readonly T[], trusted?: readonly string[]): T[];
   /** 直近の Bot `Wait` コメント以降の、信頼済み人間の回答コメントを構造化して返す。 */
   extractHumanAnswersSinceLastWait(
-    comments: readonly IssueCommentInputDto[],
+    comments: readonly ClientIssueCommentDto[],
     trusted?: readonly string[],
   ): WaitResumeAnswersDto;
   isAutomatedSystemComment(body?: string | null): boolean;
   formatHumanIssueComments(
-    comments: readonly IssueCommentInputDto[],
+    comments: readonly ClientIssueCommentDto[],
     maxTotalChars?: number,
     locale?: SupportedLocale,
   ): string;
@@ -83,7 +81,7 @@ export interface IKanbanLogic {
     readonly eventAction: string;
     readonly triggerLabel?: string;
     readonly currentLabels: readonly (LabelName | string)[];
-    readonly issueEvents?: readonly IssueEventInputDto[];
+    readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
   }): KanbanSyncDecisionDto;

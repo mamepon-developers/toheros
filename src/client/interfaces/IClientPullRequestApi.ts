@@ -12,6 +12,8 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type {
   BranchName,
+  CollaboratorPermissionVo,
+  CommitSha,
   PullRequestNumber,
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
@@ -26,6 +28,8 @@ export interface IClientPullRequestApi {
     branch: BranchName,
     baseBranch: BranchName,
   ): Promise<ClientBranchCreateResultDto>;
+  /** リポジトリの Git tag 名一覧（SemVer 判定は Logic 側）。 */
+  listTags(repository: RepositorySlug): Promise<string[]>;
   findOpenByHead(
     repository: RepositorySlug,
     headBranch: BranchName,
@@ -82,6 +86,11 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean>;
+  /** 実行中の CI check-run が完了するまで待機したうえで成功しているかを返す（失敗確定時は即 false）。 */
+  waitForHeadCiSucceeded?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean>;
   /** 未解決（resolved=false かつ outdated でない）のレビュースレッド数。 */
   countUnresolvedReviewThreads(
     repository: RepositorySlug,
@@ -91,10 +100,12 @@ export interface IClientPullRequestApi {
   getCollaboratorPermission(
     repository: RepositorySlug,
     login: string,
-  ): Promise<string>;
+  ): Promise<CollaboratorPermissionVo>;
   squashMerge(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     commitTitle?: string,
+    /** 指定時のみ Merge API の `sha`（ヘッド SHA の CAS 検証）として送る。 */
+    expectedHeadSha?: CommitSha,
   ): Promise<void>;
 }

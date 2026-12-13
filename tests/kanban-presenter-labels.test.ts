@@ -377,4 +377,57 @@ describe("KanbanPresenter.syncIssueLabels / ensureItemId (search-first)", () => 
     assert.equal("target" in (seen[0] ?? {}), false);
     assert.equal(String(seen[1]?.target), "pull_request");
   });
+
+  it("syncIssueKanban は projectNumberOverride (CountVo / null) を resolveBoard へ透過する (#649)", async () => {
+    const resolvedNumbers: Array<number | null> = [];
+    const presenter = new KanbanPresenter(
+      {
+        ensureLabel: async () => {},
+        addLabels: async () => {},
+        setLabels: async () => {},
+        removeLabel: async () => {},
+        listLabels: async () => [],
+      },
+      {
+        resolveBoard: async (inp) => {
+          resolvedNumbers.push(inp.projectNumber?.getValue() ?? null);
+          return null;
+        },
+        findItemId: async () => null,
+        addItem: async () => ({
+          added: new FlagVo(false),
+          itemId: null,
+          conflictReason: null,
+        }),
+        updateSingleSelectField: async () => {},
+      },
+      {
+        getIssue: async (_r: RepositorySlug, num: IssueNumber) => ({
+          issueNumber: num,
+          nodeId: new TextVo("I_649"),
+          labels: [],
+        }),
+      } as unknown as IClientIssueApi,
+    );
+    const repo = new RepositorySlug("org/repo"),
+      issueNumber = new IssueNumber(649);
+    await presenter.syncIssueKanban({
+      repository: repo,
+      issueNumber,
+      board: BOARD,
+    });
+    await presenter.syncIssueKanban({
+      repository: repo,
+      issueNumber,
+      board: BOARD,
+      projectNumberOverride: new CountVo(42),
+    });
+    await presenter.syncIssueKanban({
+      repository: repo,
+      issueNumber,
+      board: BOARD,
+      projectNumberOverride: null,
+    });
+    assert.deepEqual(resolvedNumbers, [1, 42, null]);
+  });
 });

@@ -5,7 +5,10 @@ import {
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_PROTECTED_GLOBS,
 } from "../../../core/entities/constants/index.ts";
-import type { GuardrailEvaluationDto } from "../../../core/entities/dto/index.ts";
+import type {
+  DiffFileStatDto,
+  GuardrailEvaluationDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   CountVo,
   FlagVo,
@@ -13,9 +16,8 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type {
-  DiffFileStatDto,
   DiffGuardrailLimitInput,
-  EvaluateDiffGuardrailsInputDto,
+  EvaluateDiffGuardrailsInput,
   IDiffGuardrailLogic,
 } from "../interfaces/IDiffGuardrailLogic.ts";
 
@@ -113,9 +115,9 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       .map((line) => {
         const [a, d, ...rest] = line.split("\t");
         return {
-          filePath: resolveRenamedPath(rest.join("\t")),
-          added: a === "-" ? 0 : Number(a) || 0,
-          deleted: d === "-" ? 0 : Number(d) || 0,
+          filePath: new TextVo(resolveRenamedPath(rest.join("\t"))),
+          added: new CountVo(a === "-" ? 0 : Math.max(0, Number(a) || 0)),
+          deleted: new CountVo(d === "-" ? 0 : Math.max(0, Number(d) || 0)),
         };
       });
   }
@@ -164,7 +166,7 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
     numstatOutput,
     rawDiffOutput = "",
     guardrails = {},
-  }: EvaluateDiffGuardrailsInputDto): GuardrailEvaluationDto {
+  }: EvaluateDiffGuardrailsInput): GuardrailEvaluationDto {
     const g2Files = unwrapLimit(guardrails.gate2?.maxChangedFiles),
       topFiles = unwrapLimit(guardrails.maxChangedFiles),
       maxFiles =
@@ -191,7 +193,7 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
     ];
     const files = this.parseNumstat(numstatOutput);
     const totalLinesChanged = files.reduce(
-      (s, f) => s + f.added + f.deleted,
+      (s, f) => s + f.added.getValue() + f.deleted.getValue(),
       0,
     );
     const violations: string[] = [];
@@ -206,10 +208,11 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       );
     const sourcePaths = extractRenameSourcePaths(numstatOutput);
     files.forEach((f, i) => {
-      const m = this.matchesAnyGlob(f.filePath, globs);
+      const filePath = f.filePath.getValue();
+      const m = this.matchesAnyGlob(filePath, globs);
       if (m.length > 0) {
         violations.push(
-          `Protected path modified: \`${f.filePath}\` (matched: ${m.join(", ")})`,
+          `Protected path modified: \`${filePath}\` (matched: ${m.join(", ")})`,
         );
         return;
       }
@@ -218,7 +221,7 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       const om = this.matchesAnyGlob(oldPath, globs);
       if (om.length > 0)
         violations.push(
-          `Protected path modified: \`${oldPath}\` (renamed to \`${f.filePath}\`, matched: ${om.join(", ")})`,
+          `Protected path modified: \`${oldPath}\` (renamed to \`${filePath}\`, matched: ${om.join(", ")})`,
         );
     });
     const forbidDeletion =
@@ -231,7 +234,7 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       passed: new FlagVo(violations.length === 0),
       changedFilesCount: new CountVo(files.length),
       totalLinesChanged: new CountVo(totalLinesChanged),
-      changedFiles: files.map((f) => new TextVo(f.filePath)),
+      changedFiles: files.map((f) => f.filePath),
       violations: violations.map((v) => new TextVo(v)),
     };
   }

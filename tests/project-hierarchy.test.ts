@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEFAULT_BASE_BRANCH } from "../core/entities/constants/index.ts";
 import {
   createGitHubClient,
   isProjectItemAlreadyExistsError,
@@ -289,6 +288,21 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
         }
       }
 
+      if (method === "GET" && url.includes("/repos/org/repo/tags?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (
+        method === "GET" &&
+        url.endsWith("/repos/org/repo/git/ref/heads/feature/tag-0.1.0")
+      ) {
+        return new Response(
+          JSON.stringify({
+            ref: "refs/heads/feature/tag-0.1.0",
+            object: { sha: "abc" },
+          }),
+          { status: 200 },
+        );
+      }
       if (
         method === "GET" &&
         url.endsWith("/repos/org/repo/git/ref/heads/ai/project-300")
@@ -408,12 +422,12 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
       labels?: unknown;
     };
     assert.equal(prBody.head, "ai/project-300");
-    assert.equal(prBody.base, "main");
+    assert.equal(prBody.base, "feature/tag-0.1.0");
     assert.ok(prBody.body.includes("Closes #300"));
     assert.equal(prBody.labels, undefined);
     assert.equal(
       calls.some((c) => c.url.includes("/issues/400/labels")),
-      false,
+      true,
     );
 
     const parentComments = calls.filter(
@@ -515,7 +529,7 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
     assert.equal(prPosts.length, 1);
     assert.equal(
       (prPosts[0].body as { base: string }).base,
-      DEFAULT_BASE_BRANCH,
+      "feature/tag-0.1.0",
     );
     assertParentKeptAsProject(calls);
   });

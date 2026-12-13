@@ -146,6 +146,7 @@ export interface MessageCatalog {
   readonly gate3ReasonNotMergeable: string;
   readonly gate3ReasonDirty: string;
   readonly gate3ReasonUnresolvedReviewComments: string;
+  readonly gate3ReasonReleaseCandidatePr: string;
   readonly gate3ReasonParentProjectPr: string;
   readonly gate3MergedComment: (p: NumStr) => string;
   readonly gate3NotAllowedComment: (p: NumStr, reason: string) => string;
@@ -154,6 +155,7 @@ export interface MessageCatalog {
   readonly reviseErrorWaitReason: (p: NumStr, l: string) => string;
   readonly promoteHoldWaitReason: (p: NumStr, r: string, l: string) => string;
   readonly promoteDirectMergeFailedNoRebaseReason: string;
+  readonly promoteApprovedShaStaleComment: (p: NumStr, sha: string) => string;
   readonly promoteAutoRebaseMergedComment: (p: NumStr, b: string) => string;
   readonly advanceIntegrationPrOpenedComment: (
     r: string,

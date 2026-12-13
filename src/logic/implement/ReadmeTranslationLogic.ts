@@ -1,10 +1,15 @@
 import { injectable } from "inversify";
 import type {
-  IReadmeTranslationLogic,
-  ReadmeChangedRanges,
-  ReadmeLineRange,
-  ReadmeTranslationValidation,
-} from "../interfaces/IReadmeTranslationLogic.ts";
+  ReadmeChangedRangesDto,
+  ReadmeTranslationValidationDto,
+} from "../../../core/entities/dto/index.ts";
+import {
+  CountVo,
+  FlagVo,
+  ReadmeLineRangeVo,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
+import type { IReadmeTranslationLogic } from "../interfaces/IReadmeTranslationLogic.ts";
 
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
@@ -17,29 +22,33 @@ export class ReadmeTranslationLogic implements IReadmeTranslationLogic {
   extractChangedRanges(
     unifiedDiff: string,
     englishReadmeExists: boolean,
-  ): ReadmeChangedRanges {
+  ): ReadmeChangedRangesDto {
     if (!englishReadmeExists) {
-      return { ranges: [], deletedAt: [], fullTranslation: true };
+      return {
+        ranges: [],
+        deletedAt: [],
+        fullTranslation: new FlagVo(true),
+      };
     }
-    const ranges: ReadmeLineRange[] = [];
-    const deletedAt: number[] = [];
+    const ranges: ReadmeLineRangeVo[] = [];
+    const deletedAt: CountVo[] = [];
     for (const line of String(unifiedDiff ?? "").split(/\r?\n/)) {
       const m = HUNK_HEADER.exec(line);
       if (!m) continue;
       const start = Number(m[1]);
       const count = m[2] === undefined ? 1 : Number(m[2]);
-      if (count === 0) deletedAt.push(start);
-      else ranges.push({ start, end: start + count - 1 });
+      if (count === 0) deletedAt.push(new CountVo(start));
+      else ranges.push(new ReadmeLineRangeVo(start, start + count - 1));
     }
     ranges.sort((a, b) => a.start - b.start);
-    deletedAt.sort((a, b) => a - b);
-    return { ranges, deletedAt, fullTranslation: false };
+    deletedAt.sort((a, b) => a.getValue() - b.getValue());
+    return { ranges, deletedAt, fullTranslation: new FlagVo(false) };
   }
 
   validateTranslation(
     source: string,
     translated: string,
-  ): ReadmeTranslationValidation {
+  ): ReadmeTranslationValidationDto {
     const src = String(source ?? "");
     const dst = String(translated ?? "");
     const errors: string[] = [];
@@ -63,6 +72,9 @@ export class ReadmeTranslationLogic implements IReadmeTranslationLogic {
       if (!dstUrls.has(url)) errors.push(`URL が欠落しています: ${url}`);
     }
 
-    return { ok: errors.length === 0, errors };
+    return {
+      ok: new FlagVo(errors.length === 0),
+      errors: errors.map((e) => new TextVo(e)),
+    };
   }
 }

@@ -11,7 +11,6 @@ import {
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
   DEFAULT_MAX_REVIEW_ITERATIONS,
-  DEFAULT_NODE_VERSION,
   DEFAULT_OUTPUT_LANGUAGE,
   DEFAULT_PACKAGE_MANAGER,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
@@ -40,6 +39,9 @@ import {
   BoardFieldsVo,
   BranchPatternsVo,
   CountVo,
+  DEFAULT_GATE3_RISK_MATRIX_DTO,
+  DEFAULT_RISK_MATRIX_DTO,
+  DEFAULT_TAG_BRANCH_PATTERN,
   DisplayLocale,
   FlagVo,
   Gate1ConfigVo,
@@ -49,35 +51,21 @@ import {
   guardrailsToPlain,
   LabelName,
   PositiveIntVo,
+  type PromptRepoConfigPlain,
   PullRequestTemplatesVo,
   type RepoCommandsPlain,
   RepoCommandsVo,
   type RiskMatrixPlain,
   RiskMatrixVo,
   StatusOptionMapVo,
+  TAG_BRANCH_VERSION_PLACEHOLDER,
+  TagBranchPatternVo,
   TextVo,
   TitleVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../interfaces/IBranchLogic.ts";
-import type {
-  IConfigLogic,
-  PromptRepoConfigDto,
-} from "../interfaces/IConfigLogic.ts";
-
-export const DEFAULT_RISK_MATRIX_DTO: RiskMatrixDto = RiskMatrixVo.fromPlain({
-  Low: { Low: true, Medium: true, High: false },
-  Medium: { Low: true, Medium: false, High: false },
-  High: { Low: false, Medium: false, High: false },
-});
-
-/** Gate 3 専用の既定リスクマトリクス（Low×Low のみ許可）。 */
-export const DEFAULT_GATE3_RISK_MATRIX_DTO: RiskMatrixDto =
-  RiskMatrixVo.fromPlain({
-    Low: { Low: true, Medium: false, High: false },
-    Medium: { Low: false, Medium: false, High: false },
-    High: { Low: false, Medium: false, High: false },
-  });
+import type { IConfigLogic } from "../interfaces/IConfigLogic.ts";
 
 const isRec = (v: unknown): v is Readonly<Record<string, unknown>> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -278,6 +266,22 @@ export class ConfigLogic implements IConfigLogic {
     return DisplayLocale.from(resolveLocale(undefined, normalizedLanguage));
   }
 
+  private normalizeTagBranchPattern(raw: unknown): string {
+    if (raw === undefined) return DEFAULT_TAG_BRANCH_PATTERN;
+    if (typeof raw !== "string") {
+      throw new Error(
+        `Invalid branches.tag: must be a string containing ${TAG_BRANCH_VERSION_PLACEHOLDER}`,
+      );
+    }
+    const candidate = raw.trim();
+    if (!new TagBranchPatternVo(candidate).isValid()) {
+      throw new Error(
+        `Invalid branches.tag "${raw}": must contain ${TAG_BRANCH_VERSION_PLACEHOLDER} exactly once and expand to a valid branch name`,
+      );
+    }
+    return candidate;
+  }
+
   normalizeBranches(raw?: Readonly<Record<string, unknown>>): BranchPatternsVo {
     const s = rec(raw),
       projectBase = this.branchLogic.normalizePattern(
@@ -292,6 +296,7 @@ export class ConfigLogic implements IConfigLogic {
       projectBase,
       issue,
       childIssue: this.branchLogic.normalizePattern(s.childIssue, issue),
+      tag: this.normalizeTagBranchPattern(s.tag),
     });
   }
 
@@ -419,11 +424,13 @@ export class ConfigLogic implements IConfigLogic {
           wait: trimmed(st.wait, "Wait"),
         }),
       },
-      nodeVersion: new TitleVo(trimmed(s.nodeVersion, DEFAULT_NODE_VERSION)),
       packageManager: new TextVo(
-        trimmed(s.packageManager, DEFAULT_PACKAGE_MANAGER),
+        typeof s.packageManager === "string"
+          ? s.packageManager.trim()
+          : DEFAULT_PACKAGE_MANAGER,
       ),
       commands: RepoCommandsVo.fromPlain({
+        setup: str(c.setup, ""),
         install: str(c.install, "pnpm install --frozen-lockfile"),
         lint: str(c.lint, "pnpm lint"),
         typecheck: str(c.typecheck, "pnpm typecheck"),
@@ -461,7 +468,7 @@ export class ConfigLogic implements IConfigLogic {
       : (g as unknown as GuardrailsPlain);
   }
 
-  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigDto {
+  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {
     const aiLabel =
       typeof config.aiLabel === "string"
         ? config.aiLabel

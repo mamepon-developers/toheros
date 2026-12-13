@@ -1,9 +1,6 @@
+import type { AutoMergeGate3ResultDto } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
-import type { Gate3ReasonCode } from "../../logic/interfaces/IPrMergeLogic.ts";
-import type {
-  PromoteReleaseContextDto,
-  PromoteReleaseResultDto,
-} from "./IPromoteReleaseHandler.ts";
+import type { PromoteReleaseContextDto } from "./IPromoteReleaseHandler.ts";
 
 export type AutoMergeGate3ContextDto = PromoteReleaseContextDto & {
   readonly changedFiles: number;
@@ -12,15 +9,6 @@ export type AutoMergeGate3ContextDto = PromoteReleaseContextDto & {
   readonly ciSucceeded: boolean;
   readonly unresolvedReviewComments: number;
   readonly isParentProjectPr: boolean;
-};
-export type AutoMergeGate3ResultDto = {
-  /**
-   * skipped: Gate 3 無効 / held: 不許可（eligible のまま人間 Approve 待ち）/
-   * merged: 自動マージ完了 / escalated_wait: 許可後のマージ処理で Wait へ退避
-   */
-  readonly outcome: "skipped" | "held" | "merged" | "escalated_wait";
-  readonly reasonCode: Gate3ReasonCode;
-  readonly release?: PromoteReleaseResultDto;
 };
 export interface IAutoMergeGate3Handler {
   handle(

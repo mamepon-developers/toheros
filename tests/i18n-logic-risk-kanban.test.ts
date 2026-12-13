@@ -1,4 +1,10 @@
-import { FlagVo, RiskMatrixVo } from "../core/entities/vo/index.ts";
+import {
+  BodyVo,
+  ClientActorVo,
+  FlagVo,
+  RiskMatrixVo,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -101,9 +107,9 @@ describe("RiskLogic and KanbanLogic i18n (ja / en)", () => {
     const singleEn = kanban.formatHumanIssueComments(
       [
         {
-          body: longBody,
-          created_at: "2026-12-09T00:00:00Z",
-          user: { login: "alice" },
+          body: new BodyVo(longBody),
+          createdAt: new TextVo("2026-12-09T00:00:00Z"),
+          user: ClientActorVo.fromPlain({ login: "alice" }),
         },
       ],
       12_000,
@@ -113,15 +119,27 @@ describe("RiskLogic and KanbanLogic i18n (ja / en)", () => {
     assert.ok(singleEn.endsWith("...(truncated due to length)"));
 
     const singleDefault = kanban.formatHumanIssueComments([
-      { body: longBody, user: { login: "alice" } },
+      {
+        body: new BodyVo(longBody),
+        user: ClientActorVo.fromPlain({ login: "alice" }),
+      },
     ]);
     assert.match(singleDefault, /^### コメント 1: @alice/);
     assert.ok(singleDefault.endsWith("...(長文のため省略)"));
 
     const many = [
-      { body: "first comment body", user: { login: "u1" } },
-      { body: "second comment body", user: { login: "u2" } },
-      { body: "third comment body", user: { login: "u3" } },
+      {
+        body: new BodyVo("first comment body"),
+        user: ClientActorVo.fromPlain({ login: "u1" }),
+      },
+      {
+        body: new BodyVo("second comment body"),
+        user: ClientActorVo.fromPlain({ login: "u2" }),
+      },
+      {
+        body: new BodyVo("third comment body"),
+        user: ClientActorVo.fromPlain({ login: "u3" }),
+      },
     ];
     const omittedEn = kanban.formatHumanIssueComments(many, 50, "en");
     assert.match(

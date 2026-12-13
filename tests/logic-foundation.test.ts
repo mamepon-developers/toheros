@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import { DEFAULT_ISSUE_BRANCH_PATTERN } from "../core/entities/constants/index.ts";
-import { IssueNumber } from "../core/entities/vo/index.ts";
+import { IssueNumber, TextVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
@@ -26,6 +26,14 @@ function buildContainer(): Container {
     .inSingletonScope();
   return c;
 }
+
+const plainDecision = (d: {
+  cache: { getValue(): string };
+  cacheDependencyPath: { getValue(): string };
+}) => ({
+  cache: d.cache.getValue(),
+  cacheDependencyPath: d.cacheDependencyPath.getValue(),
+});
 
 describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
   it("keeps src/logic/ completely free of external I/O and sibling src/ layers", () => {
@@ -119,34 +127,39 @@ describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
   it("resolves CacheLogic via Inversify and computes lockfile cache & Claude CLI install plans", () => {
     const cache = buildContainer().get<ICacheLogic>(DI_TYPES.CacheLogic);
     assert.deepEqual(
-      cache.resolvePackageManagerCache(
-        ["pnpm-lock.yaml", "package-lock.json"],
-        "npm@10",
+      plainDecision(
+        cache.resolvePackageManagerCache(
+          [new TextVo("pnpm-lock.yaml"), new TextVo("package-lock.json")],
+          new TextVo("npm@10"),
+        ),
       ),
       { cache: "npm", cacheDependencyPath: "package-lock.json" },
     );
-    assert.deepEqual(cache.resolvePackageManagerCache([]), {
+    assert.deepEqual(plainDecision(cache.resolvePackageManagerCache([])), {
       cache: "",
       cacheDependencyPath: "",
     });
+    const plan = cache.planClaudeCliInstall({
+      claudeOnPath: false,
+      prefix: "/cache/cli/",
+      cachedBinaryExists: true,
+      packageName: "@anthropic-ai/claude-code",
+    });
     assert.deepEqual(
-      cache.planClaudeCliInstall({
-        claudeOnPath: false,
-        prefix: "/cache/cli/",
-        cachedBinaryExists: true,
-        packageName: "@anthropic-ai/claude-code",
-      }),
-      { action: "use-cache", binDir: "/cache/cli/bin" },
+      [plan.action.getValue(), plan.command.getValue(), plan.binDir.getValue()],
+      ["use-cache", "", "/cache/cli/bin"],
     );
     const out = cache.computeCacheOutputs({
-      existingLockfiles: ["pnpm-lock.yaml"],
-      packageManager: "pnpm@10",
-      lockfileHash: "abc123",
-      homeDir: "/home/r",
-      platform: "linux",
-      arch: "x64",
-      nodeMajor: "24",
-      date: new Date("2026-12-07T00:00:00Z"),
+      existingLockfiles: [new TextVo("pnpm-lock.yaml")],
+      packageManager: new TextVo("pnpm@10"),
+      lockfileHash: new TextVo("abc123"),
+      homeDir: new TextVo("/home/r"),
+      platform: new TextVo("linux"),
+      arch: new TextVo("x64"),
+      nodeMajor: new TextVo("24"),
+      npmCacheDir: null,
+      pnpmHome: null,
+      date: new TextVo("2026-12-07T00:00:00Z"),
     });
     assert.deepEqual(
       [out["pm-enabled"], out["pm-key"]],

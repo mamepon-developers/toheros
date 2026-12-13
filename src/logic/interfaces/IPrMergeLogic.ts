@@ -1,50 +1,29 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  ClientIssueCommentDto,
+  ClientPullRequestReviewDto,
+  ClientReviewCommentDto,
+  Gate3AutoMergeDecisionDto,
   LoopConfigDto,
+  MergeConflictActionDto,
   ReleasePromotionDecisionDto,
+  RevisionReplyDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
   BranchName,
+  CommitSha,
+  CountVo,
   FlagVo,
   IssueNumber,
   ItemStateVo,
   LabelName,
   PositiveIntVo,
   RiskMatrixPlain,
+  TagBranchPatternVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { IssueCommentInputDto } from "./IKanbanLogic.ts";
-export type PullRequestReviewInputDto = {
-  readonly id: number;
-  readonly state?: string | null;
-  readonly body?: string | null;
-  readonly submitted_at?: string | null;
-  readonly html_url?: string | null;
-  readonly user?: {
-    readonly login?: string | null;
-    readonly type?: string | null;
-  };
-};
-export type PullRequestInlineCommentInputDto = {
-  readonly id: number;
-  readonly pull_request_review_id?: number | null;
-  readonly in_reply_to_id?: number | null;
-  readonly path: string;
-  readonly line?: number | null;
-  readonly original_line?: number | null;
-  readonly diff_hunk?: string | null;
-  readonly body: string;
-  readonly user?: {
-    readonly login?: string | null;
-    readonly type?: string | null;
-  };
-};
-export type RevisionReplyDto = {
-  readonly comment_id: number;
-  readonly reply: string;
-};
 export type ReviewRevisionDecisionDto = {
   readonly shouldRevise: boolean;
   readonly escalateToWait: boolean;
@@ -58,31 +37,10 @@ export type RevisionDecisionEvaluationDto = {
   readonly waitReason: WaitReasonCategory | null;
   readonly reason: string;
 };
-export type MergeConflictActionDto = {
-  readonly action: "merge_direct" | "rebase_and_merge" | "escalate_wait";
-  readonly reason: string;
-};
 export type DiscoveryQuotaDecisionDto = {
   readonly shouldDiscover: boolean;
   readonly reason: string;
 };
-export type Gate3ReasonCode =
-  | "ok"
-  | "disabled"
-  | "missing_ai_label"
-  | "missing_eligible_label"
-  | "blocked_label"
-  | "wait_label"
-  | "missing_risk_labels"
-  | "risk_not_allowed"
-  | "too_many_files"
-  | "too_many_lines"
-  | "protected_path_changed"
-  | "ci_not_success"
-  | "not_mergeable"
-  | "dirty"
-  | "unresolved_review_comments"
-  | "parent_project_pr";
 export type Gate3AutoMergeInputDto = {
   readonly gate3: {
     readonly enabled?: FlagVo | boolean;
@@ -93,6 +51,8 @@ export type Gate3AutoMergeInputDto = {
     readonly maxChangedLines?: PositiveIntVo | number | null;
   };
   readonly prLabels: readonly (LabelName | string)[];
+  /** リンク先 Issue のラベル（Impact / Severity の判定元。未指定は空配列扱い） */
+  readonly linkedIssueLabels?: readonly (LabelName | string)[];
   readonly changedFiles: number;
   readonly changedLines: number;
   readonly protectedPathChanged: boolean;
@@ -102,12 +62,19 @@ export type Gate3AutoMergeInputDto = {
   readonly unresolvedReviewComments: number;
   readonly isParentProjectPr: boolean;
   readonly aiLabel?: LabelName | string;
-};
-export type Gate3AutoMergeDecisionDto = {
-  readonly shouldMerge: boolean;
-  readonly reasonCode: Gate3ReasonCode;
+  /** リリース候補 PR 判定用（head が feature/tag-<x.y.z> パターンなら拒否）。 */
+  readonly headBranch?: BranchName | string;
+  readonly tagPattern?: TagBranchPatternVo | string;
 };
 export interface IPrMergeLogic {
+  /** 最新の有効な APPROVED の commitId。後続の CHANGES_REQUESTED / DISMISSED で null に失効する。 */
+  resolveLatestApprovedCommitId(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): CommitSha | null;
+  /** Bot を除く人間の CHANGES_REQUESTED レビュー件数。 */
+  countHumanChangesRequestedReviews(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): number;
   evaluateGate3AutoMerge(
     input: Gate3AutoMergeInputDto,
   ): Gate3AutoMergeDecisionDto;
@@ -116,24 +83,24 @@ export interface IPrMergeLogic {
     issueKeyPrefix?: string,
   ): IssueNumber | null;
   selectRevisionReplyTargetComments(
-    inlineComments?: readonly PullRequestInlineCommentInputDto[],
-    targetReviewId?: number | null,
-  ): readonly PullRequestInlineCommentInputDto[];
+    inlineComments?: readonly ClientReviewCommentDto[],
+    targetReviewId?: CountVo | number | null,
+  ): readonly ClientReviewCommentDto[];
   sanitizeRevisionReplies(
     replies: unknown,
     allowedIds: Iterable<number>,
   ): readonly RevisionReplyDto[];
   selectPendingRevisionReview(input: {
-    readonly reviews?: readonly PullRequestReviewInputDto[];
-    readonly prComments?: readonly IssueCommentInputDto[];
-  }): PullRequestReviewInputDto | null;
+    readonly reviews?: readonly ClientPullRequestReviewDto[];
+    readonly prComments?: readonly ClientIssueCommentDto[];
+  }): ClientPullRequestReviewDto | null;
   buildRevisionSummaryComment(
     input: {
       readonly reviewerLogin?: string | null;
       readonly reviewUrl?: string | null;
       readonly iteration: number;
       readonly maxIterations: number;
-      readonly commitSha: string;
+      readonly commitSha: CommitSha;
       readonly summary?: string | null;
       readonly changedFiles?: readonly string[];
       readonly resumedFromWait?: boolean;
@@ -143,9 +110,9 @@ export interface IPrMergeLogic {
   ): string;
   formatReviewFeedback(
     input: {
-      readonly reviews?: readonly PullRequestReviewInputDto[];
-      readonly inlineComments?: readonly PullRequestInlineCommentInputDto[];
-      readonly targetReviewId?: number | null;
+      readonly reviews?: readonly ClientPullRequestReviewDto[];
+      readonly inlineComments?: readonly ClientReviewCommentDto[];
+      readonly targetReviewId?: CountVo | number | null;
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
@@ -155,9 +122,9 @@ export interface IPrMergeLogic {
       readonly prState: ItemStateVo | string;
       readonly prLabels: readonly (LabelName | string)[];
       readonly linkedIssueLabels?: readonly (LabelName | string)[];
-      readonly reviews?: readonly PullRequestReviewInputDto[];
-      readonly inlineComments?: readonly PullRequestInlineCommentInputDto[];
-      readonly targetReviewId?: number | null;
+      readonly reviews?: readonly ClientPullRequestReviewDto[];
+      readonly inlineComments?: readonly ClientReviewCommentDto[];
+      readonly targetReviewId?: CountVo | number | null;
       readonly maxReviewIterations?: PositiveIntVo | number;
       readonly aiLabel?: LabelName | string;
       readonly locale?: SupportedLocale;
@@ -211,6 +178,8 @@ export interface IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge(input: {
     readonly baseBranch: BranchName | string;
     readonly defaultBranch: BranchName | string;
+    /** 4 階層運用のリリース候補ブランチ（feature/tag-*）。一致時は develop マージまで Open を維持する。 */
+    readonly tagPattern?: TagBranchPatternVo | string;
   }): boolean;
   evaluateDiscoveryQuota(input: {
     readonly loopConfig?:

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { WorkflowPinLogic } from "../src/logic/implement/WorkflowPinLogic.ts";
 import {
   DEFAULT_CONFIG,
   normalizeConfig,
   type PartialAiLoopConfig,
   parseConfigJson,
 } from "./helpers/di-policy-adapters.ts";
+import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const CALLER_GITHUB_DIR = join(
@@ -48,13 +51,16 @@ describe("templates/caller-repo starter review-gate.yml", () => {
   );
 
   it("triggers on AI-labeled PRs or default ai/issue-* branches", () => {
-    const ifLine = workflow
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.startsWith("if:"));
-    assert.equal(
-      ifLine,
-      "if: contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')",
+    assert.match(workflow, /types:\s*\[opened,\s*synchronize,\s*labeled\]/);
+    assert.ok(
+      workflow.includes(
+        "contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')",
+      ),
+    );
+    assert.ok(
+      workflow.includes(
+        "github.event.action == 'labeled' &&\n        github.event.label.name == 'AI' &&\n        !startsWith(github.head_ref, 'ai/issue-')",
+      ),
     );
   });
 });
@@ -220,6 +226,32 @@ describe("branch naming / PR template documentation", () => {
 
 describe("repository slug consistency (mamepon-developers/toheros)", () => {
   const legacyRepoName = ["ai", "loop", "workflows"].join("-");
+  const engineRepoSlug = "mamepon-developers/toheros";
+  const pinLogic = new WorkflowPinLogic();
+
+  function loadGitTagCommitMap(): Map<string, string> {
+    const tagsRaw = execFileSync("git", ["tag", "-l"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    const map = new Map<string, string>();
+    for (const line of tagsRaw.split(/\r?\n/)) {
+      const tag = line.trim();
+      if (!tag) continue;
+      const sha = execFileSync(
+        "git",
+        ["rev-parse", "--verify", `${tag}^{commit}`],
+        {
+          cwd: REPO_ROOT,
+          encoding: "utf8",
+        },
+      )
+        .trim()
+        .toLowerCase();
+      map.set(tag, sha);
+    }
+    return map;
+  }
 
   it("points all 9 starter and self-hosted caller workflows to mamepon-developers/toheros in sync", () => {
     const callerWorkflowsDir = join(CALLER_GITHUB_DIR, "workflows");
@@ -228,6 +260,7 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
       .filter((f) => f.endsWith(".yml"))
       .sort();
     assert.equal(callerFiles.length, 9);
+    const tagToCommitSha = loadGitTagCommitMap();
 
     for (const file of callerFiles) {
       const starterContent = readFileSync(
@@ -240,56 +273,64 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
         starterContent,
         `self-hosted ${file} should match starter template`,
       );
-      const usesRef = starterContent.match(
-        /uses:\s+mamepon-developers\/toheros\/\.github\/workflows\/reusable-[a-z0-9-]+\.yml@(\S+)/,
-      )?.[1];
-      assert.ok(
-        usesRef,
-        `${file} should call mamepon-developers/toheros reusable workflow`,
-      );
-      // セキュリティ: 可変ブランチではなくリリースタグ（vX.Y.Z）またはコミット SHA で固定する
-      assert.match(
-        usesRef,
-        /^(?:v\d+\.\d+\.\d+|[0-9a-f]{40})$/,
-        `${file} must pin the reusable workflow to a release tag or commit SHA (got ${usesRef})`,
-      );
-      assert.equal(
-        starterContent.match(/orchestrator-ref:\s+"([^"]+)"/)?.[1],
-        usesRef,
-        `${file} orchestrator-ref must match the pinned reusable workflow ref`,
-      );
-      assert.match(
+
+      const verified = pinLogic.verifyPins(
         starterContent,
-        /orchestrator-repo:\s+\$\{\{ needs\.resolve-config\.outputs\.orchestrator-repo \}\}/,
-        `${file} should read orchestrator-repo from the config via resolve-config`,
+        engineRepoSlug,
+        tagToCommitSha,
       );
-      assert.match(starterContent, /needs:\s+resolve-config/);
-      assert.ok(!starterContent.includes("vars.ORCHESTRATOR_REPO"));
       assert.equal(
-        JSON.parse(
-          readFileSync(
-            join(REPO_ROOT, ".github", "toheros.config.json"),
-            "utf8",
-          ),
-        ).orchestratorRepo,
-        "mamepon-developers/toheros",
+        verified.success,
+        true,
+        `${file} must pin ${engineRepoSlug} to @<40-char SHA> # vX.Y.Z matching tag^{commit} (${verified.success ? "" : verified.message})`,
       );
-      // テンプレートは仮値（導入時に書き換える。README に手順あり）
+
+      const doc = parseWorkflowYaml(starterContent);
+      const jobIds = Object.keys(doc.jobs ?? {});
       assert.equal(
-        JSON.parse(
-          readFileSync(join(CALLER_GITHUB_DIR, "toheros.config.json"), "utf8"),
-        ).orchestratorRepo,
-        "<orchestrator-owner>/toheros",
+        jobIds.length,
+        1,
+        `${file} must have a single call-* job without resolve-config (got ${jobIds.join(", ")})`,
       );
+      assert.match(jobIds[0] ?? "", /^call-/);
+      const callJob = doc.jobs?.[jobIds[0] ?? ""];
+      assert.equal(
+        callJob?.needs,
+        undefined,
+        `${file} call job must not declare needs`,
+      );
+
+      for (const removed of [
+        "resolve-config",
+        "orchestrator-ref",
+        "orchestrator-repo",
+        "orchestratorRepo",
+        "vars.ORCHESTRATOR_REPO",
+      ]) {
+        assert.equal(
+          starterContent.includes(removed),
+          false,
+          `${file} must not contain deprecated ${removed}`,
+        );
+      }
       assert.equal(
         starterContent.includes(legacyRepoName),
         false,
         `${file} must not reference legacy repository name`,
       );
     }
+
+    const selfConfig = JSON.parse(
+      readFileSync(join(REPO_ROOT, ".github", "toheros.config.json"), "utf8"),
+    ) as Record<string, unknown>;
+    const starterConfig = JSON.parse(
+      readFileSync(join(CALLER_GITHUB_DIR, "toheros.config.json"), "utf8"),
+    ) as Record<string, unknown>;
+    assert.equal("orchestratorRepo" in selfConfig, false);
+    assert.equal("orchestratorRepo" in starterConfig, false);
   });
 
-  it("defaults orchestrator-repo to mamepon-developers/toheros across all 9 reusable-*.yml workflows", () => {
+  it("removes orchestrator-repo and orchestrator-ref inputs across all 9 reusable-*.yml workflows", () => {
     const selfWorkflowsDir = join(REPO_ROOT, ".github", "workflows");
     const reusableFiles = readdirSync(selfWorkflowsDir)
       .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
@@ -298,17 +339,121 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
 
     for (const file of reusableFiles) {
       const content = readFileSync(join(selfWorkflowsDir, file), "utf8");
-      assert.match(
-        content,
-        /default:\s+"mamepon-developers\/toheros"/,
-        `${file} should default orchestrator-repo to mamepon-developers/toheros`,
+      const doc = parseWorkflowYaml(content);
+      const inputs =
+        (
+          doc.on?.workflow_call as
+            | { inputs?: Record<string, unknown> }
+            | undefined
+        )?.inputs ?? {};
+      assert.equal(
+        "orchestrator-repo" in inputs,
+        false,
+        `${file} must not declare orchestrator-repo input`,
       );
+      assert.equal(
+        "orchestrator-ref" in inputs,
+        false,
+        `${file} must not declare orchestrator-ref input`,
+      );
+      assert.equal(content.includes("orchestrator-repo"), false);
+      assert.equal(content.includes("orchestrator-ref"), false);
       assert.equal(
         content.includes(legacyRepoName),
         false,
         `${file} must not reference legacy repository name`,
       );
     }
+  });
+
+  it("fetches tags in test.yml and verifies SHA === vX.Y.Z^{commit} across all 18 caller workflows", () => {
+    const testWorkflow = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "test.yml"),
+      "utf8",
+    );
+    const testDoc = parseWorkflowYaml(testWorkflow);
+    const checkoutStep = (testDoc.jobs?.test?.steps ?? []).find((s) =>
+      (s.uses ?? "").startsWith("actions/checkout@"),
+    );
+    assert.ok(checkoutStep, "test.yml must have an actions/checkout step");
+    const fetchDepth = String(checkoutStep.with?.["fetch-depth"] ?? "");
+    const fetchTags = String(checkoutStep.with?.["fetch-tags"] ?? "");
+    assert.ok(
+      fetchDepth === "0" || fetchTags === "true",
+      "test.yml checkout must fetch git tags (fetch-depth: 0 or fetch-tags: true)",
+    );
+
+    const tagToCommitSha = loadGitTagCommitMap();
+    const callerWorkflowsDir = join(CALLER_GITHUB_DIR, "workflows");
+    const selfWorkflowsDir = join(REPO_ROOT, ".github", "workflows");
+    const callerFiles = readdirSync(callerWorkflowsDir)
+      .filter((f) => f.endsWith(".yml"))
+      .sort();
+
+    const targets = [
+      ...callerFiles.map((f) => ({
+        label: `.github/workflows/${f}`,
+        path: join(selfWorkflowsDir, f),
+      })),
+      ...callerFiles.map((f) => ({
+        label: `templates/caller-repo/.github/workflows/${f}`,
+        path: join(callerWorkflowsDir, f),
+      })),
+    ];
+    assert.equal(targets.length, 18);
+
+    for (const target of targets) {
+      const yaml = readFileSync(target.path, "utf8");
+      const res = pinLogic.verifyPins(yaml, engineRepoSlug, tagToCommitSha);
+      assert.equal(
+        res.success,
+        true,
+        `${target.label}: ${res.success ? "" : res.message}`,
+      );
+      if (!res.success) continue;
+      assert.equal(
+        res.data?.length,
+        1,
+        `${target.label} must have 1 engine uses`,
+      );
+      const pin = res.data?.[0];
+      assert.ok(pin);
+      assert.equal(
+        pin.ref.getValue(),
+        tagToCommitSha.get(pin.tag.getValue()),
+        `${target.label}: SHA must equal ${pin.tag.getValue()}^{commit}`,
+      );
+    }
+  });
+
+  it("fails verification when a referenced release tag does not exist or its commit SHA mismatches", () => {
+    const tagToCommitSha = loadGitTagCommitMap();
+    const sample = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "implementer.yml"),
+      "utf8",
+    );
+
+    // 1. タグ未取得・未存在
+    assert.equal(
+      pinLogic.verifyPins(sample, engineRepoSlug, new Map()).success,
+      false,
+    );
+    const missingTagYaml = sample.replace(/# v\d+\.\d+\.\d+/, "# v999.99.99");
+    assert.equal(
+      pinLogic.verifyPins(missingTagYaml, engineRepoSlug, tagToCommitSha)
+        .success,
+      false,
+    );
+
+    // 2. SHA 不一致
+    const wrongShaYaml = sample.replace(
+      /@[0-9a-f]{40} # v/,
+      `@${"0".repeat(40)} # v`,
+    );
+    assert.equal(
+      pinLogic.verifyPins(wrongShaYaml, engineRepoSlug, tagToCommitSha).success,
+      false,
+    );
   });
 });
 
@@ -378,7 +523,7 @@ describe("kanban-sync concurrency (#423)", () => {
     const jobHeader = jobLines.slice(syncIdx, stepsIdx).join("\n");
     assert.match(
       jobHeader,
-      /^ {4}concurrency:\n {6}group: kanban-sync-\$\{\{ github\.repository \}\}-issue-\$\{\{ inputs\.issue-number \}\}\n {6}cancel-in-progress: true$/m,
+      /^ {4}concurrency:\n {6}group: toheros-\$\{\{ github\.repository \}\}-issue-\$\{\{ inputs\.issue-number \}\}\n {6}cancel-in-progress: false$/m,
     );
   });
 });
@@ -435,11 +580,25 @@ describe("starter workflows security posture (#444)", () => {
     }
   });
 
-  it("README がテンプレートの orchestratorRepo 仮値の書き換えを案内している", () => {
+  it("README が v2 の SHA 固定・自動更新・Prepare 専用 OIDC を案内し、廃止語を含まない", () => {
     for (const name of ["README.md", "README.en.md"]) {
       const readme = readRepoFile(REPO_ROOT, name);
-      assert.ok(readme.includes("<orchestrator-owner>/toheros"), name);
-      assert.ok(readme.includes("orchestratorRepo"), name);
+      assert.ok(readme.includes("@<40"), name);
+      assert.ok(readme.includes("# vX.Y.Z"), name);
+      assert.ok(readme.includes("Renovate"), name);
+      assert.ok(readme.includes("Dependabot"), name);
+      assert.ok(readme.includes("toheros-engine-ref"), name);
+      for (const removed of [
+        "orchestrator-ref",
+        "orchestrator-repo",
+        "orchestratorRepo",
+        "resolve-config",
+      ]) {
+        assert.ok(
+          !readme.includes(removed),
+          `${name} must not mention ${removed}`,
+        );
+      }
     }
   });
 
@@ -453,6 +612,113 @@ describe("starter workflows security posture (#444)", () => {
     assert.ok(doc.includes(".github/toheros.config.json"));
     assert.ok(!doc.includes("toheros.config.json の"));
     assert.ok(doc.includes("`uses:`"));
-    assert.ok(doc.includes("orchestrator-repo"));
+    assert.ok(doc.includes("toheros-engine-ref"));
+    assert.ok(doc.includes("Renovate"));
+    assert.ok(doc.includes("Dependabot"));
+    assert.ok(doc.includes("# vX.Y.Z"));
+    for (const removed of [
+      "orchestrator-ref",
+      "orchestrator-repo",
+      "orchestratorRepo",
+      "resolve-config",
+    ]) {
+      assert.ok(
+        !doc.includes(removed),
+        `CLAUDE.md must not mention ${removed}`,
+      );
+    }
+  });
+});
+
+describe("language-neutral starter templates (#790)", () => {
+  function walkFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const fullPath = join(dir, entry.name);
+      return entry.isDirectory() ? walkFiles(fullPath) : [fullPath];
+    });
+  }
+
+  it("keeps starter toheros.config.json free of Node/pnpm defaults while normalizing cleanly", () => {
+    const raw = readRepoFile(CALLER_GITHUB_DIR, "toheros.config.json");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    assert.equal("nodeVersion" in parsed, false);
+    assert.equal(parsed.packageManager, "");
+    const config = normalizeConfig(parseConfigJson(raw, "starter config"));
+    assert.equal(config.packageManager, "");
+    assert.deepEqual(config.commands, {
+      setup: "",
+      install: "",
+      lint: "",
+      typecheck: "",
+      build: "",
+      test: "",
+      smokeTest: "bash .github/scripts/smoke-test.sh",
+    });
+    for (const nodeGlob of [
+      "package.json",
+      "pnpm-lock.yaml",
+      "package-lock.json",
+    ]) {
+      assert.equal(
+        config.guardrails.protectedGlobs.includes(nodeGlob),
+        false,
+        `starter protectedGlobs should not preset ${nodeGlob}`,
+      );
+    }
+  });
+
+  it("keeps starter CLAUDE.md, smoke-test.sh, and all localized task-spec templates free of pnpm / nodeVersion / npm", () => {
+    const claudeMd = readRepoFile(
+      REPO_ROOT,
+      "templates",
+      "caller-repo",
+      "CLAUDE.md",
+    );
+    for (const cmdKey of [
+      "commands.lint",
+      "commands.typecheck",
+      "commands.build",
+      "commands.test",
+    ]) {
+      assert.ok(
+        claudeMd.includes(cmdKey),
+        `starter CLAUDE.md should reference ${cmdKey}`,
+      );
+    }
+
+    const smokeTestPath = join(CALLER_GITHUB_DIR, "scripts", "smoke-test.sh");
+    execFileSync("bash", ["-n", smokeTestPath], { cwd: REPO_ROOT });
+
+    const callerRepoFiles = walkFiles(
+      join(REPO_ROOT, "templates", "caller-repo"),
+    ).filter((file) => !file.endsWith("setup-board.sh"));
+    const localeCallerFiles = readdirSync(
+      join(REPO_ROOT, "templates", "locales"),
+      { withFileTypes: true },
+    )
+      .filter((entry) => entry.isDirectory())
+      .flatMap((entry) =>
+        walkFiles(
+          join(REPO_ROOT, "templates", "locales", entry.name, "caller-repo"),
+        ),
+      );
+
+    for (const file of [...callerRepoFiles, ...localeCallerFiles]) {
+      const content = readFileSync(file, "utf8");
+      assert.doesNotMatch(
+        content,
+        /pnpm|nodeVersion|npm /i,
+        `${file} should be language-neutral`,
+      );
+    }
+  });
+
+  it("documents packageManager as an optional Node.js setting in README.md and README.en.md", () => {
+    const readmeJa = readRepoFile(REPO_ROOT, "README.md");
+    const readmeEn = readRepoFile(REPO_ROOT, "README.en.md");
+    assert.match(readmeJa, /Node\.js プロジェクト向けの任意項目/);
+    assert.match(readmeJa, /"packageManager": ""/);
+    assert.match(readmeEn, /optional setting for Node\.js projects/);
+    assert.match(readmeEn, /"packageManager": ""/);
   });
 });

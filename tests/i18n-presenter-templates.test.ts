@@ -21,7 +21,9 @@ import {
   PullRequestNumber,
   RiskImpact,
   RiskSeverity,
+  TemplatePathVo,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
@@ -119,15 +121,18 @@ describe("templates/github/en/** and presenter locale rendering (#309)", () => {
       const pr = prPresenter.renderIssuePr(
         {
           issueNumber: new IssueNumber(42),
-          issueTitle: "Test",
+          issueTitle: new TextVo("Test"),
           headBranch: new BranchName("feature/issue-42"),
           baseBranch: new BranchName("develop"),
-          template: { titleTemplate: "", bodyTemplatePath: "custom-pr.md" },
-          repoRoot: tmp,
+          template: {
+            titleTemplate: new TitleVo(""),
+            bodyTemplatePath: new TemplatePathVo("custom-pr.md"),
+          },
+          repoRoot: new TextVo(tmp),
         },
         "en",
       );
-      assert.match(pr.body, /CUSTOM 42/);
+      assert.match(pr.body.getValue(), /CUSTOM 42/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -176,7 +181,7 @@ describe("templates/github/en/** and presenter locale rendering (#309)", () => {
           verdictHeader: new TextVo("### Wait"),
           nextStepGuide: new TextVo("Review manually."),
         },
-        aiReason: "Protected file changed.",
+        aiReason: new TextVo("Protected file changed."),
       },
       "en",
     );

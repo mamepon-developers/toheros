@@ -32,12 +32,12 @@ assignees: []
   - 输入 / 条件：
   - 预期行为：
 - [ ] 不修改或删除现有测试用例。
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` 均无错误通过。
+- [ ] `commands` 中定义的质量门禁（`lint` / `typecheck` / `build` / `test`）均无错误通过。
 
 ## 4. 测试计划
 - 列出要运行的测试命令和验证要点。
 
 ## 5. AI 初始风险评估依据
-- 预计变更文件数和行数（在 12 个文件 / 400 行的上限内）：
+- 预计变更文件数和行数（在 25 个文件 / 500 行的上限内）：
 - 确认未触及受保护路径（`protectedGlobs`）：
 - `Impact` / `Severity` 的判断依据：

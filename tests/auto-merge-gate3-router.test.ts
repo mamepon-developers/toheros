@@ -24,7 +24,7 @@ const labeledEvent = (
   label: string,
   sender?: { login: string; type: string },
 ): ClientEventPayloadDto => ({
-  action: new vo.TextVo("labeled"),
+  action: vo.EventActionVo.Labeled,
   label: new vo.LabelName(label),
   sender: sender ? vo.ClientActorVo.fromPlain(sender) : null,
   issue: null,
@@ -34,7 +34,7 @@ const labeledEvent = (
     title: new vo.TextVo("PR"),
     body: new vo.BodyVo(""),
     mergeable: new vo.FlagVo(true),
-    mergeableState: new vo.TextVo("clean"),
+    mergeableState: vo.PullRequestMergeableStateVo.Clean,
     headBranch: new vo.BranchName("feature/issue-7"),
     baseBranch: DEV,
     labels: [new vo.LabelName("AI"), new vo.LabelName("auto-release:eligible")],
@@ -62,7 +62,7 @@ const build = (
   ).toConstantValue({
     getCollaboratorPermission: async (_r: unknown, login: string) => {
       permissionChecks.push(login);
-      return permissions[login] ?? "none";
+      return vo.CollaboratorPermissionVo.from(permissions[login] ?? "none");
     },
   } as unknown as IClientPullRequestApi);
   c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
@@ -142,7 +142,7 @@ describe("auto-merge-gate3 trust boundary", () => {
     assert.ok(
       await reject({
         ...labeledEvent("auto-release:eligible"),
-        action: new vo.TextVo("opened"),
+        action: vo.EventActionVo.Opened,
       }),
     );
     assert.match(

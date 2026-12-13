@@ -6,6 +6,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type {
   ProjectChildTaskDto,
+  ProjectIntegrationActionDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
@@ -16,8 +17,11 @@ import type {
 } from "../../../core/entities/vo/index.ts";
 import {
   BodyVo,
+  DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
   KanbanStatus,
+  ProjectIntegrationActionVo,
+  TextVo,
   TitleVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -29,11 +33,9 @@ import type {
   IProjectLogic,
   ParentProjectCompletionDecisionDto,
   ProjectDecompositionEligibilityDto,
-  ProjectIntegrationActionDto,
   RawChildTaskInputDto,
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
-import { DEFAULT_RISK_MATRIX_DTO } from "./ConfigLogic.ts";
 
 @injectable()
 export class ProjectLogic implements IProjectLogic {
@@ -296,18 +298,21 @@ export class ProjectLogic implements IProjectLogic {
   >[0]): ProjectIntegrationActionDto {
     return !projectBranchExists
       ? {
-          action: "skip_no_integration_branch",
-          reason:
+          action: ProjectIntegrationActionVo.SkipNoIntegrationBranch,
+          reason: new TextVo(
             "No Project integration branch exists; parent Project stays open until it is closed manually or an integration PR is merged.",
+          ),
         }
       : existingIntegrationPrNumber?.isValid()
         ? {
-            action: "already_open",
-            reason: `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+            action: ProjectIntegrationActionVo.AlreadyOpen,
+            reason: new TextVo(
+              `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+            ),
           }
         : {
-            action: "open_integration_pr",
-            reason: "Ready to open integration PR.",
+            action: ProjectIntegrationActionVo.OpenIntegrationPr,
+            reason: new TextVo("Ready to open integration PR."),
           };
   }
 }

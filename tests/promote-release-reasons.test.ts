@@ -17,6 +17,7 @@ import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const kanban = new KanbanLogic(),
   diffLogic = new DiffGuardrailLogic(),
@@ -83,6 +84,11 @@ describe("PromoteReleaseHandler (#408)", () => {
       {} as never,
       {} as never,
       {} as never,
+      undefined,
+      undefined,
+      undefined,
+      new StateTransitionLogic(),
+      new BranchLogic(),
     );
     const config = newConfigLogic().normalizeConfig({});
     const ctx = {
@@ -125,13 +131,19 @@ describe("PromoteReleaseHandler (#408)", () => {
     );
     const res = await handler.handle(ctx);
     assert.equal(merged, 1);
-    assert.equal(res.success ? res.data?.outcome : undefined, "merged");
+    assert.equal(
+      res.success ? res.data?.outcome.getValue() : undefined,
+      "merged",
+    );
     assert.ok(syncs.includes(KanbanStatus.Release.getValue()));
   });
   it("eligible 無しは無言にせず理由コメント付きで Wait", async () => {
     const { handler, ctx, comments, syncs } = build(["AI"], async () => {});
     const res = await handler.handle(ctx);
-    assert.equal(res.success ? res.data?.outcome : undefined, "escalated_wait");
+    assert.equal(
+      res.success ? res.data?.outcome.getValue() : undefined,
+      "escalated_wait",
+    );
     assert.ok(syncs.includes(KanbanStatus.Wait.getValue()));
     assert.match(comments[0] ?? "", /auto-release:eligible/);
   });

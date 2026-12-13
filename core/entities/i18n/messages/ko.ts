@@ -165,6 +165,8 @@ export const koMessages: MessageCatalog = {
   gate3ReasonDirty: "베이스 브랜치와 충돌이 있습니다.",
   gate3ReasonUnresolvedReviewComments:
     "해결되지 않은 리뷰 코멘트가 남아 있습니다.",
+  gate3ReasonReleaseCandidatePr:
+    "릴리스 후보 PR(feature/tag-*)은 자동 병합되지 않으며 사람이 판단합니다.",
   gate3ReasonParentProjectPr: "상위 Project 통합 PR 입니다.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} 을(를) 자동 머지했습니다.**`,
@@ -180,6 +182,8 @@ export const koMessages: MessageCatalog = {
     `PR #${pr}의 자동 병합을 보류했습니다: ${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "직접 병합에 실패했으며 자동 리베이스가 비활성화되어 있습니다.",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr}을 최신 \`${base}\`로 자동 리베이스하고 품질 게이트 및 가드레일 재검증을 통과하여 자동 병합했습니다**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

@@ -10,10 +10,20 @@ import {
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import {
+  emptyRevisionSummary,
+  filterRevisionReplies,
+  type ImplementPrepareDto,
+  type ImplementStageContextDto,
+  type ImplementThinkOutputDto,
+  parseAcceptanceCheckOutput,
+  parseRevisionSummary,
+  type RevisionSummaryDto,
   serializePatchArtifact,
+  serializeRevisionSummary,
   serializeThinkResult,
   THINK_RESULT_SCHEMA_VERSION,
   type ThinkResultDto,
+  unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -26,8 +36,11 @@ import {
   resolveImplementArtifactPaths,
 } from "../../../core/entities/utility/index.ts";
 import {
+  CountVo,
   FlagVo,
   PositiveIntVo,
+  stringifyWithVo,
+  TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
@@ -41,16 +54,10 @@ import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts"
 import type {
   IImplementThinkHandler,
   ImplementContextDto,
-  ImplementPrepareDto,
-  ImplementRevisionSummaryDto,
-  ImplementThinkOutputDto,
 } from "../interfaces/IImplementHandler.ts";
 
-type AcceptanceJson = {
-  verified_indices?: number[];
-  unmet_required_indices?: number[];
-};
-type SummaryJson = { summary?: string; replies?: unknown };
+const optStr = (v?: TextVo | string): string | undefined =>
+  v instanceof TextVo ? v.getValue() : v;
 
 @injectable()
 export class ImplementThinkHandler implements IImplementThinkHandler {
@@ -67,22 +74,66 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
   ) {}
 
   async think(
-    ctx: ImplementContextDto,
+    ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
   ): Promise<LogicResult<ImplementThinkOutputDto>> {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       m = getMessages(locale),
       num = issue.issueNumber,
-      anth = config.anthropic;
+      anth = config.anthropic,
+      cwd = optStr(ctx.cwd),
+      artifactDir = optStr(ctx.artifactDir);
     try {
       if (!prepared.baseSha) throw new Error("Missing baseSha from prepare.");
+      // 3-job 分離時、待機中に先行 Run が既にリモート作業ブランチを更新済みなら Claude 推論を省略する。
+      if (
+        artifactDir &&
+        prepared.workingBranch &&
+        typeof this.git.remoteBranchSha === "function"
+      ) {
+        const currentRemote = this.git.remoteBranchSha(prepared.workingBranch, {
+          cwd,
+        });
+        const remoteAdvanced = prepared.expectedRemote
+          ? currentRemote !== null &&
+            !currentRemote.equals(prepared.expectedRemote)
+          : currentRemote !== null && !currentRemote.equals(prepared.baseSha);
+        if (remoteAdvanced) {
+          const emptyArtifact = {
+              baseSha: prepared.baseSha,
+              patch: new TextVo(""),
+              changedFiles: [],
+              modeChanges: [],
+            },
+            staleThinkResult: ThinkResultDto = {
+              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+              status: ThinkResultStatusVo.Success,
+              qualityGates: [],
+              acceptanceCriteria: [],
+            },
+            staleJson = serializeThinkResult(staleThinkResult),
+            paths = resolveImplementArtifactPaths(artifactDir);
+          mkdirSync(artifactDir, { recursive: true });
+          writeFileSync(
+            paths.patchPath,
+            serializePatchArtifact(emptyArtifact),
+            "utf8",
+          );
+          writeFileSync(paths.thinkResultPath, staleJson, "utf8");
+          return ok(ErrorCode.Success, {
+            artifact: emptyArtifact,
+            thinkResult: staleThinkResult,
+            resultJson: new TextVo(staleJson),
+          });
+        }
+      }
       this.shell.setupPackageManager(
         {
           packageManager: config.packageManager.getValue(),
           commands: config.commands,
         },
-        { cwd: ctx.cwd },
+        { cwd },
       );
       const humanComments = this.kanbanLogic.formatHumanIssueComments(
           ctx.issueComments ?? [],
@@ -93,138 +144,151 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         reviewSection = resume
           ? m.implementResumeReviewSection(
               resume.pullRequestNumber.getValue(),
-              resume.reviewFeedbackMarkdown || m.noFeedbackBody,
-              prepared.resumeDiff || m.noDiff,
+              resume.reviewFeedbackMarkdown.getValue() || m.noFeedbackBody,
+              prepared.resumeDiff.getValue() || m.noDiff,
             )
           : "";
-      await this.claudeRepo.runAgent({
-        promptFileName: "implementer.md",
-        allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-        maxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
-        model:
-          anth?.models?.implementer?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.implementer,
-        effort: anth?.efforts?.implementer?.getValue(),
-        maxBudgetUsd: anth?.maxBudgetUsd
-          ? (anth.maxBudgetUsd.implementer?.getValue() ?? null)
-          : undefined,
-        oidcConfig: anth?.oidc?.toPlain(),
-        cwd: ctx.cwd,
-        variables: {
-          ISSUE_NUMBER: num.getValue(),
-          ISSUE_TITLE: issue.title.getValue(),
-          ISSUE_BODY: issue.body.getValue(),
-          HUMAN_COMMENTS: humanComments,
-          REVIEW_FEEDBACK_SECTION: reviewSection,
-          REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
-          CMD_LINT: config.commands.lint.getValue(),
-          CMD_TYPECHECK: config.commands.typecheck.getValue(),
-          CMD_BUILD: config.commands.build.getValue(),
-          CMD_TEST: config.commands.test.getValue(),
-          OUTPUT_LANGUAGE: config.language.getValue(),
-        },
-      });
+      let agentErr: unknown = null;
+      try {
+        await this.claudeRepo.runAgent({
+          promptFileName: new TextVo("implementer.md"),
+          allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
+          model: new TextVo(
+            anth?.models?.implementer?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.implementer,
+          ),
+          effort: anth?.efforts?.implementer,
+          maxBudgetUsd: anth?.maxBudgetUsd?.implementer,
+          oidcConfig: anth?.oidc,
+          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+          variables: TemplateVariablesVo.fromPlain({
+            ISSUE_NUMBER: num.getValue(),
+            ISSUE_TITLE: issue.title.getValue(),
+            ISSUE_BODY: issue.body.getValue(),
+            HUMAN_COMMENTS: humanComments,
+            REVIEW_FEEDBACK_SECTION: reviewSection,
+            REPO_CONFIG_JSON:
+              this.configLogic.buildPromptRepoConfigJson(config),
+            CMD_LINT: config.commands.lint.getValue(),
+            CMD_TYPECHECK: config.commands.typecheck.getValue(),
+            CMD_BUILD: config.commands.build.getValue(),
+            CMD_TEST: config.commands.test.getValue(),
+            OUTPUT_LANGUAGE: config.language.getValue(),
+          }),
+        });
+      } catch (e) {
+        agentErr = e;
+      }
       let gateErr: unknown = null;
       try {
         this.shell.runQualityGates(config.commands, {
           restoreFormatterChanges: true,
-          cwd: ctx.cwd,
+          cwd,
         });
       } catch (e) {
         gateErr = e;
       }
-      if (!this.git.hasUncommittedChanges({ cwd: ctx.cwd }))
+      if (!this.git.hasUncommittedChanges({ cwd })) {
+        if (agentErr !== null) throw agentErr;
         throw new Error("No code changes were produced by Claude Code.");
-      const artifact = this.git.exportPatch(prepared.baseSha, { cwd: ctx.cwd }),
+      }
+      const artifact = this.git.exportPatch(prepared.baseSha, { cwd }),
         patchSlice = artifact.patch.getValue().slice(0, 35_000),
-        unchecked = this.issuePresenter.extractUncheckedChecklist(
-          prepared.currentIssueBody,
-        );
+        currentIssueBodyStr = prepared.currentIssueBody.getValue(),
+        unchecked =
+          this.issuePresenter.extractUncheckedChecklist(currentIssueBodyStr);
       let verifiedIndices: number[] = [],
         unmetIndices: number[] = [];
-      if (unchecked.length > 0 && gateErr === null) {
-        const check = await this.claudeRepo.runJson<AcceptanceJson>({
-          promptFileName: "acceptance-checker.md",
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-          model:
-            anth?.models?.acceptanceChecker?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-          effort: anth?.efforts?.acceptanceChecker?.getValue(),
-          maxBudgetUsd: anth?.maxBudgetUsd
-            ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
-            : undefined,
-          oidcConfig: anth?.oidc?.toPlain(),
-          cwd: ctx.cwd,
-          variables: {
-            ISSUE_NUMBER: num.getValue(),
-            ISSUE_TITLE: issue.title.getValue(),
-            ISSUE_BODY: prepared.currentIssueBody,
-            HUMAN_COMMENTS: humanComments,
-            CHECKLIST_ITEMS_JSON: JSON.stringify(unchecked),
-            QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-            IMPLEMENTED_DIFF: patchSlice,
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          },
-        });
-        verifiedIndices = (check.verified_indices ?? []).filter(
-          Number.isInteger,
-        );
-        unmetIndices = (check.unmet_required_indices ?? []).filter(
-          Number.isInteger,
-        );
+      if (unchecked.length > 0 && gateErr === null && agentErr === null) {
+        try {
+          const checkRaw = await this.claudeRepo.runJson<unknown>({
+            promptFileName: new TextVo("acceptance-checker.md"),
+            tools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER),
+            model: new TextVo(
+              anth?.models?.acceptanceChecker?.getValue() ??
+                CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            ),
+            effort: anth?.efforts?.acceptanceChecker,
+            maxBudgetUsd: anth?.maxBudgetUsd?.acceptanceChecker,
+            oidcConfig: anth?.oidc,
+            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
+              ISSUE_NUMBER: num.getValue(),
+              ISSUE_TITLE: issue.title.getValue(),
+              ISSUE_BODY: currentIssueBodyStr,
+              HUMAN_COMMENTS: humanComments,
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+              IMPLEMENTED_DIFF: patchSlice,
+              OUTPUT_LANGUAGE: config.language.getValue(),
+            }),
+          });
+          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
+          verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
+          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        } catch (e) {
+          agentErr = e;
+        }
       }
-      let revisionSummary: ImplementRevisionSummaryDto | null = null;
-      if (resume && unmetIndices.length === 0 && gateErr === null) {
+      let revisionSummary: RevisionSummaryDto | null = null;
+      if (
+        resume &&
+        unmetIndices.length === 0 &&
+        gateErr === null &&
+        agentErr === null
+      ) {
         const targets = this.prMergeLogic.selectRevisionReplyTargetComments(
           resume.inlineComments,
           resume.targetReview.id,
         );
         const sumOut = await this.claudeRepo
-          .runJson<SummaryJson>({
-            promptFileName: "revision-summarizer.md",
-            tools: CLAUDE_TOOLS_NONE,
-            maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-            model:
+          .runJson<unknown>({
+            promptFileName: new TextVo("revision-summarizer.md"),
+            tools: new TextVo(CLAUDE_TOOLS_NONE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+            model: new TextVo(
               anth?.models?.revisionSummarizer?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.revisionSummarizer,
-            effort: anth?.efforts?.revisionSummarizer?.getValue(),
-            maxBudgetUsd: anth?.maxBudgetUsd
-              ? (anth.maxBudgetUsd.revisionSummarizer?.getValue() ?? null)
-              : undefined,
-            oidcConfig: anth?.oidc?.toPlain(),
-            cwd: ctx.cwd,
-            variables: {
+                CLAUDE_DEFAULT_MODELS.revisionSummarizer,
+            ),
+            effort: anth?.efforts?.revisionSummarizer,
+            maxBudgetUsd: anth?.maxBudgetUsd?.revisionSummarizer,
+            oidcConfig: anth?.oidc,
+            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
               PR_NUMBER: resume.pullRequestNumber.getValue(),
-              ITERATION: resume.iteration,
+              ITERATION: resume.iteration.getValue(),
               MAX_ITERATIONS: config.guardrails.maxReviewIterations.getValue(),
               REVIEW_FEEDBACK_MARKDOWN:
-                resume.reviewFeedbackMarkdown || m.noFeedbackBody,
+                resume.reviewFeedbackMarkdown.getValue() || m.noFeedbackBody,
               REPLY_TARGET_COMMENTS_JSON: JSON.stringify(
                 targets.map((c) => ({
-                  id: c.id,
-                  path: c.path,
-                  line: c.line ?? c.original_line,
-                  body: c.body,
+                  id: c.id.getValue(),
+                  path: c.path.getValue(),
+                  line:
+                    c.line?.getValue() ?? c.originalLine?.getValue() ?? null,
+                  body: c.body.getValue(),
                 })),
               ),
               REVISION_DIFF: patchSlice,
               OUTPUT_LANGUAGE: config.language.getValue(),
-            },
+            }),
           })
-          .catch((): SummaryJson => ({}));
-        revisionSummary = {
-          summary: typeof sumOut.summary === "string" ? sumOut.summary : "",
-          replies: this.prMergeLogic.sanitizeRevisionReplies(
-            sumOut.replies,
-            targets.map((c) => c.id),
-          ),
-        };
+          .then((raw) =>
+            filterRevisionReplies(
+              unwrapParsed(parseRevisionSummary(raw)),
+              targets.map((c) => c.id.getValue()),
+            ),
+          )
+          .catch((): RevisionSummaryDto => emptyRevisionSummary());
+        revisionSummary = sumOut;
       }
       const vSet = new Set(verifiedIndices),
         uSet = new Set(unmetIndices),
         status =
-          gateErr !== null
+          gateErr !== null || agentErr !== null
             ? ThinkResultStatusVo.Failed
             : unmetIndices.length > 0
               ? ThinkResultStatusVo.Wait
@@ -238,10 +302,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               passed: new FlagVo(gateErr === null),
             },
           ],
-          acceptanceCriteria: unchecked.map((i) => ({
-            criterion: new TextVo(i.text),
-            satisfied: new FlagVo(vSet.has(i.index) && !uSet.has(i.index)),
-          })),
+          acceptanceCriteria: unchecked.map((i) => {
+            const idx = i.index.getValue();
+            return {
+              criterion: i.text,
+              satisfied: new FlagVo(vSet.has(idx) && !uSet.has(idx)),
+            };
+          }),
         },
         resultJson = serializeThinkResult(thinkResult),
         qualityGateErrorMessage =
@@ -249,17 +316,26 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             ? null
             : gateErr instanceof Error
               ? gateErr.message
-              : String(gateErr);
-      if (ctx.artifactDir) {
-        mkdirSync(ctx.artifactDir, { recursive: true });
-        const paths = resolveImplementArtifactPaths(ctx.artifactDir);
+              : String(gateErr),
+        agentErrorMessage =
+          agentErr === null
+            ? null
+            : agentErr instanceof Error
+              ? agentErr.message
+              : String(agentErr);
+      if (artifactDir) {
+        mkdirSync(artifactDir, { recursive: true });
+        const paths = resolveImplementArtifactPaths(artifactDir);
         writeFileSync(
           paths.patchPath,
           serializePatchArtifact(artifact, {
             verifiedChecklistIndices: verifiedIndices,
             unmetRequiredIndices: unmetIndices,
             qualityGateErrorMessage,
-            revisionSummary,
+            agentErrorMessage,
+            revisionSummary: revisionSummary
+              ? serializeRevisionSummary(revisionSummary)
+              : null,
           }),
           "utf8",
         );
@@ -268,10 +344,15 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       return ok(ErrorCode.Success, {
         artifact,
         thinkResult,
-        resultJson,
-        verifiedChecklistIndices: verifiedIndices,
-        unmetRequiredIndices: unmetIndices,
-        qualityGateErrorMessage,
+        resultJson: new TextVo(resultJson),
+        verifiedChecklistIndices: verifiedIndices.map((n) => new CountVo(n)),
+        unmetRequiredIndices: unmetIndices.map((n) => new CountVo(n)),
+        qualityGateErrorMessage:
+          qualityGateErrorMessage !== null
+            ? new TextVo(qualityGateErrorMessage)
+            : null,
+        agentErrorMessage:
+          agentErrorMessage !== null ? new TextVo(agentErrorMessage) : null,
         revisionSummary,
       });
     } catch (err) {

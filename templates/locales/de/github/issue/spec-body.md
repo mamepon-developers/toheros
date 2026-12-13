@@ -3,6 +3,8 @@
 | :---: | :---: | :--- |
 | **{{IMPACT}}** | **{{SEVERITY}}** | Prüfen und bearbeiten Sie die Spezifikation und setzen Sie für die autonome KI-Implementierung die beiden Labels **`{{AI_LABEL}}`** und **`status:ready`** (lassen Sie `{{AI_LABEL}}` weg, wenn ein Mensch implementiert) |
 
+**Version impact (SemVer)**: `{{VERSION_BUMP}}`
+
 ## 1. Überblick
 {{OVERVIEW_SECTION}}
 

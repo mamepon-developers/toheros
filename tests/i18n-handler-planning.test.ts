@@ -25,6 +25,7 @@ function buildHarness(
   let n = 400;
   c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
     ensureLabel: async () => {},
+    syncVersionLabel: async () => {},
     syncIssueLabels: async () => {},
     syncIssueKanban: async () => ({ projectItemId: "P1" }),
   });
@@ -53,8 +54,10 @@ function buildHarness(
   });
   c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async <T>(inp: { variables?: Record<string, unknown> }) => {
-      promptVars.push(inp.variables ?? {});
+    runJson: async <T>(inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      promptVars.push(inp.variables?.toPlain() ?? {});
       if (failClaude) throw new Error("claude failed");
       return claudeOut as T;
     },
@@ -99,7 +102,7 @@ describe("Planning handlers i18n", () => {
       issue,
       config: enCfg,
     });
-    assert.equal(res.success && res.data?.outcome, "written");
+    assert.equal(res.success && res.data?.outcome.getValue(), "written");
     assert.match(h.bodies[0], /## 1\. Overview[\s\S]*pass without errors\./);
 
     const hB = buildHarness({
@@ -112,7 +115,7 @@ describe("Planning handlers i18n", () => {
       issue,
       config: enCfg,
     });
-    assert.equal(resB.success && resB.data?.outcome, "written");
+    assert.equal(resB.success && resB.data?.outcome.getValue(), "written");
     assert.equal(hB.comments.length, 0);
     assert.match(hB.bodies[0], /Human review recommended/);
 
@@ -134,7 +137,7 @@ describe("Planning handlers i18n", () => {
       defaultBranch: new vo.BranchName("develop"),
       config: enCfg,
     });
-    assert.equal(dec.success && dec.data?.outcome, "decomposed");
+    assert.equal(dec.success && dec.data?.outcome.getValue(), "decomposed");
     assert.match(
       hD.bodies[0],
       /\*\*Parent Project\*\*: #264[\s\S]*Human-handled task/,

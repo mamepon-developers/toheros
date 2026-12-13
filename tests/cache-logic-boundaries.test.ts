@@ -2,12 +2,10 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
+import { TextVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
-import type {
-  CachePlanInputDto,
-  ICacheLogic,
-} from "../src/logic/interfaces/ICacheLogic.ts";
+import type { ICacheLogic } from "../src/logic/interfaces/ICacheLogic.ts";
 
 function resolveCacheLogic(): ICacheLogic {
   const c = new Container();
@@ -17,13 +15,27 @@ function resolveCacheLogic(): ICacheLogic {
 
 const logic = resolveCacheLogic();
 
-const baseInput: CachePlanInputDto = {
-  existingLockfiles: [],
-  homeDir: "/h",
-  platform: "linux",
-  arch: "x64",
-  nodeMajor: "24",
+type PlainInput = {
+  existingLockfiles?: string[];
+  lockfileHash?: string;
+  packageManager?: string;
+  date?: string;
+  nodeMajor?: string;
 };
+const opt = (v: string | undefined) => (v === undefined ? null : new TextVo(v));
+const compute = (over: PlainInput = {}) =>
+  logic.computeCacheOutputs({
+    homeDir: new TextVo("/h"),
+    platform: new TextVo("linux"),
+    arch: new TextVo("x64"),
+    nodeMajor: new TextVo(over.nodeMajor ?? "24"),
+    npmCacheDir: null,
+    pnpmHome: null,
+    existingLockfiles: (over.existingLockfiles ?? []).map((f) => new TextVo(f)),
+    packageManager: opt(over.packageManager),
+    lockfileHash: opt(over.lockfileHash),
+    date: opt(over.date),
+  });
 
 describe("CacheLogic.formatIsoWeekBucket (ISO 8601 year-boundary)", () => {
   const cases: ReadonlyArray<readonly [string, string]> = [
@@ -76,8 +88,7 @@ describe("CacheLogic.formatIsoWeekBucket (ISO 8601 year-boundary)", () => {
 
 describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", () => {
   it("disables pm-* outputs but keeps Claude cache enabled when no lockfile exists", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
+    const out = compute({
       existingLockfiles: [],
       lockfileHash: "abc",
     });
@@ -89,8 +100,7 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
   });
 
   it("disables pm-* outputs when lockfileHash is omitted", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
+    const out = compute({
       existingLockfiles: ["pnpm-lock.yaml"],
     });
     assert.equal(out["pm-enabled"], "false");
@@ -98,8 +108,7 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
   });
 
   it("disables pm-* outputs when lockfileHash is an empty string", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
+    const out = compute({
       existingLockfiles: ["pnpm-lock.yaml"],
       lockfileHash: "",
     });
@@ -108,8 +117,7 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
   });
 
   it("builds pnpm keys and store paths when lockfile and hash are present", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
+    const out = compute({
       existingLockfiles: ["pnpm-lock.yaml"],
       lockfileHash: "abc",
     });
@@ -123,9 +131,8 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
   });
 
   it("embeds the ISO week bucket in claude-key and sets claude-prefix", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
-      date: new Date("2026-12-31T00:00:00Z"),
+    const out = compute({
+      date: "2026-12-31T00:00:00Z",
     });
     assert.equal(
       out["claude-key"],
@@ -136,9 +143,7 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
 
   it("only invalidates claude-key on ISO week change across the year boundary", () => {
     const keyAt = (iso: string): string | undefined =>
-      logic.computeCacheOutputs({ ...baseInput, date: new Date(iso) })[
-        "claude-key"
-      ];
+      compute({ date: iso })["claude-key"];
     assert.equal(keyAt("2027-01-03T00:00:00Z"), keyAt("2026-12-31T00:00:00Z"));
     assert.equal(
       keyAt("2027-01-04T00:00:00Z"),
@@ -147,10 +152,9 @@ describe("CacheLogic.computeCacheOutputs (disable conditions and key layout)", (
   });
 
   it("falls back to node24 when nodeMajor is empty", () => {
-    const out = logic.computeCacheOutputs({
-      ...baseInput,
+    const out = compute({
       nodeMajor: "",
-      date: new Date("2026-12-31T00:00:00Z"),
+      date: "2026-12-31T00:00:00Z",
     });
     assert.match(out["claude-key"] ?? "", /-node24-/);
   });

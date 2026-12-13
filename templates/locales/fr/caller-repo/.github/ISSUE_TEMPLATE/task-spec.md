@@ -32,12 +32,12 @@ assignees: []
   - Entrée / condition :
   - Comportement attendu :
 - [ ] Ne pas modifier ni supprimer les cas de test existants.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` passent tous sans erreur.
+- [ ] Toutes les portes de qualité définies dans `commands` (`lint` / `typecheck` / `build` / `test`) passent sans erreur.
 
 ## 4. Plan de test
 - Lister les commandes de test à exécuter et les points de vérification.
 
 ## 5. Justification du risque initial
-- Estimation des fichiers et lignes modifiés (dans les limites de 12 fichiers / 400 lignes) :
+- Estimation des fichiers et lignes modifiés (dans les limites de 25 fichiers / 500 lignes) :
 - Confirmation que les chemins protégés (`protectedGlobs`) ne sont pas touchés :
 - Justification de `Impact` / `Severity` :

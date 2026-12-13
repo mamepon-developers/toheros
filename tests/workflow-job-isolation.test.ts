@@ -17,9 +17,11 @@ import {
   resolveImplementArtifactPaths,
 } from "../core/entities/utility/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   BranchName,
   ClientActorVo,
+  CollaboratorPermissionVo,
   CommitSha,
   CountVo,
   FlagVo,
@@ -27,9 +29,12 @@ import {
   ItemStateVo,
   KanbanStatus,
   LabelName,
+  PullRequestMergeableStateVo,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
@@ -47,8 +52,10 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import {
+  expandLocalCompositeSteps,
   parseWorkflowYaml,
   validateThreeJobWorkflowIsolation,
+  type YamlObject,
 } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -86,7 +93,11 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
     assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
     assert.deepEqual(
-      validateThreeJobWorkflowIsolation(doc, { allowOidcInThink: true }),
+      validateThreeJobWorkflowIsolation(doc, {
+        repoRoot: REPO_ROOT,
+        allowOidcInThink: true,
+        allowPrepareEngineOidc: true,
+      }),
       [],
     );
   });
@@ -94,11 +105,15 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
   it("enforces OIDC-only mode (a) on Think (contents: read + id-token: write, zero secrets, cache restore only) and documents it in README", () => {
     const think = doc.jobs?.think;
     assert.ok(think);
+    const expandedThink = expandLocalCompositeSteps(think, REPO_ROOT);
     assert.deepEqual(think.permissions, {
       contents: "read",
       "id-token": "write",
     });
-    assert.deepEqual(doc.jobs?.prepare?.permissions, { contents: "read" });
+    assert.deepEqual(doc.jobs?.prepare?.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
     assert.deepEqual(doc.jobs?.apply?.permissions, { contents: "read" });
 
     // OIDC-only: ANTHROPIC_API_KEY is not even accepted as a workflow_call secret on reusable-implementer.yml
@@ -117,14 +132,14 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     }
 
     // Think restores cache strictly via actions/cache/restore (SHA-pinned) and uploads only patch + result JSON
-    const cacheSteps = (think.steps ?? []).filter((s) =>
+    const cacheSteps = (expandedThink.steps ?? []).filter((s) =>
       (s.uses ?? "").startsWith("actions/cache"),
     );
     assert.equal(cacheSteps.length, 2);
     for (const s of cacheSteps) {
       assert.match(s.uses ?? "", /^actions\/cache\/restore@[0-9a-f]{40}$/);
     }
-    const uploadSteps = (think.steps ?? []).filter((s) =>
+    const uploadSteps = (expandedThink.steps ?? []).filter((s) =>
       (s.uses ?? "").startsWith("actions/upload-artifact@"),
     );
     assert.equal(uploadSteps.length, 1);
@@ -138,31 +153,44 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
   });
 
   it("restricts Apply to explicit named artifact downloads and invokes phase-specific stages across all 3 jobs", () => {
+    const expandedPrepare = expandLocalCompositeSteps(
+      doc.jobs?.prepare ?? {},
+      REPO_ROOT,
+    );
+    const expandedThink = expandLocalCompositeSteps(
+      doc.jobs?.think ?? {},
+      REPO_ROOT,
+    );
+    const expandedApply = expandLocalCompositeSteps(
+      doc.jobs?.apply ?? {},
+      REPO_ROOT,
+    );
     const prepRun =
-      (doc.jobs?.prepare?.steps ?? []).find((s) =>
-        (s.run ?? "").includes("src/stages/"),
+      (expandedPrepare.steps ?? []).find((s) =>
+        (s.run ?? "").includes("src/stages/implement-"),
       )?.run ?? "";
     const thinkRun =
-      (doc.jobs?.think?.steps ?? []).find((s) =>
+      (expandedThink.steps ?? []).find((s) =>
         (s.run ?? "").includes("src/stages/implement-"),
       )?.run ?? "";
     const applyRun =
-      (doc.jobs?.apply?.steps ?? []).find((s) =>
-        (s.run ?? "").includes("src/stages/"),
+      (expandedApply.steps ?? []).find((s) =>
+        (s.run ?? "").includes("src/stages/implement-"),
       )?.run ?? "";
 
     assert.match(prepRun, /src\/stages\/implement-prepare\.ts/);
     assert.match(thinkRun, /src\/stages\/implement-think\.ts/);
     assert.match(applyRun, /src\/stages\/implement-apply\.ts/);
 
-    const downloads = (doc.jobs?.apply?.steps ?? []).filter((s) =>
+    const downloads = (expandedApply.steps ?? []).filter((s) =>
       (s.uses ?? "").startsWith("actions/download-artifact@"),
     );
-    assert.equal(downloads.length, 2);
+    assert.equal(downloads.length, 3);
     const ghaExpr = (inner: string) => `${"$"}{{ ${inner} }}`;
     assert.deepEqual(
       downloads.map((d) => d.with?.name),
       [
+        `implement-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
         `implement-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
         `implement-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
       ],
@@ -288,10 +316,10 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
-        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName}`);
+        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName?.getValue()}`);
       },
-      runJson: async <T>(o: { promptFileName: string }) => {
-        logs.claudeCalls.push(`${kind}:json:${o.promptFileName}`);
+      runJson: async <T>(o: Parameters<IClaudeRepository["runJson"]>[0]) => {
+        logs.claudeCalls.push(`${kind}:json:${o.promptFileName?.getValue()}`);
         return {
           verified_indices: [0],
           unmet_required_indices: [],
@@ -322,8 +350,10 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
     c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue({
       checkoutBranch: () => {},
       checkoutCommit: (sha, branch) => {
+        const branchStr =
+          branch instanceof BranchName ? branch.getValue() : branch;
         logs.published.push(
-          `checkoutCommit:${kind}:${branch}:${sha.getValue()}`,
+          `checkoutCommit:${kind}:${branchStr}:${sha.getValue()}`,
         );
       },
       remoteBranchSha: () => null,
@@ -361,7 +391,13 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
       },
     } as unknown as IKanbanPresenter);
     c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      extractUncheckedChecklist: () => [{ index: 0, text: "Isolate jobs" }],
+      extractUncheckedChecklist: () => [
+        {
+          index: new CountVo(0),
+          text: new TextVo("Isolate jobs"),
+          details: new TextVo(""),
+        },
+      ],
       applyVerifiedChecklist: () => "- [x] Isolate jobs",
       upsertPullRequestSection: (b: string, u: string) => `PR: ${u}\n\n${b}`,
       updateIssueBody: async () => {},
@@ -380,11 +416,21 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
       clearAutoReleaseGateLabels: async () => {},
       setAutoReleaseGateLabel: async () => {},
       postComment: async () => {},
-      renderIssuePr: () => ({ title: "feat: #475", body: "Refs #475" }),
-      createOrUpdatePullRequest: async () => ({
-        pullRequestNumber: new PullRequestNumber(609),
-        htmlUrl: "https://github.com/mamepon-developers/toheros/pull/609",
+      renderIssuePr: () => ({
+        title: new TitleVo("feat: #475"),
+        body: new BodyVo("Refs #475"),
       }),
+      createOrUpdatePullRequest: async () => ({
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(609),
+          htmlUrl: new TextVo(
+            "https://github.com/mamepon-developers/toheros/pull/609",
+          ),
+        },
+        conflictReason: null,
+      }),
+      syncVersionLabel: async () => {},
       addLabels: async () => {},
       requestReviewers: async () => {},
       replyToReviewComment: async () => {},
@@ -512,10 +558,8 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
       assert.equal(applyRes.success, false);
       assert.deepEqual(exitCodes, [1]);
       assert.deepEqual(logs.published, []);
-      assert.deepEqual(logs.statuses, [
-        KanbanStatus.InProgress,
-        KanbanStatus.Wait,
-      ]);
+      // prepare は外部書き込みを行わないため InProgress は付与されない。
+      assert.deepEqual(logs.statuses, [KanbanStatus.Wait]);
       assert.equal(logs.waitComments.length, 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -532,6 +576,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
       artifactPrefix: "revise-pr",
+      expectedJobs: ["prepare", "think", "apply"],
     },
     {
       reusable: "reusable-approve-release.yml",
@@ -539,6 +584,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
       artifactPrefix: "promote-release",
+      expectedJobs: ["prepare", "think", "apply", "advance-parent"],
     },
   ] as const;
 
@@ -565,18 +611,21 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       );
       const doc = parseWorkflowYaml(reusableSrc);
 
-      assert.deepEqual(Object.keys(doc.jobs ?? {}), [
-        "prepare",
-        "think",
-        "apply",
-      ]);
+      assert.deepEqual(Object.keys(doc.jobs ?? {}), [...t.expectedJobs]);
       assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
       assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
       assert.deepEqual(
-        validateThreeJobWorkflowIsolation(doc, { allowOidcInThink: true }),
+        validateThreeJobWorkflowIsolation(doc, {
+          repoRoot: REPO_ROOT,
+          allowOidcInThink: true,
+          allowPrepareEngineOidc: true,
+        }),
         [],
       );
-      assert.deepEqual(doc.jobs?.prepare?.permissions, { contents: "read" });
+      assert.deepEqual(doc.jobs?.prepare?.permissions, {
+        contents: "read",
+        "id-token": "write",
+      });
       assert.deepEqual(doc.jobs?.think?.permissions, {
         contents: "read",
         "id-token": "write",
@@ -599,7 +648,20 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       assert.ok(callerSecrets);
       assert.equal("ANTHROPIC_API_KEY" in callerSecrets, false);
 
-      const cacheSteps = (doc.jobs?.think?.steps ?? []).filter((s) =>
+      const expandedPrepare = expandLocalCompositeSteps(
+        doc.jobs?.prepare ?? {},
+        REPO_ROOT,
+      );
+      const expandedThink = expandLocalCompositeSteps(
+        doc.jobs?.think ?? {},
+        REPO_ROOT,
+      );
+      const expandedApply = expandLocalCompositeSteps(
+        doc.jobs?.apply ?? {},
+        REPO_ROOT,
+      );
+
+      const cacheSteps = (expandedThink.steps ?? []).filter((s) =>
         (s.uses ?? "").startsWith("actions/cache"),
       );
       assert.equal(cacheSteps.length, 2);
@@ -608,16 +670,16 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       }
 
       const prepRun =
-        (doc.jobs?.prepare?.steps ?? []).find((s) =>
-          (s.run ?? "").includes("src/stages/"),
+        (expandedPrepare.steps ?? []).find((s) =>
+          (s.run ?? "").includes(`src/stages/${t.stagePrefix}-`),
         )?.run ?? "";
       const thinkRun =
-        (doc.jobs?.think?.steps ?? []).find((s) =>
+        (expandedThink.steps ?? []).find((s) =>
           (s.run ?? "").includes(`src/stages/${t.stagePrefix}-`),
         )?.run ?? "";
       const applyRun =
-        (doc.jobs?.apply?.steps ?? []).find((s) =>
-          (s.run ?? "").includes("src/stages/"),
+        (expandedApply.steps ?? []).find((s) =>
+          (s.run ?? "").includes(`src/stages/${t.stagePrefix}-`),
         )?.run ?? "";
 
       assert.match(
@@ -633,13 +695,14 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
         new RegExp(`src/stages/${t.stagePrefix}-apply\\.ts`),
       );
 
-      const downloads = (doc.jobs?.apply?.steps ?? []).filter((s) =>
+      const downloads = (expandedApply.steps ?? []).filter((s) =>
         (s.uses ?? "").startsWith("actions/download-artifact@"),
       );
-      assert.equal(downloads.length, 2);
+      assert.equal(downloads.length, 3);
       assert.deepEqual(
         downloads.map((d) => d.with?.name),
         [
+          `${t.artifactPrefix}-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
           `${t.artifactPrefix}-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
           `${t.artifactPrefix}-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
         ],
@@ -648,11 +711,220 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
   }
 });
 
+describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693)", () => {
+  const ghaExpr = (inner: string) => `${"$"}{{ ${inner} }}`;
+
+  it("defines app-token, checkout-target, setup-engine, and run-stage composite actions with required inputs and outputs", () => {
+    const specs = [
+      {
+        name: "app-token",
+        inputs: [
+          "app-id",
+          "private-key",
+          "repositories",
+          "contents",
+          "issues",
+          "pull-requests",
+          "organization-projects",
+        ],
+        outputs: ["token", "app-slug"],
+      },
+      {
+        name: "checkout-target",
+        inputs: [
+          "path",
+          "token",
+          "fetch-depth",
+          "sparse-checkout",
+          "configure-credential-helper",
+        ],
+        outputs: ["target-dir"],
+      },
+      {
+        name: "setup-engine",
+        inputs: [
+          "target-dir",
+          "config-path",
+          "cache-mode",
+          "cache-pm",
+          "cache-claude",
+        ],
+        outputs: ["claude-prefix"],
+      },
+      {
+        name: "run-stage",
+        inputs: [
+          "stage",
+          "target-dir",
+          "github-token",
+          "app-slug",
+          "issue-number",
+          "pr-number",
+          "event-action",
+          "trigger-label",
+          "config-path",
+          "artifact-dir",
+          "think-job-result",
+          "discover-only",
+          "claude-prefix",
+          "anthropic-federation-rule-id",
+          "anthropic-organization-id",
+          "anthropic-service-account-id",
+          "anthropic-workspace-id",
+          "anthropic-oidc-audience",
+        ],
+        outputs: ["outcome"],
+      },
+    ] as const;
+
+    for (const s of specs) {
+      const actionPath = join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        s.name,
+        "action.yml",
+      );
+      assert.equal(existsSync(actionPath), true, `${actionPath} must exist`);
+      const parsed = parseWorkflowYaml(
+        readFileSync(actionPath, "utf8"),
+      ) as YamlObject;
+      assert.equal(
+        (parsed.runs as YamlObject | undefined)?.using,
+        "composite",
+        `${s.name} must use composite runner`,
+      );
+      const declaredInputs = Object.keys(
+        (parsed.inputs as YamlObject | undefined) ?? {},
+      );
+      for (const reqIn of s.inputs) {
+        assert.ok(
+          declaredInputs.includes(reqIn),
+          `${s.name} must declare input "${reqIn}"`,
+        );
+      }
+      const declaredOutputs = Object.keys(
+        (parsed.outputs as YamlObject | undefined) ?? {},
+      );
+      for (const reqOut of s.outputs) {
+        assert.ok(
+          declaredOutputs.includes(reqOut),
+          `${s.name} must declare output "${reqOut}"`,
+        );
+      }
+    }
+  });
+
+  it("shares Prepare OIDC engine tarball across Think & Apply, isolates ./caller from read-only ./.toheros, and removes legacy orchestrator-* inputs", () => {
+    const workflows = [
+      { file: "reusable-implementer.yml", prefix: "implement" },
+      { file: "reusable-revise-pr.yml", prefix: "revise-pr" },
+      { file: "reusable-approve-release.yml", prefix: "promote-release" },
+    ] as const;
+
+    for (const wf of workflows) {
+      const raw = readFileSync(
+        join(REPO_ROOT, ".github", "workflows", wf.file),
+        "utf8",
+      );
+      const doc = parseWorkflowYaml(raw);
+
+      // v2: workflow_call.inputs removes deprecated orchestrator-repo and orchestrator-ref (#695)
+      const wfInputs = (
+        doc.on?.workflow_call as
+          | { inputs?: Record<string, unknown> }
+          | undefined
+      )?.inputs;
+      assert.ok(wfInputs, `${wf.file} must declare workflow_call.inputs`);
+      assert.equal("orchestrator-repo" in wfInputs, false);
+      assert.equal("orchestrator-ref" in wfInputs, false);
+
+      const prepare = doc.jobs?.prepare;
+      const think = doc.jobs?.think;
+      const apply = doc.jobs?.apply;
+      assert.ok(prepare && think && apply);
+
+      // Prepare resolves OIDC with dedicated audience and uploads engine tarball artifact
+      const oidcStep = (prepare.steps ?? []).find(
+        (s) => s.id === "engine-repo",
+      );
+      assert.ok(oidcStep, `${wf.file} prepare must resolve engine via OIDC`);
+      assert.match(oidcStep.run ?? "", /audience=toheros-engine-ref/);
+      assert.match(oidcStep.run ?? "", /job_workflow_ref/);
+      assert.match(oidcStep.run ?? "", /job_workflow_sha/);
+
+      const engineArtifactName = `${wf.prefix}-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`;
+      const prepUploads = (prepare.steps ?? []).filter((s) =>
+        (s.uses ?? "").startsWith("actions/upload-artifact@"),
+      );
+      assert.ok(
+        prepUploads.some((u) => u.with?.name === engineArtifactName),
+        `${wf.file} prepare must upload ${engineArtifactName}`,
+      );
+
+      // Both Think and Apply download and extract the exact same Prepare engine artifact (no git fetch in Apply, no id-token in Apply)
+      assert.equal("id-token" in ((apply.permissions as object) ?? {}), false);
+      for (const [phaseName, job] of [
+        ["think", think],
+        ["apply", apply],
+      ] as const) {
+        const dl = (job.steps ?? []).find(
+          (s) =>
+            (s.uses ?? "").startsWith("actions/download-artifact@") &&
+            s.with?.name === engineArtifactName,
+        );
+        assert.ok(
+          dl,
+          `${wf.file} ${phaseName} must download ${engineArtifactName}`,
+        );
+        assert.equal(
+          (job.steps ?? []).some((s) => s.id === "engine-app-token"),
+          false,
+          `${wf.file} ${phaseName} must not re-fetch engine from git`,
+        );
+      }
+
+      // ./.toheros is populated and made read-only in all 3 jobs, and caller is checked out into ./caller
+      for (const [phaseName, job] of [
+        ["prepare", prepare],
+        ["think", think],
+        ["apply", apply],
+      ] as const) {
+        const jobRaw = JSON.stringify(job);
+        assert.match(
+          jobRaw,
+          /chmod -R a-w.*\$\{GITHUB_WORKSPACE\}\/\.toheros/,
+          `${wf.file} ${phaseName} must lock ./.toheros read-only`,
+        );
+        const coStep = (job.steps ?? []).find(
+          (s) => s.uses === "./.toheros/.github/actions/checkout-target",
+        );
+        assert.ok(coStep, `${wf.file} ${phaseName} must use checkout-target`);
+        assert.equal(coStep.with?.path, "caller");
+
+        const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
+        const checkoutStep = (expanded.steps ?? []).find((s) =>
+          (s.uses ?? "").startsWith("actions/checkout@"),
+        );
+        assert.equal(checkoutStep?.with?.path, "caller");
+        const stageStep = (
+          expanded.steps as readonly (YamlObject & { run?: string })[]
+        ).find((s) => (s.run ?? "").includes(`src/stages/${wf.prefix}-`));
+        assert.equal(
+          stageStep?.["working-directory"],
+          "caller",
+          `${wf.file} ${phaseName} stage must run in working-directory: caller`,
+        );
+      }
+    }
+  });
+});
+
 describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", () => {
   function configurePrPhaseContainer(
     kind: "prepare" | "think" | "apply",
     env: NodeJS.ProcessEnv,
-    opts: { rebaseFails?: boolean },
+    opts: { rebaseFails?: boolean; approvedSha?: string },
     logs: {
       apiCalls: string[];
       claudeCalls: string[];
@@ -717,7 +989,9 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
           baseBranch: new BranchName("develop"),
           labels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
           mergeable: new FlagVo(!opts.rebaseFails),
-          mergeableState: new TextVo(opts.rebaseFails ? "dirty" : "clean"),
+          mergeableState: opts.rebaseFails
+            ? PullRequestMergeableStateVo.Dirty
+            : PullRequestMergeableStateVo.Clean,
         };
       },
       listReviews: async () => {
@@ -725,13 +999,30 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
         return [
           {
             id: new CountVo(99),
-            state: new TextVo("CHANGES_REQUESTED"),
+            state: PullRequestReviewStateVo.ChangesRequested,
             body: new BodyVo("Please refine variable name"),
             submittedAt: null,
             htmlUrl: null,
-            authorAssociation: new TextVo("OWNER"),
+            authorAssociation: AuthorAssociationVo.Owner,
             user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
           },
+          ...(opts.approvedSha
+            ? [
+                {
+                  id: new CountVo(100),
+                  state: PullRequestReviewStateVo.Approved,
+                  body: new BodyVo(""),
+                  submittedAt: null,
+                  htmlUrl: null,
+                  authorAssociation: AuthorAssociationVo.Owner,
+                  user: ClientActorVo.fromPlain({
+                    login: "alice",
+                    type: "User",
+                  }),
+                  commitId: CommitSha.of(opts.approvedSha),
+                },
+              ]
+            : []),
         ];
       },
       listReviewComments: async () => {
@@ -739,15 +1030,19 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
         return [];
       },
       listComments: async () => [],
+      getCollaboratorPermission: async (_r: RepositorySlug, login: string) =>
+        login === "alice"
+          ? CollaboratorPermissionVo.Write
+          : CollaboratorPermissionVo.None,
       branchExists: async () => new FlagVo(false),
     } as unknown as IClientPullRequestApi);
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
-        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName}`);
+        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName?.getValue()}`);
       },
-      runJson: async <T>(o: { promptFileName: string }) => {
-        logs.claudeCalls.push(`${kind}:json:${o.promptFileName}`);
+      runJson: async <T>(o: Parameters<IClaudeRepository["runJson"]>[0]) => {
+        logs.claudeCalls.push(`${kind}:json:${o.promptFileName?.getValue()}`);
         return {
           summary: "Refined variable name per review",
           replies: [],
@@ -1002,7 +1297,12 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
       };
       const applyRes = await runWorkflowStage("promote-release-apply", {
         env: applyEnv,
-        container: configurePrPhaseContainer("apply", applyEnv, {}, logs),
+        container: configurePrPhaseContainer(
+          "apply",
+          applyEnv,
+          { approvedSha: BASE_SHA },
+          logs,
+        ),
       });
       assert.equal(applyRes.success, true);
       assert.equal(

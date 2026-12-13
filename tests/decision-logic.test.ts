@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import {
+  AuthorAssociationVo,
+  BodyVo,
+  ClientActorVo,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
@@ -94,22 +100,26 @@ describe("DiffGuardrailLogic.findProtectedCandidatePaths", () => {
 });
 
 describe("KanbanLogic.extractHumanAnswersSinceLastWait", () => {
-  const bot = { login: "toheros[bot]", type: "Bot" };
-  const human = { login: "alice", type: "User" };
+  const bot = ClientActorVo.fromPlain({ login: "toheros[bot]", type: "Bot" });
+  const human = ClientActorVo.fromPlain({ login: "alice", type: "User" });
   it("直近の Wait コメント以降の信頼済み人間コメントのみ返す", () => {
     const r = kanban.extractHumanAnswersSinceLastWait([
-      { body: "古い回答", user: human, author_association: "OWNER" },
-      { body: "⏸️ **Wait**", user: bot },
       {
-        body: "外部",
-        user: { login: "eve", type: "User" },
-        author_association: "NONE",
+        body: new BodyVo("古い回答"),
+        user: human,
+        authorAssociation: AuthorAssociationVo.Owner,
+      },
+      { body: new BodyVo("⏸️ **Wait**"), user: bot },
+      {
+        body: new BodyVo("外部"),
+        user: ClientActorVo.fromPlain({ login: "eve", type: "User" }),
+        authorAssociation: AuthorAssociationVo.Unknown,
       },
       {
-        body: " 回答です ",
+        body: new BodyVo(" 回答です "),
         user: human,
-        author_association: "MEMBER",
-        created_at: "t",
+        authorAssociation: AuthorAssociationVo.Member,
+        createdAt: new TextVo("t"),
       },
     ]);
     assert.equal(r.hasWaitComment, true);
@@ -119,7 +129,11 @@ describe("KanbanLogic.extractHumanAnswersSinceLastWait", () => {
   });
   it("Wait コメントが無ければ空", () => {
     const r = kanban.extractHumanAnswersSinceLastWait([
-      { body: "x", user: human, author_association: "OWNER" },
+      {
+        body: new BodyVo("x"),
+        user: human,
+        authorAssociation: AuthorAssociationVo.Owner,
+      },
     ]);
     assert.deepEqual(r, { hasWaitComment: false, answers: [] });
   });

@@ -1,7 +1,19 @@
 import { execSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  closeSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
   COREPACK_NPM_PACKAGE,
   SHELL_CAPTURE_MAX_BUFFER_BYTES,
+  SHELL_RUN_ERROR_TAIL_MAX_BYTES,
 } from "../constants/index.ts";
 import type { RepoCommandsDto } from "../dto/index.ts";
 import {
@@ -11,10 +23,11 @@ import {
 } from "./UntrustedExecution.ts";
 
 export type ShellOptions = { cwd?: string; env?: NodeJS.ProcessEnv };
+export type ShellCaptureOptions = ShellOptions & { trim?: boolean };
 export type ShellRunFn = (command: string, options?: ShellOptions) => void;
 export type ShellCaptureFn = (
   command: string,
-  options?: ShellOptions,
+  options?: ShellCaptureOptions,
 ) => string;
 export type PackageManagerSetupInput = {
   packageManager?: string;
@@ -23,7 +36,7 @@ export type PackageManagerSetupInput = {
 
 export interface IShellExecutor {
   run(command: string, options?: ShellOptions): void;
-  capture(command: string, options?: ShellOptions): string;
+  capture(command: string, options?: ShellCaptureOptions): string;
   /**
    * AI が生成・変更したコードを実行し得るコマンド（smoke test / build 等）を、機微な環境変数を除去した
    * 環境で実行し、終了後に Git 設定・フックの改ざんを元に戻す。
@@ -47,7 +60,7 @@ export function usesCorepack(packageManager?: string): boolean {
       .trim()
       .toLowerCase()
       .split("@")[0] ?? "";
-  return name !== "" && name !== "npm";
+  return name === "pnpm" || name === "yarn";
 }
 
 /** POSIX single-quote escaping: disables `$`, backtick and glob expansion in `bash -c`. */
@@ -56,6 +69,8 @@ export const shellQuote = (value: string): string =>
 
 export function buildSetupCommands(input: PackageManagerSetupInput): string[] {
   const cmds: string[] = [];
+  const setup = String(input.commands.setup ?? "").trim();
+  if (setup) cmds.push(setup);
   if (usesCorepack(input.packageManager))
     cmds.push(
       `npm install -g ${COREPACK_NPM_PACKAGE}`,
@@ -94,30 +109,94 @@ const toPathSet = (output: string): Set<string> =>
       .filter(Boolean),
   );
 
+const readTailUtf8 = (filePath: string, maxBytes: number): string => {
+  let fd: number | null = null;
+  try {
+    fd = openSync(filePath, "r");
+    const { size } = fstatSync(fd);
+    if (size <= 0) return "";
+    const len = Math.min(size, maxBytes);
+    const offset = size - len;
+    const buf = Buffer.allocUnsafe(len);
+    const bytesRead = readSync(fd, buf, 0, len, offset);
+    let start = 0;
+    if (offset > 0) {
+      while (
+        start < bytesRead &&
+        start < 3 &&
+        ((buf[start] ?? 0) & 0xc0) === 0x80
+      )
+        start += 1;
+    }
+    return buf.subarray(start, bytesRead).toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+};
+
 const defaultRun: ShellRunFn = (
   command,
   { cwd = process.cwd(), env = process.env } = {},
 ) => {
   console.log(`[shell] $ ${command}`);
-  const res = spawnSync("bash", ["-euo", "pipefail", "-c", command], {
-    cwd,
-    env,
-    stdio: "inherit",
-  });
-  if (res.status !== 0)
-    throw new Error(`Command failed (exit ${res.status}): ${command}`);
+  const tempDir = mkdtempSync(join(tmpdir(), "toheros-run-"));
+  let tail = "";
+  let status: number | null = 0;
+  try {
+    chmodSync(tempDir, 0o700);
+    const logPath = join(tempDir, "output.log");
+    const res = spawnSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        '"$BASH" -euo pipefail -c "$1" 2>&1 | PATH="$PATH:/usr/bin:/bin" tee "$2"',
+        "bash",
+        command,
+        logPath,
+      ],
+      {
+        cwd,
+        env,
+        stdio: "inherit",
+      },
+    );
+    status = res.status;
+    if (status !== 0) {
+      tail = readTailUtf8(logPath, SHELL_RUN_ERROR_TAIL_MAX_BYTES)
+        .replace(/^\r?\n/, "")
+        .trimEnd();
+    }
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+  if (status !== 0) {
+    const suffix = tail ? `\n--- output (tail) ---\n${tail}` : "";
+    throw new Error(`Command failed (exit ${status}): ${command}${suffix}`);
+  }
 };
 
 const defaultCapture: ShellCaptureFn = (
   command,
-  { cwd = process.cwd(), env = process.env } = {},
-) =>
-  execSync(command, {
+  { cwd = process.cwd(), env = process.env, trim = true } = {},
+) => {
+  const output = execSync(command, {
     cwd,
     env,
     encoding: "utf8",
     maxBuffer: SHELL_CAPTURE_MAX_BUFFER_BYTES,
-  }).trim();
+  });
+  return trim ? output.trim() : output;
+};
 
 /** Stateless shell execution helper; `runFn` / `captureFn` are injectable for tests. */
 export class ShellExecutor implements IShellExecutor {
@@ -132,7 +211,7 @@ export class ShellExecutor implements IShellExecutor {
   run(command: string, options?: ShellOptions): void {
     this.runFn(command, options);
   }
-  capture(command: string, options?: ShellOptions): string {
+  capture(command: string, options?: ShellCaptureOptions): string {
     return this.captureFn(command, options);
   }
   runUntrusted(command: string, { cwd }: { cwd?: string } = {}): void {
@@ -147,13 +226,19 @@ export class ShellExecutor implements IShellExecutor {
     input: PackageManagerSetupInput,
     { cwd }: { cwd?: string } = {},
   ): void {
-    // `install` はリポジトリ（PR ブランチ）の lifecycle スクリプトを実行し得るため、
-    // GitHub トークン等を除去した環境で実行する。プライベートレジストリ用トークンのみ引き継ぐ。
+    // `setup` / `install` はリポジトリ（PR ブランチ）のスクリプト等を実行し得るため、
+    // GitHub トークン等を除去した環境で実行し、Git 設定・フックの改ざんも元に戻す。
     const env: NodeJS.ProcessEnv = {
       ...sanitizeEnvForRepoCode(process.env, INSTALL_ENV_KEEP),
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     };
-    for (const cmd of buildSetupCommands(input)) this.runFn(cmd, { cwd, env });
+    const guard = snapshotGitConfig(cwd ?? process.cwd());
+    try {
+      for (const cmd of buildSetupCommands(input))
+        this.runFn(cmd, { cwd, env });
+    } finally {
+      warnRestoredGitPaths("setup", guard.restore());
+    }
   }
 
   /** Runs lint/typecheck/build/test; `restoreFormatterChanges` reverts tracked files newly modified by the gates (formatters). */

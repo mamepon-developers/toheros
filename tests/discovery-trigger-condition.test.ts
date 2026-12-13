@@ -6,7 +6,12 @@ import {
   type IShellExecutor,
   ShellExecutor,
 } from "../core/entities/utility/index.ts";
-import { IssueNumber, RepositorySlug } from "../core/entities/vo/index.ts";
+import {
+  CountVo,
+  IssueNumber,
+  RepositorySlug,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
 import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
@@ -18,6 +23,7 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -32,6 +38,7 @@ const createLogicContainer = (): Container => {
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
   ] as const)
@@ -173,10 +180,10 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
       createIssue: async () => {
         calls.createIssue += 1;
         return {
-          id: 401,
-          nodeId: "N_401",
+          id: new CountVo(401),
+          nodeId: new TextVo("N_401"),
           issueNumber: new IssueNumber(401),
-          htmlUrl: "https://github.com/o/r/issues/401",
+          htmlUrl: new TextVo("https://github.com/o/r/issues/401"),
         };
       },
     } as unknown as IIssuePresenter);

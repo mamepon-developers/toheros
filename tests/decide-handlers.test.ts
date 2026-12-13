@@ -14,13 +14,17 @@ import type {
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import {
+  AuthorAssociationVo,
   BodyVo,
   BranchName,
+  ClientActorVo,
+  CountVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  PullRequestReviewStateVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
@@ -46,7 +50,9 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
     let nextJson: unknown = {};
     let throwErr: Error | null = null;
     const calls: Array<Parameters<IClaudeRepository["runJson"]>[0]> = [];
-    const actionOutputs: Array<Readonly<Record<string, string>>> = [];
+    const actionOutputs: Array<
+      Parameters<IActionOutputPresenter["writeOutputs"]>[0]
+    > = [];
 
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(s: string) => JSON.parse(s) as T,
@@ -172,14 +178,17 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
         artifactDir: dir,
         issueComments: [
           {
-            body: "⏸️ **Wait**",
-            user: { login: "toheros[bot]", type: "Bot" },
+            body: new BodyVo("⏸️ **Wait**"),
+            user: ClientActorVo.fromPlain({
+              login: "toheros[bot]",
+              type: "Bot",
+            }),
           },
           {
-            body: "仕様 A で進めてください",
-            user: { login: "alice", type: "User" },
-            author_association: "MEMBER",
-            created_at: "2026-12-14T00:00:00Z",
+            body: new BodyVo("仕様 A で進めてください"),
+            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+            authorAssociation: new AuthorAssociationVo("MEMBER"),
+            createdAt: new TextVo("2026-12-14T00:00:00Z"),
           },
         ],
       });
@@ -189,12 +198,17 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
       assert.equal(res.data?.decision.proceed.getValue(), true);
       assert.equal(res.data?.decision.reason.getValue(), "");
       assert.equal(h.calls.length, 1);
-      assert.equal(h.calls[0]?.promptFileName, "implement-decider.md");
-      assert.equal(h.calls[0]?.tools, CLAUDE_TOOLS_NONE);
-      assert.equal(h.calls[0]?.maxTurns, CLAUDE_MAX_TURNS_TOOLLESS);
-      assert.equal(h.calls[0]?.model, "haiku");
+      assert.equal(
+        h.calls[0]?.promptFileName?.getValue(),
+        "implement-decider.md",
+      );
+      assert.equal(h.calls[0]?.tools?.getValue(), CLAUDE_TOOLS_NONE);
+      assert.equal(h.calls[0]?.maxTurns?.getValue(), CLAUDE_MAX_TURNS_TOOLLESS);
+      assert.equal(h.calls[0]?.model?.getValue(), "haiku");
       assert.match(
-        String(h.calls[0]?.variables?.WAIT_RESUME_ANSWERS ?? ""),
+        String(
+          h.calls[0]?.variables?.get("WAIT_RESUME_ANSWERS")?.getValue() ?? "",
+        ),
         /仕様 A で進めてください/,
       );
       assert.deepEqual(h.actionOutputs.at(-1), { outcome: "proceed" });
@@ -275,13 +289,16 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
         prState: ItemStateVo.Open,
         linkedIssue: makeReadyIssue(),
         config,
-        artifactDir: dir,
+        artifactDir: new TextVo(dir),
         reviews: [
           {
-            id: 10,
-            state: "CHANGES_REQUESTED",
-            body: "関数名を修正してください",
-            user: { login: "alice", type: "User" },
+            id: new CountVo(10),
+            state: PullRequestReviewStateVo.ChangesRequested,
+            body: new BodyVo("関数名を修正してください"),
+            submittedAt: null,
+            htmlUrl: null,
+            authorAssociation: null,
+            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
           },
         ],
         inlineComments: [],
@@ -297,12 +314,12 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
       const okRes = await h.reviseDecider.decide(baseCtx);
       assert.equal(okRes.success, true);
       assert.equal(okRes.data?.outcome, "proceed");
-      assert.equal(h.calls[0]?.promptFileName, "revise-decider.md");
-      assert.equal(h.calls[0]?.tools, CLAUDE_TOOLS_NONE);
-      assert.equal(h.calls[0]?.maxTurns, CLAUDE_MAX_TURNS_TOOLLESS);
-      assert.equal(h.calls[0]?.model, "sonnet");
-      assert.equal(h.calls[0]?.effort, "low");
-      assert.equal(h.calls[0]?.maxBudgetUsd, 0.25);
+      assert.equal(h.calls[0]?.promptFileName?.getValue(), "revise-decider.md");
+      assert.equal(h.calls[0]?.tools?.getValue(), CLAUDE_TOOLS_NONE);
+      assert.equal(h.calls[0]?.maxTurns?.getValue(), CLAUDE_MAX_TURNS_TOOLLESS);
+      assert.equal(h.calls[0]?.model?.getValue(), "sonnet");
+      assert.equal(h.calls[0]?.effort?.getValue(), "low");
+      assert.equal(h.calls[0]?.maxBudgetUsd?.getValue(), 0.25);
 
       h.setJson({
         can_revise: false,
@@ -343,10 +360,13 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
       config,
       reviews: [
         {
-          id: 1,
-          state: "CHANGES_REQUESTED",
-          body: "Fix",
-          user: { login: "alice", type: "User" },
+          id: new CountVo(1),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Fix"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
         },
       ],
       inlineComments: [],
@@ -415,10 +435,13 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
       config: disabledCfg,
       reviews: [
         {
-          id: 2,
-          state: "CHANGES_REQUESTED",
-          body: "Fix typo",
-          user: { login: "alice", type: "User" },
+          id: new CountVo(2),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Fix typo"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
         },
       ],
       inlineComments: [],

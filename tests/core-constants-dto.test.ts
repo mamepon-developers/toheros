@@ -52,8 +52,8 @@ test("every core constant is defined and non-empty in core/entities/constants", 
 });
 
 test("core labels and guardrail defaults match expected workflow thresholds (19 labels, 12 files / 400 lines / 3 iterations)", () => {
-  assert.equal(Object.keys(coreConstants.LABEL_COLORS).length, 19);
-  assert.equal(Object.keys(coreConstants.LABEL_DESCRIPTIONS).length, 19);
+  assert.equal(Object.keys(coreConstants.LABEL_COLORS).length, 22);
+  assert.equal(Object.keys(coreConstants.LABEL_DESCRIPTIONS).length, 22);
   assert.ok(coreConstants.AUTOMATED_SYSTEM_COMMENT_PREFIXES.length > 0);
   const thresholds = (c: typeof coreConstants) => [
     c.DEFAULT_MAX_CHANGED_FILES,

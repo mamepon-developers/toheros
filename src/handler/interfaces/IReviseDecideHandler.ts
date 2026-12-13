@@ -1,13 +1,13 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type { ReviseDecisionDto } from "../../../core/entities/dto/index.ts";
+import type {
+  ReviseDecisionDto,
+  RevisePrContextDto,
+  RevisePrPrepareDto,
+} from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type { TextVo } from "../../../core/entities/vo/index.ts";
 import type { RevisionDecisionEvaluationDto } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { DecideOutcome } from "./IImplementDecideHandler.ts";
-import type {
-  RevisePrContextDto,
-  RevisePrPrepareDto,
-} from "./IRevisePrHandler.ts";
 
 export interface ReviseDecisionResultPayload {
   readonly outcome: DecideOutcome;

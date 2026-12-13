@@ -1,6 +1,7 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type { SpecDecisionDto } from "../../../core/entities/dto/DecisionDto.ts";
 import type {
+  ClientIssueEventDto,
   GuardrailEvaluationDto,
   ReviewGateVerdictDto,
   RiskMatrixDto,
@@ -21,7 +22,6 @@ import type {
   RiskMatrixPlain,
   RiskSeverity,
 } from "../../../core/entities/vo/index.ts";
-import type { IssueEventInputDto } from "./IKanbanLogic.ts";
 export type RiskMatrixInput = RiskMatrixDto | RiskMatrixPlain;
 export type Gate1GuardrailInput =
   | Gate1ConfigVo
@@ -120,6 +120,15 @@ export interface IRiskLogic {
     raw?: string | null,
     fallback?: RiskLevelValue,
   ): RiskSeverity;
+  deriveMinimumImpact(input: {
+    readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed"> &
+      Partial<
+        Pick<GuardrailEvaluationDto, "changedFilesCount" | "totalLinesChanged">
+      >;
+    readonly maxChangedFiles?: PositiveIntVo | number | null;
+    readonly maxChangedLines?: PositiveIntVo | number | null;
+  }): RiskImpact;
+  maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact;
   hasLabel(
     labels: readonly (LabelName | string)[],
     target: LabelName | string,
@@ -157,9 +166,19 @@ export interface IRiskLogic {
   ): Gate1DecisionDto;
   evaluateGate2(
     input: {
-      readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed">;
+      readonly guardrailResult: Pick<GuardrailEvaluationDto, "passed"> &
+        Partial<
+          Pick<
+            GuardrailEvaluationDto,
+            "changedFilesCount" | "totalLinesChanged"
+          >
+        >;
       readonly aiJudgeResult: AiJudgeResultInputDto;
-      readonly guardrails?: { readonly gate2?: Gate2GuardrailInput };
+      readonly guardrails?: {
+        readonly gate2?: Gate2GuardrailInput;
+        readonly maxChangedFiles?: PositiveIntVo | number | null;
+        readonly maxChangedLines?: PositiveIntVo | number | null;
+      };
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
@@ -170,7 +189,7 @@ export interface IRiskLogic {
       readonly issueState: ItemStateVo | string;
       readonly issueBody?: string | null;
       readonly currentLabels: readonly (LabelName | string)[];
-      readonly issueEvents?: readonly IssueEventInputDto[];
+      readonly issueEvents?: readonly ClientIssueEventDto[];
       readonly aiLabel?: LabelName | string;
       readonly hasParent?: boolean;
       readonly subIssueCount?: number;

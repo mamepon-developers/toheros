@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type IShellExecutor,
+  type ShellCaptureOptions,
   shellQuote,
 } from "../core/entities/utility/index.ts";
-import { CommitSha } from "../core/entities/vo/index.ts";
+import { BranchName, CommitSha } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
@@ -16,26 +17,36 @@ const SHA = "a".repeat(40);
 function fake(responses: Record<string, string> = {}) {
   const runs: string[] = [];
   const captures: string[] = [];
+  const captureOpts: Array<ShellCaptureOptions | undefined> = [];
   const shell = {
     run: (c: string) => void runs.push(c),
-    capture: (c: string) => {
+    capture: (c: string, opts?: ShellCaptureOptions) => {
       captures.push(c);
+      captureOpts.push(opts);
       return responses[c] ?? "";
     },
   } as unknown as IShellExecutor;
-  return { ws: new GitWorkspace(shell), runs, captures };
+  return { ws: new GitWorkspace(shell), runs, captures, captureOpts };
 }
 
 describe("GitWorkspace", () => {
   it("checkoutBranch が base / work 起点で shellQuote 済みコマンドを発行する", () => {
     const a = fake();
-    a.ws.checkoutBranch("main", "feature/x'y", "base");
+    a.ws.checkoutBranch(
+      new BranchName("main"),
+      new BranchName("feature/x'y"),
+      "base",
+    );
     assert.equal(
       a.runs[0],
       `git fetch origin 'main' && git checkout -B ${shellQuote("feature/x'y")} 'origin/main'`,
     );
     const b = fake();
-    b.ws.checkoutBranch("main", "feature/x", "work");
+    b.ws.checkoutBranch(
+      new BranchName("main"),
+      new BranchName("feature/x"),
+      "work",
+    );
     assert.equal(
       b.runs[0],
       "git fetch origin 'main' 'feature/x' && git checkout -B 'feature/x' 'origin/feature/x'",
@@ -49,8 +60,9 @@ describe("GitWorkspace", () => {
       "git status --porcelain": " M a.ts\n",
       "git rev-parse HEAD": `${SHA}\n`,
     });
-    assert.equal(ws.diffAgainst("main", 3), "abc");
-    assert.deepEqual(ws.changedFiles("main"), ["a.ts", "b.ts"]);
+    const main = new BranchName("main");
+    assert.equal(ws.diffAgainst(main, 3), "abc");
+    assert.deepEqual(ws.changedFiles(main), ["a.ts", "b.ts"]);
     assert.equal(ws.hasUncommittedChanges(), true);
     assert.equal(ws.headSha().getValue(), SHA);
     assert.equal(captures.length, 4);
@@ -62,9 +74,10 @@ describe("GitWorkspace", () => {
       "git diff HEAD~1 HEAD": "abcdef",
       "git diff --name-only HEAD~1 HEAD": "a.ts\n b.ts \n",
     });
-    ws.fetchBase("main");
+    const main = new BranchName("main");
+    ws.fetchBase(main);
     assert.deepEqual(runs, ["git fetch origin 'main'"]);
-    assert.equal(ws.numstatAgainst("main"), "1\t2\ta.ts\n");
+    assert.equal(ws.numstatAgainst(main), "1\t2\ta.ts\n");
     assert.equal(ws.diffLastCommit(3), "abc");
     assert.deepEqual(ws.changedFilesInLastCommit(), ["a.ts", "b.ts"]);
     assert.equal(captures.length, 3);
@@ -82,15 +95,17 @@ describe("GitWorkspace", () => {
       "plain.ts",
       "",
     ].join("\0");
-    const { ws, runs, captures } = fake({
-      [`git diff --binary --full-index '${SHA}'`]: "PATCH",
+    const { ws, runs, captures, captureOpts } = fake({
+      [`git diff --binary --full-index '${SHA}'`]: "PATCH\n \n",
       [`git diff --raw --no-renames -z '${SHA}'`]: raw,
     });
     const art = ws.exportPatch(CommitSha.of(SHA));
     assert.equal(runs[0], "git add -N .");
     assert.equal(captures.length, 2);
+    assert.equal(captureOpts[0]?.trim, false);
+    assert.equal(captureOpts[1]?.trim, false);
     assert.equal(art.baseSha.getValue(), SHA);
-    assert.equal(art.patch.getValue(), "PATCH");
+    assert.equal(art.patch.getValue(), "PATCH\n \n");
     assert.deepEqual(
       art.changedFiles.map((f) => f.getValue()),
       ["run.sh", "link", "sub", "plain.ts"],
@@ -136,11 +151,26 @@ describe("GitWorkspace (PromoteRelease 用)", () => {
       "git diff --numstat 'origin/main...HEAD'": "1\t2\ta.ts\n",
       "git diff --name-only --diff-filter=U": "a.ts\n b.ts \n\n",
     });
-    assert.equal(ws.numstatAgainst("main"), "1\t2\ta.ts\n");
+    assert.equal(ws.numstatAgainst(new BranchName("main")), "1\t2\ta.ts\n");
     assert.deepEqual(ws.conflictedFiles(), ["a.ts", "b.ts"]);
     assert.deepEqual(captures, [
       "git diff --numstat 'origin/main...HEAD'",
       "git diff --name-only --diff-filter=U",
     ]);
+  });
+
+  it("checkoutCommit と remoteBranchSha が BranchName / CommitSha を受け付けて期待コマンドを発行する (#649)", () => {
+    const branch = new BranchName("feature/issue-649");
+    const { ws, runs } = fake({
+      "git rev-parse --verify --quiet 'refs/remotes/origin/feature/issue-649'": `${SHA}\n`,
+    });
+    ws.checkoutCommit(CommitSha.of(SHA), branch);
+    ws.checkoutCommit(CommitSha.of(SHA), null);
+    assert.deepEqual(runs, [
+      `git checkout -B 'feature/issue-649' '${SHA}'`,
+      `git checkout --detach '${SHA}'`,
+    ]);
+    assert.equal(ws.remoteBranchSha(branch)?.getValue(), SHA);
+    assert.equal(ws.remoteBranchSha(new BranchName("feature/missing")), null);
   });
 });

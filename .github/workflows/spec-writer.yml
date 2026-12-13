@@ -4,55 +4,36 @@ on:
   issues:
     types: [labeled]
 
-concurrency:
-  group: spec-writer-${{ github.repository }}-issue-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 permissions:
   id-token: write
   contents: read
 
-# セキュリティ: エンジンは可変ブランチ（develop）ではなくリリースタグで固定する。
+# NOTE: 排他制御（Issue 単位の単一ロック）は reusable-spec-writer.yml 側のジョブ単位 concurrency に集約している
+# （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
+
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
-# 更新時は uses: の @ref と orchestrator-ref を同じタグ（またはコミット SHA）に揃えて変更する。
 jobs:
-  # エンジンのリポジトリは設定ファイルから読む（`uses:` は変数化できないため、`with:` の値だけ設定を参照する）。
-  # セキュリティ: PR 側で書き換えられないよう、常にデフォルトブランチの設定を読む。
-  resolve-config:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      orchestrator-repo: ${{ steps.read.outputs.orchestrator-repo }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/toheros.config.json
-          persist-credentials: false
-      - id: read
-        run: |
-          repo="$(jq -r '.orchestratorRepo // "mamepon-developers/toheros"' .github/toheros.config.json)"
-          if ! [[ "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-            echo "::error::.github/toheros.config.json の orchestratorRepo (owner/repo) が未設定または不正です"
-            exit 1
-          fi
-          echo "orchestrator-repo=${repo}" >> "${GITHUB_OUTPUT}"
   call-spec-writer:
     if: >-
       github.event.action == 'labeled' &&
       !contains(github.event.issue.body || '', '<!-- ai-spec-generated -->') &&
+      !contains(github.event.issue.labels.*.name, 'human-decision-required') &&
+      !contains(github.event.issue.labels.*.name, 'status:project') &&
+      !contains(github.event.issue.labels.*.name, 'status:ready') &&
+      !contains(github.event.issue.labels.*.name, 'status:inprogress') &&
+      !contains(github.event.issue.labels.*.name, 'status:inreview') &&
+      !contains(github.event.issue.labels.*.name, 'status:release') &&
+      !contains(github.event.issue.labels.*.name, 'status:wait') &&
+      !contains(github.event.issue.labels.*.name, 'status:done') &&
       (
         github.event.label.name == 'AI' ||
         (github.event.label.name == 'status:backlog' && contains(github.event.issue.labels.*.name, 'AI'))
       )
-    needs: resolve-config
-    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@v1.2.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@67c8cad3d5811bfcf64b7e37b5f92644bc82113d # v2.5.0
     with:
       issue-number: ${{ github.event.issue.number }}
       event-action: ${{ github.event.action }}
-      orchestrator-repo: ${{ needs.resolve-config.outputs.orchestrator-repo }}
-      orchestrator-ref: "v1.2.0"
       gh-app-id: ${{ vars.GH_APP_ID }}
       anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
       anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}

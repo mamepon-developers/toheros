@@ -6,7 +6,7 @@ import {
   MESSAGES,
   type MessageCatalog,
 } from "../core/entities/constants/MessagesConst.ts";
-import { DisplayLocale } from "../core/entities/vo/index.ts";
+import { CommitSha, DisplayLocale } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
@@ -48,7 +48,7 @@ describe("MessagesConst and logic-layer i18n (#308)", () => {
       reviewerLogin: "alice",
       iteration: 1,
       maxIterations: 3,
-      commitSha: "abcdef123456",
+      commitSha: CommitSha.of("abcdef1234560000000000000000000000000000"),
       summary: "Fixed bug",
       changedFiles: ["src/a.ts"],
     };
@@ -67,8 +67,8 @@ describe("MessagesConst and logic-layer i18n (#308)", () => {
       { mergeable: false, autoRebaseOnConflict: false },
       "en",
     );
-    assert.equal(conflictEn.action, "escalate_wait");
-    assert.match(conflictEn.reason, /automatic rebase is disabled/i);
+    assert.equal(conflictEn.action.getValue(), "escalate_wait");
+    assert.match(conflictEn.reason.getValue(), /automatic rebase is disabled/i);
 
     const authEn = prMergeLogic.canAttemptAiConflictResolution(
       { conflictedFiles: ["src/a.ts"], hasAnthropicAuth: false },

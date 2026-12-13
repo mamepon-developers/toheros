@@ -26,6 +26,11 @@ export const LABEL_SEVERITY_LOW = `${LABEL_PREFIX_SEVERITY}low`;
 export const LABEL_SEVERITY_MEDIUM = `${LABEL_PREFIX_SEVERITY}medium`;
 export const LABEL_SEVERITY_HIGH = `${LABEL_PREFIX_SEVERITY}high`;
 
+export const LABEL_PREFIX_VERSION = "version:" as const;
+export const LABEL_VERSION_MAJOR = `${LABEL_PREFIX_VERSION}major`;
+export const LABEL_VERSION_MINOR = `${LABEL_PREFIX_VERSION}minor`;
+export const LABEL_VERSION_PATCH = `${LABEL_PREFIX_VERSION}patch`;
+
 export const LABEL_AUTO_RELEASE_ELIGIBLE = `${LABEL_PREFIX_AUTO_RELEASE}eligible`;
 export const LABEL_AUTO_RELEASE_BLOCKED = `${LABEL_PREFIX_AUTO_RELEASE}blocked`;
 export const LABEL_AI_DISCOVERED = "ai-discovered";
@@ -49,6 +54,9 @@ export const LABEL_COLORS: Readonly<Record<string, string>> = {
   [LABEL_SEVERITY_LOW]: "bfdadc",
   [LABEL_SEVERITY_MEDIUM]: "f9c513",
   [LABEL_SEVERITY_HIGH]: "d93f0b",
+  [LABEL_VERSION_MAJOR]: "b60205",
+  [LABEL_VERSION_MINOR]: "1d76db",
+  [LABEL_VERSION_PATCH]: "5319e7",
   [LABEL_AUTO_RELEASE_ELIGIBLE]: "0e8a16",
   [LABEL_AUTO_RELEASE_BLOCKED]: "d93f0b",
   [LABEL_AI_DISCOVERED]: "0052cc",
@@ -73,6 +81,9 @@ export const LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = {
   [LABEL_SEVERITY_LOW]: "Business/Functional Severity: Low",
   [LABEL_SEVERITY_MEDIUM]: "Business/Functional Severity: Medium",
   [LABEL_SEVERITY_HIGH]: "Business/Functional Severity: High",
+  [LABEL_VERSION_MAJOR]: "SemVer: Major (breaking change)",
+  [LABEL_VERSION_MINOR]: "SemVer: Minor (backward-compatible feature)",
+  [LABEL_VERSION_PATCH]: "SemVer: Patch (backward-compatible fix)",
   [LABEL_AUTO_RELEASE_ELIGIBLE]:
     "Eligible for auto-merge & Release upon human approval",
   [LABEL_AUTO_RELEASE_BLOCKED]:

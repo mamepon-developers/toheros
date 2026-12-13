@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import type { AiLoopConfigDto } from "../core/entities/dto/index.ts";
 import type { IShellExecutor } from "../core/entities/utility/index.ts";
-import { TitleVo } from "../core/entities/vo/index.ts";
+import { CommitSha, TextVo, TitleVo } from "../core/entities/vo/index.ts";
 import { TranslateReadmeHandler } from "../src/handler/implement/TranslateReadmeHandler.ts";
 import { ReadmeTranslationLogic } from "../src/logic/implement/ReadmeTranslationLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
@@ -19,6 +19,9 @@ const LINK = "[English](README.en.md)";
 const TRANSLATED_LINK = "[日本語](README.md)";
 const SRC = `${LINK}\n\n# 見出し\n\n本文\n`;
 
+const BEFORE_SHA = CommitSha.of("a".repeat(40));
+const HEAD_SHA = CommitSha.of("b".repeat(40));
+
 const setup = (opts: { en?: string; diff?: string; output?: string }) => {
   const dir = mkdtempSync(join(tmpdir(), "tr-test-"));
   const ja = join(dir, "README.md");
@@ -26,15 +29,18 @@ const setup = (opts: { en?: string; diff?: string; output?: string }) => {
   writeFileSync(ja, SRC);
   if (opts.en !== undefined) writeFileSync(en, opts.en);
   let agentCalls = 0;
-  const claude = {
-    extractJson: () => ({}),
-    runJson: async () => ({}),
-    runAgent: async (req: { variables?: Record<string, string> }) => {
+  const claude: IClaudeRepository = {
+    extractJson: <T>() => ({}) as T,
+    runJson: async <T>() => ({}) as T,
+    runAgent: async (req) => {
       agentCalls++;
       if (opts.output !== undefined)
-        writeFileSync(String(req.variables?.OUTPUT_PATH), opts.output);
+        writeFileSync(
+          String(req.variables?.get("OUTPUT_PATH")?.getValue()),
+          opts.output,
+        );
     },
-  } as unknown as IClaudeRepository;
+  };
   const shell = { capture: () => opts.diff ?? "" } as unknown as IShellExecutor;
   const handler = new TranslateReadmeHandler(
     new ReadmeTranslationLogic(),
@@ -43,10 +49,10 @@ const setup = (opts: { en?: string; diff?: string; output?: string }) => {
   );
   const ctx = {
     config,
-    beforeSha: "abcdef1",
-    headSha: "abcdef2",
-    readmePath: ja,
-    englishReadmePath: en,
+    beforeSha: BEFORE_SHA,
+    headSha: HEAD_SHA,
+    readmePath: new TextVo(ja),
+    englishReadmePath: new TextVo(en),
   };
   return { handler, ctx, en, calls: () => agentCalls };
 };
@@ -77,7 +83,7 @@ describe("TranslateReadmeHandler (#414)", () => {
     const s = setup({ output: out });
     const r = await s.handler.handle(s.ctx);
     assert.ok(r.success);
-    assert.equal(r.success && r.data?.fullTranslation, true);
+    assert.equal(r.success && r.data?.fullTranslation.getValue(), true);
     assert.equal(readFileSync(s.en, "utf8"), out);
   });
 
@@ -92,16 +98,17 @@ describe("TranslateReadmeHandler (#414)", () => {
     let vars: Record<string, string> = {};
     let jaFile = "";
     let workDir = "";
-    const claude = {
-      extractJson: () => ({}),
-      runJson: async () => ({}),
-      runAgent: async (req: { variables: Record<string, string> }) => {
-        vars = req.variables;
-        jaFile = readFileSync(req.variables.README_JA_PATH, "utf8");
-        workDir = dirname(req.variables.README_JA_PATH);
-        writeFileSync(req.variables.OUTPUT_PATH, "# Heading\n");
+    const claude: IClaudeRepository = {
+      extractJson: <T>() => ({}) as T,
+      runJson: async <T>() => ({}) as T,
+      runAgent: async (req) => {
+        const plain = req.variables?.toPlain() ?? {};
+        vars = plain;
+        jaFile = readFileSync(plain.README_JA_PATH ?? "", "utf8");
+        workDir = dirname(plain.README_JA_PATH ?? "");
+        writeFileSync(plain.OUTPUT_PATH ?? "", "# Heading\n");
       },
-    } as unknown as IClaudeRepository;
+    };
     const shell = {
       capture: () => "@@ -5 +5 @@\n-旧\n+新\n",
     } as unknown as IShellExecutor;
@@ -112,10 +119,10 @@ describe("TranslateReadmeHandler (#414)", () => {
     );
     await handler.handle({
       config,
-      beforeSha: "abcdef1",
-      headSha: "abcdef2",
-      readmePath: ja,
-      englishReadmePath: en,
+      beforeSha: BEFORE_SHA,
+      headSha: HEAD_SHA,
+      readmePath: new TextVo(ja),
+      englishReadmePath: new TextVo(en),
     });
     for (const v of Object.values(vars)) assert.ok(v.length < 4096);
     assert.ok(!("README_JA" in vars) && !("README_EN" in vars));
@@ -140,13 +147,15 @@ describe("TranslateReadmeHandler (#414)", () => {
     );
     await handler.handle({
       config,
-      beforeSha: "abcdef1",
-      headSha: "abcdef2",
+      beforeSha: BEFORE_SHA,
+      headSha: HEAD_SHA,
       readmePath: s.ctx.readmePath,
-      englishReadmePath: s.en,
+      englishReadmePath: new TextVo(s.en),
     });
     assert.ok(
-      cmds.some((c) => c.includes(`git diff --unified=0 ${lastSha} abcdef2`)),
+      cmds.some((c) =>
+        c.includes(`git diff --unified=0 ${lastSha} ${HEAD_SHA.getValue()}`),
+      ),
     );
   });
 
@@ -156,14 +165,15 @@ describe("TranslateReadmeHandler (#414)", () => {
     writeFileSync(ja, SRC);
     let vars: Record<string, string> = {};
     let enContent = "x";
-    const claude = {
-      extractJson: () => ({}),
-      runJson: async () => ({}),
-      runAgent: async (req: { variables: Record<string, string> }) => {
-        vars = req.variables;
-        enContent = readFileSync(req.variables.README_EN_PATH, "utf8");
+    const claude: IClaudeRepository = {
+      extractJson: <T>() => ({}) as T,
+      runJson: async <T>() => ({}) as T,
+      runAgent: async (req) => {
+        const plain = req.variables?.toPlain() ?? {};
+        vars = plain;
+        enContent = readFileSync(plain.README_EN_PATH ?? "", "utf8");
       },
-    } as unknown as IClaudeRepository;
+    };
     const handler = new TranslateReadmeHandler(
       new ReadmeTranslationLogic(),
       claude,
@@ -171,10 +181,10 @@ describe("TranslateReadmeHandler (#414)", () => {
     );
     await handler.handle({
       config,
-      beforeSha: "abcdef1",
-      headSha: "abcdef2",
-      readmePath: ja,
-      englishReadmePath: join(dir, "README.en.md"),
+      beforeSha: BEFORE_SHA,
+      headSha: HEAD_SHA,
+      readmePath: new TextVo(ja),
+      englishReadmePath: new TextVo(join(dir, "README.en.md")),
     });
     assert.equal(enContent, "");
     assert.equal(vars.FULL_TRANSLATION, "true");
@@ -189,5 +199,55 @@ describe("TranslateReadmeHandler (#414)", () => {
     const r = await s.handler.handle(s.ctx);
     assert.equal(r.success, false);
     assert.equal(readFileSync(s.en, "utf8"), "EN\n");
+  });
+
+  it("beforeSha が zero-SHA で git log が取れない場合は EMPTY_TREE SHA へフォールバックし、不正 SHA / head zero-SHA は拒否する (#649)", async () => {
+    const s = setup({ en: `${TRANSLATED_LINK}\n`, diff: "" });
+    const cmds: string[] = [];
+    const handler = new TranslateReadmeHandler(
+      new ReadmeTranslationLogic(),
+      { runAgent: async () => {} } as unknown as IClaudeRepository,
+      {
+        capture: (cmd: string) => {
+          cmds.push(cmd);
+          if (cmd.startsWith("git log")) return "";
+          return "";
+        },
+      } as unknown as IShellExecutor,
+    );
+
+    const zeroBefore = await handler.handle({
+      config,
+      beforeSha: CommitSha.ZERO,
+      headSha: HEAD_SHA,
+      readmePath: s.ctx.readmePath,
+      englishReadmePath: new TextVo(s.en),
+    });
+    assert.equal(zeroBefore.success, true);
+    assert.ok(
+      cmds.some((c) =>
+        c.includes(
+          `git diff --unified=0 ${CommitSha.EMPTY_TREE.getValue()} ${HEAD_SHA.getValue()}`,
+        ),
+      ),
+    );
+
+    const badBefore = await handler.handle({
+      config,
+      beforeSha: CommitSha.of("not-a-sha"),
+      headSha: HEAD_SHA,
+      readmePath: s.ctx.readmePath,
+      englishReadmePath: new TextVo(s.en),
+    });
+    assert.equal(badBefore.success, false);
+
+    const zeroHead = await handler.handle({
+      config,
+      beforeSha: BEFORE_SHA,
+      headSha: CommitSha.ZERO,
+      readmePath: s.ctx.readmePath,
+      englishReadmePath: new TextVo(s.en),
+    });
+    assert.equal(zeroHead.success, false);
   });
 });

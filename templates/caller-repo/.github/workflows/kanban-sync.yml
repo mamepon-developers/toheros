@@ -4,8 +4,9 @@ on:
   issues:
     types: [labeled, closed]
 
-# セキュリティ: GITHUB_TOKEN は最小権限（読み取りのみ）に固定する。ボード更新は GitHub App / PAT で行う。
+# セキュリティ: GITHUB_TOKEN は読み取りのみに固定し、エンジン解決用 OIDC（id-token: write）のみ許可する。ボード更新は GitHub App / PAT で行う。
 permissions:
+  id-token: write
   contents: read
 
 # NOTE: ワークフローレベルの concurrency は jobs.*.if より先に評価されるため、
@@ -14,51 +15,30 @@ permissions:
 # 同一 Issue の同期の集約は reusable-kanban-sync.yml の sync-kanban ジョブの
 # concurrency で行う（if: で skipped になる呼び出しはグループに参入しない）。
 
-# セキュリティ: エンジンは可変ブランチ（develop）ではなくリリースタグで固定する。
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
-# 更新時は uses: の @ref と orchestrator-ref を同じタグ（またはコミット SHA）に揃えて変更する。
 jobs:
-  # エンジンのリポジトリは設定ファイルから読む（`uses:` は変数化できないため、`with:` の値だけ設定を参照する）。
-  # セキュリティ: PR 側で書き換えられないよう、常にデフォルトブランチの設定を読む。
-  resolve-config:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      orchestrator-repo: ${{ steps.read.outputs.orchestrator-repo }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/toheros.config.json
-          persist-credentials: false
-      - id: read
-        run: |
-          repo="$(jq -r '.orchestratorRepo // "mamepon-developers/toheros"' .github/toheros.config.json)"
-          if ! [[ "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-            echo "::error::.github/toheros.config.json の orchestratorRepo (owner/repo) が未設定または不正です"
-            exit 1
-          fi
-          echo "orchestrator-repo=${repo}" >> "${GITHUB_OUTPUT}"
   call-kanban-sync:
+    # Bot によるラベル更新・クローズは各 Handler 内で Projects v2 ボードまで直接同期するため再起動せず、人間の手動操作時のみ起動する。
     if: >-
-      github.event.action == 'closed' ||
+      !endsWith(github.event.sender.login, '[bot]') &&
+      github.event.sender.type != 'Bot' &&
       (
-        github.event.action == 'labeled' &&
+        github.event.action == 'closed' ||
         (
-          startsWith(github.event.label.name, 'status:') ||
-          startsWith(github.event.label.name, 'impact:') ||
-          startsWith(github.event.label.name, 'severity:')
+          github.event.action == 'labeled' &&
+          (
+            startsWith(github.event.label.name, 'status:') ||
+            startsWith(github.event.label.name, 'impact:') ||
+            startsWith(github.event.label.name, 'severity:')
+          )
         )
       )
-    needs: resolve-config
-    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@v1.2.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@67c8cad3d5811bfcf64b7e37b5f92644bc82113d # v2.5.0
     with:
       issue-number: ${{ github.event.issue.number }}
       event-action: ${{ github.event.action }}
       trigger-label: ${{ github.event.label.name || '' }}
-      orchestrator-repo: ${{ needs.resolve-config.outputs.orchestrator-repo }}
-      orchestrator-ref: "v1.2.0"
       gh-app-id: ${{ vars.GH_APP_ID }}
     secrets:
       GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}

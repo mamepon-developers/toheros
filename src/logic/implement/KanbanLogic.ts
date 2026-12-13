@@ -4,28 +4,36 @@ import {
   LABEL_PREFIX_IMPACT,
   LABEL_PREFIX_SEVERITY,
   LABEL_PREFIX_STATUS,
+  LABEL_PREFIX_VERSION,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from "../../../core/entities/constants/index.ts";
+import type {
+  ClientIssueCommentDto,
+  ClientIssueEventDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
   getMessages,
   type SupportedLocale,
 } from "../../../core/entities/i18n/index.ts";
 import type {
+  ClientActorVo,
   KanbanStatusValue,
   RiskLevelValue,
 } from "../../../core/entities/vo/index.ts";
 import {
+  AuthorAssociationVo,
+  ClientActorTypeVo,
+  IssueEventTypeVo,
   KANBAN_STATUS_VALUES,
   KanbanStatus,
   LabelName,
   RiskImpact,
   RiskSeverity,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type {
   IKanbanLogic,
-  IssueCommentInputDto,
-  IssueEventInputDto,
   KanbanSyncDecisionDto,
   WaitResumeAnswersDto,
 } from "../interfaces/IKanbanLogic.ts";
@@ -41,11 +49,28 @@ const WAIT_COMMENT_PREFIX = "⏸️ **";
 
 @injectable()
 export class KanbanLogic implements IKanbanLogic {
+  needsEventsForDisambiguation(
+    labels: readonly (LabelName | string)[],
+    triggerLabel = "",
+  ): boolean {
+    const trig = triggerLabel.trim().toLowerCase(),
+      lowers = labels.map((l) => labelStr(l).toLowerCase());
+    return [
+      LABEL_PREFIX_STATUS,
+      LABEL_PREFIX_IMPACT,
+      LABEL_PREFIX_SEVERITY,
+      LABEL_PREFIX_VERSION,
+    ].some(
+      (p) =>
+        lowers.filter((l) => l.startsWith(p)).length > 1 &&
+        !(trig.startsWith(p) && lowers.includes(trig)),
+    );
+  }
   pickLatestPrefixedValue(
     labels: readonly (LabelName | string)[],
     prefix: "status:" | "impact:" | "severity:",
     validSuffixes: ReadonlySet<string>,
-    issueEvents: readonly IssueEventInputDto[] = [],
+    issueEvents: readonly ClientIssueEventDto[] = [],
     triggerLabel = "",
   ): string {
     const matches: string[] = [];
@@ -61,12 +86,13 @@ export class KanbanLogic implements IKanbanLogic {
       highestId = -1;
     for (const ev of issueEvents) {
       const lower =
-          ev.event === "labeled" && ev.label?.name
-            ? ev.label.name.trim().toLowerCase()
+          ev.event.equals(IssueEventTypeVo.Labeled) && ev.label
+            ? ev.label.getValue().trim().toLowerCase()
             : "",
-        suffix = lower.startsWith(prefix) ? lower.slice(prefix.length) : "";
-      if (suffix && candidates.has(suffix) && ev.id >= highestId) {
-        highestId = ev.id;
+        suffix = lower.startsWith(prefix) ? lower.slice(prefix.length) : "",
+        evId = ev.id.getValue();
+      if (suffix && candidates.has(suffix) && evId >= highestId) {
+        highestId = evId;
         latest = suffix;
       }
     }
@@ -80,7 +106,7 @@ export class KanbanLogic implements IKanbanLogic {
   }
   resolveLatestStatus(
     labels: readonly (LabelName | string)[],
-    issueEvents: readonly IssueEventInputDto[] = [],
+    issueEvents: readonly ClientIssueEventDto[] = [],
     triggerLabel = "",
   ): KanbanStatus | null {
     const key = this.pickLatestPrefixedValue(
@@ -92,31 +118,36 @@ export class KanbanLogic implements IKanbanLogic {
     );
     return key ? new KanbanStatus(key as KanbanStatusValue) : null;
   }
-  isBotLogin(login?: string | null, userType?: string | null): boolean {
+  isBotLogin(
+    login?: TextVo | string | null,
+    userType?: ClientActorTypeVo | string | null,
+  ): boolean {
+    const loginStr =
+      login instanceof TextVo ? login.getValue() : String(login ?? "");
+    const typeStr =
+      userType instanceof ClientActorTypeVo
+        ? userType.getValue()
+        : String(userType ?? "");
     return (
-      String(userType ?? "").toLowerCase() === "bot" ||
-      String(login ?? "")
-        .trim()
-        .toLowerCase()
-        .endsWith("[bot]")
+      typeStr.toLowerCase() === "bot" ||
+      loginStr.trim().toLowerCase().endsWith("[bot]")
     );
   }
   isTrustedAuthorAssociation(
-    association?: string | null,
+    association?: AuthorAssociationVo | string | null,
     trusted: readonly string[] = TRUSTED_AUTHOR_ASSOCIATIONS,
   ): boolean {
-    const a = String(association ?? "")
-      .trim()
-      .toUpperCase();
+    const raw =
+      association instanceof AuthorAssociationVo
+        ? association.getValue()
+        : String(association ?? "");
+    const a = raw.trim().toUpperCase();
     return a !== "" && trusted.some((t) => t.toUpperCase() === a);
   }
   filterTrustedAuthors<
     T extends {
-      readonly author_association?: string | null;
-      readonly user?: {
-        readonly login?: string | null;
-        readonly type?: string | null;
-      };
+      readonly authorAssociation?: AuthorAssociationVo | null;
+      readonly user?: ClientActorVo | null;
     },
   >(
     items: readonly T[],
@@ -125,37 +156,37 @@ export class KanbanLogic implements IKanbanLogic {
     return items.filter(
       (it) =>
         this.isBotLogin(it.user?.login, it.user?.type) ||
-        this.isTrustedAuthorAssociation(it.author_association, trusted),
+        this.isTrustedAuthorAssociation(it.authorAssociation, trusted),
     );
   }
   extractHumanAnswersSinceLastWait(
-    comments: readonly IssueCommentInputDto[],
+    comments: readonly ClientIssueCommentDto[],
     trusted: readonly string[] = TRUSTED_AUTHOR_ASSOCIATIONS,
   ): WaitResumeAnswersDto {
     let last = -1;
     comments.forEach((c, i) => {
       if (
         this.isBotLogin(c.user?.login, c.user?.type) &&
-        String(c.body ?? "")
-          .trim()
-          .startsWith(WAIT_COMMENT_PREFIX)
+        (c.body?.getValue() ?? "").trim().startsWith(WAIT_COMMENT_PREFIX)
       )
         last = i;
     });
     if (last < 0) return { hasWaitComment: false, answers: [] };
     const answers = comments
       .slice(last + 1)
-      .filter(
-        (c) =>
+      .filter((c) => {
+        const b = c.body?.getValue() ?? "";
+        return (
           !this.isBotLogin(c.user?.login, c.user?.type) &&
-          this.isTrustedAuthorAssociation(c.author_association, trusted) &&
-          String(c.body ?? "").trim() !== "" &&
-          !this.isAutomatedSystemComment(c.body),
-      )
+          this.isTrustedAuthorAssociation(c.authorAssociation, trusted) &&
+          b.trim() !== "" &&
+          !this.isAutomatedSystemComment(b)
+        );
+      })
       .map((c) => ({
-        author: c.user?.login || "human",
-        createdAt: c.created_at ?? "",
-        body: String(c.body ?? "").trim(),
+        author: c.user?.login?.getValue() || "human",
+        createdAt: c.createdAt?.getValue() ?? "",
+        body: (c.body?.getValue() ?? "").trim(),
       }));
     return { hasWaitComment: true, answers };
   }
@@ -168,14 +199,14 @@ export class KanbanLogic implements IKanbanLogic {
   }
 
   formatHumanIssueComments(
-    comments: readonly IssueCommentInputDto[],
+    comments: readonly ClientIssueCommentDto[],
     maxTotalChars = 12_000,
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
     const msg = getMessages(locale),
       entries = comments
         .filter((c) => {
-          const t = String(c.body ?? "").trim();
+          const t = (c.body?.getValue() ?? "").trim();
           return (
             Boolean(t) &&
             !this.isBotLogin(c.user?.login, c.user?.type) &&
@@ -183,8 +214,8 @@ export class KanbanLogic implements IKanbanLogic {
           );
         })
         .map((c, i) => {
-          const raw = String(c.body ?? "").trim();
-          return `${msg.humanCommentHeading(i + 1, c.user?.login || "human", c.created_at)}\n${raw.length > 4_000 ? `${raw.slice(0, 4_000)}\n${msg.commentTruncatedSuffix}` : raw}`;
+          const raw = (c.body?.getValue() ?? "").trim();
+          return `${msg.humanCommentHeading(i + 1, c.user?.login?.getValue() || "human", c.createdAt?.getValue())}\n${raw.length > 4_000 ? `${raw.slice(0, 4_000)}\n${msg.commentTruncatedSuffix}` : raw}`;
         });
     if (entries.length === 0) return msg.noSupplementalComments;
     const kept: string[] = [];

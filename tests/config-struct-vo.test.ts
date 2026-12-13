@@ -48,6 +48,7 @@ const VALID_STATUSES: Readonly<Record<KanbanStatusValue, string>> = {
 };
 
 const VALID_COMMANDS = {
+  setup: "",
   install: "pnpm install --frozen-lockfile",
   lint: "pnpm lint:check",
   typecheck: "pnpm typecheck",
@@ -60,6 +61,7 @@ const VALID_BRANCHES = {
   projectBase: "feature/base-issue-{{ISSUE_NUMBER}}",
   issue: "feature/issue-{{ISSUE_NUMBER}}",
   childIssue: "feature/issue-{{ISSUE_NUMBER}}",
+  tag: "feature/tag-{{VERSION}}",
 } as const;
 
 const VALID_OIDC = {
@@ -172,9 +174,26 @@ describe("設定系構造体 VO の等価性・不変性・不正値拒否 (#592
     assert.equal(a.equals(b), true);
     assert.equal(a.equals(diff), false);
     assert.equal(a.build.getValue(), "");
+    assert.equal(a.setup.getValue(), "");
     assert.equal(String(a.test), "pnpm test");
     assert.deepEqual(a.toPlain(), VALID_COMMANDS);
     assert.equal(Object.isFrozen(a.getValue()), true);
+    const withoutSetup = RepoCommandsVo.fromPlain({
+      install: VALID_COMMANDS.install,
+      lint: VALID_COMMANDS.lint,
+      typecheck: VALID_COMMANDS.typecheck,
+      build: VALID_COMMANDS.build,
+      test: VALID_COMMANDS.test,
+      smokeTest: VALID_COMMANDS.smokeTest,
+    });
+    assert.equal(withoutSetup.equals(a), true);
+    assert.equal(
+      RepoCommandsVo.fromPlain({
+        ...VALID_COMMANDS,
+        setup: 42 as unknown as string,
+      }).isValid(),
+      false,
+    );
 
     assert.equal(
       RepoCommandsVo.fromPlain({
@@ -223,6 +242,21 @@ describe("設定系構造体 VO の等価性・不変性・不正値拒否 (#592
         issue: "invalid-no-placeholder",
       }).isValid(),
       false,
+    );
+    assert.equal(
+      BranchPatternsVo.fromPlain({
+        ...VALID_BRANCHES,
+        tag: "feature/tag-without-version",
+      }).isValid(),
+      false,
+    );
+    assert.equal(
+      BranchPatternsVo.fromPlain({
+        projectBase: VALID_BRANCHES.projectBase,
+        issue: VALID_BRANCHES.issue,
+        childIssue: VALID_BRANCHES.childIssue,
+      }).tag.getValue(),
+      "feature/tag-{{VERSION}}",
     );
   });
 
@@ -384,7 +418,7 @@ describe("設定系構造体 VO の等価性・不変性・不正値拒否 (#592
       cfg.board.statuses instanceof StatusOptionMapVo &&
         cfg.board.statuses.isValid(),
     );
-    assert.ok(cfg.nodeVersion instanceof TitleVo && cfg.nodeVersion.isValid());
+    assert.equal("nodeVersion" in cfg, false);
     assert.ok(
       cfg.packageManager instanceof TextVo && cfg.packageManager.isValid(),
     );

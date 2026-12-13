@@ -5,11 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
-import type { IssueContextDto } from "../core/entities/dto/index.ts";
+import type {
+  AdvanceParentProjectContextDto,
+  IssueContextDto,
+  KanbanSyncRequestDto,
+} from "../core/entities/dto/index.ts";
 import type { IGitHubHttpClient } from "../core/entities/utility/index.ts";
 import {
   BodyVo,
   BranchName,
+  FlagVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
@@ -19,12 +24,12 @@ import {
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { SyncKanbanHandler } from "../src/handler/implement/SyncKanbanHandler.ts";
-import type { AdvanceParentProjectContextDto } from "../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   ISyncKanbanHandler,
   SyncKanbanContextDto,
@@ -34,12 +39,10 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
-import type {
-  IKanbanPresenter,
-  KanbanSyncRequestDto,
-} from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 
@@ -73,6 +76,7 @@ function setup() {
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
+    [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
     [DI_TYPES.SyncKanbanHandler, SyncKanbanHandler],
@@ -88,15 +92,22 @@ function setup() {
     },
   } as unknown as IKanbanPresenter);
   c.bind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter).toConstantValue({
-    renderProjectIntegrationPr: () => ({ title: "Integrate", body: "" }),
+    renderProjectIntegrationPr: () => ({
+      title: new TitleVo("Integrate"),
+      body: new BodyVo(""),
+    }),
     createOrUpdatePullRequest: async (
       _r: RepositorySlug,
       inp: { headBranch: BranchName },
     ) => {
       createdPrs.push(inp.headBranch.getValue());
       return {
-        pullRequestNumber: new PullRequestNumber(300),
-        htmlUrl: "https://github.com/o/r/pull/300",
+        created: new FlagVo(true),
+        pullRequest: {
+          pullRequestNumber: new PullRequestNumber(300),
+          htmlUrl: new TextVo("https://github.com/o/r/pull/300"),
+        },
+        conflictReason: null,
       };
     },
     requestReviewers: async () => {},
@@ -164,9 +175,11 @@ describe("SyncKanbanHandler lazy parent Project advance (#257)", () => {
       res.success && res.data?.status?.equals(KanbanStatus.Release),
       true,
     );
-    assert.equal(res.success && res.data?.advancedParent, true);
+    // 親統合はインプロセスで行わず、親 Issue 番号のみを返す（advance-parent ステージが担う）。
+    assert.equal(res.success && res.data?.advancedParent.getValue(), false);
+    assert.equal(res.success && res.data?.parentIssueNumber?.getValue(), 237);
     assert.deepEqual(s.events, ["sync:release", "load"]);
-    assert.deepEqual(s.createdPrs, ["feature/base-issue-237"]);
+    assert.deepEqual(s.createdPrs, []);
   });
 
   it("opens the integration PR on a `status:release` labeled event", async () => {
@@ -181,9 +194,9 @@ describe("SyncKanbanHandler lazy parent Project advance (#257)", () => {
         KanbanStatus.Release,
       ),
     });
-    assert.equal(res.success && res.data?.advancedParent, true);
+    assert.equal(res.success && res.data?.parentIssueNumber?.getValue(), 237);
     assert.equal(s.loadCalls(), 1);
-    assert.deepEqual(s.createdPrs, ["feature/base-issue-237"]);
+    assert.deepEqual(s.createdPrs, []);
   });
 
   it("does not load the parent hierarchy for non-Release syncs", async () => {
@@ -202,7 +215,11 @@ describe("SyncKanbanHandler lazy parent Project advance (#257)", () => {
         triggerLabel: label,
         issue: issue(246, "open", [label], KanbanStatus.Backlog),
       });
-      assert.equal(res.success && res.data?.advancedParent, false, label);
+      assert.equal(
+        res.success && res.data?.advancedParent.getValue(),
+        false,
+        label,
+      );
       assert.equal(s.loadCalls(), 0, label);
       assert.deepEqual(s.createdPrs, [], label);
     }

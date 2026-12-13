@@ -57,7 +57,7 @@ describe("PatchVerificationLogic", () => {
   it("正常系を受理する", () => {
     const r = run(simple("src/a.ts"));
     assert.equal(r.success, true);
-    assert.equal(r.success && r.data?.totalLinesChanged, 2);
+    assert.equal(r.success && r.data?.totalLinesChanged.getValue(), 2);
   });
   it("ベース SHA 不一致を拒否する", () => {
     rejected(run(simple("src/a.ts"), {}, think, OTHER), /Base SHA mismatch/);

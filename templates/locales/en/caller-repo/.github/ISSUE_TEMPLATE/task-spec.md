@@ -32,12 +32,12 @@ assignees: []
   - Input / condition:
   - Expected behavior:
 - [ ] Do not modify or delete existing test cases.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` all pass without errors.
+- [ ] All quality gates defined in `commands` (`lint` / `typecheck` / `build` / `test`) pass without errors.
 
 ## 4. Test Plan
 - List test commands to run and verification points.
 
 ## 5. Initial Risk Rationale
-- Estimated changed files and lines (within limits of 12 files / 400 lines):
+- Estimated changed files and lines (within limits of 25 files / 500 lines):
 - Confirmation that protected paths (`protectedGlobs`) are untouched:
 - Rationale for `Impact` / `Severity`:

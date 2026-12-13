@@ -16,10 +16,13 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type {
   ApplyVerifiedOptions,
   GitPublisherOptions,
+  GitPushOptions,
   IGitPublisher,
 } from "../interfaces/IGitPublisher.ts";
 
 const DEFAULT_MESSAGE = "chore: apply verified patch";
+const cwdOf = (options?: GitPublisherOptions): string | undefined =>
+  options?.cwd instanceof TextVo ? options.cwd.getValue() : options?.cwd;
 
 /** shell ベースの IGitPublisher 実装。 */
 @injectable()
@@ -33,7 +36,7 @@ export class GitPublisher implements IGitPublisher {
     expectedBase: CommitSha,
     options?: ApplyVerifiedOptions,
   ): CommitSha {
-    const cwd = options?.cwd;
+    const cwd = cwdOf(options);
     if (!expectedBase.isValid())
       throw new Error(`Invalid expected base SHA: ${expectedBase.getValue()}`);
     const head = this.shell.capture("git rev-parse HEAD", { cwd }).trim();
@@ -54,7 +57,7 @@ export class GitPublisher implements IGitPublisher {
     const msg = options?.message ?? DEFAULT_MESSAGE;
     const author = options?.author;
     const identity = author
-      ? `git config user.name ${shellQuote(author.name)} && git config user.email ${shellQuote(author.email)} && `
+      ? `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())} && `
       : "";
     this.shell.run(`${identity}git commit -m ${shellQuote(msg)}`, { cwd });
     return CommitSha.of(
@@ -65,7 +68,7 @@ export class GitPublisher implements IGitPublisher {
   push(
     branch: BranchName,
     expectedRemote: CommitSha | null,
-    options?: GitPublisherOptions,
+    options?: GitPushOptions,
   ): void {
     const name = branch.getValue();
     const ref = shellQuote(name);
@@ -76,19 +79,23 @@ export class GitPublisher implements IGitPublisher {
           `Invalid expected remote SHA: ${expectedRemote.getValue()}`,
         );
       lease = ` ${shellQuote(`--force-with-lease=${name}:${expectedRemote.getValue()}`)}`;
+    } else if (options?.expectNewBranch) {
+      lease = ` ${shellQuote(`--force-with-lease=${name}:`)}`;
     }
-    this.shell.run(`git push${lease} origin ${ref}`, { cwd: options?.cwd });
+    this.shell.run(`git push${lease} origin ${ref}`, { cwd: cwdOf(options) });
   }
 
   rebaseOnto(
-    base: string,
+    base: BranchName,
     branch: BranchName,
     options?: GitPublisherOptions,
   ): RebaseResultDto {
-    const cwd = options?.cwd;
+    const cwd = cwdOf(options);
     let clean = true;
     try {
-      this.shell.run(`git rebase ${shellQuote(`origin/${base}`)}`, { cwd });
+      this.shell.run(`git rebase ${shellQuote(`origin/${base.getValue()}`)}`, {
+        cwd,
+      });
     } catch {
       clean = false;
     }

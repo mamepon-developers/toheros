@@ -159,6 +159,8 @@ export const zhCNMessages: MessageCatalog = {
   gate3ReasonNotMergeable: "PR 无法合并。",
   gate3ReasonDirty: "PR 与基础分支存在冲突。",
   gate3ReasonUnresolvedReviewComments: "仍有未解决的评审评论。",
+  gate3ReasonReleaseCandidatePr:
+    "发布候选 PR（feature/tag-*）不会自动合并，必须由人工决定。",
   gate3ReasonParentProjectPr: "这是父 Project 的集成 PR。",
   gate3MergedComment: (pr): string => `✅ **Gate 3：PR #${pr} 已自动合并。**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -172,6 +174,8 @@ export const zhCNMessages: MessageCatalog = {
     `已暂停 PR #${pr} 的自动合并：${r}${log ? `\n${log.trim()}` : ""}`,
   promoteDirectMergeFailedNoRebaseReason:
     "直接合并失败，且自动 rebase 已禁用。",
+  promoteApprovedShaStaleComment: (pr, sha): string =>
+    `⏸️ **PR #${pr}**: Auto-merge was skipped because new commits were pushed after the approved commit (\`${sha}\`). Please re-approve the latest commit.`,
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} 已自动 rebase 到最新的 \`${base}\`，通过了质量门禁与护栏复验，并已自动合并**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>

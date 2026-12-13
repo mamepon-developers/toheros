@@ -21,6 +21,7 @@ import type {
   RepoCommandsVo,
   RiskMatrixVo,
   StatusOptionMapVo,
+  TagBranchPatternVo,
   TemplatePathVo,
   TextVo,
   TitleVo,
@@ -40,6 +41,7 @@ export interface BoardConfigDto {
 
 /** リポジトリコマンド設定 DTO。各コマンドは {@link TextVo}（空文字は未設定）。 */
 export interface RepoCommandsDto {
+  readonly setup: TextVo;
   readonly install: TextVo;
   readonly lint: TextVo;
   readonly typecheck: TextVo;
@@ -79,11 +81,12 @@ export interface LoopConfigDto {
   readonly focusAreas: readonly TextVo[];
 }
 
-/** Branch name patterns containing the `{{ISSUE_NUMBER}}` placeholder. */
+/** Branch name patterns for project, issue, child issue, and tag branches. */
 export interface BranchPatternsDto {
   readonly projectBase: BranchPatternVo;
   readonly issue: BranchPatternVo;
   readonly childIssue: BranchPatternVo;
+  readonly tag: TagBranchPatternVo;
 }
 
 export interface PullRequestTemplateDto {
@@ -105,7 +108,6 @@ export interface AiLoopConfigDto {
   readonly locale: DisplayLocale;
   readonly anthropic: AnthropicConfigVo;
   readonly board: BoardConfigDto;
-  readonly nodeVersion: TitleVo;
   readonly packageManager: TextVo;
   readonly commands: RepoCommandsVo;
   readonly guardrails: GuardrailsConfigDto;

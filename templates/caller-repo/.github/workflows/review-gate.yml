@@ -2,48 +2,33 @@ name: "AI Review Gate (InReview / Wait)"
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened, synchronize, labeled]
 
 permissions:
   id-token: write
   contents: read
 
-# セキュリティ: エンジンは可変ブランチ（develop）ではなくリリースタグで固定する。
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
-# 更新時は uses: の @ref と orchestrator-ref を同じタグ（またはコミット SHA）に揃えて変更する。
 jobs:
-  # エンジンのリポジトリは設定ファイルから読む（`uses:` は変数化できないため、`with:` の値だけ設定を参照する）。
-  # セキュリティ: PR 側で書き換えられないよう、常にデフォルトブランチの設定を読む。
-  resolve-config:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      orchestrator-repo: ${{ steps.read.outputs.orchestrator-repo }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: .github/toheros.config.json
-          persist-credentials: false
-      - id: read
-        run: |
-          repo="$(jq -r '.orchestratorRepo // "mamepon-developers/toheros"' .github/toheros.config.json)"
-          if ! [[ "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-            echo "::error::.github/toheros.config.json の orchestratorRepo (owner/repo) が未設定または不正です"
-            exit 1
-          fi
-          echo "orchestrator-repo=${repo}" >> "${GITHUB_OUTPUT}"
   call-review-gate:
     # AI ラベル付き PR（カスタムブランチ名を含む）または既定の ai/issue-* ブランチの PR が対象。
+    # 新規 PR 作成（opened）直後は API 仕様上ラベル未付与のため、カスタムブランチでは AI ラベル付与（labeled）で起動する
+    # （既定の ai/issue-* は opened で既に起動するため labeled では重複起動しない）。
     # AI ラベルのない Project 統合 PR は対象外（人間がレビュー・マージ）。
-    if: contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')
-    needs: resolve-config
-    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@v1.2.0
+    if: >-
+      (
+        (github.event.action == 'opened' || github.event.action == 'synchronize') &&
+        (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-'))
+      ) ||
+      (
+        github.event.action == 'labeled' &&
+        github.event.label.name == 'AI' &&
+        !startsWith(github.head_ref, 'ai/issue-')
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@67c8cad3d5811bfcf64b7e37b5f92644bc82113d # v2.5.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
-      orchestrator-repo: ${{ needs.resolve-config.outputs.orchestrator-repo }}
-      orchestrator-ref: "v1.2.0"
       gh-app-id: ${{ vars.GH_APP_ID }}
       anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
       anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}

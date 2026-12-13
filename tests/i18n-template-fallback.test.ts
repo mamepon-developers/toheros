@@ -109,19 +109,20 @@ describe("ja 以外での英語の既定統合 PR タイトル", () => {
     const pr = createContainer({}).get<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
     );
-    const titles = SUPPORTED_LOCALES.map(
-      (locale) =>
-        pr.renderProjectIntegrationPr(
+    const titles = SUPPORTED_LOCALES.map((locale) =>
+      pr
+        .renderProjectIntegrationPr(
           {
             parentIssueNumber: new vo.IssueNumber(339),
-            parentTitle: "i18n",
-            parentBody: "",
+            parentTitle: new vo.TextVo("i18n"),
+            parentBody: new vo.BodyVo(""),
             subIssues: [],
             headBranch: new vo.BranchName("feature/base-issue-339"),
             baseBranch: new vo.BranchName("main"),
           },
           locale,
-        ).title,
+        )
+        .title.getValue(),
     );
     const [ja, en, ...others] = titles;
     assert.match(en, /Merge integration branch/);
