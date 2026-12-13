@@ -38,6 +38,6 @@ assignees: []
 - Enumera los comandos de prueba que se ejecutarán y los puntos de verificación.
 
 ## 5. Justificación del riesgo inicial
-- Archivos y líneas modificados estimados (dentro de los límites de 12 archivos / 400 líneas):
+- Archivos y líneas modificados estimados (dentro de los límites de 25 archivos / 500 líneas):
 - Confirmación de que no se tocan las rutas protegidas (`protectedGlobs`):
 - Justificación de `Impact` / `Severity`:

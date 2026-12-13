@@ -38,6 +38,6 @@ assignees: []
 - List test commands to run and verification points.
 
 ## 5. Initial Risk Rationale
-- Estimated changed files and lines (within limits of 12 files / 400 lines):
+- Estimated changed files and lines (within limits of 25 files / 500 lines):
 - Confirmation that protected paths (`protectedGlobs`) are untouched:
 - Rationale for `Impact` / `Severity`:

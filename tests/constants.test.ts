@@ -5,6 +5,8 @@ import { describe, it } from "node:test";
 import * as constantsModule from "../core/entities/constants/index.ts";
 import {
   CLAUDE_MAX_TURNS,
+  CLAUDE_TOOLS_JUDGE,
+  CLAUDE_TOOLS_READONLY,
   DEFAULT_AI_LABEL,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
@@ -87,11 +89,38 @@ describe("constants module integrity & backward-compatible re-exports", () => {
       IMPLEMENTER: 50,
       PR_REVISER: 50,
       CONFLICT_RESOLVER: 15,
-      ACCEPTANCE_CHECKER: 6,
+      ACCEPTANCE_CHECKER: 15,
       REVISION_SUMMARIZER: 6,
       REVIEW_JUDGE: 8,
       ISSUE_DISCOVERER: 12,
     });
+  });
+
+  it("includes Glob in CLAUDE_TOOLS_JUDGE, raises ACCEPTANCE_CHECKER to 15, and passes tools in read-only/judge runJson handlers (#806)", () => {
+    assert.equal(CLAUDE_TOOLS_JUDGE, "Read,Glob,Grep");
+    assert.equal(CLAUDE_TOOLS_JUDGE, CLAUDE_TOOLS_READONLY);
+    assert.equal(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER, 15);
+    for (const [relPath, expectedConst] of [
+      ["src/handler/implement/ImplementThinkHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/ImplementHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/EvaluateGateHandler.ts", "CLAUDE_TOOLS_JUDGE"],
+      ["src/handler/implement/WriteSpecHandler.ts", "CLAUDE_TOOLS_READONLY"],
+      [
+        "src/handler/implement/DecomposeProjectHandler.ts",
+        "CLAUDE_TOOLS_READONLY",
+      ],
+      [
+        "src/handler/implement/DeployAndDiscoverHandler.ts",
+        "CLAUDE_TOOLS_READONLY",
+      ],
+    ] as const) {
+      const src = readRepoFile(relPath);
+      assert.match(
+        src,
+        new RegExp(`tools:\\s*${expectedConst}\\b`),
+        `${relPath} must pass tools: ${expectedConst}`,
+      );
+    }
   });
 });
 

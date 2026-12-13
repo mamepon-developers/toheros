@@ -21,7 +21,6 @@ import {
 import {
   EvaluateGateOutcomeVo,
   ItemStateVo,
-  KanbanStatus,
   type LabelName,
   TextVo,
   VersionBumpVo,
@@ -33,6 +32,7 @@ import type {
   AiJudgeResultInputDto,
   IRiskLogic,
 } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -43,6 +43,7 @@ import type {
   EvaluateGateReloadableContext,
   IEvaluateGateHandler,
 } from "../interfaces/IEvaluateGateHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
@@ -65,7 +66,28 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  private targetStatus(): ReturnType<
+    IStateTransitionLogic["resolveTargetStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("review-gate");
+  }
+
+  private failureStatus(): ReturnType<
+    IStateTransitionLogic["resolveFailureStatus"]
+  > {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("review-gate");
+  }
 
   /**
    * 実差分に基づく version_bump が現在の version:* より上位の場合のみ、Issue / PR のラベル更新と
@@ -147,12 +169,13 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return true;
     if (issue) {
       if (!issue.state.equals(ItemStateVo.Open)) return true;
-      const st = issue.status;
+      if (!this.stateTransition) {
+        throw new Error("IStateTransitionLogic is required.");
+      }
       if (
-        !st ||
-        !(
-          st.equals(KanbanStatus.InReview) || st.equals(KanbanStatus.InProgress)
-        )
+        !this.stateTransition.isAllowedFromStatus("review-gate", issue.status, {
+          allowInProgress: true,
+        })
       )
         return true;
     }
@@ -199,12 +222,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     } catch (ciErr) {
       if (await this.isStaleState(ctx)) return this.staleResult();
       const detail = formatQualityGateFailure(ciErr);
-      await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
       if (linkedIssue) {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
-          status: KanbanStatus.Wait,
+          ...configuredBoardOption(config.board),
+          status: this.failureStatus(),
         });
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
@@ -222,6 +245,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           )}`,
         );
       }
+      await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
       return fail(
         ErrorCode.ExternalServiceError,
         ciErr instanceof Error ? ciErr.message : String(ciErr),
@@ -241,12 +265,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     }
     if (config.guardrails.gate2.enabled.getValue() === false) {
       if (await this.isStaleState(ctx)) return this.staleResult();
-      await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, true);
       if (linkedIssue) {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
-          status: KanbanStatus.InReview,
+          ...configuredBoardOption(config.board),
+          status: this.targetStatus(),
         });
         await this.issuePresenter.postComment(
           repo,
@@ -254,6 +278,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           m.gate2DisabledEligibleComment(prNum.getValue()),
         );
       }
+      await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, true);
       return ok(ErrorCode.Success, {
         outcome: EvaluateGateOutcomeVo.Gate2DisabledEligible,
         verdict: null,
@@ -275,6 +300,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       ? null
       : await this.claudeRepo.runJson<unknown>({
           promptFileName: "review-judge.md",
+          tools: CLAUDE_TOOLS_JUDGE,
           allowedTools: CLAUDE_TOOLS_JUDGE,
           maxTurns: CLAUDE_MAX_TURNS.REVIEW_JUDGE,
           model:
@@ -348,20 +374,22 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         : m.gate2SkipAiChecksDisabledReason
       : (aiJudge?.reason?.getValue() ?? "");
     const promoteFailed = promotion.failure !== undefined;
-    await this.prPresenter.setAutoReleaseGateLabel(
-      repo,
-      prNum,
-      verdict.eligible.getValue() && !promoteFailed,
-    );
+    const waitStatus = this.failureStatus();
+    const resolvedStatus = promoteFailed
+      ? waitStatus
+      : verdict.eligible.getValue()
+        ? this.targetStatus()
+        : waitStatus;
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
-        status: promoteFailed ? KanbanStatus.Wait : verdict.nextStatus,
+        ...configuredBoardOption(config.board),
+        status: resolvedStatus,
         impact: keepRiskLabels ? null : verdict.impact,
         severity: keepRiskLabels ? null : verdict.severity,
       });
-      if (promoteFailed || verdict.nextStatus.equals(KanbanStatus.Wait))
+      if (promoteFailed || resolvedStatus.equals(waitStatus))
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
             repo,
@@ -394,6 +422,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         WaitReasonCategory.ReleaseHold,
         config.aiLabel,
       );
+    // Issue 側のリスク・ステータス・コメント書き込み完了後に PR ラベルを付与し、auto-merge-gate3 起動時の未反映競合を防ぐ。
+    await this.prPresenter.setAutoReleaseGateLabel(
+      repo,
+      prNum,
+      verdict.eligible.getValue() && !promoteFailed,
+    );
     return ok(ErrorCode.Success, {
       outcome: EvaluateGateOutcomeVo.Evaluated,
       verdict,

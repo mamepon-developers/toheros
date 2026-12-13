@@ -12,7 +12,7 @@ export interface IBranchLogic {
   isProjectIntegrationBranch(pattern: string, branch: string): boolean;
   /** 複数パターンを順に照合し、最初に一致したブランチ名から Issue 番号を取り出す。 */
   extractIssueNumberFromBranch(
+    branchName: string,
     patterns: readonly string[],
-    branch: string,
   ): IssueNumber | null;
 }

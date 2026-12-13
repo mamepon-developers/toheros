@@ -20,9 +20,9 @@
       "done": "Done"
     }
   },
-  "nodeVersion": "24",
   "packageManager": "pnpm@10.11.0",
   "commands": {
+    "setup": "",
     "install": "pnpm install --frozen-lockfile",
     "lint": "pnpm lint",
     "typecheck": "pnpm typecheck",
@@ -35,7 +35,7 @@
       "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,
@@ -55,19 +55,22 @@
       "maxChangedLines": 800
     },
     "gate3": {
-      "enabled": false,
+      "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 20,
-      "maxChangedLines": 400
+      "maxChangedFiles": 25,
+      "maxChangedLines": 500
     },
     "maxReviewIterations": 3,
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",

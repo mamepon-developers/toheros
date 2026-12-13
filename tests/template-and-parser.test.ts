@@ -64,8 +64,9 @@ describe("template-engine & claude JSON parser", () => {
 
     const prBody = renderMarkdownTemplate("github/pull-request/body.md", {
       ISSUE_NUMBER: 99,
+      ISSUE_REFERENCE: "Refs #99 Add health metadata",
     });
-    assert.ok(prBody.includes("Refs #99"));
+    assert.ok(prBody.includes("- Refs #99 Add health metadata"));
 
     const issueGateComment = renderMarkdownTemplate(
       "github/issue/review-gate-comment.md",
@@ -105,10 +106,10 @@ describe("template-engine & claude JSON parser", () => {
       vars,
     );
     assert.ok(body.includes("## 概要"));
-    assert.ok(body.includes("Closes #71"));
+    assert.ok(body.includes("- Closes #71 親 Project"));
     assert.ok(body.includes("統合の目的です。"));
     assert.ok(body.includes("## 変更内容"));
-    assert.ok(body.includes("- #72 子 A\n- #73 子 B"));
+    assert.ok(body.includes("- Refs #72 子 A\n- Refs #73 子 B"));
     assert.ok(body.includes("`ai/project-71`"));
     assert.ok(body.includes("`main`"));
     assert.ok(body.includes("自動マージ"));
@@ -140,11 +141,12 @@ describe("template-engine & claude JSON parser", () => {
     const first = upsertPullRequestSection(
       specBody,
       "https://github.com/owner/repo/pull/44",
+      "feat: first PR (#10)",
     );
 
     assert.ok(
       first.startsWith(
-        "<!-- ai-pr-link-start -->\n## Pull Request\n- https://github.com/owner/repo/pull/44\n<!-- ai-pr-link-end -->\n\n<!-- ai-spec-generated -->",
+        "<!-- ai-pr-link-start -->\n## Pull Request\n- Refs #44 feat: first PR (#10)\n<!-- ai-pr-link-end -->\n\n<!-- ai-spec-generated -->",
       ),
     );
     assert.equal(hasSpecMarker(first), true);
@@ -152,9 +154,10 @@ describe("template-engine & claude JSON parser", () => {
     const second = upsertPullRequestSection(
       first,
       "https://github.com/owner/repo/pull/45",
+      "feat: second PR (#10)",
     );
-    assert.equal(second.includes("/pull/44"), false);
-    assert.equal(second.includes("/pull/45"), true);
+    assert.equal(second.includes("#44"), false);
+    assert.equal(second.includes("- Refs #45 feat: second PR (#10)"), true);
     assert.equal((second.match(/## Pull Request/g) ?? []).length, 1);
     assert.equal(hasSpecMarker(second), true);
   });
@@ -163,17 +166,21 @@ describe("template-engine & claude JSON parser", () => {
     const u1 = "https://github.com/o/r/pull/1",
       u2 = "https://github.com/o/r/pull/2",
       u1b = "https://github.com/o/r/pull/3";
-    assert.ok(upsertChildPullRequestLink("", 10, u1).includes(`- #10: ${u1}`));
+    assert.ok(
+      upsertChildPullRequestLink("", 10, u1, "PR 1").includes(
+        "- Refs #10: Refs #1 PR 1",
+      ),
+    );
     const body = "<!-- ai-spec-generated -->\n本文",
-      a = upsertChildPullRequestLink(body, 10, u1);
+      a = upsertChildPullRequestLink(body, 10, u1, "PR 1");
     assert.ok(a.startsWith(body));
-    const b = upsertChildPullRequestLink(a, 11, u2),
-      c = upsertChildPullRequestLink(b, 10, u1b);
-    assert.ok(c.includes(`- #11: ${u2}`));
-    assert.ok(c.includes(`- #10: ${u1b}`));
-    assert.equal(c.includes(u1), false);
-    assert.equal((c.match(/- #10:/g) ?? []).length, 1);
-    assert.equal(upsertChildPullRequestLink(c, 10, u1b), c);
+    const b = upsertChildPullRequestLink(a, 11, u2, "PR 2"),
+      c = upsertChildPullRequestLink(b, 10, u1b, "PR 3");
+    assert.ok(c.includes("- Refs #11: Refs #2 PR 2"));
+    assert.ok(c.includes("- Refs #10: Refs #3 PR 3"));
+    assert.equal(c.includes("Refs #1 PR 1"), false);
+    assert.equal((c.match(/- Refs #10:/g) ?? []).length, 1);
+    assert.equal(upsertChildPullRequestLink(c, 10, u1b, "PR 3"), c);
     assert.ok(c.includes("<!-- ai-spec-generated -->"));
   });
 

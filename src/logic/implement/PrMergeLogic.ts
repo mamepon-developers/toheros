@@ -566,12 +566,21 @@ export class PrMergeLogic implements IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge({
     baseBranch,
     defaultBranch,
+    tagPattern,
   }: Parameters<
     IPrMergeLogic["shouldExplicitlyCloseLinkedIssueAfterMerge"]
   >[0]): boolean {
     const b = branchStr(baseBranch),
       d = branchStr(defaultBranch);
-    return Boolean(b && d && b !== d);
+    if (!b || !d || b === d) return false;
+    const pat =
+      tagPattern instanceof TagBranchPatternVo
+        ? tagPattern
+        : new TagBranchPatternVo(tagPattern ?? DEFAULT_TAG_BRANCH_PATTERN);
+    const isTagBase = pat.isValid()
+      ? pat.extractVersion(b) !== null
+      : TagBranchPatternVo.default().extractVersion(b) !== null;
+    return !isTagBase;
   }
   evaluateDiscoveryQuota({
     loopConfig = {},

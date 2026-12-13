@@ -1275,3 +1275,45 @@ describe("guardrails gate1/gate2 riskMatrix (#549)", () => {
     assert.deepEqual(g.gate3.riskMatrix, Y);
   });
 });
+
+describe("normalizeConfig non-Node runtime setup (commands.setup / packageManager / no nodeVersion)", () => {
+  it("commands.setup 未指定時は空文字かつ既存既定値を維持し、nodeVersion を出力しない", () => {
+    const def = normalizeConfig({});
+    assert.equal("nodeVersion" in def, false);
+    assert.equal(def.packageManager, "pnpm@10.11.0");
+    assert.equal(def.commands.setup, "");
+    assert.equal(def.commands.install, "pnpm install --frozen-lockfile");
+  });
+
+  it("commands.setup に文字列を保持し、非文字列（不正値）は既定の空文字にフォールバックする", () => {
+    const configured = normalizeConfig({
+      commands: { setup: "rustup component add clippy rustfmt" },
+    });
+    assert.equal(
+      configured.commands.setup,
+      "rustup component add clippy rustfmt",
+    );
+    for (const bad of [null, 123, true, ["cmd"], { cmd: "x" }]) {
+      const normalized = normalizeConfig({
+        commands: { setup: bad as unknown as string },
+      });
+      assert.equal(normalized.commands.setup, "");
+    }
+  });
+
+  it("packageManager は空文字・空白指定時は空文字になり、未指定・非文字列は既定値へフォールバックする", () => {
+    assert.equal(normalizeConfig({ packageManager: "" }).packageManager, "");
+    assert.equal(normalizeConfig({ packageManager: "   " }).packageManager, "");
+    assert.equal(
+      normalizeConfig({ packageManager: " uv " }).packageManager,
+      "uv",
+    );
+    for (const bad of [undefined, null, 42, false, [], {}]) {
+      assert.equal(
+        normalizeConfig({ packageManager: bad as unknown as string })
+          .packageManager,
+        "pnpm@10.11.0",
+      );
+    }
+  });
+});

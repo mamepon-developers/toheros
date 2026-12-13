@@ -2,7 +2,7 @@ name: "AI Review Gate (InReview / Wait)"
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened, synchronize, labeled]
 
 permissions:
   id-token: write
@@ -13,9 +13,20 @@ permissions:
 jobs:
   call-review-gate:
     # AI ラベル付き PR（カスタムブランチ名を含む）または既定の ai/issue-* ブランチの PR が対象。
+    # 新規 PR 作成（opened）直後は API 仕様上ラベル未付与のため、カスタムブランチでは AI ラベル付与（labeled）で起動する
+    # （既定の ai/issue-* は opened で既に起動するため labeled では重複起動しない）。
     # AI ラベルのない Project 統合 PR は対象外（人間がレビュー・マージ）。
-    if: contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')
-    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@2534e7fc6c6e7e2839a6e50dbc09da2f63ba3ad0 # v2.2.1
+    if: >-
+      (
+        (github.event.action == 'opened' || github.event.action == 'synchronize') &&
+        (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-'))
+      ) ||
+      (
+        github.event.action == 'labeled' &&
+        github.event.label.name == 'AI' &&
+        !startsWith(github.head_ref, 'ai/issue-')
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@85eb6372961c9dcd569d25eb535d614a7874abde # v2.4.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}

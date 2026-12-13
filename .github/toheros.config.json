@@ -20,9 +20,9 @@
       "done": "Done"
     }
   },
-  "nodeVersion": "24",
   "packageManager": "pnpm@10.11.0",
   "commands": {
+    "setup": "",
     "install": "pnpm install --frozen-lockfile",
     "lint": "pnpm lint:check",
     "typecheck": "pnpm typecheck",
@@ -35,11 +35,11 @@
       "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,
-      "maxChangedFiles": 15,
+      "maxChangedFiles": 25,
       "maxChangedLines": 500
     },
     "gate2": {
@@ -51,7 +51,7 @@
       },
       "checkRiskMatrix": true,
       "checkSpecAlignment": true,
-      "maxChangedFiles": 30,
+      "maxChangedFiles": 40,
       "maxChangedLines": 800
     },
     "gate3": {
@@ -61,13 +61,16 @@
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 15,
+      "maxChangedFiles": 25,
       "maxChangedLines": 500
     },
     "maxReviewIterations": 3,
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "package.json",
       "pnpm-lock.yaml",
@@ -89,7 +92,8 @@
   "branches": {
     "projectBase": "feature/base-issue-{{ISSUE_NUMBER}}",
     "issue": "feature/issue-{{ISSUE_NUMBER}}",
-    "childIssue": "feature/issue-{{ISSUE_NUMBER}}"
+    "childIssue": "feature/issue-{{ISSUE_NUMBER}}",
+    "tag": "feature/tag-{{VERSION}}"
   },
   "pullRequest": {
     "issue": {

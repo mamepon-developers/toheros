@@ -28,6 +28,35 @@ describe("shell-runner package manager & quality gate helpers", () => {
     assert.equal(usesCorepackPackageManager(" NPM@11.0.0 "), false);
     assert.equal(usesCorepackPackageManager(""), false);
     assert.equal(usesCorepackPackageManager(undefined), false);
+    for (const nonNode of ["uv", "poetry", "pip", "cargo", "go", "none"]) {
+      assert.equal(usesCorepackPackageManager(nonNode), false, nonNode);
+    }
+  });
+
+  it("buildPackageManagerSetupCommands runs commands.setup without Corepack when packageManager is empty or non-Node", () => {
+    const pyConfig = normalizeConfig({
+      packageManager: "",
+      commands: {
+        setup: "curl -LsSf https://astral.sh/uv/install.sh | sh",
+        install: "uv sync --frozen",
+      },
+    });
+    assert.deepEqual(buildPackageManagerSetupCommands(pyConfig), [
+      "curl -LsSf https://astral.sh/uv/install.sh | sh",
+      "uv sync --frozen",
+    ]);
+
+    const setupOnly = normalizeConfig({
+      packageManager: "go",
+      commands: {
+        setup:
+          "go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8",
+        install: "",
+      },
+    });
+    assert.deepEqual(buildPackageManagerSetupCommands(setupOnly), [
+      "go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8",
+    ]);
   });
 
   it("buildPackageManagerSetupCommands includes Corepack activation for pnpm", () => {

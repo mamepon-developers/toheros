@@ -260,7 +260,6 @@ export interface PlainAiLoopConfig {
   readonly locale: DisplayLocaleValue;
   readonly anthropic: AnthropicConfigPlain;
   readonly board: PlainBoardConfig;
-  readonly nodeVersion: string;
   readonly packageManager: string;
   readonly commands: RepoCommandsPlain;
   readonly guardrails: GuardrailsPlain;
@@ -290,7 +289,6 @@ const toPlainConfig = (dto: AiLoopConfigDto): PlainAiLoopConfig => ({
     fields: dto.board.fields.toPlain(),
     statuses: dto.board.statuses.toPlain(),
   },
-  nodeVersion: dto.nodeVersion.getValue(),
   packageManager: dto.packageManager.getValue(),
   commands: dto.commands.toPlain(),
   guardrails: guardrailsToPlain(dto.guardrails),
@@ -439,9 +437,10 @@ export const usesCorepackPackageManager = (pm?: string): boolean =>
   usesCorepack(pm);
 export function buildPackageManagerSetupCommands(config: {
   packageManager?: string;
-  commands: { install?: string };
+  commands: { setup?: string; install?: string };
 }): string[] {
   const cmds: string[] = [];
+  if (config.commands.setup?.trim()) cmds.push(config.commands.setup.trim());
   if (usesCorepack(config.packageManager))
     cmds.push(
       `npm install -g ${COREPACK_NPM_PACKAGE}`,
@@ -565,14 +564,27 @@ export const resolveRepoTemplatePath = (
   relPath: string | null | undefined,
   repoRoot: string = process.cwd(),
 ): string | null => resolveSafeFilePath(repoRoot, relPath);
-export const upsertPullRequestSection = (body: string, url: string): string =>
-  issuePresenter.upsertPullRequestSection(body, url);
+export const upsertPullRequestSection = (
+  body: string,
+  url: string,
+  prTitle?: string,
+  prNumber?: number,
+): string =>
+  issuePresenter.upsertPullRequestSection(body, url, prTitle, prNumber);
 export const upsertChildPullRequestLink = (
   body: string,
   childIssueNumber: number,
   url: string,
+  prTitle?: string,
+  prNumber?: number,
 ): string =>
-  issuePresenter.upsertChildPullRequestLink(body, childIssueNumber, url);
+  issuePresenter.upsertChildPullRequestLink(
+    body,
+    childIssueNumber,
+    url,
+    prTitle,
+    prNumber,
+  );
 export const extractUncheckedChecklistItems = (md: string) =>
   issuePresenter.extractUncheckedChecklist(md).map((item) => ({
     index: item.index.getValue(),
@@ -611,11 +623,15 @@ export const ensureLinkedIssueReference = (
   body: string | null | undefined,
   issueNumber: number,
   keyword: "Refs" | "Closes" = "Refs",
+  issueKeyPrefix?: string,
+  issueTitle?: string,
 ): string =>
   prPresenter.ensureLinkedIssueReference(
     String(body ?? ""),
     new IssueNumber(issueNumber),
     keyword,
+    issueKeyPrefix,
+    issueTitle,
   );
 export function extractProjectOverview(
   body: string | null | undefined,
@@ -661,7 +677,7 @@ export function formatSubIssueList(
           const t = String(s.title ?? "")
             .replace(/\s+/g, " ")
             .trim();
-          return t ? `- #${s.number} ${t}` : `- #${s.number}`;
+          return t ? `- Refs #${s.number} ${t}` : `- Refs #${s.number}`;
         })
         .join("\n");
 }
@@ -673,19 +689,25 @@ export const buildProjectIntegrationPrVariables = (inp: {
   headBranch: string;
   baseBranch: string;
   overviewMaxChars?: number;
-}) => ({
-  ISSUE_NUMBER: inp.parentNumber,
-  ISSUE_TITLE: String(inp.parentTitle ?? "")
+}) => {
+  const cleanTitle = String(inp.parentTitle ?? "")
     .replace(/\s+/g, " ")
-    .trim(),
-  PROJECT_OVERVIEW: extractProjectOverview(
-    inp.parentBody,
-    inp.overviewMaxChars ?? PROJECT_OVERVIEW_MAX_CHARS,
-  ),
-  SUB_ISSUE_LIST: formatSubIssueList(inp.subIssues),
-  HEAD_BRANCH: inp.headBranch,
-  BASE_BRANCH: inp.baseBranch,
-});
+    .trim();
+  return {
+    ISSUE_NUMBER: inp.parentNumber,
+    ISSUE_TITLE: cleanTitle,
+    ISSUE_REFERENCE: cleanTitle
+      ? `Closes #${inp.parentNumber} ${cleanTitle}`
+      : `Closes #${inp.parentNumber}`,
+    PROJECT_OVERVIEW: extractProjectOverview(
+      inp.parentBody,
+      inp.overviewMaxChars ?? PROJECT_OVERVIEW_MAX_CHARS,
+    ),
+    SUB_ISSUE_LIST: formatSubIssueList(inp.subIssues),
+    HEAD_BRANCH: inp.headBranch,
+    BASE_BRANCH: inp.baseBranch,
+  };
+};
 export const formatProjectIntegrationPrLine = (
   pr?: {
     number: number;

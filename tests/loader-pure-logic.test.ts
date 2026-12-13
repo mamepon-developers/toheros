@@ -62,22 +62,22 @@ describe("BranchLogic 追加メソッド", () => {
   it("extractIssueNumberFromBranch: 最初に一致したパターンの番号を返す", () => {
     const pats = ["feature/issue-{{ISSUE_NUMBER}}", p];
     assert.equal(
-      branch.extractIssueNumberFromBranch(pats, "feature/issue-7")?.getValue(),
+      branch.extractIssueNumberFromBranch("feature/issue-7", pats)?.getValue(),
       7,
     );
     assert.equal(
       branch
-        .extractIssueNumberFromBranch(pats, "feature/base-issue-9")
+        .extractIssueNumberFromBranch("feature/base-issue-9", pats)
         ?.getValue(),
       9,
     );
-    assert.equal(branch.extractIssueNumberFromBranch(pats, "main"), null);
+    assert.equal(branch.extractIssueNumberFromBranch("main", pats), null);
     assert.equal(
-      branch.extractIssueNumberFromBranch([], "feature/issue-7"),
+      branch.extractIssueNumberFromBranch("feature/issue-7", []),
       null,
     );
     assert.equal(
-      branch.extractIssueNumberFromBranch(pats, "feature/issue-0"),
+      branch.extractIssueNumberFromBranch("feature/issue-0", pats),
       null,
     );
   });

@@ -27,6 +27,10 @@ describe("ConfigLogic.buildPromptRepoConfigJson", () => {
       },
       reviewers: ["alice", "bob"],
       loop: { enabled: true, maxOpenAiBacklogIssues: 5, focusAreas: ["src"] },
+      commands: {
+        setup: "uv python install 3.12",
+        install: "uv sync --frozen",
+      },
     });
 
     const json = configLogic.buildPromptRepoConfigJson(config);
@@ -41,6 +45,10 @@ describe("ConfigLogic.buildPromptRepoConfigJson", () => {
     assert.equal(parsed.aiLabel, "CustomAI");
     assert.equal(parsed.language, "English");
     assert.deepEqual(parsed.commands, config.commands.toPlain());
+    assert.equal(
+      (parsed.commands as Record<string, string>).setup,
+      "uv python install 3.12",
+    );
     assert.deepEqual(parsed.guardrails, guardrailsToPlain(config.guardrails));
 
     for (const excluded of [

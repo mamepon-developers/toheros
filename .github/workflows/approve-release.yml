@@ -3,6 +3,8 @@ name: "Human Approve to Release"
 on:
   pull_request_review:
     types: [submitted]
+  pull_request:
+    types: [closed]
 
 permissions:
   id-token: write
@@ -17,12 +19,24 @@ jobs:
   call-approve-release:
     # セキュリティ: Public リポジトリでの外部ノイズによる不要なランナー起動を抑止する一次フィルタとして
     # author_association（OWNER / MEMBER / COLLABORATOR）を検査する。
+    # また、親 Project 統合 PR が非既定ブランチ（feature/tag-*）へ人間によりマージされた際にもリリース候補 PR を自動作成・更新する。
     # 最終的な信頼境界はエンジン側の Collaborator Permission API（write 以上: admin / maintain / write、および許可 Bot）で検証する。
     if: >-
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association) &&
-      github.event.review.state == 'approved' &&
-      (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
-    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@2534e7fc6c6e7e2839a6e50dbc09da2f63ba3ad0 # v2.2.1
+      (
+        github.event_name == 'pull_request_review' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association) &&
+        github.event.review.state == 'approved' &&
+        (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
+      ) ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.action == 'closed' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref != github.event.repository.default_branch &&
+        !contains(github.event.pull_request.labels.*.name, 'AI') &&
+        !startsWith(github.event.pull_request.head.ref, 'ai/issue-')
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@85eb6372961c9dcd569d25eb535d614a7874abde # v2.4.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}

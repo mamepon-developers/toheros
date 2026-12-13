@@ -85,6 +85,48 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       artifactDir = optStr(ctx.artifactDir);
     try {
       if (!prepared.baseSha) throw new Error("Missing baseSha from prepare.");
+      // 3-job 分離時、待機中に先行 Run が既にリモート作業ブランチを更新済みなら Claude 推論を省略する。
+      if (
+        artifactDir &&
+        prepared.workingBranch &&
+        typeof this.git.remoteBranchSha === "function"
+      ) {
+        const currentRemote = this.git.remoteBranchSha(prepared.workingBranch, {
+          cwd,
+        });
+        const remoteAdvanced = prepared.expectedRemote
+          ? currentRemote !== null &&
+            !currentRemote.equals(prepared.expectedRemote)
+          : currentRemote !== null && !currentRemote.equals(prepared.baseSha);
+        if (remoteAdvanced) {
+          const emptyArtifact = {
+              baseSha: prepared.baseSha,
+              patch: new TextVo(""),
+              changedFiles: [],
+              modeChanges: [],
+            },
+            staleThinkResult: ThinkResultDto = {
+              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+              status: ThinkResultStatusVo.Success,
+              qualityGates: [],
+              acceptanceCriteria: [],
+            },
+            staleJson = serializeThinkResult(staleThinkResult),
+            paths = resolveImplementArtifactPaths(artifactDir);
+          mkdirSync(artifactDir, { recursive: true });
+          writeFileSync(
+            paths.patchPath,
+            serializePatchArtifact(emptyArtifact),
+            "utf8",
+          );
+          writeFileSync(paths.thinkResultPath, staleJson, "utf8");
+          return ok(ErrorCode.Success, {
+            artifact: emptyArtifact,
+            thinkResult: staleThinkResult,
+            resultJson: new TextVo(staleJson),
+          });
+        }
+      }
       this.shell.setupPackageManager(
         {
           packageManager: config.packageManager.getValue(),
@@ -159,33 +201,38 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       let verifiedIndices: number[] = [],
         unmetIndices: number[] = [];
       if (unchecked.length > 0 && gateErr === null && agentErr === null) {
-        const checkRaw = await this.claudeRepo.runJson<unknown>({
-          promptFileName: "acceptance-checker.md",
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-          model:
-            anth?.models?.acceptanceChecker?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-          effort: anth?.efforts?.acceptanceChecker?.getValue(),
-          maxBudgetUsd: anth?.maxBudgetUsd
-            ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
-            : undefined,
-          oidcConfig: anth?.oidc?.toPlain(),
-          cwd,
-          variables: {
-            ISSUE_NUMBER: num.getValue(),
-            ISSUE_TITLE: issue.title.getValue(),
-            ISSUE_BODY: currentIssueBodyStr,
-            HUMAN_COMMENTS: humanComments,
-            CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
-            QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-            IMPLEMENTED_DIFF: patchSlice,
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          },
-        });
-        const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
-        verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
-        unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        try {
+          const checkRaw = await this.claudeRepo.runJson<unknown>({
+            promptFileName: "acceptance-checker.md",
+            tools: CLAUDE_TOOLS_JUDGE,
+            allowedTools: CLAUDE_TOOLS_JUDGE,
+            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
+            model:
+              anth?.models?.acceptanceChecker?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            effort: anth?.efforts?.acceptanceChecker?.getValue(),
+            maxBudgetUsd: anth?.maxBudgetUsd
+              ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
+              : undefined,
+            oidcConfig: anth?.oidc?.toPlain(),
+            cwd,
+            variables: {
+              ISSUE_NUMBER: num.getValue(),
+              ISSUE_TITLE: issue.title.getValue(),
+              ISSUE_BODY: currentIssueBodyStr,
+              HUMAN_COMMENTS: humanComments,
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+              IMPLEMENTED_DIFF: patchSlice,
+              OUTPUT_LANGUAGE: config.language.getValue(),
+            },
+          });
+          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
+          verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
+          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        } catch (e) {
+          agentErr = e;
+        }
       }
       let revisionSummary: RevisionSummaryDto | null = null;
       if (
