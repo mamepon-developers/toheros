@@ -1,0 +1,30 @@
+import type {
+  AiLoopConfigDto,
+  ClientEventPayloadDto,
+} from "../../../../core/entities/dto/index.ts";
+import type {
+  BranchName,
+  GitAuthorVo,
+  RepositorySlug,
+} from "../../../../core/entities/vo/index.ts";
+
+/** 設定ファイル読込と実行環境メタ情報取得を集約するソース。 */
+export interface IRouterConfigSource {
+  /** ローカルの設定ファイル候補を探索して読み込む（無ければ既定値）。 */
+  loadConfig(): AiLoopConfigDto;
+  /** PR 系ステージ用に、head ではなくベースブランチから設定を読み込む。 */
+  loadPrStageConfig(
+    repo: RepositorySlug,
+    ev: ClientEventPayloadDto | null,
+  ): Promise<AiLoopConfigDto>;
+  /** 生の設定オブジェクトを既定値補完して正規化する。 */
+  normalizeRawConfig(raw: unknown): AiLoopConfigDto;
+  readEventPayload(): ClientEventPayloadDto | null;
+  repo(): RepositorySlug;
+  runUrl(repo: RepositorySlug): string;
+  commitAuthor(): GitAuthorVo;
+  resolveDefaultBranch(
+    repo: RepositorySlug,
+    ev?: ClientEventPayloadDto | null,
+  ): Promise<BranchName>;
+}

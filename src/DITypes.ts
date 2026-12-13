@@ -49,6 +49,7 @@ export const DI_TYPES = {
   GitPublisher: Symbol.for("DI.GitPublisher"),
   ProcessEnv: Symbol.for("DI.ProcessEnv"),
   TrustPolicy: Symbol.for("DI.TrustPolicy"),
+  RouterConfigSource: Symbol.for("DI.RouterConfigSource"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),
 } as const;

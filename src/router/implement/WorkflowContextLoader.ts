@@ -117,6 +117,7 @@ import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
+import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
 const toState = (s?: string | ItemStateVo): ClientItemStateDto =>
@@ -205,6 +206,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransitionLogic: IStateTransitionLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource: IRouterConfigSource,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -216,87 +219,26 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ) {
     this.env = env ?? {};
   }
+  private repo(): RepositorySlug {
+    return this.configSource.repo();
+  }
+  private runUrl(repo: RepositorySlug): string {
+    return this.configSource.runUrl(repo);
+  }
+  private commitAuthor(): GitAuthorVo {
+    return this.configSource.commitAuthor();
+  }
+  private readEventPayload(): ClientEventPayloadDto | null {
+    return this.configSource.readEventPayload();
+  }
   private loadConfig(): AiLoopConfigDto {
-    const explicit = this.env.STAGE_CONFIG_PATH;
-    const p = explicit
-      ? explicit
-      : (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
-    return existsSync(p)
-      ? this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(readFileSync(p, "utf8"), p),
-        )
-      : this.configLogic.normalizeConfig({});
+    return this.configSource.loadConfig();
   }
-  /**
-   * PR を対象とするステージ（review-gate / revise-pr / approve-release）用に、
-   * PR の head ではなく **ベースブランチ** 上の設定ファイルを読み込む。
-   * PR 自身が `.github/toheros.json` を書き換えてガードレール（protectedGlobs・riskMatrix 等）や
-   * 品質ゲートのコマンドを改変できないようにするため。新パスが取得できない場合のみ旧パスを試し、
-   * どれも取得できない場合は既定値（安全側）を使う。
-   */
-  private loadConfigFromBaseRef(baseRef: string): AiLoopConfigDto {
-    const candidates = (
-      this.env.STAGE_CONFIG_PATH
-        ? [this.env.STAGE_CONFIG_PATH]
-        : CONFIG_PATH_CANDIDATES
-    ).map((c) => c.replace(/^\.\//, ""));
-    let lastErr: unknown;
-    for (const p of candidates) {
-      try {
-        const raw = this.shell.capture(
-          `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
-        );
-        return this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
-        );
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    console.warn(
-      `[config] Could not load ${candidates.join(" / ")} from base branch "${baseRef}" (${lastErr instanceof Error ? lastErr.message : String(lastErr)}); falling back to default configuration.`,
-    );
-    return this.configLogic.normalizeConfig({});
-  }
-  /** PR のベースブランチ名を解決する（イベントペイロード優先、無ければ API で取得）。 */
-  private async resolvePrBaseRef(
-    repo: RepositorySlug,
-    ev: ClientEventPayloadDto | null,
-  ): Promise<string> {
-    const prNum = Number(
-      this.env.STAGE_PR_NUMBER || ev?.pullRequest?.pullRequestNumber.getValue(),
-    );
-    if (
-      ev?.pullRequest &&
-      ev.pullRequest.pullRequestNumber.getValue() === prNum &&
-      ev.pullRequest.baseBranch
-    )
-      return ev.pullRequest.baseBranch.getValue();
-    return (
-      await this.prApi.get(repo, new PullRequestNumber(prNum))
-    ).baseBranch.getValue();
-  }
-  private async loadPrStageConfig(
+  private loadPrStageConfig(
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
   ): Promise<AiLoopConfigDto> {
-    return this.loadConfigFromBaseRef(await this.resolvePrBaseRef(repo, ev));
-  }
-  private readEventPayload(): ClientEventPayloadDto | null {
-    return this.runContext.readEventPayload();
-  }
-  private repo(): RepositorySlug {
-    return this.runContext.repository();
-  }
-  private runUrl(repo: RepositorySlug): string {
-    return this.runContext.runUrl(repo).getValue();
-  }
-  private commitAuthor(): GitAuthorVo {
-    const slug = (this.env.GH_APP_SLUG ?? "").trim();
-    return slug
-      ? GitAuthorVo.of(`${slug}[bot]`, `${slug}[bot]@users.noreply.github.com`)
-      : GitAuthorVo.DEFAULT_BOT;
+    return this.configSource.loadPrStageConfig(repo, ev);
   }
   private toIssueDto(
     repo: RepositorySlug,
@@ -341,7 +283,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     repo: RepositorySlug,
     ev?: ClientEventPayloadDto | null,
   ): Promise<BranchName> {
-    return this.runContext.resolveDefaultBranch(repo, ev);
+    return this.configSource.resolveDefaultBranch(repo, ev);
   }
   private async fetchBranchExists(
     repo: RepositorySlug,
