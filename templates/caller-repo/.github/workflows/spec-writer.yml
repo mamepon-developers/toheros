@@ -30,7 +30,7 @@ jobs:
         github.event.label.name == 'AI' ||
         (github.event.label.name == 'status:backlog' && contains(github.event.issue.labels.*.name, 'AI'))
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@1cc64c7b8e66c86242f9444a1adc41ede53c8157 # v2.2.2
+    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@6d74ff07f2e1d86120a124e2aa70092034c086cc # v2.3.0
     with:
       issue-number: ${{ github.event.issue.number }}
       event-action: ${{ github.event.action }}
