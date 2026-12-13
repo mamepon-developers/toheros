@@ -50,6 +50,11 @@ export interface RepoCommandsDto {
   readonly smokeTest: TextVo;
 }
 
+/** レイヤー 3（Decision）設定 DTO。`enabled=false` で従来挙動へ戻す。 */
+export interface DecisionGuardrailsConfigDto {
+  readonly enabled: FlagVo;
+}
+
 export interface GuardrailsConfigDto {
   readonly gate1: Gate1ConfigVo;
   readonly gate2: Gate2ConfigVo;
@@ -59,7 +64,9 @@ export interface GuardrailsConfigDto {
   readonly maxReviewIterations: PositiveIntVo;
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
+  readonly testDirs: readonly TextVo[];
   readonly forbidTestDeletion: FlagVo;
+  readonly decision: DecisionGuardrailsConfigDto;
 }
 
 export type AnthropicModelsConfigDto = AnthropicModelsVo;

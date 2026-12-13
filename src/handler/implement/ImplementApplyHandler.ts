@@ -337,6 +337,13 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             }),
           )
           .catch(() => {});
+        await Promise.resolve(
+          this.prPresenter.recordRevisionCheckRun?.(
+            repo,
+            commitSha,
+            resume.targetReview.id,
+          ),
+        ).catch(() => {});
         for (const { commentId, reply } of thought.revisionSummary?.replies ??
           []) {
           const id = commentId.getValue();

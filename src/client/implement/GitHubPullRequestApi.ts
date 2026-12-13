@@ -164,13 +164,14 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         head: `${slug.split("/")[0]}:${headBranch.getValue()}`,
         ...(baseBranch ? { base: baseBranch.getValue() } : {}),
       }),
-      prs = await this.http.rest<Array<{ number: number; html_url?: string }>>(
-        `/repos/${slug}/pulls?${q.toString()}`,
-      );
+      prs = await this.http.rest<
+        Array<{ number: number; html_url?: string; head?: { sha?: string } }>
+      >(`/repos/${slug}/pulls?${q.toString()}`);
     if (!Array.isArray(prs) || !prs[0]?.number) return null;
     return {
       pullRequestNumber: new PullRequestNumber(prs[0].number),
       htmlUrl: new TextVo(prs[0].html_url ?? ""),
+      headSha: toNullableCommitSha(prs[0].head?.sha),
     };
   }
 

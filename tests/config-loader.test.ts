@@ -922,7 +922,10 @@ describe("normalizeConfig anthropic.models and anthropic.efforts", () => {
       implementer: "sonnet",
       prReviser: "sonnet",
       conflictResolver: "sonnet",
-      reviewJudge: "sonnet",
+      reviewJudge: "haiku",
+      specDecider: "haiku",
+      implementDecider: "haiku",
+      reviseDecider: "haiku",
       acceptanceChecker: "haiku",
       revisionSummarizer: "haiku",
       issueDiscoverer: "haiku",
@@ -936,6 +939,9 @@ describe("normalizeConfig anthropic.models and anthropic.efforts", () => {
       prReviser: "",
       conflictResolver: "",
       reviewJudge: "",
+      specDecider: "",
+      implementDecider: "",
+      reviseDecider: "",
       acceptanceChecker: "",
       revisionSummarizer: "",
       issueDiscoverer: "",
@@ -1276,6 +1282,33 @@ describe("guardrails gate1/gate2 riskMatrix (#549)", () => {
   });
 });
 
+describe("Decision ロール・トグル設定", () => {
+  it("新規ロールの既定モデルと上書きを解釈する", () => {
+    const def = normalizeConfig({});
+    assert.equal(def.anthropic.models.specDecider, "haiku");
+    const over = normalizeConfig({
+      anthropic: {
+        models: { implementDecider: "sonnet" },
+        efforts: { reviseDecider: "low" },
+        maxBudgetUsd: { specDecider: 0.5 },
+      },
+    } as unknown as PartialAiLoopConfig);
+    assert.equal(over.anthropic.models.implementDecider, "sonnet");
+    assert.equal(over.anthropic.efforts.reviseDecider, "low");
+    assert.equal(over.anthropic.maxBudgetUsd.specDecider, 0.5);
+  });
+
+  it("guardrails.decision.enabled は既定 true で false を読み取り不正値は既定", () => {
+    const g = (decision: unknown) =>
+      normalizeConfig({
+        guardrails: { decision },
+      } as unknown as PartialAiLoopConfig).guardrails.decision.enabled;
+    assert.equal(normalizeConfig({}).guardrails.decision.enabled, true);
+    assert.equal(g({ enabled: false }), false);
+    assert.equal(g({ enabled: "x" }), true);
+  });
+});
+
 describe("normalizeConfig non-Node runtime setup (commands.setup / packageManager / no nodeVersion)", () => {
   it("commands.setup 未指定時は空文字かつ既存既定値を維持し、nodeVersion を出力しない", () => {
     const def = normalizeConfig({});
@@ -1315,5 +1348,33 @@ describe("normalizeConfig non-Node runtime setup (commands.setup / packageManage
         "pnpm@10.11.0",
       );
     }
+  });
+});
+
+describe("normalizeConfig guardrails.testDirs", () => {
+  const dirs = (raw: unknown): string[] =>
+    normalizeConfig({
+      guardrails: { testDirs: raw },
+    } as unknown as PartialAiLoopConfig).guardrails.testDirs as string[];
+
+  it("未指定のとき空配列になる", () => {
+    assert.deepEqual(normalizeConfig({}).guardrails.testDirs, []);
+  });
+
+  it("指定した値が保持される", () => {
+    assert.deepEqual(dirs(["tests", "__tests__"]), ["tests", "__tests__"]);
+  });
+
+  it("非配列・不正値のとき空配列になる", () => {
+    for (const raw of ["tests", 1, null, {}, true]) {
+      assert.deepEqual(dirs(raw), []);
+    }
+  });
+
+  it("空文字や非文字列の要素は除外される", () => {
+    assert.deepEqual(dirs(["tests", "", "  ", 1, null, "spec"]), [
+      "tests",
+      "spec",
+    ]);
   });
 });

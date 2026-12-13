@@ -18,6 +18,7 @@ import {
   ENGINE_TSCONFIG_PATH,
   ensureEngineTsconfig,
 } from "../core/entities/utility/Paths.ts";
+import { DECIDE_STAGES } from "../src/di.config.ts";
 import { WORKFLOW_STAGES } from "../src/router/interfaces/IWorkflowRouter.ts";
 import { loadRepoConfig } from "./helpers/di-policy-adapters.ts";
 import {
@@ -158,7 +159,10 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
     const stageFiles = readdirSync(stagesDir)
       .filter((f) => f.endsWith(".ts"))
       .sort();
-    assert.equal(stageFiles.length, WORKFLOW_STAGES.length + 1);
+    assert.equal(
+      stageFiles.length,
+      WORKFLOW_STAGES.length + DECIDE_STAGES.length + 1,
+    );
     for (const file of stageFiles) {
       const content = readFileSync(join(stagesDir, file), "utf8");
       assert.match(

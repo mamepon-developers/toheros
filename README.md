@@ -300,7 +300,7 @@ block-beta
 | **`Project`** | `status:project` | 👤🤖 | `status:project`（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記し（`spec-writer.yml`。記入済みなら上書きなし）、要判断時も `human-decision-required` ラベルは付与せず `Backlog` のまま本文のバナーで注意喚起します。 |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` を付与 | `AI` 付き Issue のみ実装を開始します（`implementer.yml`）。開始前に `human-decision-required` の残存とリスク表を検査し、不適格なら `Wait` へ退避します（`AI` がなければカンバン同期のみ）。 |
-| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` | コード実装またはレビュー指摘の修正と、`lint` / `typecheck` / `build` / `test` の品質ゲートを実行します（`implementer.yml` / `revise-pr.yml`）。 |
+| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` | コード実装またはレビュー指摘の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。実装・修正フェーズの `test` は CI に委ね、CI 失敗はレビュー（`Request changes`）で指摘します（`implementer.yml` / `revise-pr.yml`）。 |
 | **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成、レビュアー指定、受け入れ条件更新、差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
 | **`Release`** | `status:release` | 🤖👤 | PR を Approve / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。Squash Merge（`approve-release.yml`）後、スモークテスト通過で完了クローズと次 Issue 起票を行います（`deploy-and-loop.yml`）。 |
 | **`Wait`** | `status:wait` | 🤖👤 | 問題発生 / `status:wait` を付与 | **人間の判断待ち状態**です。AI は作業を止めて Issue から `AI` ラベルを自動で外し、理由をコメントします。人が対応・回答して `human-decision-required` を外し、`AI` と `status:ready` を付け直すと再開します。 |
@@ -432,6 +432,15 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 - **保護パス除外**: `protectedGlobs` に該当するファイルを変更した PR は自動マージされません。
 - **不許可時は人間 Approve 待ち**: 条件を満たさない場合はマージせず、これまでどおり人間の Approve を待ちます。
 - **既存の Approve 経路は不変**: 人間が Approve したときの `approve-release.yml` によるマージ動作は変わりません。
+
+#### テストディレクトリの規模判定除外（`guardrails.testDirs`）
+
+テストを厚く書く PR が変更ファイル数・行数の上限（`maxChangedFiles` / `maxChangedLines`）だけで `Wait` にならないよう、`guardrails.testDirs`（文字列配列、既定値 `[]`）で指定したディレクトリ配下を規模判定のカウント対象から除外できます。
+
+- **既定値**: `[]`（空配列。未設定または空配列のときは従来どおりテストファイルも含めて集計）
+- **指定形式**: `"tests"`・`"tests/"` のようなルート相対ディレクトリプレフィックス、または `"src/**/__tests__"` のような glob パターン
+- **対象ゲート**: チェック①（`gate1` の仕様作成・Project 分割見積もりと規模判定）、パッチ適用前検証（`PatchVerificationLogic`）、チェック②（`gate2` の PR 実差分規模判定）、チェック③（`gate3` の自動マージ規模判定）における変更ファイル数・変更行数の算出
+- **安全検査は維持（除外対象外）**: `protectedGlobs`（保護パス変更の禁止）および `forbidTestDeletion`（既存テストファイル・`it()` / `test()` の削除禁止）は、`testDirs` 配下のファイルであっても **除外されず従来どおり検査** されます。
 
 #### オススメの gate 設定（フェーズ別）
 
@@ -1117,6 +1126,8 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
 
 > [!NOTE]
 > **自 App の識別（REVISION_SUMMARY コメント）**: レビュー修正ループは、`REVISION_SUMMARY` マーカー付きコメントのうち **自 App が書いたもの**（コメントの `performed_via_github_app` の `id` / `slug` が自 App と一致）だけを「対応済み」と判定します。他の bot や人が同じマーカーを書いても無視されます。自 App の識別子は環境変数 `GH_APP_SLUG`（必須相当。`app-slug` 入力から設定）と、任意の `GH_APP_ID` から取得します（`GET /app` は App JWT が必要なため使いません）。どちらも取得できない場合は、ログに警告を出して未対応扱い（安全側）にします。
+>
+> **Check Run による対応済み判定**: 修正完了時に head SHA へ Check Run `toheros/revision`（`external_id` = 対応したレビュー ID）を記録し、**作成者が自 App のもの**だけを優先して「対応済み」判定の入力にします（他の App の Check Run は無視）。`toheros/gate2` も同形式で記録します。Check Run の作成・取得にはワークフローの `permissions` に **`checks: write`** が必要です（導入先で人間が追加してください）。未付与（403）の場合は警告ログを出し、上記コメントによる判定へフォールバックして修正ループは継続します。
 
 1. **`https://github.com/organizations/<product-org>/settings/apps/new`** を開き、基本情報を入力します。
    - **GitHub App name**: 一意な任意の名前（例: `<product>-toheros`。PR には `<product>-toheros[bot]` と表示されます）
@@ -1394,6 +1405,8 @@ gh secret list   --repo "$TARGET_REPO"
       "migrations/**",
       "src/auth/**"
     ],
+    // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
+    "testDirs": [],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true
   },

@@ -16,6 +16,7 @@ export {
   unwrapParsed,
 } from "./ClaudeResponseDto.ts";
 export type * from "./ClientDto.ts";
+export type * from "./DecisionDto.ts";
 export type * from "./DiffGuardrailDto.ts";
 export type * from "./EngineOriginDto.ts";
 export type * from "./HandlerDto.ts";

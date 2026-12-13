@@ -1,4 +1,5 @@
 import type {
+  ClientCreateCheckRunInputDto,
   ClientCreatePullRequestResultDto,
   IssuePrRenderInputDto,
   ProjectIntegrationPrRenderInputDto,
@@ -10,6 +11,7 @@ import type {
   BodyVo,
   BranchName,
   CommitSha,
+  CountVo,
   IssueNumber,
   LabelName,
   PullRequestNumber,
@@ -138,6 +140,17 @@ export interface IPullRequestPresenter {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<void>;
+  /** Check Run を記録する。権限不足・失敗は例外にせず false を返す。 */
+  recordCheckRun(
+    repository: RepositorySlug,
+    input: ClientCreateCheckRunInputDto,
+  ): Promise<boolean>;
+  /** 修正対応済みの Check Run `toheros/revision`（external_id = レビュー ID）を記録する。 */
+  recordRevisionCheckRun(
+    repository: RepositorySlug,
+    headSha: CommitSha,
+    reviewId: CountVo | number,
+  ): Promise<boolean>;
   postComment(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,

@@ -11,6 +11,7 @@ import {
   type RepositorySlug,
   TextVo,
 } from "../../../../core/entities/vo/index.ts";
+import type { IClientCheckRunApi } from "../../../client/interfaces/IClientCheckRunApi.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { ImplementContextDto } from "../../../handler/interfaces/IImplementHandler.ts";
@@ -43,6 +44,9 @@ export class ImplementContextLoader
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ClientCheckRunApi)
+    @optional()
+    private readonly checkRunApi?: IClientCheckRunApi,
   ) {
     this.env = env ?? {};
   }
@@ -105,10 +109,18 @@ export class ImplementContextLoader
         console.warn(
           "[implement] 自 App の識別子（GH_APP_ID / GH_APP_SLUG）を取得できません。REVISION_SUMMARY コメントは対応済みとみなさず、未対応扱いにします。",
         );
+      // Check Run 取得失敗は修正ループを止めず、コメント判定へフォールバックする
+      const checkRuns =
+        openPr.headSha && this.checkRunApi
+          ? await this.checkRunApi
+              .listForRef(repo, openPr.headSha)
+              .catch(() => [])
+          : [];
       const targetReview = this.prMergeLogic.selectPendingRevisionReview({
         reviews,
         prComments,
         selfApp,
+        checkRuns,
       });
       if (!targetReview) return null;
       const iteration = reviews.filter(

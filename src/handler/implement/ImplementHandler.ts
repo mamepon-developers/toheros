@@ -36,6 +36,7 @@ import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
   shellQuote,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   BodyVo,
@@ -568,7 +569,7 @@ export class ImplementHandler implements IImplementHandler {
       // エージェント途中終了・品質ゲート失敗・受け入れ条件未達でも、変更があれば PR を作成・更新したうえで Wait にする。
       let qualityGateError: unknown = null;
       try {
-        this.shell.runQualityGates(config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(config.commands), {
           restoreFormatterChanges: true,
           cwd: ctx.cwd,
         });
@@ -729,6 +730,13 @@ export class ImplementHandler implements IImplementHandler {
             }),
           )
           .catch(() => {});
+        await Promise.resolve(
+          this.prPresenter.recordRevisionCheckRun?.(
+            repo,
+            headCommitSha,
+            resume.targetReview.id,
+          ),
+        ).catch(() => {});
         for (const { commentId, reply } of sumOut.replies) {
           const id = commentId.getValue();
           await this.prPresenter
