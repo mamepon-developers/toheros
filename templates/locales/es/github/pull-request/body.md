@@ -1,5 +1,5 @@
 ## Issue
-Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
+- {{ISSUE_REFERENCE}}{{BASE_BRANCH_NOTE}}
 
 ## Resumen
 Este Pull Request fue implementado automáticamente por Claude Code como una tarea apta para IA.

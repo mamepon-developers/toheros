@@ -12,13 +12,23 @@ describe("PR / Issue リンク見出しの固定", () => {
   for (const file of ["body.md", "project-body.md"]) {
     it(`${file} は全ロケールで ## Issue 見出し直下に Issue リンクを出力する`, () => {
       const renderer = new TemplateRenderer();
+      const kw = file === "project-body.md" ? "Closes" : "Refs";
       for (const locale of LOCALES) {
         const out = renderer.renderLocalizedMarkdownTemplate(
           `github/pull-request/${file}`,
           locale,
-          { ISSUE_NUMBER: 7, BASE_BRANCH_NOTE: "" },
+          {
+            ISSUE_NUMBER: 7,
+            ISSUE_TITLE: "Sample title",
+            ISSUE_REFERENCE: `${kw} #7 Sample title`,
+            BASE_BRANCH_NOTE: "",
+          },
         );
-        assert.match(out, /^## Issue\n(Refs|Closes) #7/, `${locale}/${file}`);
+        assert.match(
+          out,
+          /^## Issue\n- (Refs|Closes) #7 Sample title/,
+          `${locale}/${file}`,
+        );
       }
     });
   }
@@ -35,7 +45,7 @@ describe("PR / Issue リンク見出しの固定", () => {
           file,
         );
         if (!existsSync(p)) continue;
-        assert.ok(readFileSync(p, "utf8").startsWith("## Issue\n"), p);
+        assert.ok(readFileSync(p, "utf8").startsWith("## Issue\n- "), p);
       }
     }
   });
@@ -46,18 +56,20 @@ describe("PR / Issue リンク見出しの固定", () => {
       "本文",
       5,
       "https://x/pull/1",
+      "feat: child 5",
     );
     assert.match(
       first,
-      /<!-- ai-child-pr-links-start -->\n## Pull Request\n- #5: https:\/\/x\/pull\/1/,
+      /<!-- ai-child-pr-links-start -->\n## Pull Request\n- Refs #5: Refs #1 feat: child 5/,
     );
     assert.ok(!first.includes("Child Pull Requests"));
     const second = presenter.upsertChildPullRequestLink(
       first,
       6,
       "https://x/pull/2",
+      "feat: child 6",
     );
     assert.equal(second.match(/## Pull Request/g)?.length, 1);
-    assert.ok(second.includes("- #6:"));
+    assert.ok(second.includes("- Refs #6: Refs #2 feat: child 6"));
   });
 });

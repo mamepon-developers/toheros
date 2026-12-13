@@ -1,5 +1,5 @@
 ## Issue
-Closes #{{ISSUE_NUMBER}}
+- {{ISSUE_REFERENCE}}
 
 ## 概要
 親 Project「{{ISSUE_TITLE}}」の統合ブランチ `{{HEAD_BRANCH}}` を既定ブランチ `{{BASE_BRANCH}}` へ取り込む統合 Pull Request です。

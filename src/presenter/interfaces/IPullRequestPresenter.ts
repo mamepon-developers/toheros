@@ -88,6 +88,7 @@ export interface IPullRequestPresenter {
     issueNumber: IssueNumber,
     keyword?: "Refs" | "Closes",
     issueKeyPrefix?: string,
+    issueTitle?: string,
   ): string;
   renderIssuePr(
     input: IssuePrRenderInputDto,

@@ -1,5 +1,5 @@
 ## Issue
-Closes #{{ISSUE_NUMBER}}
+- {{ISSUE_REFERENCE}}
 
 ## 摘要
 此整合 Pull Request 會將上層 Project「{{ISSUE_TITLE}}」的整合分支 `{{HEAD_BRANCH}}` 合併至預設分支 `{{BASE_BRANCH}}`。
