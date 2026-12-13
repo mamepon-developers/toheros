@@ -5,19 +5,20 @@ import {
   CLAUDE_TOOLS_AGENT_WRITE,
   CLAUDE_TOOLS_READONLY,
 } from "../../../core/entities/constants/index.ts";
+import type {
+  ClaudeInvocationRequestDto,
+  ClaudeProcessResultDto,
+} from "../../../core/entities/dto/index.ts";
 import {
+  type ClaudeCliSetupFn,
+  type ClaudeProcessRunnerFn,
+  type ClaudeProcessRunOptions,
   type ITemplateRenderer,
   snapshotGitConfig,
   warnRestoredGitPaths,
 } from "../../../core/entities/utility/index.ts";
+import { ExitCodeVo, TextVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type {
-  ClaudeCliSetupFn,
-  ClaudeInvocationRequestDto,
-  ClaudeProcessResultDto,
-  ClaudeProcessRunnerFn,
-  ClaudeProcessRunOptionsDto,
-} from "../dto/InternalClaudeInvocationDto.ts";
 import type { IClaudeRepository } from "../interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../interfaces/IOidcAuthProvider.ts";
 
@@ -41,7 +42,7 @@ function findResultEnvelope(
 function defaultProcessRunner(
   command: string,
   args: readonly string[],
-  options: ClaudeProcessRunOptionsDto,
+  options: ClaudeProcessRunOptions,
 ): Promise<ClaudeProcessResultDto> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], {
@@ -62,7 +63,13 @@ function defaultProcessRunner(
       });
     }
     child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stdout, stderr }));
+    child.on("close", (code) =>
+      resolve({
+        code: code === null ? null : new ExitCodeVo(code),
+        stdout: new TextVo(stdout),
+        stderr: new TextVo(stderr),
+      }),
+    );
   });
 }
 
@@ -94,14 +101,16 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
   }
 
   private resolvePromptText(req: ClaudeInvocationRequestDto): string {
-    if (req.promptFileName)
-      return this.templateRenderer.renderPrompt(
-        req.promptFileName,
-        req.variables,
-      );
+    const vars = req.variables?.toPlain();
+    const promptFileName = req.promptFileName?.getValue();
+    if (promptFileName)
+      return this.templateRenderer.renderPrompt(promptFileName, vars);
     const direct =
       req.prompt !== undefined
-        ? this.templateRenderer.renderTemplateString(req.prompt, req.variables)
+        ? this.templateRenderer.renderTemplateString(
+            req.prompt.getValue(),
+            vars,
+          )
         : "";
     if (!direct.trim())
       throw new Error(
@@ -207,13 +216,13 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
 
   private buildModelEffortArgs(req: ClaudeInvocationRequestDto): string[] {
     const extra: string[] = [];
-    const model = req.model?.trim();
+    const model = req.model?.getValue().trim();
     if (model) extra.push("--model", model);
-    const effort = req.effort?.trim();
+    const effort = req.effort?.getValue().trim();
     if (effort) extra.push("--effort", effort);
     const budget = req.maxBudgetUsd;
-    if (typeof budget === "number" && Number.isFinite(budget) && budget > 0)
-      extra.push("--max-budget-usd", String(budget));
+    if (budget?.isValid())
+      extra.push("--max-budget-usd", String(budget.getValue()));
     return extra;
   }
 
@@ -222,10 +231,11 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     req: ClaudeInvocationRequestDto,
     defaultAllowed: string,
   ): string[] {
-    if (req.tools === "") return ["--tools", ""];
-    const allowed = req.allowedTools ?? req.tools ?? defaultAllowed;
+    const tools = req.tools?.getValue();
+    if (tools === "") return ["--tools", ""];
+    const allowed = req.allowedTools?.getValue() ?? tools ?? defaultAllowed;
     const args: string[] = [];
-    if (req.tools !== undefined) args.push("--tools", req.tools);
+    if (tools !== undefined) args.push("--tools", tools);
     args.push("--allowedTools", allowed);
     return args;
   }
@@ -234,8 +244,8 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     req: ClaudeInvocationRequestDto,
   ): Promise<T> {
     const prompt = this.resolvePromptText(req);
-    const maxTurns = req.maxTurns ?? CLAUDE_MAX_TURNS.DEFAULT_JSON;
-    const cwd = req.cwd ?? process.cwd();
+    const maxTurns = req.maxTurns?.getValue() ?? CLAUDE_MAX_TURNS.DEFAULT_JSON;
+    const cwd = req.cwd?.getValue() ?? process.cwd();
     this.ensureCliReady();
     const auth = await this.oidcAuth.prepareAuthEnv(req.oidcConfig);
     try {
@@ -253,11 +263,15 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
         ],
         { cwd, env: auth.env, inheritStdio: false },
       );
-      if (res.code !== 0)
+      const exitCode = res.code?.getValue() ?? null;
+      if (exitCode !== 0)
         throw new Error(
-          `Claude Code CLI failed (exit ${res.code}): ${res.stderr || res.stdout}`,
+          `Claude Code CLI failed (exit ${exitCode}): ${res.stderr.getValue() || res.stdout.getValue()}`,
         );
-      return this.extractJson<T>(res.stdout, req.promptFileName ?? "inline");
+      return this.extractJson<T>(
+        res.stdout.getValue(),
+        req.promptFileName?.getValue() ?? "inline",
+      );
     } finally {
       auth.cleanup();
     }
@@ -265,8 +279,8 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
 
   async runAgent(req: ClaudeInvocationRequestDto): Promise<void> {
     const prompt = this.resolvePromptText(req);
-    const maxTurns = req.maxTurns ?? CLAUDE_MAX_TURNS.IMPLEMENTER;
-    const cwd = req.cwd ?? process.cwd();
+    const maxTurns = req.maxTurns?.getValue() ?? CLAUDE_MAX_TURNS.IMPLEMENTER;
+    const cwd = req.cwd?.getValue() ?? process.cwd();
     this.ensureCliReady();
     const auth = await this.oidcAuth.prepareAuthEnv(req.oidcConfig);
     // エージェントによる Git 設定・フックの改ざん（後続の git commit / push で GH_TOKEN を持つ
@@ -285,9 +299,10 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
         ],
         { cwd, env: auth.env, inheritStdio: true },
       );
-      if (res.code !== 0)
+      const exitCode = res.code?.getValue() ?? null;
+      if (exitCode !== 0)
         throw new Error(
-          `Claude Code implementation agent exited with code ${res.code}`,
+          `Claude Code implementation agent exited with code ${exitCode}`,
         );
     } finally {
       auth.cleanup();

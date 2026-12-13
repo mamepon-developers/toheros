@@ -103,16 +103,14 @@ function buildHarness(opts?: {
   c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runAgent: async (req) => {
-      log.claude.push(`agent:${req.promptFileName}`);
+      log.claude.push(`agent:${req.promptFileName?.getValue()}`);
       if (opts?.agentError) throw new Error(opts.agentError);
     },
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-      log.claude.push(`json:${req.promptFileName}`);
+      const promptName = req.promptFileName?.getValue();
+      log.claude.push(`json:${promptName}`);
       log.jsonRequests.push(req);
-      if (
-        req.promptFileName === "acceptance-checker.md" &&
-        opts?.acceptanceError
-      ) {
+      if (promptName === "acceptance-checker.md" && opts?.acceptanceError) {
         throw new Error(opts.acceptanceError);
       }
       return (opts?.acceptance ?? {
@@ -683,11 +681,11 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
         "json:acceptance-checker.md",
       ]);
       const acReq = h.log.jsonRequests.find(
-        (r) => r.promptFileName === "acceptance-checker.md",
+        (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
       );
-      assert.equal(acReq?.tools, "Read,Glob,Grep");
-      assert.equal(acReq?.allowedTools, "Read,Glob,Grep");
-      assert.equal(acReq?.maxTurns, 15);
+      assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
+      assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
+      assert.equal(acReq?.maxTurns?.getValue(), 15);
       assert.match(
         thought.data.agentErrorMessage?.getValue() ?? "",
         /Reached maximum number of turns \(15\)/,

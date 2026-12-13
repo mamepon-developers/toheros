@@ -233,6 +233,7 @@ describe("DTO VO-only 静的検査 (#596)", () => {
     // ディレクトリ列挙により新規 DTO ファイルは自動的に検査対象となる
     assert.ok(dtoFiles.length > 0, "DTO files must be discovered");
     for (const required of [
+      "ClaudeInvocationDto.ts",
       "ClientDto.ts",
       "HandlerDto.ts",
       "PresenterDto.ts",
@@ -308,12 +309,10 @@ describe("DTO VO-only 静的検査 (#596)", () => {
 
 /**
  * src/ 配下に残存を許容する既知の *Dto 宣言ファイル（リポジトリルート相対パス）。
- * src/repository/** は保護パスのため人間対応が完了するまで残る。対応完了後はこの許容リストから外すこと。
+ * interfaces 内に残存しているローカル *Dto 型（core/entities/dto/ への移設が未完了）。
+ * 移設完了後に許容リストから外すこと。
  */
 const SRC_DTO_ALLOWLIST: ReadonlySet<string> = new Set([
-  "src/repository/dto/InternalClaudeInvocationDto.ts",
-  // 以下は interfaces 内に残存しているローカル *Dto 型（core/entities/dto/ への移設が未完了）。
-  // 移設完了後に許容リストから外すこと（本 Issue のスコープ外のため現状は既知例外として管理）。
   "src/handler/interfaces/IAutoMergeGate3Handler.ts",
   "src/handler/interfaces/IDecomposeProjectHandler.ts",
   "src/handler/interfaces/IDeployAndDiscoverHandler.ts",
@@ -382,10 +381,8 @@ describe("src 配下の *Dto 残存禁止の静的検査 (#652)", () => {
     assert.deepEqual(found, []);
   });
 
-  it("src/**/dto/ ディレクトリが残っていない（許容リストのファイルを除く）", () => {
-    const offenders = srcFiles.filter(
-      (f) => f.split("/").includes("dto") && !SRC_DTO_ALLOWLIST.has(f),
-    );
+  it("src/**/dto/ ディレクトリが残っていない", () => {
+    const offenders = srcFiles.filter((f) => f.split("/").includes("dto"));
     assert.deepEqual(offenders, []);
   });
 

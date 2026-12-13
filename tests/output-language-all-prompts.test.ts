@@ -62,7 +62,7 @@ describe("All 9 Claude prompts {{OUTPUT_LANGUAGE}} coverage and handler wiring",
     for (const file of handlerFiles) {
       const src = readFileSync(join(handlerDir, file), "utf8");
       const callRe =
-        /promptFileName:\s*"([^"]+\.md)"[\s\S]*?variables:\s*\{([\s\S]*?)\}\s*,\s*\}\)/g;
+        /promptFileName:\s*(?:new\s+TextVo\(\s*)?"([^"]+\.md)"\)?[\s\S]*?variables:\s*(?:TemplateVariablesVo\.fromPlain\(\s*)?\{([\s\S]*?)\}\s*\)?,\s*\}\)/g;
       for (const match of src.matchAll(callRe)) {
         const promptName = match[1];
         const varsBlock = match[2];

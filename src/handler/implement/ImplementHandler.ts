@@ -45,8 +45,10 @@ import {
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   type KanbanStatus,
+  PositiveIntVo,
   type PullRequestNumber,
   stringifyWithVo,
+  TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -534,19 +536,18 @@ export class ImplementHandler implements IImplementHandler {
       let agentError: unknown = null;
       try {
         await this.claudeRepo.runAgent({
-          promptFileName: "implementer.md",
-          allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-          maxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
-          model:
+          promptFileName: new TextVo("implementer.md"),
+          allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
+          model: new TextVo(
             config.anthropic?.models?.implementer?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.implementer,
-          effort: config.anthropic?.efforts?.implementer?.getValue(),
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd
-            ? (config.anthropic.maxBudgetUsd.implementer?.getValue() ?? null)
-            : undefined,
-          oidcConfig: config.anthropic?.oidc?.toPlain(),
-          cwd: ctx.cwd,
-          variables: {
+              CLAUDE_DEFAULT_MODELS.implementer,
+          ),
+          effort: config.anthropic?.efforts?.implementer,
+          maxBudgetUsd: config.anthropic?.maxBudgetUsd?.implementer,
+          oidcConfig: config.anthropic?.oidc,
+          cwd: ctx.cwd !== undefined ? new TextVo(ctx.cwd) : undefined,
+          variables: TemplateVariablesVo.fromPlain({
             ISSUE_NUMBER: num.getValue(),
             ISSUE_TITLE: issue.title.getValue(),
             ISSUE_BODY: issue.body.getValue(),
@@ -559,7 +560,7 @@ export class ImplementHandler implements IImplementHandler {
             CMD_BUILD: config.commands.build.getValue(),
             CMD_TEST: config.commands.test.getValue(),
             OUTPUT_LANGUAGE: config.language.getValue(),
-          },
+          }),
         });
       } catch (agentErr) {
         agentError = agentErr;
@@ -610,21 +611,19 @@ export class ImplementHandler implements IImplementHandler {
       ) {
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
-            promptFileName: "acceptance-checker.md",
-            tools: CLAUDE_TOOLS_JUDGE,
-            allowedTools: CLAUDE_TOOLS_JUDGE,
-            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-            model:
+            promptFileName: new TextVo("acceptance-checker.md"),
+            tools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER),
+            model: new TextVo(
               config.anthropic?.models?.acceptanceChecker?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-            effort: config.anthropic?.efforts?.acceptanceChecker?.getValue(),
-            maxBudgetUsd: config.anthropic?.maxBudgetUsd
-              ? (config.anthropic.maxBudgetUsd.acceptanceChecker?.getValue() ??
-                null)
-              : undefined,
-            oidcConfig: config.anthropic?.oidc?.toPlain(),
-            cwd: ctx.cwd,
-            variables: {
+                CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            ),
+            effort: config.anthropic?.efforts?.acceptanceChecker,
+            maxBudgetUsd: config.anthropic?.maxBudgetUsd?.acceptanceChecker,
+            oidcConfig: config.anthropic?.oidc,
+            cwd: ctx.cwd !== undefined ? new TextVo(ctx.cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
               ISSUE_NUMBER: num.getValue(),
               ISSUE_TITLE: issue.title.getValue(),
               ISSUE_BODY: workingBody,
@@ -635,7 +634,7 @@ export class ImplementHandler implements IImplementHandler {
                 cwd: ctx.cwd,
               }),
               OUTPUT_LANGUAGE: config.language.getValue(),
-            },
+            }),
           });
           const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
           workingBody = this.issuePresenter.applyVerifiedChecklist(
@@ -676,20 +675,18 @@ export class ImplementHandler implements IImplementHandler {
           );
         const sumOut = await this.claudeRepo
           .runJson<unknown>({
-            promptFileName: "revision-summarizer.md",
-            tools: CLAUDE_TOOLS_NONE,
-            maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-            model:
+            promptFileName: new TextVo("revision-summarizer.md"),
+            tools: new TextVo(CLAUDE_TOOLS_NONE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+            model: new TextVo(
               config.anthropic?.models?.revisionSummarizer?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.revisionSummarizer,
-            effort: config.anthropic?.efforts?.revisionSummarizer?.getValue(),
-            maxBudgetUsd: config.anthropic?.maxBudgetUsd
-              ? (config.anthropic.maxBudgetUsd.revisionSummarizer?.getValue() ??
-                null)
-              : undefined,
-            oidcConfig: config.anthropic?.oidc?.toPlain(),
-            cwd: ctx.cwd,
-            variables: {
+                CLAUDE_DEFAULT_MODELS.revisionSummarizer,
+            ),
+            effort: config.anthropic?.efforts?.revisionSummarizer,
+            maxBudgetUsd: config.anthropic?.maxBudgetUsd?.revisionSummarizer,
+            oidcConfig: config.anthropic?.oidc,
+            cwd: ctx.cwd !== undefined ? new TextVo(ctx.cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
               PR_NUMBER: prVal,
               ITERATION: resume.iteration.getValue(),
               MAX_ITERATIONS: config.guardrails.maxReviewIterations.getValue(),
@@ -706,7 +703,7 @@ export class ImplementHandler implements IImplementHandler {
               ),
               REVISION_DIFF: this.git.diffLastCommit(35_000, { cwd: ctx.cwd }),
               OUTPUT_LANGUAGE: config.language.getValue(),
-            },
+            }),
           })
           .then((raw) =>
             filterRevisionReplies(

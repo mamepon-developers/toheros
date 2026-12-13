@@ -11,6 +11,7 @@ import {
 import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
 import type { LogicResult } from "../core/entities/errors/index.ts";
 import {
+  type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
   type IShellExecutor,
@@ -60,7 +61,6 @@ import { ActionOutputPresenter } from "./presenter/implement/ActionOutputPresent
 import { IssuePresenter } from "./presenter/implement/IssuePresenter.ts";
 import { KanbanPresenter } from "./presenter/implement/KanbanPresenter.ts";
 import { PullRequestPresenter } from "./presenter/implement/PullRequestPresenter.ts";
-import type { ClaudeCliSetupFn } from "./repository/dto/InternalClaudeInvocationDto.ts";
 import { ClaudeRepositoryImpl } from "./repository/implement/ClaudeRepositoryImpl.ts";
 import { OidcAuthProviderImpl } from "./repository/implement/OidcAuthProviderImpl.ts";
 import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";

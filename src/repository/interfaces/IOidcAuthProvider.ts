@@ -1,17 +1,18 @@
 import type {
   OidcConfigDto,
-  PreparedClaudeAuthEnvDto,
   ResolvedAnthropicAuthDto,
-} from "../dto/InternalClaudeInvocationDto.ts";
+} from "../../../core/entities/dto/index.ts";
+import type { PreparedClaudeAuthEnv } from "../../../core/entities/utility/index.ts";
+import type { Nullable } from "../../../core/entities/vo/index.ts";
 
 export interface IOidcAuthProvider {
   resolveAuth(
     env?: NodeJS.ProcessEnv,
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
   ): ResolvedAnthropicAuthDto;
   hasConfiguredAuth(
     env?: NodeJS.ProcessEnv,
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
   ): boolean;
   fetchGitHubOidcToken(
     audience?: string,
@@ -19,7 +20,7 @@ export interface IOidcAuthProvider {
   ): Promise<string>;
   writeFederationProfile(baseDir: string, oidc: OidcConfigDto): string;
   prepareAuthEnv(
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
     baseEnv?: NodeJS.ProcessEnv,
-  ): Promise<PreparedClaudeAuthEnvDto>;
+  ): Promise<PreparedClaudeAuthEnv>;
 }

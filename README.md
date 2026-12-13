@@ -743,7 +743,6 @@ toheros/
 │   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
 │   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
 │   ├── repository/                    # AI エージェント実行・認証層（Anthropic OIDC / Claude Code CLI）
-│   │   ├── dto/                       # InternalClaudeInvocationDto（保護パスの既知例外。DTO は core/entities/dto/ に集約）
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
 │   ├── logic/                         # 純粋ドメイン判定層（外部 I/O 非依存・全 14 Logic）

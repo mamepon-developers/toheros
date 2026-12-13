@@ -6,18 +6,21 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import {
+  type ClaudeCliSetupFn,
+  type ClaudeProcessRunnerFn,
   type IGitHubHttpClient,
   type ITemplateRenderer,
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
+import {
+  AnthropicAuthModeVo,
+  ExitCodeVo,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createClaudeCliSetup, createContainer } from "../src/di.config.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
-import type {
-  ClaudeCliSetupFn,
-  ClaudeProcessRunnerFn,
-} from "../src/repository/dto/InternalClaudeInvocationDto.ts";
 import { ClaudeRepositoryImpl } from "../src/repository/implement/ClaudeRepositoryImpl.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
@@ -32,7 +35,11 @@ const buildRepoContainer = (
     new TemplateRenderer(),
   );
   c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider).toConstantValue({
-    resolveAuth: () => ({ mode: "api-key", apiKey: "k" }),
+    resolveAuth: () => ({
+      mode: AnthropicAuthModeVo.ApiKey,
+      oidc: null,
+      apiKey: new TextVo("k"),
+    }),
     prepareAuthEnv: async () => {
       order.push("auth");
       return { env: { PATH: "/x" }, cleanup: () => {} };
@@ -41,9 +48,9 @@ const buildRepoContainer = (
   const runner: ClaudeProcessRunnerFn = async (_cmd, _args, opts) => {
     order.push("spawn");
     return {
-      code: 0,
-      stdout: opts.inheritStdio ? "" : '{"ok":true}',
-      stderr: "",
+      code: new ExitCodeVo(0),
+      stdout: new TextVo(opts.inheritStdio ? "" : '{"ok":true}'),
+      stderr: new TextVo(""),
     };
   };
   c.bind<ClaudeProcessRunnerFn>(DI_TYPES.ClaudeProcessRunner).toConstantValue(
@@ -66,9 +73,13 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
       order.push("setup");
     }).get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
 
-    assert.deepEqual(await repo.runJson({ prompt: "a" }), { ok: true });
-    assert.deepEqual(await repo.runJson({ prompt: "b" }), { ok: true });
-    await repo.runAgent({ prompt: "c" });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("a") }), {
+      ok: true,
+    });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("b") }), {
+      ok: true,
+    });
+    await repo.runAgent({ prompt: new TextVo("c") });
     assert.equal(calls, 1);
     assert.deepEqual(order.slice(0, 3), ["setup", "auth", "spawn"]);
   });
@@ -78,8 +89,10 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
     const repo = buildRepoContainer(order).get<IClaudeRepository>(
       DI_TYPES.ClaudeRepository,
     );
-    assert.deepEqual(await repo.runJson({ prompt: "a" }), { ok: true });
-    await repo.runAgent({ prompt: "b" });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("a") }), {
+      ok: true,
+    });
+    await repo.runAgent({ prompt: new TextVo("b") });
     assert.deepEqual(order, ["auth", "spawn", "auth", "spawn"]);
   });
 
@@ -238,21 +251,29 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
     container
       .rebind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider)
       .toConstantValue({
-        resolveAuth: () => ({ mode: "api-key", apiKey: "k" }),
+        resolveAuth: () => ({
+          mode: AnthropicAuthModeVo.ApiKey,
+          oidc: null,
+          apiKey: new TextVo("k"),
+        }),
         prepareAuthEnv: async () => ({ env: {}, cleanup: () => {} }),
       } as unknown as IOidcAuthProvider);
     const runner: ClaudeProcessRunnerFn = async () => ({
-      code: 0,
-      stdout: '{"ok":true}',
-      stderr: "",
+      code: new ExitCodeVo(0),
+      stdout: new TextVo('{"ok":true}'),
+      stderr: new TextVo(""),
     });
     container
       .bind<ClaudeProcessRunnerFn>(DI_TYPES.ClaudeProcessRunner)
       .toConstantValue(runner);
     const repo = container.get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
     assert.deepEqual(shellCmds, []);
-    assert.deepEqual(await repo.runJson({ prompt: "a" }), { ok: true });
-    assert.deepEqual(await repo.runJson({ prompt: "b" }), { ok: true });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("a") }), {
+      ok: true,
+    });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("b") }), {
+      ok: true,
+    });
     assert.deepEqual(shellCmds, ["command -v claude"]);
   });
 
@@ -264,10 +285,17 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
       if (calls === 1) throw new Error("npm install failed");
     }).get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
 
-    await assert.rejects(repo.runJson({ prompt: "a" }), /npm install failed/);
+    await assert.rejects(
+      repo.runJson({ prompt: new TextVo("a") }),
+      /npm install failed/,
+    );
     assert.deepEqual(order, []);
-    assert.deepEqual(await repo.runJson({ prompt: "b" }), { ok: true });
-    assert.deepEqual(await repo.runJson({ prompt: "c" }), { ok: true });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("b") }), {
+      ok: true,
+    });
+    assert.deepEqual(await repo.runJson({ prompt: new TextVo("c") }), {
+      ok: true,
+    });
     assert.equal(calls, 2);
   });
 });

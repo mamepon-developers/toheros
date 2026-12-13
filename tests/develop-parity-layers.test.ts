@@ -164,7 +164,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(s: string) => JSON.parse(s) as T,
       runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-        capturedVars.push(req.variables ?? {});
+        capturedVars.push(req.variables?.toPlain() ?? {});
         return {
           impact: "Low",
           severity: "Low",
@@ -175,7 +175,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
         } as T;
       },
       runAgent: async (req) => {
-        capturedVars.push(req.variables ?? {});
+        capturedVars.push(req.variables?.toPlain() ?? {});
       },
     });
     c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({

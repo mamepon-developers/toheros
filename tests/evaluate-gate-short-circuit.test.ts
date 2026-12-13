@@ -56,12 +56,12 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
 
   const mockClaude: IClaudeRepository = {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async <T>(opts: { promptFileName: string }) => {
-      runJsonCalls.push(opts.promptFileName);
+    runJson: async <T>(opts: Parameters<IClaudeRepository["runJson"]>[0]) => {
+      runJsonCalls.push(opts.promptFileName?.getValue() ?? "");
       return judge as T;
     },
     runAgent: async () => {},
-  } as unknown as IClaudeRepository;
+  };
   const mockKanban = {
     async ensureLabel() {},
     async syncIssueLabels(req: KanbanLabelSyncRequestDto) {
