@@ -202,7 +202,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransitionLogic: IStateTransitionLogic,
@@ -225,9 +224,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly writeSpecLoader: IStageContextLoader<WriteSpecContextDto>,
     @inject(DI_TYPES.DecomposeProjectContextLoader)
     private readonly decomposeProjectLoader: IStageContextLoader<DecomposeProjectContextDto>,
-    @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
-    @inject(DI_TYPES.ClientIssueApi)
-    private readonly issueApi: IClientIssueApi,
+    @inject(DI_TYPES.AutoMergeGate3ContextLoader)
+    private readonly autoMergeGate3Loader: IStageContextLoader<AutoMergeGate3ContextDto>,
+    @inject(DI_TYPES.DeployAndDiscoverContextLoader)
+    private readonly deployAndDiscoverLoader: IStageContextLoader<DeployAndDiscoverContextDto>,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
@@ -1382,63 +1382,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       this.prApi,
     );
   }
-  async loadAutoMergeGate3Context(): Promise<AutoMergeGate3ContextDto> {
-    const repo = this.repo(),
-      ev = this.readEventPayload(),
-      config = await this.loadPrStageConfig(repo, ev),
-      [b, defaultBranch] = await Promise.all([
-        this.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
-          requireMergeable: true,
-          includeLinkedComments: false,
-        }),
-        this.resolveDefaultBranch(repo, ev),
-      ]),
-      prNum = b.pr.pullRequestNumber,
-      [files, ciSucceeded, unresolvedReviewComments] = await Promise.all([
-        this.prApi.listChangedFiles(repo, prNum),
-        this.prApi.waitForHeadCiSucceeded
-          ? this.prApi.waitForHeadCiSucceeded(repo, prNum)
-          : this.prApi.isHeadCiSucceeded(repo, prNum),
-        this.prApi.countUnresolvedReviewThreads(repo, prNum),
-      ]),
-      // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
-      protectedChanged = this.prMergeLogic.findProtectedPathChanges(
-        files.map((f) => f.filename.getValue()).join("\n"),
-        [...config.guardrails.protectedGlobs, ...CONFIG_PATH_CANDIDATES],
-      );
-    return {
-      pullRequest: b.pr,
-      prState: b.prState,
-      linkedIssue: b.linkedIssue,
-      config,
-      defaultBranch,
-      mergeable: b.mergeable,
-      mergeableState: b.mergeableState,
-      commitAuthor: this.commitAuthor(),
-      runUrl: this.runUrl(repo),
-      changedFiles: files.length,
-      changedLines: files.reduce(
-        (s, f) => s + f.additions.getValue() + f.deletions.getValue(),
-        0,
-      ),
-      protectedPathChanged: protectedChanged.length > 0,
-      ciSucceeded,
-      unresolvedReviewComments,
-      isParentProjectPr: this.branchLogic.isProjectIntegrationBranch(
-        config.branches.projectBase.getValue(),
-        b.pr.headBranch.getValue(),
-      ),
-      loadParentAdvanceContext: () =>
-        b.linkedIssue
-          ? this.buildParentAdvanceContext(
-              repo,
-              config,
-              b.linkedIssue.issueNumber,
-              defaultBranch,
-              ev,
-            )
-          : Promise.resolve(null),
-    };
+  loadAutoMergeGate3Context(): Promise<AutoMergeGate3ContextDto> {
+    return this.autoMergeGate3Loader.load();
   }
   /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
   private extractIssueFromBranch(
@@ -1673,86 +1618,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       "utf8",
     );
   }
-  async loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      ai = config.aiLabel.getValue(),
-      discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true",
-      releaseTargets: ReleaseTargetInputDto[] = [];
-    if (!discoverOnly) {
-      const relRaw = await this.issueApi.listByLabels(repo, {
-        state: IssueStateFilterVo.Open,
-        labels: [new LabelName(LABEL_STATUS_RELEASE), config.aiLabel],
-        limit: new CountVo(RELEASE_ISSUES_QUERY_LIMIT),
-      });
-      let nums = relRaw.map((i) => i.issueNumber);
-      if (nums.length === 0) {
-        const prefix = config.issueKeyPrefix.getValue(),
-          commitMsg =
-            ev?.headCommitMessage?.getValue() ||
-            this.shell.capture("git log -1 --pretty=%B"),
-          m = commitMsg.match(
-            prefix ? new RegExp(`\\b${prefix}-(\\d+)\\b`, "i") : /#(\d+)/,
-          );
-        if (m) {
-          try {
-            const cand = await this.fetchIssue(
-              repo,
-              new IssueNumber(Number(m[1])),
-            );
-            if (
-              !cand.raw.isPullRequest?.getValue() &&
-              this.riskLogic.hasLabel(cand.dto.labels, config.aiLabel)
-            )
-              nums = [cand.dto.issueNumber];
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-      for (const issueNumber of nums) releaseTargets.push({ issueNumber });
-    }
-    let sshDeploy: DeployAndDiscoverContextDto["sshDeploy"] = null;
-    if (
-      this.env.DEPLOY_SSH_HOST &&
-      this.env.DEPLOY_SSH_KEY &&
-      this.env.DEPLOY_SSH_COMMAND
-    ) {
-      const knownHosts = this.env.DEPLOY_SSH_KNOWN_HOSTS?.trim();
-      sshDeploy = {
-        host: new TextVo(this.env.DEPLOY_SSH_HOST),
-        user: new TextVo(this.env.DEPLOY_SSH_USER || "ubuntu"),
-        privateKey: new TextVo(this.env.DEPLOY_SSH_KEY),
-        knownHosts: knownHosts ? new TextVo(knownHosts) : undefined,
-        command: new TextVo(this.env.DEPLOY_SSH_COMMAND),
-      };
-    }
-    const [backlog, recent] = await Promise.all([
-      this.issueApi.listByLabels(repo, {
-        state: IssueStateFilterVo.Open,
-        labels: [new LabelName(LABEL_STATUS_BACKLOG), config.aiLabel],
-        limit: new CountVo(AI_BACKLOG_ISSUES_QUERY_LIMIT),
-      }),
-      this.issueApi.listByLabels(repo, {
-        state: IssueStateFilterVo.All,
-        limit: new CountVo(RECENT_ISSUES_DISCOVERY_LIMIT),
-      }),
-    ]);
-    return {
-      repository: repo,
-      config,
-      discoverOnly,
-      releaseTargets,
-      openAiBacklogCount: backlog.length,
-      recentIssueTitles: recent
-        .map((i) => i.title?.getValue() ?? "")
-        .filter(Boolean),
-      sshDeploy,
-      runUrl: this.runUrl(repo),
-      loadLatestIssue: async (n) => (await this.fetchIssue(repo, n)).dto,
-      loadParentAdvanceContext: (n) =>
-        this.buildParentAdvanceContext(repo, config, n, undefined, ev),
-    };
+  loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
+    return this.deployAndDiscoverLoader.load();
   }
 }

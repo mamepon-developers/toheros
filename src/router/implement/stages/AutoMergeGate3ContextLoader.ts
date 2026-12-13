@@ -1,0 +1,88 @@
+import { inject, injectable } from "inversify";
+import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
+import { DI_TYPES } from "../../../DITypes.ts";
+import type { AutoMergeGate3ContextDto } from "../../../handler/interfaces/IAutoMergeGate3Handler.ts";
+import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
+import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
+import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
+import type { IPrBundleLoader } from "../../interfaces/shared/IPrBundleLoader.ts";
+import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+
+/** AutoMergeGate3 ステージのコンテキストを組み立てる。 */
+@injectable()
+export class AutoMergeGate3ContextLoader
+  implements IStageContextLoader<AutoMergeGate3ContextDto>
+{
+  constructor(
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource: IRouterConfigSource,
+    @inject(DI_TYPES.PrBundleLoader)
+    private readonly prBundleLoader: IPrBundleLoader,
+    @inject(DI_TYPES.ParentProjectContextLoader)
+    private readonly parentLoader: IParentProjectContextLoader,
+    @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi: IClientPullRequestApi,
+  ) {}
+  async load(): Promise<AutoMergeGate3ContextDto> {
+    const repo = this.configSource.repo(),
+      ev = this.configSource.readEventPayload(),
+      config = await this.configSource.loadPrStageConfig(repo, ev),
+      [b, defaultBranch] = await Promise.all([
+        this.prBundleLoader.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
+          requireMergeable: true,
+          includeLinkedComments: false,
+        }),
+        this.configSource.resolveDefaultBranch(repo, ev),
+      ]),
+      prNum = b.pr.pullRequestNumber,
+      [files, ciSucceeded, unresolvedReviewComments] = await Promise.all([
+        this.prApi.listChangedFiles(repo, prNum),
+        this.prApi.waitForHeadCiSucceeded
+          ? this.prApi.waitForHeadCiSucceeded(repo, prNum)
+          : this.prApi.isHeadCiSucceeded(repo, prNum),
+        this.prApi.countUnresolvedReviewThreads(repo, prNum),
+      ]),
+      // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
+      protectedChanged = this.prMergeLogic.findProtectedPathChanges(
+        files.map((f) => f.filename.getValue()).join("\n"),
+        [...config.guardrails.protectedGlobs, ...CONFIG_PATH_CANDIDATES],
+      );
+    return {
+      pullRequest: b.pr,
+      prState: b.prState,
+      linkedIssue: b.linkedIssue,
+      config,
+      defaultBranch,
+      mergeable: b.mergeable,
+      mergeableState: b.mergeableState,
+      commitAuthor: this.configSource.commitAuthor(),
+      runUrl: this.configSource.runUrl(repo),
+      changedFiles: files.length,
+      changedLines: files.reduce(
+        (s, f) => s + f.additions.getValue() + f.deletions.getValue(),
+        0,
+      ),
+      protectedPathChanged: protectedChanged.length > 0,
+      ciSucceeded,
+      unresolvedReviewComments,
+      isParentProjectPr: this.branchLogic.isProjectIntegrationBranch(
+        config.branches.projectBase.getValue(),
+        b.pr.headBranch.getValue(),
+      ),
+      loadParentAdvanceContext: () =>
+        b.linkedIssue
+          ? this.parentLoader.buildParentAdvanceContext(
+              repo,
+              config,
+              b.linkedIssue.issueNumber,
+              defaultBranch,
+              ev,
+            )
+          : Promise.resolve(null),
+    };
+  }
+}
