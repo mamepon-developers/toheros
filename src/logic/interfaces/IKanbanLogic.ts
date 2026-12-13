@@ -21,6 +21,11 @@ export type KanbanSyncDecisionDto = {
   readonly reason: string;
 };
 export interface IKanbanLogic {
+  /** 追跡プレフィックス（status/impact/severity/version）のラベルが複数あり、イベント履歴で競合解決が必要か。 */
+  needsEventsForDisambiguation(
+    labels: readonly (LabelName | string)[],
+    triggerLabel?: string,
+  ): boolean;
   pickLatestPrefixedValue(
     labels: readonly (LabelName | string)[],
     prefix: "status:" | "impact:" | "severity:",
