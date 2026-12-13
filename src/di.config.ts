@@ -63,6 +63,8 @@ import { PullRequestPresenter } from "./presenter/implement/PullRequestPresenter
 import type { ClaudeCliSetupFn } from "./repository/dto/InternalClaudeInvocationDto.ts";
 import { ClaudeRepositoryImpl } from "./repository/implement/ClaudeRepositoryImpl.ts";
 import { OidcAuthProviderImpl } from "./repository/implement/OidcAuthProviderImpl.ts";
+import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";
+import { TrustPolicy } from "./router/implement/shared/TrustPolicy.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
 import type {
@@ -185,6 +187,8 @@ export function buildBaseContainer(
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
     [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
     [DI_TYPES.TranslateReadmeHandler, TranslateReadmeHandler],
+    [DI_TYPES.TrustPolicy, TrustPolicy],
+    [DI_TYPES.RouterConfigSource, RouterConfigSource],
     [DI_TYPES.WorkflowContextLoader, WorkflowContextLoader],
     [DI_TYPES.WorkflowRouter, WorkflowRouter],
   ] as const)
