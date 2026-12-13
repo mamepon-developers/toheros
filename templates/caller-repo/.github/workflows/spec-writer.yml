@@ -18,6 +18,14 @@ jobs:
     if: >-
       github.event.action == 'labeled' &&
       !contains(github.event.issue.body || '', '<!-- ai-spec-generated -->') &&
+      !contains(github.event.issue.labels.*.name, 'human-decision-required') &&
+      !contains(github.event.issue.labels.*.name, 'status:project') &&
+      !contains(github.event.issue.labels.*.name, 'status:ready') &&
+      !contains(github.event.issue.labels.*.name, 'status:inprogress') &&
+      !contains(github.event.issue.labels.*.name, 'status:inreview') &&
+      !contains(github.event.issue.labels.*.name, 'status:release') &&
+      !contains(github.event.issue.labels.*.name, 'status:wait') &&
+      !contains(github.event.issue.labels.*.name, 'status:done') &&
       (
         github.event.label.name == 'AI' ||
         (github.event.label.name == 'status:backlog' && contains(github.event.issue.labels.*.name, 'AI'))

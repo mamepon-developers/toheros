@@ -90,12 +90,12 @@ describe("StateTransitionLogic.assertValidTransition", () => {
   it("表にある遷移と onFailure の Wait は通る", () => {
     logic.assertValidTransition(
       "auto-merge-gate3",
+      KanbanStatus.InReview,
       KanbanStatus.Release,
-      KanbanStatus.Done,
     );
     logic.assertValidTransition(
       "auto-merge-gate3",
-      KanbanStatus.Release,
+      KanbanStatus.InReview,
       KanbanStatus.Wait,
     );
   });

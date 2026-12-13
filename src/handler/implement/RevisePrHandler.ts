@@ -70,6 +70,7 @@ import type {
   IRevisePrHandler,
   RevisePrReloadableContext,
 } from "../interfaces/IRevisePrHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
@@ -109,6 +110,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.InProgress,
       });
     try {
@@ -220,6 +222,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         });
         await this.issuePresenter.postWaitComment(
@@ -453,6 +456,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.Wait,
       });
       await this.issuePresenter.postWaitComment(
@@ -557,6 +561,42 @@ export class RevisePrHandler implements IRevisePrHandler {
       if (!prepared.expectedRemote)
         throw new Error("prepare did not record the PR head SHA.");
       if (artifactDir) {
+        if (typeof this.git.remoteBranchSha === "function") {
+          const currentRemote = this.git.remoteBranchSha(
+            ctx.pullRequest.headBranch,
+            { cwd },
+          );
+          if (
+            currentRemote !== null &&
+            !currentRemote.equals(prepared.expectedRemote)
+          ) {
+            const emptyArtifact: PatchArtifactDto = {
+                baseSha: prepared.expectedRemote,
+                patch: new TextVo(""),
+                changedFiles: [],
+                modeChanges: [],
+              },
+              staleThinkResult: ThinkResultDto = {
+                schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+                status: ThinkResultStatusVo.Success,
+                qualityGates: [],
+                acceptanceCriteria: [],
+              },
+              paths = resolveRevisePrArtifactPaths(artifactDir);
+            mkdirSync(artifactDir, { recursive: true });
+            writeFileSync(
+              paths.patchPath,
+              serializePatchArtifact(emptyArtifact),
+              "utf8",
+            );
+            writeFileSync(
+              paths.thinkResultPath,
+              serializeThinkResult(staleThinkResult),
+              "utf8",
+            );
+            return ok(ErrorCode.Success, emptyArtifact);
+          }
+        }
         this.shell.setupPackageManager(
           {
             packageManager: ctx.config.packageManager.getValue(),
@@ -664,6 +704,8 @@ export class RevisePrHandler implements IRevisePrHandler {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
       if (await this.isStaleState(ctx, prepared.expectedRemote))
         return this.staleResult(prepared.iteration);
+      if (patch.changedFiles.length === 0 && patch.patch.getValue() === "")
+        return this.staleResult(prepared.iteration);
       if (this.patchVerifier && ctx.thinkResult && prepared.expectedRemote) {
         const verified = this.patchVerifier.verify({
           expectedBaseSha: prepared.expectedRemote,
@@ -705,12 +747,13 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.prPresenter
         .clearAutoReleaseGateLabels(pr.repository, pr.pullRequestNumber)
         .catch(() => {});
-      if (ctx.linkedIssue)
+      if (ctx.linkedIssue) {
         await this.kanbanPresenter.syncIssueLabels({
           repository: pr.repository,
           issueNumber: ctx.linkedIssue.issueNumber,
           status: KanbanStatus.InProgress,
         });
+      }
       const gateFailedMsg = ctx.qualityGateErrorMessage?.getValue() || null,
         gateFailed =
           Boolean(gateFailedMsg) ||
@@ -830,6 +873,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.InReview,
       });
     }
@@ -859,6 +903,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         })
         .catch(() => {});

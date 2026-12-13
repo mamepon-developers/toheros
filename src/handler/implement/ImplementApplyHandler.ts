@@ -48,6 +48,7 @@ import type {
   ImplementContextDto,
   ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -125,6 +126,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
+      ...configuredBoardOption(config.board),
       status: prepared.escalationStatus ?? KanbanStatus.Wait,
     });
     await this.issuePresenter.postWaitComment(
@@ -165,6 +167,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         })
         .catch(() => {});
@@ -181,6 +184,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     };
     try {
       if (await this.isStaleState(ctx, true)) return this.staleResult();
+      if (
+        thought.artifact.changedFiles.length === 0 &&
+        thought.artifact.patch.getValue() === ""
+      )
+        return this.staleResult();
       if (!prepared.workingBranch || !prepared.baseBranch || !prepared.baseSha)
         throw new Error("prepare result is incomplete.");
       const verified = this.patchVerifier.verify({
@@ -438,6 +446,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.InReview,
       });
       return ok(ErrorCode.Success, {
@@ -502,6 +511,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       .syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.Wait,
       })
       .catch(() => {});

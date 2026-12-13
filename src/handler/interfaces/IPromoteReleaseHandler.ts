@@ -26,6 +26,7 @@ export type PromoteReleaseContextDto = {
   readonly defaultBranch: BranchName;
   readonly mergeable?: boolean | null;
   readonly mergeableState?: string | null;
+  readonly prMerged?: boolean | null;
   readonly hasAnthropicAuth?: boolean;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;

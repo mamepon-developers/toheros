@@ -37,6 +37,7 @@ import type {
   DecomposeProjectContextDto,
   IDecomposeProjectHandler,
 } from "../interfaces/IDecomposeProjectHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const stripHeading = (t?: string | null): string =>
   String(t ?? "")
@@ -99,6 +100,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
+      ...configuredBoardOption(config.board),
       status: KanbanStatus.Project,
     });
     const createdChildNumbers: IssueNumber[] = [];
@@ -173,6 +175,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: num,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         });
         await this.issuePresenter.postWaitComment(
@@ -323,6 +326,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: child.issueNumber,
+          ...configuredBoardOption(config.board),
           status: norm.initialStatus,
           impact: norm.impact,
           severity: norm.severity,
@@ -392,6 +396,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         })
         .catch(() => {});

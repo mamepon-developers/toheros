@@ -65,6 +65,7 @@ import type {
   PromoteReleaseContextDto,
   PromoteReleaseReloadableContext,
 } from "../interfaces/IPromoteReleaseHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 type AnyPromoteContext =
   | PromoteReleaseContextDto
@@ -105,12 +106,45 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   ) {}
 
   /**
+   * 既に人間が手動マージした親 Project 統合 PR（feature/base-issue-* -> feature/tag-<x.y.z>）か判定する。
+   */
+  private isMergedProjectIntegrationOnTag(
+    ctx: AnyPromoteContext,
+    latest?: PromoteReleaseLatestStateDto | null,
+  ): boolean {
+    const { pullRequest: pr, config } = ctx,
+      tagPattern = config.branches?.tag,
+      base = pr.baseBranch.getValue(),
+      head = pr.headBranch.getValue();
+    if (
+      !tagPattern?.extractVersion(base) ||
+      tagPattern.extractVersion(head) !== null
+    )
+      return false;
+    const projectPattern = config.branches.projectBase.getValue(),
+      esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      isProjectHead = new RegExp(
+        `^${projectPattern.split("{{ISSUE_NUMBER}}").map(esc).join("\\d+")}$`,
+      ).test(head);
+    if (!isProjectHead) return false;
+    const state = latest?.prState ?? ctx.prState,
+      rawMerged =
+        latest?.prMerged !== undefined
+          ? latest.prMerged?.getValue()
+          : ctx.prMerged instanceof FlagVo
+            ? ctx.prMerged.getValue()
+            : ctx.prMerged;
+    return state.equals(ItemStateVo.Closed) && rawMerged === true;
+  }
+
+  /**
    * feature/issue-* / feature/base-issue-* が feature/tag-<x.y.z> にマージされた際、
    * feature/tag-<x.y.z> → デフォルトブランチのリリース候補 PR を作成／更新する（best-effort）。
    * develop へのマージ自体は Gate 3 で自動マージ禁止とし、必ず人間が判断する。
    */
   private async upsertReleaseCandidatePr(
     ctx: AnyPromoteContext,
+    options?: { readonly closesLinkedIssue?: boolean },
   ): Promise<void> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       tagPattern = config.branches?.tag,
@@ -139,6 +173,9 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
             title: pr.title.getValue(),
           },
         ],
+        ...(options?.closesLinkedIssue && linkedIssue
+          ? { closesIssueNumbers: [linkedIssue.issueNumber.getValue()] }
+          : {}),
         locale: config.locale.getValue(),
         reviewers: config.reviewers.map((r) => r.getValue()).filter(Boolean),
       });
@@ -160,6 +197,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: ctx.pullRequest.repository,
         issueNumber: ctx.linkedIssue.issueNumber,
+        ...configuredBoardOption(ctx.config.board),
         status: KanbanStatus.Wait,
       });
       const locale = ctx.config.locale.getValue(),
@@ -202,12 +240,14 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
+        ...configuredBoardOption(ctx.config.board),
         status: KanbanStatus.Release,
       });
       if (
         this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
           baseBranch: pr.baseBranch,
           defaultBranch: ctx.defaultBranch,
+          tagPattern: ctx.config.branches?.tag,
         }) &&
         linkedIssue.state.equals(ItemStateVo.Open)
       ) {
@@ -472,6 +512,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         defaultBranch: ctx.defaultBranch.getValue(),
         mergeable: ctx.mergeable ?? null,
         mergeableState: ctx.mergeableState ?? null,
+        prMerged: ctx.prMerged ?? null,
         commitAuthor: ctx.commitAuthor ?? null,
         runUrl: ctx.runUrl ?? null,
         directMergeError,
@@ -538,6 +579,21 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   async prepare(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
+    if (this.isMergedProjectIntegrationOnTag(ctx)) {
+      return this.terminal(
+        {
+          outcome: PromoteReleaseOutcomeVo.Merged,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        },
+        {
+          outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
+          result: null,
+          ...this.keysOf(ctx),
+        },
+      );
+    }
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
       prNum = pr.pullRequestNumber;
@@ -574,6 +630,15 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   private async prepareLegacy(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
+    if (this.isMergedProjectIntegrationOnTag(ctx)) {
+      await this.upsertReleaseCandidatePr(ctx, { closesLinkedIssue: true });
+      return this.terminal({
+        outcome: PromoteReleaseOutcomeVo.Merged,
+        rebased: new FlagVo(false),
+        explicitlyClosedIssue: new FlagVo(false),
+        advancedParent: new FlagVo(false),
+      });
+    }
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
       m = getMessages(locale),
@@ -593,6 +658,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         });
         await this.issuePresenter.postWaitComment(
@@ -818,6 +884,16 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     const { pullRequest: pr, config } = ctx,
       m = getMessages(config.locale.getValue()),
       latest = await this.reloadLatest(ctx);
+    if (this.isMergedProjectIntegrationOnTag(ctx, latest)) {
+      await this.upsertReleaseCandidatePr(ctx, { closesLinkedIssue: true });
+      return ok(ErrorCode.Success, {
+        outcome: PromoteReleaseOutcomeVo.Merged,
+        rebased: new FlagVo(false),
+        explicitlyClosedIssue: new FlagVo(false),
+        advancedParent: new FlagVo(false),
+        parentIssueNumber: null,
+      });
+    }
     if (this.isStale(latest)) return this.staleResult(ctx);
     let expectedHeadSha: CommitSha | undefined;
     if (latest) {
@@ -848,15 +924,31 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     return this.finalizeMerged(ctx, false);
   }
 
-  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
+  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する（待機中に Gate 2 が合格済みの場合は直接マージへ進む）。 */
   private async applyEscalation(
     ctx: AnyPromoteContext,
     prepared: PromoteReleasePrepareDto,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const reason = prepared.escalationReason?.getValue();
     if (!reason) return this.resultOrFail(prepared);
-    if (this.isStale(await this.reloadLatest(ctx)))
-      return this.staleResult(ctx);
+    const latest = await this.reloadLatest(ctx);
+    if (this.isStale(latest)) return this.staleResult(ctx);
+    if (latest?.prLabels) {
+      const linked = latest.linkedIssue ?? ctx.linkedIssue,
+        promo = this.prMergeLogic.evaluateReleasePromotion({
+          issueNumber:
+            linked?.issueNumber ??
+            new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
+          prState: latest.prState,
+          prLabels: latest.prLabels,
+          linkedIssueLabels: linked?.labels,
+          aiLabel: ctx.config.aiLabel,
+          locale: ctx.config.locale.getValue(),
+        });
+      if (promo.shouldPromote.getValue()) {
+        return this.applyDirect(ctx);
+      }
+    }
     return this.escalateWait(ctx, reason);
   }
 

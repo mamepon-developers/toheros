@@ -347,6 +347,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       headBranch,
       baseBranch,
       includedPullRequests,
+      closesIssueNumbers = [],
       template,
       repoRoot,
       locale: inputLocale,
@@ -369,13 +370,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
         HEAD_BRANCH: headBranch.getValue(),
         BASE_BRANCH: baseBranch.getValue(),
       };
-    return {
-      title: this.renderTitle(
-        template?.titleTemplate,
-        { ISSUE_NUMBER: 0, ISSUE_TITLE: version, ...vars },
-        `release: v${version}`,
-      ),
-      body: this.tpl.renderMarkdownTemplateWithOverride(
+    const renderedBody = this.tpl.renderMarkdownTemplateWithOverride(
         "github/pull-request/release-body.md",
         typeof template?.bodyTemplatePath === "string"
           ? template.bodyTemplatePath
@@ -385,8 +380,45 @@ export class PullRequestPresenter implements IPullRequestPresenter {
           ? { repoRoot, locale: resolvedLocale }
           : { repoRoot },
       ),
+      closesLines = [...new Set(closesIssueNumbers)]
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+        .sort((a, b) => a - b)
+        .map((n) => `Closes #${n}`);
+    return {
+      title: this.renderTitle(
+        template?.titleTemplate,
+        { ISSUE_NUMBER: 0, ISSUE_TITLE: version, ...vars },
+        `release: v${version}`,
+      ),
+      body:
+        closesLines.length > 0
+          ? `${closesLines.join("\n")}\n\n${renderedBody}`
+          : renderedBody,
     };
   }
+  private parseExistingReleaseCandidateBody(existingBody: string): {
+    readonly prs: ReadonlyArray<{ number: number; title?: string | null }>;
+    readonly closes: readonly number[];
+  } {
+    const prs: Array<{ number: number; title?: string | null }> = [],
+      closes: number[] = [];
+    for (const rawLine of existingBody.split(/\r?\n/)) {
+      const closeMatch = /^\s*Closes\s+#(\d+)\s*$/i.exec(rawLine);
+      if (closeMatch) {
+        closes.push(Number(closeMatch[1]));
+        continue;
+      }
+      const prMatch = /^\s*-\s+#(\d+)(?:\s+(.*))?$/.exec(rawLine);
+      if (prMatch) {
+        prs.push({
+          number: Number(prMatch[1]),
+          title: prMatch[2]?.trim() || null,
+        });
+      }
+    }
+    return { prs, closes };
+  }
+
   async createOrUpdateReleaseCandidatePr(
     repository: RepositorySlug,
     input: ReleaseCandidatePrRenderInput & {
@@ -397,8 +429,40 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     readonly htmlUrl: string;
     readonly created?: boolean;
   }> {
-    const { title, body } = this.renderReleaseCandidatePr(input),
-      existing = await this.prApi.findOpenByHead(repository, input.headBranch);
+    const existing = await this.prApi.findOpenByHead(
+      repository,
+      input.headBranch,
+    );
+    let mergedInput: ReleaseCandidatePrRenderInput = input;
+    if (existing && typeof this.prApi.get === "function") {
+      const current = await this.prApi
+        .get(repository, existing.pullRequestNumber)
+        .catch(() => null);
+      if (current) {
+        const parsed = this.parseExistingReleaseCandidateBody(
+            current.body.getValue(),
+          ),
+          byNum = new Map<
+            number,
+            {
+              number: number;
+              title?: string | null;
+              parentNumber?: number | null;
+            }
+          >();
+        for (const p of parsed.prs) byNum.set(p.number, p);
+        for (const p of input.includedPullRequests) byNum.set(p.number, p);
+        mergedInput = {
+          ...input,
+          includedPullRequests: [...byNum.values()],
+          closesIssueNumbers: [
+            ...parsed.closes,
+            ...(input.closesIssueNumbers ?? []),
+          ],
+        };
+      }
+    }
+    const { title, body } = this.renderReleaseCandidatePr(mergedInput);
     let result: {
       readonly pullRequestNumber: PullRequestNumber;
       readonly htmlUrl: string;

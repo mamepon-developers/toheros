@@ -51,13 +51,16 @@ describe("templates/caller-repo starter review-gate.yml", () => {
   );
 
   it("triggers on AI-labeled PRs or default ai/issue-* branches", () => {
-    const ifLine = workflow
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.startsWith("if:"));
-    assert.equal(
-      ifLine,
-      "if: contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')",
+    assert.match(workflow, /types:\s*\[opened,\s*synchronize,\s*labeled\]/);
+    assert.ok(
+      workflow.includes(
+        "contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')",
+      ),
+    );
+    assert.ok(
+      workflow.includes(
+        "github.event.action == 'labeled' &&\n        github.event.label.name == 'AI' &&\n        !startsWith(github.head_ref, 'ai/issue-')",
+      ),
     );
   });
 });

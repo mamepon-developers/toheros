@@ -53,13 +53,14 @@ export interface KanbanSyncDto {
   readonly severity: RiskSeverity | null;
 }
 
-/** 排他ラベル（`status:` / `impact:` / `severity:`）の同期リクエスト。 */
+/** 排他ラベル（`status:` / `impact:` / `severity:`）の同期リクエスト。`board` 指定時は Projects v2 ボードも同一プロセスで同期する。 */
 export interface KanbanLabelSyncRequestDto {
   readonly repository: RepositorySlug;
   readonly issueNumber: IssueNumber;
   readonly status?: Nullable<KanbanStatus>;
   readonly impact?: Nullable<RiskImpact>;
   readonly severity?: Nullable<RiskSeverity>;
+  readonly board?: Nullable<BoardConfigDto>;
 }
 
 /** カンバン（排他ラベル + Projects v2 ボードフィールド）同期リクエスト。 */
