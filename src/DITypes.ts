@@ -57,6 +57,10 @@ export const DI_TYPES = {
   EvaluateGateContextLoader: Symbol.for("DI.EvaluateGateContextLoader"),
   WriteSpecContextLoader: Symbol.for("DI.WriteSpecContextLoader"),
   DecomposeProjectContextLoader: Symbol.for("DI.DecomposeProjectContextLoader"),
+  AutoMergeGate3ContextLoader: Symbol.for("DI.AutoMergeGate3ContextLoader"),
+  DeployAndDiscoverContextLoader: Symbol.for(
+    "DI.DeployAndDiscoverContextLoader",
+  ),
   PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),

@@ -68,7 +68,9 @@ import { ParentProjectContextLoader } from "./router/implement/shared/ParentProj
 import { PrBundleLoader } from "./router/implement/shared/PrBundleLoader.ts";
 import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";
 import { TrustPolicy } from "./router/implement/shared/TrustPolicy.ts";
+import { AutoMergeGate3ContextLoader } from "./router/implement/stages/AutoMergeGate3ContextLoader.ts";
 import { DecomposeProjectContextLoader } from "./router/implement/stages/DecomposeProjectContextLoader.ts";
+import { DeployAndDiscoverContextLoader } from "./router/implement/stages/DeployAndDiscoverContextLoader.ts";
 import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGateContextLoader.ts";
 import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCacheContextLoader.ts";
 import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanContextLoader.ts";
@@ -204,6 +206,8 @@ export function buildBaseContainer(
     [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
     [DI_TYPES.WriteSpecContextLoader, WriteSpecContextLoader],
     [DI_TYPES.DecomposeProjectContextLoader, DecomposeProjectContextLoader],
+    [DI_TYPES.AutoMergeGate3ContextLoader, AutoMergeGate3ContextLoader],
+    [DI_TYPES.DeployAndDiscoverContextLoader, DeployAndDiscoverContextLoader],
     [DI_TYPES.PrBundleLoader, PrBundleLoader],
     [DI_TYPES.WorkflowContextLoader, WorkflowContextLoader],
     [DI_TYPES.WorkflowRouter, WorkflowRouter],
