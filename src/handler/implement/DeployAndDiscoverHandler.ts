@@ -35,6 +35,7 @@ import type {
   DeployAndDiscoverContextDto,
   IDeployAndDiscoverHandler,
 } from "../interfaces/IDeployAndDiscoverHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 @injectable()
 export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
@@ -109,6 +110,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             skippedStaleIssueNumbers.push(target.issueNumber);
             continue;
           }
+          const isProjectTarget = Boolean(
+            latest?.status?.equals(KanbanStatus.Project) ||
+              latest?.status?.equals(KanbanStatus.Done),
+          );
           await this.issuePresenter.postComment(
             repo,
             target.issueNumber,
@@ -117,7 +122,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           await this.kanbanPresenter.syncIssueLabels({
             repository: repo,
             issueNumber: target.issueNumber,
-            status: KanbanStatus.Release,
+            ...configuredBoardOption(config.board),
+            status: isProjectTarget ? KanbanStatus.Done : KanbanStatus.Release,
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
@@ -137,6 +143,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             .syncIssueLabels({
               repository: repo,
               issueNumber: target.issueNumber,
+              ...configuredBoardOption(config.board),
               status: KanbanStatus.Wait,
             })
             .catch(() => {});

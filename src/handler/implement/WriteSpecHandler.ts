@@ -29,6 +29,7 @@ import type {
   IWriteSpecHandler,
   WriteSpecContextDto,
 } from "../interfaces/IWriteSpecHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const stripHeading = (t?: string | null): string =>
   String(t ?? "")
@@ -193,6 +194,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: targetStatus,
         impact,
         severity,
@@ -220,6 +222,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Backlog,
         })
         .catch(() => {});

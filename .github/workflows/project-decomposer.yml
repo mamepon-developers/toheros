@@ -2,7 +2,7 @@ name: "AI Project Decomposer (Project + AI -> Sub-issues)"
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 permissions:
   id-token: write
@@ -16,17 +16,10 @@ permissions:
 jobs:
   call-project-decomposer:
     if: >-
+      github.event.action == 'labeled' &&
       (
-        github.event.action == 'opened' &&
-        contains(github.event.issue.labels.*.name, 'status:project') &&
-        contains(github.event.issue.labels.*.name, 'AI')
-      ) ||
-      (
-        github.event.action == 'labeled' &&
-        (
-          (github.event.label.name == 'AI' && contains(github.event.issue.labels.*.name, 'status:project')) ||
-          (github.event.label.name == 'status:project' && contains(github.event.issue.labels.*.name, 'AI'))
-        )
+        (github.event.label.name == 'AI' && contains(github.event.issue.labels.*.name, 'status:project')) ||
+        (github.event.label.name == 'status:project' && contains(github.event.issue.labels.*.name, 'AI'))
       )
     uses: mamepon-developers/toheros/.github/workflows/reusable-project-decomposer.yml@2534e7fc6c6e7e2839a6e50dbc09da2f63ba3ad0 # v2.2.1
     with:

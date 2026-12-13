@@ -67,6 +67,7 @@ import type {
   IImplementThinkHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 import { ImplementThinkHandler } from "./ImplementThinkHandler.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
@@ -278,6 +279,7 @@ export class ImplementHandler implements IImplementHandler {
       .syncIssueLabels({
         repository: ctx.issue.repository,
         issueNumber: ctx.issue.issueNumber,
+        ...configuredBoardOption(ctx.config.board),
         status: KanbanStatus.Wait,
       })
       .catch(() => {});
@@ -372,6 +374,7 @@ export class ImplementHandler implements IImplementHandler {
             .syncIssueLabels({
               repository: ctx.issue.repository,
               issueNumber: ctx.issue.issueNumber,
+              ...configuredBoardOption(ctx.config.board),
               status: KanbanStatus.Wait,
             })
             .catch(() => {});
@@ -417,6 +420,7 @@ export class ImplementHandler implements IImplementHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
       });
       await this.issuePresenter.postWaitComment(
@@ -450,6 +454,7 @@ export class ImplementHandler implements IImplementHandler {
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
+      ...configuredBoardOption(config.board),
       status: KanbanStatus.InProgress,
     });
     let createdPrNumber: number | null = null;
@@ -797,6 +802,7 @@ export class ImplementHandler implements IImplementHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
+        ...configuredBoardOption(config.board),
         status: KanbanStatus.InReview,
       });
       return ok(ErrorCode.Success, {
@@ -828,6 +834,7 @@ export class ImplementHandler implements IImplementHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
+          ...configuredBoardOption(config.board),
           status: KanbanStatus.Wait,
         })
         .catch(() => {});

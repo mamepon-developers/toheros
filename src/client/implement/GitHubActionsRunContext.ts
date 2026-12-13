@@ -140,6 +140,7 @@ const parseEventPullRequest = (
     headBranch: isRecord(raw.head) ? toNullableBranch(raw.head.ref) : null,
     baseBranch: isRecord(raw.base) ? toNullableBranch(raw.base.ref) : null,
     labels: toLabelList(raw.labels),
+    merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,
   };
 };
 
