@@ -51,6 +51,7 @@ export const DI_TYPES = {
   TrustPolicy: Symbol.for("DI.TrustPolicy"),
   RouterConfigSource: Symbol.for("DI.RouterConfigSource"),
   IssueContextResolver: Symbol.for("DI.IssueContextResolver"),
+  PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),
 } as const;
