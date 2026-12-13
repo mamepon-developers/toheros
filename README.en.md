@@ -361,6 +361,22 @@ Each Issue is given an **Impact (the magnitude of its effect on the system)** an
 | **Medium** | 🤖 **AI** | 👤 **Human** | 👤 **Human** |
 | **High** | 👤 **Human** | 👤 **Human** | 👤 **Human** |
 
+#### Definitions of Impact / Severity
+
+- **Impact**: measures the scope of the system a change reaches and how far a breakage would ripple (number of affected files, and whether it touches public APIs, external contracts, the shared core, or protected paths).
+- **Severity**: measures how serious it is functionally and for the business if it malfunctions.
+
+| Metric | Level | Criteria |
+| :--- | :---: | :--- |
+| **Impact** | **Low** | Self-contained within a single module; no effect on external contracts |
+| **Impact** | **Medium** | Spans multiple modules or layers, but backward compatibility is kept |
+| **Impact** | **High** | Touches protected paths, authentication/authorization, shared foundations, or external contracts, or exceeds the size limits |
+| **Severity** | **Low** | Minor inconvenience, with a workaround available |
+| **Severity** | **Medium** | Part of a main feature degrades; recovery is easy |
+| **Severity** | **High** | Leads to data loss, a security issue, billing problems, or a total outage |
+
+If a change touches protected paths (`protectedGlobs`), or is expected to exceed `maxChangedFiles` / `maxChangedLines`, Impact is raised to `High` when judging. The allowed cells of the risk table above are unchanged.
+
 #### Check 1: Before implementation starts (`guardrails.gate1`)
 
 - **Risk table and required-label check**: If an Issue's `Impact × Severity` is "Human" in the table above, or the Impact / Severity labels are missing, implementation does not start and the Issue is moved to `Wait`.
