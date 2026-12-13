@@ -11,6 +11,7 @@ import {
   LINKED_ISSUE_REFERENCE_PATTERN,
   REVISION_SUMMARY_COMMENT_MARKER,
 } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   ReleasePromotionDecisionDto,
   RiskMatrixDto,
@@ -41,6 +42,7 @@ import type {
   PullRequestInlineCommentInputDto,
   PullRequestReviewInputDto,
   ReviewRevisionDecisionDto,
+  RevisionDecisionEvaluationDto,
   RevisionReplyDto,
 } from "../interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
@@ -230,6 +232,29 @@ export class PrMergeLogic implements IPrMergeLogic {
       );
     return sections.join("\n\n").trim();
   }
+  evaluateRevisionDecision({
+    revision,
+    decision,
+  }: Parameters<
+    IPrMergeLogic["evaluateRevisionDecision"]
+  >[0]): RevisionDecisionEvaluationDto {
+    if (revision.escalateToWait)
+      return {
+        action: "wait",
+        waitReason: WaitReasonCategory.ReviewLimitExceeded,
+        reason: revision.reason,
+      };
+    if (!revision.shouldRevise)
+      return { action: "skip", waitReason: null, reason: revision.reason };
+    if (decision?.needs_human_decision === true || decision?.proceed === false)
+      return {
+        action: "wait",
+        waitReason: WaitReasonCategory.HumanDecisionRequired,
+        reason: String(decision?.reason ?? "") || revision.reason,
+      };
+    return { action: "think", waitReason: null, reason: revision.reason };
+  }
+
   evaluateReviewRevision(
     {
       prState,

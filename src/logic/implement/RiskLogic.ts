@@ -4,6 +4,7 @@ import {
   LABEL_HUMAN_DECISION_REQUIRED,
   SPEC_GENERATED_MARKER,
 } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type { ReviewGateVerdictDto } from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
@@ -25,8 +26,10 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanLogic } from "../interfaces/IKanbanLogic.ts";
 import type {
   Gate1DecisionDto,
+  ImplementDecisionEvaluationDto,
   IRiskLogic,
   RiskMatrixInput,
+  SpecDecisionEvaluationDto,
   SpecWriteEligibilityDto,
 } from "../interfaces/IRiskLogic.ts";
 import { DEFAULT_RISK_MATRIX_DTO } from "./ConfigLogic.ts";
@@ -153,6 +156,91 @@ export class RiskLogic implements IRiskLogic {
       this.isIssueBodyEmptyOrCommentsOnly(issueBody)
     );
   }
+  mergeRiskLevels(a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue {
+    return RISK_LEVEL_VALUES.indexOf(a) >= RISK_LEVEL_VALUES.indexOf(b) ? a : b;
+  }
+
+  evaluateSpecDecision(
+    output: Parameters<IRiskLogic["evaluateSpecDecision"]>[0],
+  ): SpecDecisionEvaluationDto {
+    const needs = output?.needs_human_decision === true;
+    return {
+      decision: {
+        impact: this.normalizeImpact(output?.impact, "High"),
+        severity: this.normalizeSeverity(output?.severity, "High"),
+        needsHumanDecision: new FlagVo(needs),
+        reason: new TextVo(String(output?.reason ?? "")),
+      },
+      canDraft: !needs,
+    };
+  }
+
+  evaluateImplementDecision({
+    gate1,
+    labels,
+    decision,
+    guardrails,
+  }: Parameters<
+    IRiskLogic["evaluateImplementDecision"]
+  >[0]): ImplementDecisionEvaluationDto {
+    const label = this.extractRiskFromLabels(labels),
+      hasDecisionRisk = Boolean(decision?.impact || decision?.severity),
+      pick = (
+        l: RiskImpact | RiskSeverity | null,
+        raw: string | null | undefined,
+      ): RiskLevelValue | null => {
+        const d = hasDecisionRisk ? parseLevel(raw, "High") : null,
+          lv = l ? (l.getValue() as RiskLevelValue) : null;
+        return d && lv ? this.mergeRiskLevels(lv, d) : (d ?? lv);
+      },
+      impactLv = pick(label.impact, decision?.impact),
+      severityLv = pick(label.severity, decision?.severity),
+      impact = impactLv ? new RiskImpact(impactLv) : null,
+      severity = severityLv ? new RiskSeverity(severityLv) : null,
+      wait = (
+        waitReason: WaitReasonCategory,
+        reason: string,
+      ): ImplementDecisionEvaluationDto => ({
+        action: "wait",
+        waitReason,
+        impact,
+        severity,
+        reason,
+      });
+    if (!gate1.eligible)
+      return wait(WaitReasonCategory.GateRejected, gate1.reason);
+    if (
+      impact &&
+      severity &&
+      !this.isAllowedInMatrix(
+        impact,
+        severity,
+        guardrails?.gate1?.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO,
+      )
+    )
+      return wait(
+        WaitReasonCategory.GateRejected,
+        "Merged risk is outside the allowed risk matrix.",
+      );
+    if (decision?.touches_protected_paths === true)
+      return wait(
+        WaitReasonCategory.HumanDecisionRequired,
+        "Decision model reported protected paths would be touched.",
+      );
+    if (decision?.should_wait === true || decision?.can_implement === false)
+      return wait(
+        WaitReasonCategory.HumanDecisionRequired,
+        String(decision?.reason ?? "") || "Decision model requested Wait.",
+      );
+    return {
+      action: "proceed",
+      waitReason: null,
+      impact,
+      severity,
+      reason: gate1.reason,
+    };
+  }
+
   evaluateSpecInitialStatus(): KanbanStatus {
     return KanbanStatus.Backlog;
   }

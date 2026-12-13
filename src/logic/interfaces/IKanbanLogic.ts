@@ -20,6 +20,15 @@ export type IssueCommentInputDto = {
     readonly type?: string | null;
   };
 };
+export type HumanWaitAnswerDto = {
+  readonly author: string;
+  readonly createdAt: string;
+  readonly body: string;
+};
+export type WaitResumeAnswersDto = {
+  readonly hasWaitComment: boolean;
+  readonly answers: readonly HumanWaitAnswerDto[];
+};
 export type KanbanSyncDecisionDto = {
   readonly shouldSync: boolean;
   readonly status: KanbanStatus | null;
@@ -59,6 +68,11 @@ export interface IKanbanLogic {
       };
     },
   >(items: readonly T[], trusted?: readonly string[]): T[];
+  /** 直近の Bot `Wait` コメント以降の、信頼済み人間の回答コメントを構造化して返す。 */
+  extractHumanAnswersSinceLastWait(
+    comments: readonly IssueCommentInputDto[],
+    trusted?: readonly string[],
+  ): WaitResumeAnswersDto;
   isAutomatedSystemComment(body?: string | null): boolean;
   formatHumanIssueComments(
     comments: readonly IssueCommentInputDto[],
