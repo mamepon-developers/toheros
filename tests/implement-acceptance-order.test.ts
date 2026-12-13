@@ -255,7 +255,7 @@ const runImplement = async (scenario: Scenario) => {
     commands: scenario.useRealShellRunForGates
       ? { lint: "gate-real:printf 'lint error: %s\\n' foo >&2 && exit 1" }
       : scenario.gateFail
-        ? { test: "run-gate-test" }
+        ? { typecheck: "run-gate-test" }
         : {},
   });
   const issue: IssueContextDto = {

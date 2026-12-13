@@ -39,6 +39,7 @@ import {
   type QualityGateFailureDetail,
   resolveRevisePrArtifactPaths,
   shellQuote,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   type CommitSha,
@@ -171,7 +172,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.runReviser(ctx, dec);
       let qualityGateError: unknown = null;
       try {
-        this.shell.runQualityGates(config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(config.commands), {
           restoreFormatterChanges: true,
           cwd,
         });
@@ -661,7 +662,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       }
       await this.runReviser(ctx, dec);
       try {
-        this.shell.runQualityGates(ctx.config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(ctx.config.commands), {
           restoreFormatterChanges: true,
           cwd,
         });
