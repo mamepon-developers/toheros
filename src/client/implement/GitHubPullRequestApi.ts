@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import { GITHUB_MAX_PER_PAGE } from "../../../core/entities/constants/index.ts";
 import type {
   ClientBranchCreateResultDto,
@@ -68,6 +68,9 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.ProcessEnv)
+    @optional()
+    private readonly env?: NodeJS.ProcessEnv,
   ) {}
 
   async branchExists(
@@ -455,7 +458,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
       return false;
     // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
-    const rawRunId = process.env.GITHUB_RUN_ID?.trim(),
+    const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
       selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
       checkRuns = selfRunId
         ? allCheckRuns.filter(
