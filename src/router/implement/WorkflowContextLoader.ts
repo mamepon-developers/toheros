@@ -118,6 +118,7 @@ import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
+import type { IPrBundleLoader } from "../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
@@ -211,6 +212,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly configSource: IRouterConfigSource,
     @inject(DI_TYPES.IssueContextResolver)
     private readonly issueResolver: IIssueContextResolver,
+    @inject(DI_TYPES.PrBundleLoader)
+    private readonly prBundleLoader: IPrBundleLoader,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -1046,95 +1049,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       },
     };
   }
-  private async resolvePrBundle(
-    repo: RepositorySlug,
-    ev: ClientEventPayloadDto | null,
-    issueKeyPrefix: TextVo,
-    opts: {
-      readonly requireMergeable?: boolean;
-      readonly includeLinkedComments?: boolean;
-    } = {},
-  ): Promise<{
-    pr: PullRequestContextDto;
-    prState: ClientItemStateDto;
-    mergeable: boolean | null;
-    mergeableState: string | null;
-    prMerged: boolean | null;
-    linkedIssue: IssueContextDto | null;
-    linkedIssueComments: ClientIssueCommentDto[];
-  }> {
-    const prNum = new PullRequestNumber(
-        Number(
-          this.env.STAGE_PR_NUMBER ||
-            ev?.pullRequest?.pullRequestNumber.getValue(),
-        ),
-      ),
-      evPr = ev?.pullRequest?.pullRequestNumber.equals(prNum)
-        ? ev.pullRequest
-        : null,
-      evHead = evPr?.headBranch ?? null,
-      evBase = evPr?.baseBranch ?? null,
-      canUseEventPr =
-        evPr !== null &&
-        evHead !== null &&
-        evBase !== null &&
-        (!opts.requireMergeable ||
-          evPr.mergeable !== null ||
-          evPr.merged?.getValue() === true);
-    const raw: ClientPullRequestDto =
-      canUseEventPr && evPr && evHead && evBase
-        ? {
-            pullRequestNumber: prNum,
-            state: evPr.state ?? ItemStateVo.Open,
-            title: evPr.title ?? new TextVo(""),
-            body: evPr.body ?? new BodyVo(""),
-            headBranch: evHead,
-            baseBranch: evBase,
-            labels: evPr.labels,
-            mergeable: evPr.mergeable,
-            mergeableState: evPr.mergeableState,
-            merged: evPr.merged,
-          }
-        : await this.prApi.get(repo, prNum);
-    const linkedNum = this.prMergeLogic.extractLinkedIssueNumber(
-        raw.body.getValue(),
-        issueKeyPrefix.getValue(),
-      ),
-      pr: PullRequestContextDto = {
-        repository: repo,
-        pullRequestNumber: prNum,
-        linkedIssueNumber: linkedNum,
-        headBranch: raw.headBranch,
-        baseBranch: raw.baseBranch,
-        title: raw.title,
-        body: raw.body,
-        labels: raw.labels,
-      };
-    if (!linkedNum)
-      return {
-        pr,
-        prState: raw.state,
-        mergeable: raw.mergeable?.getValue() ?? null,
-        mergeableState: raw.mergeableState?.getValue() ?? null,
-        prMerged: raw.merged?.getValue() ?? null,
-        linkedIssue: null,
-        linkedIssueComments: [],
-      };
-    const [iss, linkedIssueComments] = await Promise.all([
-      this.fetchIssue(repo, linkedNum),
-      opts.includeLinkedComments === false
-        ? Promise.resolve<ClientIssueCommentDto[]>([])
-        : this.fetchIssueComments(repo, linkedNum),
-    ]);
-    return {
-      pr,
-      prState: raw.state,
-      mergeable: raw.mergeable?.getValue() ?? null,
-      mergeableState: raw.mergeableState?.getValue() ?? null,
-      prMerged: raw.merged?.getValue() ?? null,
-      linkedIssue: iss.dto,
-      linkedIssueComments,
-    };
+  private resolvePrBundle(
+    ...args: Parameters<IPrBundleLoader["resolvePrBundle"]>
+  ): ReturnType<IPrBundleLoader["resolvePrBundle"]> {
+    return this.prBundleLoader.resolvePrBundle(...args);
   }
   async loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     const repo = this.repo(),
