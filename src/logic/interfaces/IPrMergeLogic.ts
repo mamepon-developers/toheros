@@ -1,4 +1,5 @@
 import type {
+  ClientAppIdentityDto,
   ClientIssueCommentDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
@@ -87,6 +88,8 @@ export interface IPrMergeLogic {
   selectPendingRevisionReview(input: {
     readonly reviews?: readonly ClientPullRequestReviewDto[];
     readonly prComments?: readonly ClientIssueCommentDto[];
+    /** 自 App の識別子。未指定（null）の場合は REVISION_SUMMARY を対応済みとみなさない（安全側）。 */
+    readonly selfApp?: ClientAppIdentityDto | null;
   }): ClientPullRequestReviewDto | null;
   buildRevisionSummaryComment(
     input: {
