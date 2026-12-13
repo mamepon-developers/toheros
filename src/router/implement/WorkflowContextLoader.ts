@@ -120,6 +120,7 @@ import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextRe
 import type { IParentProjectContextLoader } from "../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IPrBundleLoader } from "../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
+import type { IThinkPatchArtifactReader } from "../interfaces/shared/IThinkPatchArtifactReader.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
 const toState = (s?: string | ItemStateVo): ClientItemStateDto =>
@@ -228,6 +229,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly deployAndDiscoverLoader: IStageContextLoader<DeployAndDiscoverContextDto>,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
+    @inject(DI_TYPES.ThinkPatchArtifactReader)
+    private readonly artifactReader: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
@@ -612,96 +615,19 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         ),
       };
     }
-    let rawPatch: unknown,
-      rawThinkText = "",
-      rawThink: unknown;
-    try {
-      rawThinkText = readFileSync(paths.thinkResultPath, "utf8");
-      rawThink = JSON.parse(rawThinkText);
-      rawPatch = JSON.parse(readFileSync(paths.patchPath, "utf8"));
-    } catch (err) {
+    const parsed = this.artifactReader.read(
+      paths.patchPath,
+      paths.thinkResultPath,
+    );
+    if (!parsed.ok) {
       return {
         context,
         prepared,
         thought: null,
-        thinkFailedReason: new TextVo(
-          err instanceof Error
-            ? err.message
-            : "Malformed Think JSON artifacts.",
-        ),
+        thinkFailedReason: new TextVo(parsed.reason),
       };
     }
-    const parsedThink = parseThinkResult(rawThink);
-    if (!parsedThink.success) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo(
-          parsedThink.message ?? "Invalid ThinkResult JSON schema.",
-        ),
-      };
-    }
-    if (!parsedThink.data) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo("Invalid ThinkResult JSON schema."),
-      };
-    }
-    if (
-      typeof rawPatch !== "object" ||
-      rawPatch === null ||
-      Array.isArray(rawPatch)
-    ) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo("Patch artifact must be a JSON object."),
-      };
-    }
-    const p = rawPatch as Record<string, unknown>;
-    if (
-      typeof p.baseSha !== "string" ||
-      typeof p.patch !== "string" ||
-      !Array.isArray(p.changedFiles) ||
-      !p.changedFiles.every((f) => typeof f === "string") ||
-      !Array.isArray(p.modeChanges)
-    ) {
-      return {
-        context,
-        prepared,
-        thought: null,
-        thinkFailedReason: new TextVo("Invalid PatchArtifact JSON structure."),
-      };
-    }
-    const modeChanges: PatchModeChangeDto[] = [];
-    for (const entry of p.modeChanges) {
-      if (
-        typeof entry !== "object" ||
-        entry === null ||
-        typeof (entry as Record<string, unknown>).path !== "string" ||
-        typeof (entry as Record<string, unknown>).oldMode !== "string" ||
-        typeof (entry as Record<string, unknown>).newMode !== "string"
-      ) {
-        return {
-          context,
-          prepared,
-          thought: null,
-          thinkFailedReason: new TextVo(
-            "Invalid modeChanges entry in PatchArtifact.",
-          ),
-        };
-      }
-      const mc = entry as { path: string; oldMode: string; newMode: string };
-      modeChanges.push({
-        path: new TextVo(mc.path),
-        oldMode: new TextVo(mc.oldMode),
-        newMode: new TextVo(mc.newMode),
-      });
-    }
+    const p = parsed.rawPatchRecord;
     const allowedReplyIds = prepared.resume
       ? this.prMergeLogic
           .selectRevisionReplyTargetComments(
@@ -714,14 +640,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       context,
       prepared,
       thought: {
-        artifact: {
-          baseSha: CommitSha.of(p.baseSha),
-          patch: new TextVo(p.patch),
-          changedFiles: (p.changedFiles as string[]).map((f) => new TextVo(f)),
-          modeChanges,
-        },
-        thinkResult: parsedThink.data,
-        resultJson: new TextVo(rawThinkText),
+        artifact: parsed.artifact,
+        thinkResult: parsed.thinkResult,
+        resultJson: new TextVo(parsed.resultJsonText),
         verifiedChecklistIndices: Array.isArray(p.verifiedChecklistIndices)
           ? p.verifiedChecklistIndices
               .filter(
@@ -745,7 +666,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           typeof p.agentErrorMessage === "string" && p.agentErrorMessage
             ? new TextVo(p.agentErrorMessage)
             : null,
-        revisionSummary: this.parseRevisionSummaryOrNull(
+        revisionSummary: this.artifactReader.parseRevisionSummaryOrNull(
           p.revisionSummary,
           allowedReplyIds,
         ),
@@ -812,96 +733,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         headSha: pr.headSha ?? null,
         linkedIssue: linked?.dto ?? null,
       };
-    };
-  }
-  private parseThinkAndPatchArtifacts(
-    patchPath: string,
-    thinkResultPath: string,
-  ):
-    | {
-        readonly ok: true;
-        readonly artifact: PatchArtifactDto;
-        readonly thinkResult: ThinkResultDto;
-        readonly rawPatchRecord: Record<string, unknown>;
-      }
-    | { readonly ok: false; readonly reason: string } {
-    if (!existsSync(patchPath) || !existsSync(thinkResultPath)) {
-      return {
-        ok: false,
-        reason: "Missing Think patch or result JSON artifact.",
-      };
-    }
-    let rawThink: unknown, rawPatch: unknown;
-    try {
-      rawThink = JSON.parse(readFileSync(thinkResultPath, "utf8"));
-      rawPatch = JSON.parse(readFileSync(patchPath, "utf8"));
-    } catch (err) {
-      return {
-        ok: false,
-        reason:
-          err instanceof Error
-            ? err.message
-            : "Malformed Think JSON artifacts.",
-      };
-    }
-    const parsedThink = parseThinkResult(rawThink);
-    if (!parsedThink.success) {
-      return {
-        ok: false,
-        reason: parsedThink.message ?? "Invalid ThinkResult JSON schema.",
-      };
-    }
-    if (!parsedThink.data) {
-      return { ok: false, reason: "Invalid ThinkResult JSON schema." };
-    }
-    if (
-      typeof rawPatch !== "object" ||
-      rawPatch === null ||
-      Array.isArray(rawPatch)
-    ) {
-      return { ok: false, reason: "Patch artifact must be a JSON object." };
-    }
-    const p = rawPatch as Record<string, unknown>;
-    if (
-      typeof p.baseSha !== "string" ||
-      typeof p.patch !== "string" ||
-      !Array.isArray(p.changedFiles) ||
-      !p.changedFiles.every((f) => typeof f === "string") ||
-      !Array.isArray(p.modeChanges)
-    ) {
-      return { ok: false, reason: "Invalid PatchArtifact JSON structure." };
-    }
-    const modeChanges: PatchModeChangeDto[] = [];
-    for (const entry of p.modeChanges) {
-      if (
-        typeof entry !== "object" ||
-        entry === null ||
-        typeof (entry as Record<string, unknown>).path !== "string" ||
-        typeof (entry as Record<string, unknown>).oldMode !== "string" ||
-        typeof (entry as Record<string, unknown>).newMode !== "string"
-      ) {
-        return {
-          ok: false,
-          reason: "Invalid modeChanges entry in PatchArtifact.",
-        };
-      }
-      const mc = entry as { path: string; oldMode: string; newMode: string };
-      modeChanges.push({
-        path: new TextVo(mc.path),
-        oldMode: new TextVo(mc.oldMode),
-        newMode: new TextVo(mc.newMode),
-      });
-    }
-    return {
-      ok: true,
-      artifact: {
-        baseSha: CommitSha.of(p.baseSha),
-        patch: new TextVo(p.patch),
-        changedFiles: (p.changedFiles as string[]).map((f) => new TextVo(f)),
-        modeChanges,
-      },
-      thinkResult: parsedThink.data,
-      rawPatchRecord: p,
     };
   }
   private readRevisePrBundle(artifactDir: string): RevisePrThinkStageInputDto {
@@ -1043,7 +874,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       };
     }
     const paths = resolveRevisePrArtifactPaths(dir);
-    const parsed = this.parseThinkAndPatchArtifacts(
+    const parsed = this.artifactReader.read(
       paths.patchPath,
       paths.thinkResultPath,
     );
@@ -1073,7 +904,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           targetRev?.id ?? context.targetReviewId,
         )
         .map((c) => c.id.getValue()),
-      revisionSummary = this.parseRevisionSummaryOrNull(
+      revisionSummary = this.artifactReader.parseRevisionSummaryOrNull(
         p.revisionSummary,
         allowedReplyIds,
       ),
@@ -1092,15 +923,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       prepared,
       patch: parsed.artifact,
     };
-  }
-  private parseRevisionSummaryOrNull(
-    raw: unknown,
-    allowedReplyIds: Iterable<number>,
-  ): RevisionSummaryDto | null {
-    const parsed = parseRevisionSummary(raw);
-    return parsed.success && parsed.data
-      ? filterRevisionReplies(parsed.data, allowedReplyIds)
-      : null;
   }
   /** promote-release の apply が書き込み直前に PR・承認 commitId・紐付き Issue の最新状態を取得する関数を作る。 */
   private promoteReleaseReloader(
@@ -1356,7 +1178,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       };
     }
     const paths = resolvePromoteReleaseArtifactPaths(dir);
-    const parsed = this.parseThinkAndPatchArtifacts(
+    const parsed = this.artifactReader.read(
       paths.patchPath,
       paths.thinkResultPath,
     );
