@@ -747,8 +747,8 @@ toheros/
 │   ├── DITypes.ts                     # DI サービス識別子（Symbol.for）
 │   ├── di.config.ts                   # Composition Root（buildBaseContainer / buildThinkContainer / buildApplyContainer / createContainer / runWorkflowStage）
 │   ├── router/                        # 起動受付層（IClientRunContext / IClient*Api でイベント＋関連情報補完 → VO 入り DTO 構築 → Handler ディスパッチ）
-│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, shared/{IRouterConfigSource,ITrustPolicy}
-│   │   └── implement/                 # WorkflowContextLoader, WorkflowRouter, shared/{RouterConfigSource,TrustPolicy}
+│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
+│   │   └── implement/                 # WorkflowContextLoader（各ローダーへの委譲）, WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/*（ステージ別 *ContextLoader / *BundleLoader / *BundleSerializer）
 │   ├── handler/                       # ワークフロー進行制御層（全体オーケストレーション）
 │   │   ├── interfaces/                # IAdvanceParentProjectHandler ほか 12 ファイル（IImplementThinkHandler / IImplementApplyHandler を含む全 14 Handler インターフェース）
 │   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementThink / ImplementApply / EvaluateGate / RevisePr / PromoteRelease / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject（全 14 Handler ＋ TagBaseBranchResolver・configuredBoardOption）
@@ -1505,7 +1505,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | プレースホルダー | 内容 | 使える場所 |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | Issue 番号（統合ブランチ・統合 PR では親Issue の番号） | `branches.{projectBase,issue,childIssue}`（**必須・ちょうど1回**）、すべての PR タイトル・本文 |
-| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.4.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
+| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.5.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
 | `{{ISSUE_TITLE}}` | Issue のタイトル（統合 PR では親Issue のタイトル） | すべての PR タイトル・本文 |
 | `{{ISSUE_REFERENCE}}` | キーワード・番号（`issueKeyPrefix` 対応）・タイトルを結合した Issue 参照文字列（実装 PR: `Refs #<番号> <タイトル>`、統合 PR: `Closes #<親Issue番号> <タイトル>`） | 実装 PR・統合 PR 本文 |
 | `{{HEAD_BRANCH}}` | PR の作業ブランチ名（統合 PR では統合ブランチ名、リリース候補 PR では tag ブランチ名） | PR タイトル、統合 PR・リリース候補 PR 本文 |
