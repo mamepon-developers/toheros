@@ -308,6 +308,38 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       ),
     };
   }
+  /**
+   * 収録 PR を バージョン → 親 PR → 子 PR のネストリストに整形する。
+   * parentNumber を持つ PR が無い場合は従来どおりフラットな一覧とする。
+   */
+  private renderIncludedPrList(
+    version: string,
+    prs: ReleaseCandidatePrRenderInput["includedPullRequests"],
+  ): string {
+    const sorted = [...prs].sort((a, b) => a.number - b.number),
+      line = (s: { number: number; title?: string | null }, indent: string) => {
+        const t = String(s.title ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
+        return t ? `${indent}- #${s.number} ${t}` : `${indent}- #${s.number}`;
+      };
+    if (!sorted.some((s) => s.parentNumber != null))
+      return sorted.map((s) => line(s, "")).join("\n");
+    const numbers = new Set(sorted.map((s) => s.number)),
+      isChild = (s: { number: number; parentNumber?: number | null }) =>
+        s.parentNumber != null &&
+        s.parentNumber !== s.number &&
+        numbers.has(s.parentNumber),
+      lines = [`- v${version.replace(/^v/, "")}`];
+    for (const root of sorted.filter((s) => !isChild(s))) {
+      lines.push(line(root, "  "));
+      for (const child of sorted.filter(
+        (c) => isChild(c) && c.parentNumber === root.number,
+      ))
+        lines.push(line(child, "    "));
+    }
+    return lines.join("\n");
+  }
   renderReleaseCandidatePr(
     {
       version,
@@ -326,18 +358,10 @@ export class PullRequestPresenter implements IPullRequestPresenter {
   } {
     const resolvedLocale = locale ?? inputLocale ?? DEFAULT_LOCALE,
       msg = getMessages(resolvedLocale),
-      sorted = [...includedPullRequests].sort((a, b) => a.number - b.number),
       list =
-        sorted.length === 0
+        includedPullRequests.length === 0
           ? msg.noSubIssues
-          : sorted
-              .map((s) => {
-                const t = String(s.title ?? "")
-                  .replace(/\s+/g, " ")
-                  .trim();
-                return t ? `- #${s.number} ${t}` : `- #${s.number}`;
-              })
-              .join("\n"),
+          : this.renderIncludedPrList(version, includedPullRequests),
       vars = {
         VERSION: version,
         VERSION_LABEL: bump.toLabel(),
