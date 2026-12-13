@@ -566,7 +566,7 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
     assert.equal(prep.data.outcome.getValue(), "ready");
     assert.equal(
       prep.data.lockKey.getValue(),
-      "implement:mamepon-developers/toheros#471",
+      "toheros-mamepon-developers/toheros-issue-471",
     );
     assert.deepEqual(h.log.githubWrites, []);
   });

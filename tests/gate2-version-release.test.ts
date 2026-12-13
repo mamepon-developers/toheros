@@ -19,6 +19,7 @@ import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 
 const repo = new RepositorySlug("o/r"),
@@ -82,6 +83,7 @@ const buildGate = (opts: { judge: unknown; failBase?: boolean }) => {
     { setupPackageManager() {}, runQualityGates() {} } as never,
     {} as never,
     new VersionLogic(),
+    new StateTransitionLogic(),
   );
   const ctx = (labels: string[]) =>
     ({
@@ -206,6 +208,8 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
       undefined,
       undefined,
       new VersionLogic(),
+      new StateTransitionLogic(),
+      new BranchLogic(),
     );
     const ctx = {
       pullRequest: {

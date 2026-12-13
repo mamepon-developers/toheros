@@ -48,6 +48,7 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
@@ -189,6 +190,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
       [DI_TYPES.KanbanLogic, KanbanLogic],
       [DI_TYPES.RiskLogic, RiskLogic],
+      [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.PrMergeLogic, PrMergeLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],

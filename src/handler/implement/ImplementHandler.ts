@@ -44,7 +44,7 @@ import {
   GitAuthorVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
-  KanbanStatus,
+  type KanbanStatus,
   type PullRequestNumber,
   stringifyWithVo,
   TextVo,
@@ -55,6 +55,7 @@ import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -98,7 +99,30 @@ export class ImplementHandler implements IImplementHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  private targetStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("implementer");
+  }
+
+  private failureStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("implementer");
+  }
+
+  private inProgressStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveInProgressStatus("implementer");
+  }
 
   /** 親 Project を持たない単体 Issue の base を feature/tag-<x.y.z> へ解決する。 */
   private async resolveStandaloneBase(
@@ -121,11 +145,19 @@ export class ImplementHandler implements IImplementHandler {
     ctx: ImplementContextDto,
   ): Promise<LogicResult<ImplementPrepareDto>> {
     // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
       num = issue.issueNumber,
-      lockKey = `implement:${repo.getValue()}#${num.getValue()}`;
+      lockKeyVo = this.stateTransition.resolveLockKey({
+        stage: "implementer",
+        repository: repo,
+        issueNumber: num,
+      }),
+      lockKey = lockKeyVo.getValue();
     const emptyPrep = (
       outcome: ImplementPrepareOutcomeVo,
       escalation?: { reason: string; status: KanbanStatus },
@@ -135,7 +167,7 @@ export class ImplementHandler implements IImplementHandler {
         workingBranch: null,
         baseBranch: null,
         isProjectBranch: new FlagVo(false),
-        lockKey: new TextVo(lockKey),
+        lockKey: lockKeyVo,
         baseSha: null,
         expectedRemote: null,
         resume: null,
@@ -158,7 +190,7 @@ export class ImplementHandler implements IImplementHandler {
     if (!gate1.eligible)
       return emptyPrep(ImplementPrepareOutcomeVo.EscalatedWait, {
         reason: gate1.reason,
-        status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
+        status: gate1.nextStatusOnReject ?? this.failureStatus(),
       });
     const baseDec = this.projectLogic.resolveImplementationBaseBranch({
         defaultBranch: ctx.defaultBranch,
@@ -248,7 +280,7 @@ export class ImplementHandler implements IImplementHandler {
         workingBranch,
         baseBranch,
         isProjectBranch: new FlagVo(baseDec.isProjectBranch),
-        lockKey: new TextVo(lockKey),
+        lockKey: lockKeyVo,
         baseSha,
         expectedRemote,
         resume,
@@ -280,7 +312,7 @@ export class ImplementHandler implements IImplementHandler {
         repository: ctx.issue.repository,
         issueNumber: ctx.issue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: KanbanStatus.Wait,
+        status: this.failureStatus(),
       })
       .catch(() => {});
     await this.issuePresenter
@@ -375,7 +407,7 @@ export class ImplementHandler implements IImplementHandler {
               repository: ctx.issue.repository,
               issueNumber: ctx.issue.issueNumber,
               ...configuredBoardOption(ctx.config.board),
-              status: KanbanStatus.Wait,
+              status: this.failureStatus(),
             })
             .catch(() => {});
           await this.issuePresenter
@@ -421,7 +453,7 @@ export class ImplementHandler implements IImplementHandler {
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
-        status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
+        status: gate1.nextStatusOnReject ?? this.failureStatus(),
       });
       await this.issuePresenter.postWaitComment(
         repo,
@@ -455,7 +487,7 @@ export class ImplementHandler implements IImplementHandler {
       repository: repo,
       issueNumber: num,
       ...configuredBoardOption(config.board),
-      status: KanbanStatus.InProgress,
+      status: this.inProgressStatus(),
     });
     let createdPrNumber: number | null = null;
     let baseBranch = baseDec.baseBranch;
@@ -803,7 +835,7 @@ export class ImplementHandler implements IImplementHandler {
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
-        status: KanbanStatus.InReview,
+        status: this.targetStatus(),
       });
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Implemented,
@@ -835,7 +867,7 @@ export class ImplementHandler implements IImplementHandler {
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         })
         .catch(() => {});
       await this.issuePresenter

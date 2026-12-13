@@ -8,4 +8,8 @@ export interface IBranchLogic {
   isValidPattern(pattern: string): boolean;
   normalizePattern(raw: unknown, fallback: string): string;
   expandPattern(pattern: string, issueNumber: IssueNumber | number): BranchName;
+  extractIssueNumberFromBranch(
+    branchName: string,
+    patterns: readonly string[],
+  ): IssueNumber | null;
 }
