@@ -122,12 +122,6 @@ import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 
-const TRACKED_PREFIXES = [
-  LABEL_PREFIX_STATUS,
-  LABEL_PREFIX_IMPACT,
-  LABEL_PREFIX_SEVERITY,
-  LABEL_PREFIX_VERSION,
-] as const;
 const toState = (s?: string | ItemStateVo): ClientItemStateDto =>
   ItemStateVo.from(s);
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -201,19 +195,6 @@ const rehydrateReviewComment = (raw: unknown): ClientReviewCommentDto => {
     user: toOptActor(o.user),
   };
 };
-const needsEventsForDisambiguation = (
-  labels: readonly string[],
-  triggerLabel = "",
-): boolean => {
-  const trig = triggerLabel.trim().toLowerCase(),
-    lowers = labels.map((l) => l.toLowerCase());
-  return TRACKED_PREFIXES.some(
-    (p) =>
-      lowers.filter((l) => l.startsWith(p)).length > 1 &&
-      !(trig.startsWith(p) && lowers.includes(trig)),
-  );
-};
-
 @injectable()
 export class WorkflowContextLoader implements IWorkflowContextLoader {
   private readonly env: NodeJS.ProcessEnv;
@@ -457,7 +438,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     const evIssue = ev?.issue;
     if (evIssue?.issueNumber.equals(num)) {
       const names = evIssue.labels.map((l) => l.getValue()),
-        events = needsEventsForDisambiguation(names, triggerLabel)
+        events = this.kanbanLogic.needsEventsForDisambiguation(
+          names,
+          triggerLabel,
+        )
           ? await this.fetchIssueEvents(repo, num)
           : [],
         raw: ClientIssueDto = {
@@ -628,7 +612,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           .catch(() => null)
       : null;
     const parentLabels = parent.labels.map((l) => l.getValue()),
-      parentEvents = needsEventsForDisambiguation(parentLabels)
+      parentEvents = this.kanbanLogic.needsEventsForDisambiguation(parentLabels)
         ? await this.fetchIssueEvents(repo, parent.issueNumber).catch(() => [])
         : [];
     return {
@@ -771,7 +755,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           this.fetchHierarchy(repo, num),
         ]);
         const names = freshIssue.labels.map((l) => l.getValue()),
-          freshEvents = needsEventsForDisambiguation(names)
+          freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
             ? await this.fetchIssueEvents(repo, num)
             : [];
         const screenAuthor =
@@ -862,7 +846,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     const reloadLatestState = async (): Promise<WriteSpecLatestStateDto> => {
       const fresh = await this.fetchIssue(repo, num),
         names = fresh.dto.labels.map((l) => l.getValue()),
-        freshEvents = needsEventsForDisambiguation(names)
+        freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
           ? await this.fetchIssueEvents(repo, num)
           : [];
       const issue =
@@ -922,7 +906,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         : null;
     const parentEvents =
       h?.parent &&
-      needsEventsForDisambiguation(h.parent.labels.map((l) => l.getValue()))
+      this.kanbanLogic.needsEventsForDisambiguation(
+        h.parent.labels.map((l) => l.getValue()),
+      )
         ? await this.fetchIssueEvents(repo, h.parent.issueNumber).catch(
             () => [],
           )
@@ -1758,17 +1744,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         linkedIssueNumber ? this.fetchIssue(repo, linkedIssueNumber) : null,
       ]);
       // 最新の有効な（write+ による）APPROVED レビュー。後続の CHANGES_REQUESTED / DISMISSED で失効する。
-      let approved: CommitSha | null = null;
-      for (const r of reviews) {
-        const st = r.state;
-        if (st?.equals(PullRequestReviewStateVo.Approved))
-          approved = r.commitId ?? null;
-        else if (
-          st?.equals(PullRequestReviewStateVo.ChangesRequested) ||
-          st?.equals(PullRequestReviewStateVo.Dismissed)
-        )
-          approved = null;
-      }
+      const approved = this.prMergeLogic.resolveLatestApprovedCommitId(reviews);
       return {
         prState: pr.state,
         headSha: pr.headSha ?? null,
@@ -2088,7 +2064,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       protectedPathChanged: protectedChanged.length > 0,
       ciSucceeded,
       unresolvedReviewComments,
-      isParentProjectPr: this.isProjectIntegrationBranch(
+      isParentProjectPr: this.branchLogic.isProjectIntegrationBranch(
         config.branches.projectBase.getValue(),
         b.pr.headBranch.getValue(),
       ),
@@ -2104,32 +2080,19 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : Promise.resolve(null),
     };
   }
-  /** `branches.projectBase`（例: `feature/base-issue-{{ISSUE_NUMBER}}`）に一致するブランチか。 */
-  private isProjectIntegrationBranch(pattern: string, branch: string): boolean {
-    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-      re = new RegExp(
-        `^${pattern.split("{{ISSUE_NUMBER}}").map(esc).join("\\d+")}$`,
-      );
-    return re.test(branch);
-  }
-  /** `branches.*` の各パターン（`{{ISSUE_NUMBER}}` 含む）に一致するブランチから Issue 番号を取り出す。 */
+  /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
   private extractIssueFromBranch(
     config: AiLoopConfigDto,
     branch: string,
   ): IssueNumber | null {
-    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    for (const pattern of [
-      config.branches.issue.getValue(),
-      config.branches.childIssue.getValue(),
-      config.branches.projectBase.getValue(),
-    ]) {
-      const m = new RegExp(
-        `^${pattern.split("{{ISSUE_NUMBER}}").map(esc).join("(\\d+)")}$`,
-      ).exec(branch);
-      const n = Number(m?.[1]);
-      if (Number.isSafeInteger(n) && n > 0) return new IssueNumber(n);
-    }
-    return null;
+    return this.branchLogic.extractIssueNumberFromBranch(
+      [
+        config.branches.issue.getValue(),
+        config.branches.childIssue.getValue(),
+        config.branches.projectBase.getValue(),
+      ],
+      branch,
+    );
   }
   async resolveAcceptance(input: {
     readonly stage: string;

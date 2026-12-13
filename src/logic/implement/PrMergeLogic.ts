@@ -26,6 +26,7 @@ import {
 } from "../../../core/entities/i18n/index.ts";
 import {
   BranchName,
+  type CommitSha,
   CountVo,
   DEFAULT_GATE3_RISK_MATRIX_DTO,
   DEFAULT_TAG_BRANCH_PATTERN,
@@ -63,6 +64,31 @@ export class PrMergeLogic implements IPrMergeLogic {
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
   ) {}
+  resolveLatestApprovedCommitId(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): CommitSha | null {
+    let approved: CommitSha | null = null;
+    for (const r of reviews) {
+      const st = r.state;
+      if (st?.equals(PullRequestReviewStateVo.Approved))
+        approved = r.commitId ?? null;
+      else if (
+        st?.equals(PullRequestReviewStateVo.ChangesRequested) ||
+        st?.equals(PullRequestReviewStateVo.Dismissed)
+      )
+        approved = null;
+    }
+    return approved;
+  }
+  countHumanChangesRequestedReviews(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): number {
+    return reviews.filter(
+      (r) =>
+        r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
+        !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
+    ).length;
+  }
   extractLinkedIssueNumber(
     text?: string | null,
     issueKeyPrefix?: string,

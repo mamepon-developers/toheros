@@ -61,6 +61,14 @@ export type Gate3AutoMergeInputDto = {
   readonly tagPattern?: TagBranchPatternVo | string;
 };
 export interface IPrMergeLogic {
+  /** 最新の有効な APPROVED の commitId。後続の CHANGES_REQUESTED / DISMISSED で null に失効する。 */
+  resolveLatestApprovedCommitId(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): CommitSha | null;
+  /** Bot を除く人間の CHANGES_REQUESTED レビュー件数。 */
+  countHumanChangesRequestedReviews(
+    reviews: readonly ClientPullRequestReviewDto[],
+  ): number;
   evaluateGate3AutoMerge(
     input: Gate3AutoMergeInputDto,
   ): Gate3AutoMergeDecisionDto;
