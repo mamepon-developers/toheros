@@ -19,7 +19,7 @@ jobs:
     if: >-
       (github.event.label.name == 'status:ready' && contains(github.event.issue.labels.*.name, 'AI')) ||
       (github.event.label.name == 'AI' && contains(github.event.issue.labels.*.name, 'status:ready'))
-    uses: mamepon-developers/toheros/.github/workflows/reusable-implementer.yml@d09a2a5d908bd2ffb5bc0972ea5415b3ed31bbd8 # v2.2.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-implementer.yml@2534e7fc6c6e7e2839a6e50dbc09da2f63ba3ad0 # v2.2.1
     with:
       issue-number: ${{ github.event.issue.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
