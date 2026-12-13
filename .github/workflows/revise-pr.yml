@@ -23,7 +23,7 @@ jobs:
       (github.event.review.state == 'changes_requested' || github.event.review.state == 'CHANGES_REQUESTED') &&
       !endsWith(github.event.review.user.login, '[bot]') &&
       (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
-    uses: mamepon-developers/toheros/.github/workflows/reusable-revise-pr.yml@1cc64c7b8e66c86242f9444a1adc41ede53c8157 # v2.2.2
+    uses: mamepon-developers/toheros/.github/workflows/reusable-revise-pr.yml@6d74ff07f2e1d86120a124e2aa70092034c086cc # v2.3.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       review-id: ${{ github.event.review.id }}
