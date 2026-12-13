@@ -221,6 +221,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly syncKanbanLoader: IStageContextLoader<SyncKanbanContextDto>,
     @inject(DI_TYPES.EvaluateGateContextLoader)
     private readonly evaluateGateLoader: IStageContextLoader<EvaluateGateReloadableContext>,
+    @inject(DI_TYPES.WriteSpecContextLoader)
+    private readonly writeSpecLoader: IStageContextLoader<WriteSpecContextDto>,
+    @inject(DI_TYPES.DecomposeProjectContextLoader)
+    private readonly decomposeProjectLoader: IStageContextLoader<DecomposeProjectContextDto>,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
@@ -348,159 +352,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto> {
     return this.syncKanbanLoader.load();
   }
-  async loadDecomposeProjectContext(): Promise<DecomposeProjectContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      num = new IssueNumber(
-        Number(
-          this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
-        ),
-      ),
-      triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    const [{ dto, raw, events }, comments, defaultBranch, h] =
-      await Promise.all([
-        this.resolveTriggerIssue(repo, num, ev, triggerLabel),
-        this.fetchIssueComments(repo, num),
-        this.resolveDefaultBranch(repo, ev),
-        this.fetchHierarchy(repo, num),
-      ]);
-    const wasUntrusted = dto.title.getValue() === UNTRUSTED_ISSUE_PLACEHOLDER;
-    const reloadLatestState =
-      async (): Promise<DecomposeProjectLatestStateDto> => {
-        const [freshIssue, latestH] = await Promise.all([
-          this.issueApi.getIssue(repo, num),
-          this.fetchHierarchy(repo, num),
-        ]);
-        const names = freshIssue.labels.map((l) => l.getValue()),
-          freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
-            ? await this.fetchIssueEvents(repo, num)
-            : [];
-        const screenAuthor =
-          wasUntrusted ||
-          freshIssue.authorAssociation !== undefined ||
-          freshIssue.user !== undefined;
-        const latestIssue = this.toIssueDto(
-          repo,
-          {
-            number: freshIssue.issueNumber.getValue(),
-            title: wasUntrusted
-              ? UNTRUSTED_ISSUE_PLACEHOLDER
-              : freshIssue.title?.getValue(),
-            body: wasUntrusted
-              ? UNTRUSTED_ISSUE_PLACEHOLDER
-              : freshIssue.body?.getValue(),
-            state: freshIssue.state,
-            labels: freshIssue.labels,
-            untrusted: screenAuthor
-              ? !(await this.trustPolicy.isTrustedActor(repo, freshIssue.user))
-              : undefined,
-          },
-          freshEvents,
-          triggerLabel,
-        );
-        const rawNodeId =
-          freshIssue.nodeId.getValue() || raw.nodeId.getValue() || undefined;
-        return {
-          issue: latestIssue,
-          issueNodeId: rawNodeId ? new TextVo(rawNodeId) : undefined,
-          issueEvents: freshEvents,
-          hasParent: new FlagVo(
-            Boolean(latestH.parent) ||
-              Boolean(freshIssue.hasParent?.getValue()),
-          ),
-          existingSubIssueCount: new CountVo(
-            Math.max(
-              latestH.subIssues.length,
-              freshIssue.subIssueCount?.getValue() ?? 0,
-            ),
-          ),
-        };
-      };
-    return {
-      issue: dto,
-      issueNodeId: raw.nodeId.getValue() || undefined,
-      config,
-      defaultBranch,
-      triggerLabel,
-      issueEvents: events,
-      issueComments: comments,
-      hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
-      existingSubIssueCount: h.subIssues.length,
-      runUrl: this.runUrl(repo),
-      reloadParentBody: async () =>
-        (await this.fetchIssue(repo, num)).dto.body.getValue(),
-      reloadLatestState,
-    };
+  loadDecomposeProjectContext(): Promise<DecomposeProjectContextDto> {
+    return this.decomposeProjectLoader.load();
   }
-  async loadWriteSpecContext(): Promise<WriteSpecContextDto> {
-    const repo = this.repo(),
-      config = this.loadConfig(),
-      ev = this.readEventPayload(),
-      num = new IssueNumber(
-        Number(
-          this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
-        ),
-      ),
-      eventAction = (
-        this.env.STAGE_EVENT_ACTION ||
-        ev?.action?.getValue() ||
-        "labeled"
-      )
-        .trim()
-        .toLowerCase(),
-      triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    const [{ dto, raw, events, fromEvent }, issueComments] = await Promise.all([
-      this.resolveTriggerIssue(repo, num, ev, triggerLabel),
-      eventAction !== "labeled"
-        ? Promise.resolve<ClientIssueCommentDto[]>([])
-        : this.fetchIssueComments(repo, num),
-    ]);
-    const h =
-      !fromEvent && raw.subIssueCount === undefined
-        ? await this.fetchHierarchy(repo, num)
-        : null;
-    const reloadLatestState = async (): Promise<WriteSpecLatestStateDto> => {
-      const fresh = await this.fetchIssue(repo, num),
-        names = fresh.dto.labels.map((l) => l.getValue()),
-        freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
-          ? await this.fetchIssueEvents(repo, num)
-          : [];
-      const issue =
-        freshEvents.length > 0
-          ? this.toIssueDto(
-              repo,
-              {
-                number: fresh.raw.issueNumber.getValue(),
-                title: fresh.raw.title?.getValue(),
-                body: fresh.raw.body?.getValue(),
-                state: fresh.raw.state,
-                labels: names,
-              },
-              freshEvents,
-            )
-          : fresh.dto;
-      return {
-        issue,
-        hasParent: new FlagVo(Boolean(fresh.raw.hasParent?.getValue())),
-        subIssueCount: new CountVo(fresh.raw.subIssueCount?.getValue() ?? 0),
-        issueEvents: freshEvents,
-      };
-    };
-    return {
-      issue: dto,
-      hasParent: h ? Boolean(h.parent) : Boolean(raw.hasParent?.getValue()),
-      subIssueCount: h
-        ? h.subIssues.length
-        : (raw.subIssueCount?.getValue() ?? 0),
-      issueEvents: events,
-      config,
-      eventAction,
-      issueComments,
-      reloadLatestState,
-    };
+  loadWriteSpecContext(): Promise<WriteSpecContextDto> {
+    return this.writeSpecLoader.load();
   }
   async loadImplementContext(): Promise<ImplementContextDto> {
     const repo = this.repo(),

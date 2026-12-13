@@ -55,6 +55,8 @@ export const DI_TYPES = {
   ResolveCacheContextLoader: Symbol.for("DI.ResolveCacheContextLoader"),
   SyncKanbanContextLoader: Symbol.for("DI.SyncKanbanContextLoader"),
   EvaluateGateContextLoader: Symbol.for("DI.EvaluateGateContextLoader"),
+  WriteSpecContextLoader: Symbol.for("DI.WriteSpecContextLoader"),
+  DecomposeProjectContextLoader: Symbol.for("DI.DecomposeProjectContextLoader"),
   PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),
