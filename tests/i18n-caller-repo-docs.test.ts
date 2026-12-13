@@ -38,6 +38,7 @@ describe("README and templates/caller-repo i18n documentation & starter template
     const g = configLogic.normalizeConfig(
       configLogic.parseConfigJson(raw, "caller-repo config"),
     ).guardrails;
+    assert.equal(g.gate1.riskMatrix.toPlain().Medium.Medium, true);
     assert.deepEqual(
       [
         g.gate1.maxChangedFiles?.getValue(),
@@ -45,6 +46,7 @@ describe("README and templates/caller-repo i18n documentation & starter template
       ],
       [25, 500],
     );
+    assert.equal(g.gate2.riskMatrix.toPlain().Medium.Medium, false);
     assert.deepEqual(
       [
         g.gate2.maxChangedFiles?.getValue(),
@@ -52,12 +54,13 @@ describe("README and templates/caller-repo i18n documentation & starter template
       ],
       [40, 800],
     );
+    assert.equal(g.gate3.enabled.getValue(), true);
     assert.deepEqual(
       [
         g.gate3.maxChangedFiles?.getValue(),
         g.gate3.maxChangedLines?.getValue(),
       ],
-      [20, 400],
+      [25, 500],
     );
   });
 

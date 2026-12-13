@@ -1319,7 +1319,7 @@ gh secret list   --repo "$TARGET_REPO"
       "enabled": true,            // boolean (default: true) — チェック①を使うか
       "riskMatrix": {             // object (default: Low×Low / Low×Medium / Medium×Low) — チェック①のリスク表
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,  // boolean (default: true) — Impact / Severity ラベル未付与の Issue を Wait に移すか
@@ -1341,14 +1341,14 @@ gh secret list   --repo "$TARGET_REPO"
     },
     // チェック③（自動マージ。デフォルト無効）
     "gate3": {
-      "enabled": false,           // boolean (default: false) — 自動マージを使うか（オプトイン）
+      "enabled": true,            // boolean (default: false) — 自動マージを使うか（オプトイン）
       "riskMatrix": {             // 自動マージを許可する Impact × Severity（デフォルト: Low × Low のみ）
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 20,      // number | null (default: 12) — 自動マージ対象の変更ファイル数上限（null / 0 で無制限）
-      "maxChangedLines": 400      // number | null (default: 400) — 自動マージ対象の変更行数上限（null / 0 で無制限）
+      "maxChangedFiles": 25,      // number | null (default: 12) — 自動マージ対象の変更ファイル数上限（null / 0 で無制限）
+      "maxChangedLines": 500      // number | null (default: 400) — 自動マージ対象の変更行数上限（null / 0 で無制限）
     },
     // number | null (default: 12) — 互換用の旧キー（gate2 / gate1 の maxChangedFiles 未指定時のフォールバック。不正値は未指定扱い）
     // "maxChangedFiles": 12,
