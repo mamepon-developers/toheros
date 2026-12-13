@@ -1126,6 +1126,8 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
 
 > [!NOTE]
 > **自 App の識別（REVISION_SUMMARY コメント）**: レビュー修正ループは、`REVISION_SUMMARY` マーカー付きコメントのうち **自 App が書いたもの**（コメントの `performed_via_github_app` の `id` / `slug` が自 App と一致）だけを「対応済み」と判定します。他の bot や人が同じマーカーを書いても無視されます。自 App の識別子は環境変数 `GH_APP_SLUG`（必須相当。`app-slug` 入力から設定）と、任意の `GH_APP_ID` から取得します（`GET /app` は App JWT が必要なため使いません）。どちらも取得できない場合は、ログに警告を出して未対応扱い（安全側）にします。
+>
+> **Check Run による対応済み判定**: 修正完了時に head SHA へ Check Run `toheros/revision`（`external_id` = 対応したレビュー ID）を記録し、**作成者が自 App のもの**だけを優先して「対応済み」判定の入力にします（他の App の Check Run は無視）。`toheros/gate2` も同形式で記録します。Check Run の作成・取得にはワークフローの `permissions` に **`checks: write`** が必要です（導入先で人間が追加してください）。未付与（403）の場合は警告ログを出し、上記コメントによる判定へフォールバックして修正ループは継続します。
 
 1. **`https://github.com/organizations/<product-org>/settings/apps/new`** を開き、基本情報を入力します。
    - **GitHub App name**: 一意な任意の名前（例: `<product>-toheros`。PR には `<product>-toheros[bot]` と表示されます）

@@ -1278,10 +1278,27 @@ export const selectPendingRevisionReview = (inp: {
   reviews?: GitHubPullRequestReview[];
   prComments?: GitHubComment[];
   selfApp?: { id?: number; slug?: string } | null;
+  checkRuns?: {
+    name: string;
+    externalId?: string;
+    conclusion?: string;
+    app?: { id?: number; slug?: string } | null;
+  }[];
 }): GitHubPullRequestReview | null => {
   const hit = prMergeLogic.selectPendingRevisionReview({
     reviews: (inp.reviews ?? []).map(toVoReview),
     prComments: (inp.prComments ?? []).map(toVoComment),
+    checkRuns: (inp.checkRuns ?? []).map((c) => ({
+      name: new TextVo(c.name),
+      externalId: c.externalId ? new TextVo(c.externalId) : null,
+      conclusion: c.conclusion ? new TextVo(c.conclusion) : null,
+      app: c.app
+        ? {
+            id: c.app.id === undefined ? null : new CountVo(c.app.id),
+            slug: c.app.slug ? new TextVo(c.app.slug) : null,
+          }
+        : null,
+    })),
     selfApp: inp.selfApp
       ? {
           id: inp.selfApp.id === undefined ? null : new CountVo(inp.selfApp.id),

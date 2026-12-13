@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   buildLinkedIssueReferencePattern,
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
@@ -9,8 +9,10 @@ import {
   LABEL_PREFIX_AUTO_RELEASE,
   LINKED_ISSUE_REFERENCE_PATTERN,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
+  REVISION_CHECK_RUN_NAME,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  ClientCreateCheckRunInputDto,
   ClientCreatePullRequestResultDto,
   IssuePrRenderInputDto,
   ProjectIntegrationPrRenderInputDto,
@@ -32,14 +34,17 @@ import {
   BranchCreateResultVo,
   type BranchName,
   type CommitSha,
+  CountVo,
   FlagVo,
   type IssueNumber,
   type LabelName,
   type PullRequestNumber,
   type RepositorySlug,
+  TextVo,
   TitleVo,
   type VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
+import type { IClientCheckRunApi } from "../../client/interfaces/IClientCheckRunApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -141,6 +146,9 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ClientLabelApi)
     private readonly labelApi: IClientLabelApi,
+    @inject(DI_TYPES.ClientCheckRunApi)
+    @optional()
+    private readonly checkRunApi?: IClientCheckRunApi,
   ) {}
 
   renderTitle(
@@ -669,6 +677,33 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     ];
     if (unique.length > 0)
       await this.prApi.requestReviewers(repository, pullRequestNumber, unique);
+  }
+  async recordCheckRun(
+    repository: RepositorySlug,
+    input: ClientCreateCheckRunInputDto,
+  ): Promise<boolean> {
+    if (!this.checkRunApi) return false;
+    return this.checkRunApi.create(repository, input).catch((e) => {
+      console.warn(
+        `[check-run] Check Run の記録に失敗しました: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return false;
+    });
+  }
+  recordRevisionCheckRun(
+    repository: RepositorySlug,
+    headSha: CommitSha,
+    reviewId: CountVo | number,
+  ): Promise<boolean> {
+    const id = reviewId instanceof CountVo ? reviewId.getValue() : reviewId;
+    return this.recordCheckRun(repository, {
+      name: new TextVo(REVISION_CHECK_RUN_NAME),
+      headSha,
+      externalId: new TextVo(String(id)),
+      conclusion: new TextVo("success"),
+      title: new TextVo("Revision completed"),
+      summary: new TextVo(`レビュー ${id} への修正対応が完了しました。`),
+    });
   }
   async postComment(
     repository: RepositorySlug,

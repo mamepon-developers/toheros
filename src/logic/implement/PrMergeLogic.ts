@@ -9,6 +9,7 @@ import {
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_STATUS_WAIT,
   LINKED_ISSUE_REFERENCE_PATTERN,
+  REVISION_CHECK_RUN_NAME,
   REVISION_SUMMARY_COMMENT_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
@@ -155,6 +156,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     reviews = [],
     prComments = [],
     selfApp = null,
+    checkRuns = [],
   }: Parameters<
     IPrMergeLogic["selectPendingRevisionReview"]
   >[0]): ClientPullRequestReviewDto | null {
@@ -172,12 +174,24 @@ export class PrMergeLogic implements IPrMergeLogic {
     }
     if (!latest) return null;
     const revTime = toTime(latest.submittedAt);
-    const answered = prComments.some(
+    // 自 App が作成した Check Run `toheros/revision`（external_id = レビュー ID）を優先し、無ければコメントへフォールバックする
+    const answeredByCheckRun = checkRuns.some(
       (c) =>
-        (c.body?.getValue() ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER) &&
-        this.isPostedBySelfApp(c.performedViaApp, selfApp) &&
-        toTime(c.createdAt) >= revTime,
+        c.name.getValue() === REVISION_CHECK_RUN_NAME &&
+        c.externalId?.getValue() === String(latest.id.getValue()) &&
+        c.conclusion?.getValue() === "success" &&
+        this.isPostedBySelfApp(c.app, selfApp),
     );
+    const answered =
+      answeredByCheckRun ||
+      prComments.some(
+        (c) =>
+          (c.body?.getValue() ?? "").includes(
+            REVISION_SUMMARY_COMMENT_MARKER,
+          ) &&
+          this.isPostedBySelfApp(c.performedViaApp, selfApp) &&
+          toTime(c.createdAt) >= revTime,
+      );
     const approvedLater = reviews.some(
       (r) =>
         r.state?.equals(PullRequestReviewStateVo.Approved) &&
