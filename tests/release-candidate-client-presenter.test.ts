@@ -166,6 +166,32 @@ describe("リリース候補 PR の Presenter", () => {
     assert.ok(title.includes("1.2.0"));
   });
 
+  it("親子関係があればバージョン → 親 → 子の順にネストする", () => {
+    const { body } = build(false).presenter.renderReleaseCandidatePr({
+      ...input,
+      includedPullRequests: [
+        { number: 12, title: "子B", parentNumber: 10 },
+        { number: 10, title: "親" },
+        { number: 11, title: "子A", parentNumber: 10 },
+        { number: 20, title: "孤児", parentNumber: 99 },
+        { number: 30, title: "" },
+      ],
+    });
+    assert.ok(
+      body.includes(
+        "- v1.2.0\n  - #10 親\n    - #11 子A\n    - #12 子B\n  - #20 孤児\n  - #30",
+      ),
+    );
+  });
+
+  it("収録 PR が空なら従来のメッセージを出力する", () => {
+    const { body } = build(false).presenter.renderReleaseCandidatePr({
+      ...input,
+      includedPullRequests: [],
+    });
+    assert.ok(!body.includes("- v1.2.0\n"));
+  });
+
   it("未作成なら作成し、レビュアー指定と version ラベル付与を行う", async () => {
     const { calls, presenter } = build(false);
     const res = await presenter.createOrUpdateReleaseCandidatePr(repo, input);
