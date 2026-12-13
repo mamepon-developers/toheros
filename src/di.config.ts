@@ -68,6 +68,9 @@ import { ParentProjectContextLoader } from "./router/implement/shared/ParentProj
 import { PrBundleLoader } from "./router/implement/shared/PrBundleLoader.ts";
 import { RouterConfigSource } from "./router/implement/shared/RouterConfigSource.ts";
 import { TrustPolicy } from "./router/implement/shared/TrustPolicy.ts";
+import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGateContextLoader.ts";
+import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCacheContextLoader.ts";
+import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanContextLoader.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
 import type {
@@ -194,6 +197,9 @@ export function buildBaseContainer(
     [DI_TYPES.RouterConfigSource, RouterConfigSource],
     [DI_TYPES.IssueContextResolver, IssueContextResolver],
     [DI_TYPES.ParentProjectContextLoader, ParentProjectContextLoader],
+    [DI_TYPES.ResolveCacheContextLoader, ResolveCacheContextLoader],
+    [DI_TYPES.SyncKanbanContextLoader, SyncKanbanContextLoader],
+    [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
     [DI_TYPES.PrBundleLoader, PrBundleLoader],
     [DI_TYPES.WorkflowContextLoader, WorkflowContextLoader],
     [DI_TYPES.WorkflowRouter, WorkflowRouter],
