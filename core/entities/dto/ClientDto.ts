@@ -175,7 +175,6 @@ export interface ClientCreateCheckRunInputDto {
   readonly title: TextVo;
   readonly summary: TextVo;
 }
-
 export interface ClientIssueCommentDto {
   readonly body?: BodyVo | null;
   readonly createdAt?: TextVo;

@@ -722,3 +722,36 @@ describe("language-neutral starter templates (#790)", () => {
     assert.match(readmeEn, /"packageManager": ""/);
   });
 });
+
+describe("README 第4章の 4 層分類と設定リファレンス", () => {
+  const readme = readRepoFile(REPO_ROOT, "README.md");
+
+  it("4 層分類・Prepare → Decide → Think → Apply が記載されている", () => {
+    assert.match(readme, /4 つの層（1 \/ 2 \/ 3 \/ 4）/);
+    assert.match(readme, /3\. ディシジョンモデルでやるべき機能/);
+    assert.match(readme, /4\. Claude（生成・編集）でやるべき機能/);
+    assert.match(readme, /`Prepare → Decide → Think → Apply`/);
+  });
+
+  it("ディシジョン系の役割キーと guardrails.decision.enabled が設定リファレンスにある", () => {
+    for (const key of [
+      "specDecider",
+      "implementDecider",
+      "reviseDecider",
+      "reviewJudge",
+    ]) {
+      assert.ok(readme.includes(`"${key}": "haiku"`), key);
+    }
+    assert.match(readme, /"decision": \{\s*"enabled": true/);
+  });
+
+  it("スターター設定は decision 未指定でも既定で有効になる", () => {
+    const cfg = normalizeConfig(
+      parseConfigJson(
+        readRepoFile(CALLER_GITHUB_DIR, "toheros.config.json"),
+        "starter config",
+      ),
+    );
+    assert.equal(cfg.guardrails.decision.enabled, true);
+  });
+});

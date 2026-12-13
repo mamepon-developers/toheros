@@ -85,7 +85,10 @@ function buildHarness(
 describe("Planning handlers i18n", () => {
   it("localizes WriteSpec, DecomposeProject, and DeployAndDiscover in English", async () => {
     const h = buildHarness({ impact: "Low", severity: "Low", overview: "EN" }),
-      enCfg = h.cfg.normalizeConfig({ language: "English" }),
+      enCfg = h.cfg.normalizeConfig({
+        language: "English",
+        guardrails: { decision: { enabled: false } },
+      }),
       issue: IssueContextDto = {
         repository: REPO,
         issueNumber: new vo.IssueNumber(302),
@@ -187,7 +190,10 @@ describe("Planning handlers i18n", () => {
       severity: "Low",
       overview: "EN overview",
     });
-    const baseCfg = h.cfg.normalizeConfig({ language: "English" });
+    const baseCfg = h.cfg.normalizeConfig({
+      language: "English",
+      guardrails: { decision: { enabled: false } },
+    });
     const enCfg = {
       ...baseCfg,
       guardrails: {
@@ -263,6 +269,7 @@ describe("Planning handlers i18n", () => {
     const finiteCfg = h.cfg.normalizeConfig({
       language: "English",
       guardrails: {
+        decision: { enabled: false },
         gate1: { maxChangedFiles: 5 },
         gate2: { maxChangedFiles: 15 },
       },
@@ -302,6 +309,7 @@ describe("Planning handlers i18n", () => {
     const unlimitedCfg = h.cfg.normalizeConfig({
       language: "English",
       guardrails: {
+        decision: { enabled: false },
         gate1: { maxChangedFiles: 0 },
         gate2: { maxChangedFiles: null },
       },

@@ -364,6 +364,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const repo = new RepositorySlug("mamepon-developers/toheros"),
       config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
         branches: { projectBase: "feature/base-issue-{{ISSUE_NUMBER}}" },
+        guardrails: { decision: { enabled: false } },
       });
     const projIssue: IssueContextDto = {
       repository: repo,
@@ -761,6 +762,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const h = createHarness(500);
     const defaultConfig = h.configLogic.normalizeConfig({
       board: { owner: "org", projectNumber: 9 },
+      guardrails: { decision: { enabled: false } },
     });
     const blankIssue: IssueContextDto = {
       ...h.projIssue,
@@ -859,6 +861,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     }
 
     const customConfig = h.configLogic.normalizeConfig({
+      guardrails: { decision: { enabled: false } },
       anthropic: {
         models: {
           specWriter: "opus",
@@ -882,7 +885,9 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
 
   it("writes Spec without human-decision-required label even on blank body or disallowed risk cell, while keeping banner and catch behavior (#586)", async () => {
     const h = createHarness(600);
-    const config = h.configLogic.normalizeConfig({});
+    const config = h.configLogic.normalizeConfig({
+      guardrails: { decision: { enabled: false } },
+    });
     const blankIssue: IssueContextDto = {
       ...h.projIssue,
       issueNumber: new IssueNumber(601),
@@ -1048,6 +1053,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     // 1. testDirs が []（既定）のときは従来どおり数値のみ（上限 null は無制限）と TEST_DIRS: なし
     const defaultCfg = h.configLogic.normalizeConfig({
       guardrails: {
+        decision: { enabled: false },
         gate1: { maxChangedFiles: 10, maxChangedLines: 200 },
         gate2: { maxChangedFiles: 20, maxChangedLines: 400 },
       },
@@ -1079,6 +1085,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     // 2. testDirs 指定時は WriteSpec / DecomposeProject 双方の上限注入値・TEST_DIRS・REPO_CONFIG_JSON に反映
     const withTestDirsCfg = h.configLogic.normalizeConfig({
       guardrails: {
+        decision: { enabled: false },
         gate1: { maxChangedFiles: 10, maxChangedLines: 200 },
         gate2: { maxChangedFiles: 20, maxChangedLines: 400 },
         testDirs: ["tests", "src/**/__tests__"],

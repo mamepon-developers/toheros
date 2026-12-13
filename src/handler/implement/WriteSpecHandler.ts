@@ -2,6 +2,8 @@ import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
+  CLAUDE_MAX_TURNS_TOOLLESS,
+  CLAUDE_TOOLS_NONE,
   CLAUDE_TOOLS_READONLY,
   getMessages,
   LABEL_HUMAN_DECISION_REQUIRED,
@@ -91,6 +93,76 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     try {
       const authorNotes = stripHtmlComments(issue.body.getValue()).trim(),
         g = config.guardrails;
+      if (g.decision.enabled.getValue()) {
+        // レイヤー 3（Decision）: 起草前に人間判断の要否のみを軽量モデルで判定する。
+        const deciderRaw = await this.claudeRepo.runJson<unknown>({
+          promptFileName: new TextVo("spec-decider.md"),
+          tools: new TextVo(CLAUDE_TOOLS_NONE),
+          allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+          model: new TextVo(
+            config.anthropic?.models?.specDecider?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.specDecider,
+          ),
+          effort: config.anthropic?.efforts?.specDecider,
+          maxBudgetUsd: config.anthropic?.maxBudgetUsd?.specDecider,
+          oidcConfig: config.anthropic?.oidc,
+          variables: TemplateVariablesVo.fromPlain({
+            ISSUE_TITLE: issue.title.getValue(),
+            ISSUE_NOTES: authorNotes || msg.none,
+            HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
+              ctx.issueComments ?? [],
+              undefined,
+              locale,
+            ),
+            REPO_CONFIG_JSON:
+              this.configLogic.buildPromptRepoConfigJson(config),
+            OUTPUT_LANGUAGE: config.language.getValue(),
+          }),
+        });
+        const d = (deciderRaw ?? {}) as Record<string, unknown>;
+        const evaluation = this.riskLogic.evaluateSpecDecision({
+          impact: typeof d.impact === "string" ? d.impact : null,
+          severity: typeof d.severity === "string" ? d.severity : null,
+          needs_human_decision:
+            d.needs_human_decision === true || d.can_proceed === false,
+          reason: typeof d.reason === "string" ? d.reason : null,
+        });
+        if (!evaluation.canDraft) {
+          // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了する。
+          const dec = evaluation.decision,
+            reason =
+              dec.reason.getValue().trim() ||
+              msg.specBlankDecisionDefaultReason;
+          const status =
+            this.stateTransition.resolveTargetStatus("spec-writer");
+          await this.issuePresenter.addLabels(repo, num, [
+            LABEL_HUMAN_DECISION_REQUIRED,
+          ]);
+          await this.kanbanPresenter.syncIssueLabels({
+            repository: repo,
+            issueNumber: num,
+            ...configuredBoardOption(config.board),
+            status,
+            impact: dec.impact,
+            severity: dec.severity,
+          });
+          await this.issuePresenter.postComment(
+            repo,
+            num,
+            msg.specBlankIssueDecisionComment(
+              LABEL_HUMAN_DECISION_REQUIRED,
+              reason,
+              dec.impact.getValue(),
+              dec.severity.getValue(),
+            ),
+          );
+          return ok(ErrorCode.Success, {
+            outcome: WriteSpecOutcomeVo.DeferredBlankHumanDecision,
+            status,
+          });
+        }
+      }
       const specRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("spec-writer.md"),
         tools: new TextVo(CLAUDE_TOOLS_READONLY),
