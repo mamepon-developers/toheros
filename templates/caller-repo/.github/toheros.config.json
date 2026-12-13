@@ -20,14 +20,14 @@
       "done": "Done"
     }
   },
-  "packageManager": "pnpm@10.11.0",
+  "packageManager": "",
   "commands": {
     "setup": "",
-    "install": "pnpm install --frozen-lockfile",
-    "lint": "pnpm lint",
-    "typecheck": "pnpm typecheck",
-    "build": "pnpm build",
-    "test": "pnpm test",
+    "install": "",
+    "lint": "",
+    "typecheck": "",
+    "build": "",
+    "test": "",
     "smokeTest": "bash .github/scripts/smoke-test.sh"
   },
   "guardrails": {
@@ -73,10 +73,7 @@
       "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     "forbidTestDeletion": true
   },

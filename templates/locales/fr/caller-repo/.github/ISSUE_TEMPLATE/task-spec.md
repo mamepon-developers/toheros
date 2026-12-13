@@ -32,7 +32,7 @@ assignees: []
   - Entrée / condition :
   - Comportement attendu :
 - [ ] Ne pas modifier ni supprimer les cas de test existants.
-- [ ] `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test` passent tous sans erreur.
+- [ ] Toutes les portes de qualité définies dans `commands` (`lint` / `typecheck` / `build` / `test`) passent sans erreur.
 
 ## 4. Plan de test
 - Lister les commandes de test à exécuter et les points de vérification.

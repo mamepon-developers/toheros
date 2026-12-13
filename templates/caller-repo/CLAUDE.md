@@ -3,15 +3,13 @@
 このドキュメントは、Claude Code が本リポジトリで自律調査・自動実装・差分監査を行う際のプロジェクト規約を定義します。
 
 ## 1. 必須品質ゲートコマンド
-<!-- 対象リポジトリの言語・ランタイム（Python / Go / Rust / Java / Ruby / Node.js 等）に合わせ、`.github/toheros.config.json` の `commands`（非 Node の場合は `packageManager: ""` と `commands.setup` も含む）と揃えて編集してください -->
-コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された以下のコマンドを実行し、すべてエラーゼロで通過させてください。
+<!-- 対象リポジトリの言語・ランタイム（Go / Python / Rust / Java / Ruby / Node.js 等）に合わせ、`.github/toheros.config.json` の `commands`（`setup` / `install` / `lint` / `typecheck` / `build` / `test`）を設定し、必要に応じて以下の項目も実際のコマンド名に書き換えてください -->
+コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された品質ゲートコマンドを上から順に実行し、すべてエラーゼロで通過させてください（空文字 `""` のステップはスキップ）。
 
-```bash
-pnpm lint          # 静的解析・フォーマットチェック（commands.lint）
-pnpm typecheck     # 型チェック（commands.typecheck。未設定時はスキップ）
-pnpm build         # ビルド検証（commands.build。未設定時はスキップ）
-pnpm test          # 単体テスト実行（commands.test）
-```
+- `commands.lint`: 静的解析・フォーマットチェック
+- `commands.typecheck`: 型チェック（未設定 `""` 時はスキップ）
+- `commands.build`: ビルド検証（未設定 `""` 時はスキップ）
+- `commands.test`: 単体テスト実行
 
 ## 2. アーキテクチャ・コーディング規約
 <!-- プロダクト固有のディレクトリ構成・フレームワーク・設計規約に合わせて編集してください -->
@@ -20,6 +18,7 @@ pnpm test          # 単体テスト実行（commands.test）
 - 機能追加・バグ修正を行う際は、対応する単体テストを追加または更新すること。
 
 ## 3. 自動実装のリスク判定と保護領域（変更禁止パス）
+<!-- 導入先で使用する言語のマニフェスト・ロックファイル（例: go.mod / go.sum、pyproject.toml / uv.lock、Cargo.toml / Cargo.lock 等）も `.github/toheros.config.json` の `guardrails.protectedGlobs` に追加してください -->
 - AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `.github/toheros.config.json` の `guardrails.gate1.riskMatrix` で許可されたタスク（スターター設定: `Low×Low` / `Low×Medium` / `Medium×Low` / `Medium×Medium`、Gate 2 は `Low×Low` / `Low×Medium` / `Medium×Low`）のみ** です。
 - `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、`CLAUDE.md`・`.claude/**`・`prompts/**`、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
 - 既存のテストファイルや既存テストケース（`it()` / `test()`）を削除しないでください（新規テストケースの追加は推奨）。

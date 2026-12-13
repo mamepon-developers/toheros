@@ -10,9 +10,8 @@ set -euo pipefail
 
 echo "[smoke-test] Running production smoke verification..."
 
-# Example 1: Standard application build verification
-pnpm install --frozen-lockfile
-pnpm build
+# Example 1: Standard application build / smoke command (uncomment & customize to match your project's `commands.build` / `commands.test`)
+# <your-build-or-smoke-command>
 
 # Example 2: Containerized HTTP health check (uncomment & customize as needed)
 # APP_CONTAINER="smoke-app-$$"
