@@ -52,6 +52,7 @@ import {
   RevisePrOutcomeVo,
   RevisePrPrepareOutcomeVo,
   stringifyWithVo,
+  TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
@@ -298,19 +299,18 @@ export class RevisePrHandler implements IRevisePrHandler {
       prNum = pr.pullRequestNumber,
       cwd = ctx.cwd?.getValue();
     await this.claudeRepo.runAgent({
-      promptFileName: "pr-reviser.md",
-      allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-      maxTurns: CLAUDE_MAX_TURNS.PR_REVISER,
-      model:
+      promptFileName: new TextVo("pr-reviser.md"),
+      allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+      maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PR_REVISER),
+      model: new TextVo(
         config.anthropic?.models?.prReviser?.getValue() ??
-        CLAUDE_DEFAULT_MODELS.prReviser,
-      effort: config.anthropic?.efforts?.prReviser?.getValue(),
-      maxBudgetUsd: config.anthropic?.maxBudgetUsd
-        ? (config.anthropic.maxBudgetUsd.prReviser?.getValue() ?? null)
-        : undefined,
-      oidcConfig: config.anthropic?.oidc?.toPlain(),
-      cwd,
-      variables: {
+          CLAUDE_DEFAULT_MODELS.prReviser,
+      ),
+      effort: config.anthropic?.efforts?.prReviser,
+      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.prReviser,
+      oidcConfig: config.anthropic?.oidc,
+      cwd: ctx.cwd,
+      variables: TemplateVariablesVo.fromPlain({
         PR_NUMBER: prNum.getValue(),
         ISSUE_NUMBER: linkedIssue?.issueNumber.getValue() ?? "N/A",
         ISSUE_TITLE: linkedIssue?.title.getValue() || pr.title.getValue(),
@@ -332,7 +332,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         CMD_BUILD: config.commands.build.getValue(),
         CMD_TEST: config.commands.test.getValue(),
         OUTPUT_LANGUAGE: config.language.getValue(),
-      },
+      }),
     });
   }
 
@@ -546,20 +546,18 @@ export class RevisePrHandler implements IRevisePrHandler {
       );
     const sumOut = await this.claudeRepo
       .runJson<unknown>({
-        promptFileName: "revision-summarizer.md",
-        tools: CLAUDE_TOOLS_NONE,
-        maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-        model:
+        promptFileName: new TextVo("revision-summarizer.md"),
+        tools: new TextVo(CLAUDE_TOOLS_NONE),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+        model: new TextVo(
           config.anthropic?.models?.revisionSummarizer?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.revisionSummarizer,
-        effort: config.anthropic?.efforts?.revisionSummarizer?.getValue(),
-        maxBudgetUsd: config.anthropic?.maxBudgetUsd
-          ? (config.anthropic.maxBudgetUsd.revisionSummarizer?.getValue() ??
-            null)
-          : undefined,
-        oidcConfig: config.anthropic?.oidc?.toPlain(),
-        cwd: ctx.cwd?.getValue(),
-        variables: {
+            CLAUDE_DEFAULT_MODELS.revisionSummarizer,
+        ),
+        effort: config.anthropic?.efforts?.revisionSummarizer,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.revisionSummarizer,
+        oidcConfig: config.anthropic?.oidc,
+        cwd: ctx.cwd,
+        variables: TemplateVariablesVo.fromPlain({
           PR_NUMBER: pr.pullRequestNumber.getValue(),
           ITERATION: dec.iteration,
           MAX_ITERATIONS: dec.maxIterations,
@@ -574,7 +572,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           ),
           REVISION_DIFF: revisionDiff,
           OUTPUT_LANGUAGE: config.language.getValue(),
-        },
+        }),
       })
       .then((raw) =>
         filterRevisionReplies(

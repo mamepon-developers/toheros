@@ -1,4 +1,10 @@
 export type {
+  ClaudeCliSetupFn,
+  ClaudeProcessRunnerFn,
+  ClaudeProcessRunOptions,
+  PreparedClaudeAuthEnv,
+} from "./ClaudeProcess.ts";
+export type {
   GitHubHttpClientOptions,
   IGitHubHttpClient,
 } from "./GitHubHttpClient.ts";

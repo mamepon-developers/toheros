@@ -349,6 +349,8 @@ export type AnthropicRepositoryConfigPlain = {
   readonly oidc: AnthropicOidcPlain;
 };
 
+const DEFAULT_ANTHROPIC_OIDC_AUDIENCE = "https://api.anthropic.com";
+
 export class AnthropicOidcVo extends StructVo<{
   readonly federationRuleId: TextVo;
   readonly organizationId: TextVo;
@@ -363,6 +365,19 @@ export class AnthropicOidcVo extends StructVo<{
       serviceAccountId: new TextVo(plain.serviceAccountId),
       workspaceId: new TextVo(plain.workspaceId),
       audience: new TitleVo(plain.audience),
+    });
+  }
+
+  static fromPartial(
+    plain?: Partial<AnthropicOidcPlain> | null,
+  ): AnthropicOidcVo {
+    const rawAudience = (plain?.audience ?? "").trim();
+    return AnthropicOidcVo.fromPlain({
+      federationRuleId: plain?.federationRuleId ?? "",
+      organizationId: plain?.organizationId ?? "",
+      serviceAccountId: plain?.serviceAccountId ?? "",
+      workspaceId: plain?.workspaceId ?? "",
+      audience: rawAudience || DEFAULT_ANTHROPIC_OIDC_AUDIENCE,
     });
   }
 

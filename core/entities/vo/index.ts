@@ -8,6 +8,8 @@ export {
   PACKAGE_MANAGER_NAME_VALUES,
   PackageManagerNameVo,
 } from "./CacheVo.ts";
+export type { TemplateVariablesPlain } from "./ClaudeInvocationVo.ts";
+export { ExitCodeVo, TemplateVariablesVo } from "./ClaudeInvocationVo.ts";
 export type {
   AuthorAssociationValue,
   BranchCreateResultValue,

@@ -54,8 +54,10 @@ function buildHarness(
   });
   c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async <T>(inp: { variables?: Record<string, unknown> }) => {
-      promptVars.push(inp.variables ?? {});
+    runJson: async <T>(inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      promptVars.push(inp.variables?.toPlain() ?? {});
       if (failClaude) throw new Error("claude failed");
       return claudeOut as T;
     },

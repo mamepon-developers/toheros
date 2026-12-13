@@ -31,7 +31,7 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - 具象クラスは他層の `implement/*` を import せず、`interfaces/I*.ts` と `core/` のみ参照する（依存性の逆転）。
 - `src/stages/`: `.github/workflows/reusable-*.yml` の薄い起動シム。`ensureEngineTsconfig` 後に `src/di.config.ts` の `runWorkflowStage` へ委譲し、コンテナ構築・`IWorkflowRouter` 解決は Composition Root に集約する。
 - `core/entities/`: `vo/`（不変 `ValueObject<T>` と `IssueNumber` 等のドメイン VO）、`dto/`（VO と `readonly` プロパティの DTO。トラッカー非依存の `Client*` は `ClientDto.ts`）、`constants/`・`errors/`（`AppError` / `LogicResult<T>`）、`utility/`（`Paths`, `TemplateRenderer`, `GitHubHttpClient`, `ShellExecutor`）。
-- **DTO は `core/entities/dto/` に集約**し、`src/` 配下に `*Dto` 型宣言や `dto/` ディレクトリを新設しない（`tests/dto-vo-only.test.ts` が静的検査。既知例外は保護パス `src/repository/dto/InternalClaudeInvocationDto.ts` のみ）。
+- **DTO は `core/entities/dto/` に集約**し、`src/` 配下に `*Dto` 型宣言や `dto/` ディレクトリを新設しない（`tests/dto-vo-only.test.ts` が静的検査）。
 - **命名**: 中立なインターフェース・DTO は `IClient*` / `Client*`（例 `IClientIssueApi`, `ClientIssueDto`）、GitHub 依存の具象は `GitHub*`（例 `GitHubIssueApi`, `GitHubActionsRunContext`）。
 - `GitHubHttpClient` / `IGitHubHttpClient` / `GitHubHttpError` を参照してよいのは `src/client/implement/**` と `src/di.config.ts` のみ。
 - Git シェルコマンド（`fetch` / `rebase` / `diff` / `commit` / `push` 等）は client 層に移さない。

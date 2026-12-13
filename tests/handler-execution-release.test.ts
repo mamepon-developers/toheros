@@ -93,7 +93,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       },
       runAgent: async (req) => {
         claudeCalls.push(req);
-        agentPrompts.push(req.promptFileName ?? "");
+        agentPrompts.push(req.promptFileName?.getValue() ?? "");
       },
     };
     const mockIssue = {
@@ -434,7 +434,11 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       await runExecutionReleaseFlow();
 
     assert.deepEqual(
-      claudeCalls.map((r) => [r.promptFileName, r.model, r.effort]),
+      claudeCalls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["implementer.md", "sonnet", ""],
         ["acceptance-checker.md", "haiku", ""],
@@ -452,9 +456,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       "issue-discoverer.md",
     ]);
     for (const call of claudeCalls) {
-      if (!repoConfigPrompts.has(call.promptFileName ?? "")) continue;
-      const rawJson = String(call.variables?.REPO_CONFIG_JSON ?? "");
-      assert.equal(rawJson, expectedRepoConfigJson, call.promptFileName);
+      const promptName = call.promptFileName?.getValue() ?? "";
+      if (!repoConfigPrompts.has(promptName)) continue;
+      const rawJson = String(
+        call.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "",
+      );
+      assert.equal(rawJson, expectedRepoConfigJson, promptName);
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
       for (const excluded of [
         "board",
@@ -462,11 +469,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         "branches",
         "pullRequest",
       ]) {
-        assert.equal(
-          excluded in parsed,
-          false,
-          `${call.promptFileName}:${excluded}`,
-        );
+        assert.equal(excluded in parsed, false, `${promptName}:${excluded}`);
       }
     }
 
@@ -510,7 +513,11 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
     assert.deepEqual(
       claudeCalls
         .slice(beforeCount)
-        .map((r) => [r.promptFileName, r.model, r.effort]),
+        .map((r) => [
+          r.promptFileName?.getValue(),
+          r.model?.getValue(),
+          r.effort?.getValue(),
+        ]),
       [
         ["implementer.md", "opus", "high"],
         ["acceptance-checker.md", "sonnet", ""],

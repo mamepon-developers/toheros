@@ -29,15 +29,18 @@ const setup = (opts: { en?: string; diff?: string; output?: string }) => {
   writeFileSync(ja, SRC);
   if (opts.en !== undefined) writeFileSync(en, opts.en);
   let agentCalls = 0;
-  const claude = {
-    extractJson: () => ({}),
-    runJson: async () => ({}),
-    runAgent: async (req: { variables?: Record<string, string> }) => {
+  const claude: IClaudeRepository = {
+    extractJson: <T>() => ({}) as T,
+    runJson: async <T>() => ({}) as T,
+    runAgent: async (req) => {
       agentCalls++;
       if (opts.output !== undefined)
-        writeFileSync(String(req.variables?.OUTPUT_PATH), opts.output);
+        writeFileSync(
+          String(req.variables?.get("OUTPUT_PATH")?.getValue()),
+          opts.output,
+        );
     },
-  } as unknown as IClaudeRepository;
+  };
   const shell = { capture: () => opts.diff ?? "" } as unknown as IShellExecutor;
   const handler = new TranslateReadmeHandler(
     new ReadmeTranslationLogic(),
@@ -95,16 +98,17 @@ describe("TranslateReadmeHandler (#414)", () => {
     let vars: Record<string, string> = {};
     let jaFile = "";
     let workDir = "";
-    const claude = {
-      extractJson: () => ({}),
-      runJson: async () => ({}),
-      runAgent: async (req: { variables: Record<string, string> }) => {
-        vars = req.variables;
-        jaFile = readFileSync(req.variables.README_JA_PATH, "utf8");
-        workDir = dirname(req.variables.README_JA_PATH);
-        writeFileSync(req.variables.OUTPUT_PATH, "# Heading\n");
+    const claude: IClaudeRepository = {
+      extractJson: <T>() => ({}) as T,
+      runJson: async <T>() => ({}) as T,
+      runAgent: async (req) => {
+        const plain = req.variables?.toPlain() ?? {};
+        vars = plain;
+        jaFile = readFileSync(plain.README_JA_PATH ?? "", "utf8");
+        workDir = dirname(plain.README_JA_PATH ?? "");
+        writeFileSync(plain.OUTPUT_PATH ?? "", "# Heading\n");
       },
-    } as unknown as IClaudeRepository;
+    };
     const shell = {
       capture: () => "@@ -5 +5 @@\n-旧\n+新\n",
     } as unknown as IShellExecutor;
@@ -161,14 +165,15 @@ describe("TranslateReadmeHandler (#414)", () => {
     writeFileSync(ja, SRC);
     let vars: Record<string, string> = {};
     let enContent = "x";
-    const claude = {
-      extractJson: () => ({}),
-      runJson: async () => ({}),
-      runAgent: async (req: { variables: Record<string, string> }) => {
-        vars = req.variables;
-        enContent = readFileSync(req.variables.README_EN_PATH, "utf8");
+    const claude: IClaudeRepository = {
+      extractJson: <T>() => ({}) as T,
+      runJson: async <T>() => ({}) as T,
+      runAgent: async (req) => {
+        const plain = req.variables?.toPlain() ?? {};
+        vars = plain;
+        enContent = readFileSync(plain.README_EN_PATH ?? "", "utf8");
       },
-    } as unknown as IClaudeRepository;
+    };
     const handler = new TranslateReadmeHandler(
       new ReadmeTranslationLogic(),
       claude,

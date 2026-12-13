@@ -817,22 +817,33 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
 
     assert.equal(h.claudeRequests.length, 3);
-    assert.equal(h.claudeRequests[0]?.promptFileName, "spec-writer.md");
-    assert.equal(h.claudeRequests[0]?.model, "sonnet");
-    assert.equal(h.claudeRequests[0]?.effort, "");
+    assert.equal(
+      h.claudeRequests[0]?.promptFileName?.getValue(),
+      "spec-writer.md",
+    );
+    assert.equal(h.claudeRequests[0]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[0]?.effort?.getValue(), "");
 
-    assert.equal(h.claudeRequests[1]?.promptFileName, "project-decomposer.md");
-    assert.equal(h.claudeRequests[1]?.model, "sonnet");
-    assert.equal(h.claudeRequests[1]?.effort, "");
+    assert.equal(
+      h.claudeRequests[1]?.promptFileName?.getValue(),
+      "project-decomposer.md",
+    );
+    assert.equal(h.claudeRequests[1]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[1]?.effort?.getValue(), "");
 
-    assert.equal(h.claudeRequests[2]?.promptFileName, "review-judge.md");
-    assert.equal(h.claudeRequests[2]?.model, "sonnet");
-    assert.equal(h.claudeRequests[2]?.effort, "");
+    assert.equal(
+      h.claudeRequests[2]?.promptFileName?.getValue(),
+      "review-judge.md",
+    );
+    assert.equal(h.claudeRequests[2]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[2]?.effort?.getValue(), "");
 
     const expectedRepoConfigJson =
       h.configLogic.buildPromptRepoConfigJson(defaultConfig);
     for (const req of [h.claudeRequests[0], h.claudeRequests[1]]) {
-      const repoConfigJson = String(req?.variables?.REPO_CONFIG_JSON ?? "");
+      const repoConfigJson = String(
+        req?.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "",
+      );
       assert.equal(repoConfigJson, expectedRepoConfigJson);
       const parsed = JSON.parse(repoConfigJson) as Record<string, unknown>;
       for (const excluded of [
@@ -863,8 +874,8 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       config: customConfig,
       eventAction: "labeled",
     });
-    assert.equal(h.claudeRequests[3]?.model, "opus");
-    assert.equal(h.claudeRequests[3]?.effort, "high");
+    assert.equal(h.claudeRequests[3]?.model?.getValue(), "opus");
+    assert.equal(h.claudeRequests[3]?.effort?.getValue(), "high");
   });
 
   it("writes Spec without human-decision-required label even on blank body or disallowed risk cell, while keeping banner and catch behavior (#586)", async () => {
