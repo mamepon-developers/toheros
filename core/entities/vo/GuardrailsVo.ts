@@ -425,6 +425,7 @@ export type GuardrailsPlain = {
   readonly maxReviewIterations: number;
   readonly autoRebaseOnConflict: boolean;
   readonly protectedGlobs: readonly string[];
+  readonly testDirs: readonly string[];
   readonly forbidTestDeletion: boolean;
 };
 
@@ -438,6 +439,7 @@ export const guardrailsToPlain = (g: {
   readonly maxReviewIterations: PositiveIntVo;
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
+  readonly testDirs: readonly TextVo[];
   readonly forbidTestDeletion: FlagVo;
 }): GuardrailsPlain => ({
   gate1: g.gate1.toPlain(),
@@ -448,6 +450,7 @@ export const guardrailsToPlain = (g: {
   maxReviewIterations: g.maxReviewIterations.getValue(),
   autoRebaseOnConflict: g.autoRebaseOnConflict.getValue(),
   protectedGlobs: g.protectedGlobs.map((p) => p.getValue()),
+  testDirs: g.testDirs.map((d) => d.getValue()),
   forbidTestDeletion: g.forbidTestDeletion.getValue(),
 });
 

@@ -1,5 +1,6 @@
 import type {
   ClientIssueCommentDto,
+  ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -49,6 +50,16 @@ export type Gate3AutoMergeInputDto = {
   readonly linkedIssueLabels?: readonly (LabelName | string)[];
   readonly changedFiles: number;
   readonly changedLines: number;
+  /** 指定時は `testDirs` 配下を除外して変更ファイル数・行数を算出する。 */
+  readonly changedFileStats?: ReadonlyArray<
+    | ClientPullRequestFileDto
+    | {
+        readonly filename: TextVo | string;
+        readonly additions: CountVo | number;
+        readonly deletions: CountVo | number;
+      }
+  >;
+  readonly testDirs?: readonly (TextVo | string)[];
   readonly protectedPathChanged: boolean;
   readonly mergeable: boolean | null;
   readonly mergeableState?: string | null;

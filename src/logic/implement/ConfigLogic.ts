@@ -245,6 +245,10 @@ export class ConfigLogic implements IConfigLogic {
       protectedGlobs: strArr(s.protectedGlobs, [
         ...DEFAULT_PROTECTED_GLOBS,
       ]).map((g) => new TextVo(g)),
+      testDirs: strArr(s.testDirs, [])
+        .map((d) => d.trim())
+        .filter((d) => d !== "")
+        .map((d) => new TextVo(d)),
       forbidTestDeletion: new FlagVo(bool(s.forbidTestDeletion, true)),
     };
   }

@@ -117,12 +117,17 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             g.gate1.riskMatrix,
             locale,
           ),
-          MAX_CHANGED_FILES: g.gate1.maxChangedFiles
-            ? String(g.gate1.maxChangedFiles.getValue())
-            : msg.unlimited,
-          MAX_CHANGED_LINES: g.gate1.maxChangedLines
-            ? String(g.gate1.maxChangedLines.getValue())
-            : msg.unlimited,
+          MAX_CHANGED_FILES: this.riskLogic.formatGate1Limit(
+            g.gate1.maxChangedFiles,
+            g.testDirs,
+            locale,
+          ),
+          MAX_CHANGED_LINES: this.riskLogic.formatGate1Limit(
+            g.gate1.maxChangedLines,
+            g.testDirs,
+            locale,
+          ),
+          TEST_DIRS: this.riskLogic.formatTestDirs(g.testDirs, locale),
         }),
       });
       const out = unwrapParsed(parseSpecWriterOutput(specRaw)),
