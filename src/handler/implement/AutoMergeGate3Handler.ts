@@ -99,6 +99,8 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       linkedIssueLabels: ctx.linkedIssue?.labels ?? [],
       changedFiles: ctx.changedFiles,
       changedLines: ctx.changedLines,
+      changedFileStats: ctx.changedFileStats,
+      testDirs: config.guardrails.testDirs,
       protectedPathChanged: ctx.protectedPathChanged,
       mergeable: ctx.mergeable ?? null,
       mergeableState: ctx.mergeableState,

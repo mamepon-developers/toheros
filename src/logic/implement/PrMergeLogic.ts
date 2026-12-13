@@ -466,9 +466,34 @@ export class PrMergeLogic implements IPrMergeLogic {
       )
     )
       return no("risk_not_allowed");
-    if (exceeds(input.changedFiles, gate3.maxChangedFiles))
+    const testDirs = Array.isArray(input.testDirs) ? input.testDirs : [],
+      countedStats = Array.isArray(input.changedFileStats)
+        ? testDirs.length > 0
+          ? input.changedFileStats.filter(
+              (f) =>
+                !this.diffGuardrailLogic.isTestPath(
+                  f.filename instanceof TextVo
+                    ? f.filename.getValue()
+                    : f.filename,
+                  testDirs,
+                ),
+            )
+          : input.changedFileStats
+        : null,
+      unwrapLines = (v: CountVo | number): number =>
+        v instanceof CountVo ? v.getValue() : v,
+      effectiveChangedFiles =
+        countedStats !== null ? countedStats.length : input.changedFiles,
+      effectiveChangedLines =
+        countedStats !== null
+          ? countedStats.reduce(
+              (s, f) => s + unwrapLines(f.additions) + unwrapLines(f.deletions),
+              0,
+            )
+          : input.changedLines;
+    if (exceeds(effectiveChangedFiles, gate3.maxChangedFiles))
       return no("too_many_files");
-    if (exceeds(input.changedLines, gate3.maxChangedLines))
+    if (exceeds(effectiveChangedLines, gate3.maxChangedLines))
       return no("too_many_lines");
     if (input.protectedPathChanged) return no("protected_path_changed");
     if (!input.ciSucceeded) return no("ci_not_success");
