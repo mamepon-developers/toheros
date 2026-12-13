@@ -164,7 +164,7 @@ block-beta
   block:col_project
     columns 1
     h_project["Project"]
-    m_project["Parent Project umbrella Issue<br/>Adding AI splits into child Issues"]
+    m_project["Parent Issue umbrella Issue<br/>Adding AI splits into child Issues"]
     space
     p1("Introduce OIDC auth foundation<br/>#110 (1/4) · 🤖")
     p2("Multilingual template support<br/>#120 (2/5) · 🤖")
@@ -248,7 +248,7 @@ block-beta
   block:col_done
     columns 1
     h_done["Done"]
-    m_done["Integration PR merged<br/>Parent Project completed"]
+    m_done["Integration PR merged<br/>Parent Issue completed"]
     space
     d1("Auto-draft spec from empty body<br/>#41 (4/4 100%)")
     d2("Make branches / PRs configurable<br/>#60 (2/2 100%)")
@@ -731,7 +731,7 @@ toheros/
 │   ├── handler/                       # Workflow progress-control layer (overall orchestration)
 │   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 10 Handler interfaces
 │   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / EvaluateGate / RevisePr / PromoteRelease / DeployAndDiscover / ResolveCache, etc.
-│   ├── presenter/                     # External-change and display-formatting layer (template rendering + Issue / PR / board / output updates via IClient*)
+│   ├── presenter/                     # External-change and display-formatting layer (template rendering + Issue / PR / Kanban / output updates via IClient*)
 │   │   ├── interfaces/                # IIssuePresenter, IPullRequestPresenter, IKanbanPresenter, IActionOutputPresenter
 │   │   └── implement/                 # IssuePresenter, PullRequestPresenter, KanbanPresenter, ActionOutputPresenter
 │   ├── client/                        # External tracker / execution platform connection layer (isolates API / GraphQL / GITHUB_* env vars in IClient* abstractions and GitHub* implementations)
@@ -1374,7 +1374,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   },
 
   "branches": {
-    "projectBase": "ai/project-{{ISSUE_NUMBER}}", // string (default: "ai/project-{{ISSUE_NUMBER}}") — the integration branch name of a parent Project
+    "projectBase": "ai/project-{{ISSUE_NUMBER}}", // string (default: "ai/project-{{ISSUE_NUMBER}}") — the integration branch name of a parent Issue
     "issue": "ai/issue-{{ISSUE_NUMBER}}",         // string (default: "ai/issue-{{ISSUE_NUMBER}}") — the working branch name of a standalone Issue
     "childIssue": "ai/issue-{{ISSUE_NUMBER}}"     // string (default: same as branches.issue) — the working branch name of a child Issue
   },
@@ -1410,13 +1410,13 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 
 | Placeholder | Content | Where it can be used |
 | :--- | :--- | :--- |
-| `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Project's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
-| `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Project's title) | All PR titles and bodies |
+| `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
+| `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
 | `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |
 | `{{BASE_BRANCH}}` | The name of the branch the PR merges into | PR titles, the integration PR body |
-| `{{PROJECT_OVERVIEW}}` | The parent Project's overview (the `## 1. 概要・目的` / `## 概要` section, truncated to 1500 characters) | The integration PR body |
+| `{{PROJECT_OVERVIEW}}` | The parent Issue's overview (the `## 1. 概要・目的` / `## 概要` section, truncated to 1500 characters) | The integration PR body |
 | `{{SUB_ISSUE_LIST}}` | The list of child Issues pulled into the integration branch (`- #<number> <title>`, in number order) | The integration PR body |
-| `{{BASE_BRANCH_NOTE}}` | A note (with the parent Project number) for when a child Issue's PR targets the integration branch. Empty otherwise | The body of an Issue implementation PR |
+| `{{BASE_BRANCH_NOTE}}` | A note (with the parent Issue number) for when a child Issue's PR targets the integration branch. Empty otherwise | The body of an Issue implementation PR |
 
 - **Branch name validation rules**: `branches.*` (`branches.projectBase` / `branches.issue` / `branches.childIssue`) must contain `{{ISSUE_NUMBER}}` exactly once and must be a valid Git branch name after expansion (on a violation it falls back to the default, and `childIssue` reverts to the value of `branches.issue`).
 - **What can be customized in PR titles and bodies**: They can be set individually with `pullRequest.issue.titleTemplate` / `pullRequest.issue.bodyTemplatePath` and `pullRequest.projectIntegration.titleTemplate` / `pullRequest.projectIntegration.bodyTemplatePath`.
@@ -1442,17 +1442,17 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 }
 ```
 
-With this configuration, the integration branch of parent Project #10 becomes `feature/base-issue-10`, and the working branch of child Issue #11 becomes `feature/issue-11` (when `childIssue` is omitted, it uses the same pattern as `issue`).
+With this configuration, the integration branch of parent Issue #10 becomes `feature/base-issue-10`, and the working branch of child Issue #11 becomes `feature/issue-11` (when `childIssue` is omitted, it uses the same pattern as `issue`).
 
 #### Placement of custom body templates and fallbacks
 
 - **Relative path specification**: For `bodyTemplatePath`, specify a path relative to the root of the adopting repository (for example `.github/toheros/pr-body.md`) and place a Markdown file containing the placeholders there.
 - **Safe fallback**: For absolute paths, paths containing `..`, symbolic links pointing outside the repository, and files that do not exist or fail to load, it does not stop with an error; it prints a warning and uses the built-in template (`templates/github/pull-request/body.md` / `project-body.md`).
-- **Automatic completion of Issue references**: If the body does not contain a related Issue reference, it is added to the top automatically (`Refs #<number>` for implementation PRs, `Closes #<parent Project number>` for integration PRs), so Check 2 and closing the parent Project work correctly even with a custom template.
+- **Automatic completion of Issue references**: If the body does not contain a related Issue reference, it is added to the top automatically (`Refs #<number>` for implementation PRs, `Closes #<parent Issue number>` for integration PRs), so Check 2 and closing the parent Issue work correctly even with a custom template.
 
 #### Body structure and reviewers of the integration PR
 
-- **Overview section**: Outputs `Closes #<parent Project number>`, an explanation of integration branch → base branch, and the parent Project's overview (`{{PROJECT_OVERVIEW}}`).
+- **Overview section**: Outputs `Closes #<parent Issue number>`, an explanation of integration branch → base branch, and the parent Issue's overview (`{{PROJECT_OVERVIEW}}`).
 - **Changes section**: Lists, in number order, the child Issues pulled into the integration branch (`{{SUB_ISSUE_LIST}}`).
 - **Review section and automatic assignment**: States clearly that it is excluded from the AI Review Gate and auto-merge and that a human Approves and merges it manually, and automatically assigns the users in `reviewers` as reviewers (PR creation continues even if the assignment fails).
 
