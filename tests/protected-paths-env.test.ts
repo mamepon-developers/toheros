@@ -57,4 +57,40 @@ describe("保護パスの env 引き継ぎ (#443)", () => {
       assert.equal(env.COREPACK_ENABLE_DOWNLOAD_PROMPT, "0");
     }
   });
+
+  it("setupPackageManager（commands.setup / 非 Node）でも GitHub トークンと *_API_KEY を除去する", () => {
+    const keys = [
+      "GITHUB_TOKEN",
+      "GH_TOKEN",
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+    ];
+    const saved = keys.map((k) => process.env[k]);
+    for (const k of keys) process.env[k] = "secret";
+    const ran: Array<{ cmd: string; env: NodeJS.ProcessEnv }> = [];
+    try {
+      new ShellExecutor({
+        runFn: (cmd, o) => {
+          ran.push({ cmd, env: o?.env ?? process.env });
+        },
+      }).setupPackageManager({
+        packageManager: "",
+        commands: {
+          setup: new TextVo("rustup component add clippy"),
+          install: new TextVo("cargo fetch --locked"),
+        },
+      });
+    } finally {
+      keys.forEach((k, i) => {
+        if (saved[i] === undefined) delete process.env[k];
+        else process.env[k] = saved[i];
+      });
+    }
+    assert.deepEqual(
+      ran.map((r) => r.cmd),
+      ["rustup component add clippy", "cargo fetch --locked"],
+    );
+    for (const { env } of ran)
+      for (const k of keys) assert.equal(env[k], undefined);
+  });
 });

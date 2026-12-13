@@ -3,13 +3,14 @@
 このドキュメントは、Claude Code が本リポジトリで自律調査・自動実装・差分監査を行う際のプロジェクト規約を定義します。
 
 ## 1. 必須品質ゲートコマンド
+<!-- 対象リポジトリの言語・ランタイム（Python / Go / Rust / Java / Ruby / Node.js 等）に合わせ、`.github/toheros.config.json` の `commands`（非 Node の場合は `packageManager: ""` と `commands.setup` も含む）と揃えて編集してください -->
 コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された以下のコマンドを実行し、すべてエラーゼロで通過させてください。
 
 ```bash
-pnpm lint          # 静的解析・フォーマットチェック
-pnpm typecheck     # 型チェック (tsc --noEmit 等)
-pnpm build         # ビルド検証
-pnpm test          # 単体テスト実行
+pnpm lint          # 静的解析・フォーマットチェック（commands.lint）
+pnpm typecheck     # 型チェック（commands.typecheck。未設定時はスキップ）
+pnpm build         # ビルド検証（commands.build。未設定時はスキップ）
+pnpm test          # 単体テスト実行（commands.test）
 ```
 
 ## 2. アーキテクチャ・コーディング規約

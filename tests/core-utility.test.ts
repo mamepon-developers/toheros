@@ -240,6 +240,26 @@ test("ShellExecutor builds setup commands and runs quality gates via injected ru
     }).length,
     3,
   );
+  assert.deepEqual(
+    buildSetupCommands({
+      packageManager: "",
+      commands: {
+        setup: new TextVo("rustup component add clippy"),
+        install: new TextVo("cargo fetch --locked"),
+      },
+    }),
+    ["rustup component add clippy", "cargo fetch --locked"],
+  );
+  assert.deepEqual(
+    buildSetupCommands({
+      packageManager: "uv",
+      commands: {
+        setup: new TextVo("curl -LsSf https://astral.sh/uv/install.sh | sh"),
+        install: new TextVo("uv sync --frozen"),
+      },
+    }),
+    ["curl -LsSf https://astral.sh/uv/install.sh | sh", "uv sync --frozen"],
+  );
   const ran: Array<{ cmd: string; options?: ShellOptions }> = [];
   const shell = new ShellExecutor({
     runFn: (cmd, options) => ran.push({ cmd, options }),

@@ -326,7 +326,7 @@ block-beta
 | **統合ブランチ上での Project 段階開発** | 親 `Project` を分割すると統合ブランチ `ai/project-<親Issue番号>` が作られ、子Issue の作業ブランチ・PR はすべてこの統合ブランチ向けに積み上がります（ブランチ名は [`branches.*`](#ブランチ命名と-pr-テンプレート) で変更可）。統合ブランチへのマージでは `Closes #<番号>` の自動クローズが働かないため AI が子Issue を明示的にクローズし、全子Issue の `Release` 到達後に統合 PR を作成します（統合ブランチがない親Issue は即 `Done` に移ります）。 |
 | **PR 間の競合の自動リベース・解消** | 複数 PR の並行進行で Approve 時にベースブランチが進んでいた場合、最新のベースブランチへ順番に自動リベースします。競合があれば保護対象ファイルを除き AI が解消し、テストとチェック②を再実行してからマージします（解消不可なら競合ファイルを記載して `Wait` へ移します）。 |
 | **Issue コメントによる人間からの指示反映** | `Wait` への回答や追加指示を Issue コメントに書けば、AI は次の作業（仕様作成・実装・チェック・修正）でそれを参照するため Issue 本文を書き直す必要はありません（Bot の自動コメントは読み飛ばします）。 |
-| **`pnpm` / `yarn` / `npm` 対応と不要ステップのスキップ** | `packageManager` に `"pnpm@10.11.0"` や `"yarn@4.5.0"` を指定した場合は Corepack でバージョンを揃え、`"npm"`（または `"npm@..."`）指定時は Corepack を自動スキップして Node.js 同梱の `npm` を使用します。不要なコマンドは `commands.lint: ""` / `commands.build: ""` のように空文字にするとスキップされます。 |
+| **複数ランタイム対応（`commands.setup`）と不要ステップのスキップ** | Think ジョブ等でエンジンが事前セットアップするのはエンジン実行用の Node.js のみです。Node.js 以外（Python / Go / Rust / Java / Ruby 等）のリポジトリでは `packageManager: ""` で Corepack を無効化し、`commands.setup` で対象ランタイム・ツールチェーンを用意してから `commands.install` や品質ゲートを実行できます。Node.js リポジトリでは `packageManager` に `"pnpm@10.11.0"` や `"yarn@4.5.0"` を指定すると Corepack でバージョンを揃え、`"npm"`（または `"npm@..."`）指定時は Corepack を自動スキップして同梱の `npm` を使用します。不要なコマンドは `commands.setup: ""` / `commands.typecheck: ""` / `commands.build: ""` のように空文字にするとスキップされます。 |
 
 ---
 
@@ -960,7 +960,7 @@ sed -i 's#mamepon-developers/toheros#<your-org>/toheros-private#g' .github/workf
 
 ### Step 2. プロダクト用の設定（3ファイル）
 
-- **`.github/toheros.config.json`**（詳細は [7. 設定リファレンス](#7-設定リファレンス)）: `board.owner`（Org 名）、`packageManager` / `nodeVersion` / `commands`（不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します。
+- **`.github/toheros.config.json`**（詳細は [7. 設定リファレンス](#7-設定リファレンス)）: `board.owner`（Org 名）、`packageManager`（Node.js 以外は `""`）/ `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します。
 - **`CLAUDE.md`**: アーキテクチャ、ディレクトリの役割、コーディング規約、テスト方針など、Claude Code に守らせる開発ルールを記述します。
 - **`.github/scripts/smoke-test.sh`**: リリース後の動作確認（ビルド・テスト確認や `/health` 疎通チェックなど）を記述します。終了コードが 0 以外になると対象 Issue が `Wait` に退避します。
 
@@ -1296,15 +1296,13 @@ gh secret list   --repo "$TARGET_REPO"
     }
   },
 
-  // string (default: "24") — lint / test などを実行する Node.js のバージョン
-  "nodeVersion": "24",
-
-  // string (default: "pnpm@10.11.0") — 使うパッケージマネージャ（例: "pnpm@10.11.0", "yarn@4.5.0", "npm"）
-  // "npm" / "npm@..." 指定時は Corepack をスキップして Node.js 同梱の npm を使用（commands.install: "npm ci" 推奨）
+  // string (default: "pnpm@10.11.0") — Node.js パッケージマネージャ（例: "pnpm@10.11.0", "yarn@4.5.0", "npm", ""）
+  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust 等の非 Node リポジトリ）では Corepack をスキップ
   "packageManager": "pnpm@10.11.0",
 
   // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ
   "commands": {
+    "setup": "",                                 // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
     "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
     "lint": "pnpm lint",                         // default: "pnpm lint"
     "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
@@ -1404,6 +1402,54 @@ gh secret list   --repo "$TARGET_REPO"
   }
 }
 ```
+
+### Node.js 以外の言語・ランタイムでのセットアップ（`commands.setup`）
+
+Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットアップするのは、エンジン自身と Claude Code CLI を動かすための Node.js のみです。Python / Go / Rust / Java / Ruby など Node.js 以外のプロダクトでは、`packageManager: ""` で Corepack を無効化し、`commands.setup` で対象ランタイムやツールチェーンを準備してください（該当言語のマニフェスト・ロックファイルも `guardrails.protectedGlobs` に追加することを推奨します）。
+
+```jsonc
+// 例1: Python（uv を使う場合）
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "curl -LsSf https://astral.sh/uv/0.6.14/install.sh | sh",
+    "install": "uv sync --frozen",
+    "lint": "uv run ruff check .",
+    "typecheck": "uv run mypy src",
+    "build": "",
+    "test": "uv run pytest"
+  }
+}
+
+// 例2: Go（ubuntu-latest 同梱の go またはツール導入を使う場合）
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8",
+    "install": "go mod download",
+    "lint": "$(go env GOPATH)/bin/golangci-lint run",
+    "typecheck": "",
+    "build": "go build ./...",
+    "test": "go test ./..."
+  }
+}
+
+// 例3: Rust（cargo / rustup を使う場合）
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "rustup component add clippy rustfmt",
+    "install": "cargo fetch --locked",
+    "lint": "cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+    "typecheck": "",
+    "build": "cargo build --locked",
+    "test": "cargo test --locked"
+  }
+}
+```
+
+- **サブプロセス分離と `PATH`**: `commands.setup`・`commands.install`・各品質ゲートは個別の `bash -c` サブプロセスとして実行されるため、`commands.setup` 内の `export PATH=...` は後続コマンドに引き継がれません。`ubuntu-latest` で既定の `PATH` に含まれるディレクトリ（`~/.local/bin`、`~/.cargo/bin`、`/usr/local/bin` 等）へ配置するか、例2のように実行パスを明示してください。
+- **信頼境界とセキュリティ方針**: `commands.setup` と `commands.install` は Think ジョブの隔離方針（書き込みトークン無し・GitHub secrets 無し）のもと、`sanitizeEnvForRepoCode`（トークン・API キー除去）および `.git/config`・`.git/hooks` の改ざん復元を適用して実行されます。外部からランタイムやインストーラを取得する場合は、バージョン固定・チェックサム検証・公式パッケージの利用など、各リポジトリのセキュリティ基準に合わせて手順を構成してください。
 
 ### ブランチ命名と PR テンプレート
 
