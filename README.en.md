@@ -300,7 +300,7 @@ The role of each status (column) and the workflow it triggers are as follows.
 | **`Project`** | `status:project` | 👤🤖 | `status:project` (+ `AI`) is added | A parent unit that bundles multiple child Issues. Combined with `AI`, it automatically creates multiple child Issues (Sub-issues) within the guardrails and the integration branch `ai/project-<N>` (`project-decomposer.yml`), and creates the integration PR once all child Issues reach `Release`. |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue created / `AI` added to an empty-body Issue | Placed automatically by the standard Projects v2 Workflows when an Issue is created. When `AI` is added to an Issue with an empty body (or only an HTML comment), it appends the spec, acceptance criteria, and Impact / Severity (`spec-writer.yml`; filled-in specs are never overwritten). When a decision is needed, it does not add the `human-decision-required` label; the Issue stays in `Backlog` and a notice banner is included in the spec body. |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` added | Only Issues carrying `AI` start implementation (`implementer.yml`). Before starting, it checks for a remaining `human-decision-required` and the risk table, and moves ineligible Issues to `Wait` (without `AI`, only the Kanban sync runs). |
-| **`InProgress`** | `status:inprogress` | 🤖 | Implementation started / `Request changes` on the PR | Implements the code or fixes review feedback, and runs the `lint` / `typecheck` / `build` / `test` quality gates (`implementer.yml` / `revise-pr.yml`). |
+| **`InProgress`** | `status:inprogress` | 🤖 | Implementation started / `Request changes` on the PR | Implements the code or fixes review feedback, and runs the `lint` / `typecheck` / `build` quality gates. The `test` run in the implementation / revision phase is left to CI, and CI failures are pointed out in review (`Request changes`) (`implementer.yml` / `revise-pr.yml`). |
 | **`InReview`** | `status:inreview` | 🤖👤 | PR created / updated | Creates the PR, assigns reviewers, updates the acceptance criteria, and checks the diff. The result is recorded on the Issue, and if it passes, `auto-release:eligible` is added to the PR to await human review (`review-gate.yml`). |
 | **`Release`** | `status:release` | 🤖👤 | PR approved / child or standalone Issue closed | The **completed state for child Issues and standalone Issues**. After the squash merge (`approve-release.yml`), once the smoke test passes, it closes the Issue as completed and files the next Issue (`deploy-and-loop.yml`). |
 | **`Wait`** | `status:wait` | 🤖👤 | A problem occurred / `status:wait` added | The **waiting-for-human-decision state**. The AI stops work, automatically removes the `AI` label from the Issue, and comments the reason; when a human responds or answers, removes `human-decision-required`, and re-adds `AI` and `status:ready`, work resumes. |
@@ -432,6 +432,15 @@ An **opt-in** mechanism that automatically squash-merges a PR that passed Check 
 - **Protected paths excluded**: A PR that changes files matching `protectedGlobs` is not auto-merged.
 - **Waits for human Approve when not allowed**: If the conditions are not met, the PR is not merged and waits for a human Approve as before.
 - **Existing Approve path unchanged**: Merging by `approve-release.yml` when a human approves is unchanged.
+
+#### Excluding test directories from size checks (`guardrails.testDirs`)
+
+So that a PR with extensive tests does not go to `Wait` solely because of the changed-file and changed-line limits (`maxChangedFiles` / `maxChangedLines`), you can exclude directories specified in `guardrails.testDirs` (an array of strings, default `[]`) from the size-check counts.
+
+- **Default**: `[]` (an empty array. When unset or empty, test files are counted as before)
+- **Format**: a root-relative directory prefix such as `"tests"` or `"tests/"`, or a glob pattern such as `"src/**/__tests__"`
+- **Applicable gates**: the calculation of changed files and changed lines in Check 1 (`gate1` spec creation / Project split estimation and size check), pre-patch-application verification (`PatchVerificationLogic`), Check 2 (`gate2` size check of the actual PR diff), and Check 3 (`gate3` size check for auto-merge)
+- **Safety checks are retained (not excluded)**: `protectedGlobs` (forbidding changes to protected paths) and `forbidTestDeletion` (forbidding deletion of existing test files and `it()` / `test()`) are **not excluded and are checked as before**, even for files under `testDirs`.
 
 #### Recommended gate settings (by phase)
 
@@ -615,7 +624,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | :--- | :--- |
 | **Not starting Claude on paths settled by deterministic code** | Cases such as a Gate 1 failure, a hard violation, exceeding `maxReviewIterations`, or a protected-path conflict fall back to `Wait` without starting Claude. |
 | **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 9 reasoning and editing tasks. |
-| **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` / `reviewJudge` use `sonnet`, and the lightweight `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
+| **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` use `sonnet`, and the lightweight `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
 | **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
 | **Truncating input diffs and logs** | The diff passed to Claude is limited to 35,000 characters. Quality-gate failure logs are truncated to the last 3,000 characters, and human comments to 4,000 characters each. |
 | **Limiting output with read-only tools + structured JSON** | Judgment and summarization roles are limited to read-only tools and structured JSON output, and the agents that edit the workspace are separated into the implementation, revision, and conflict-resolution roles. |
@@ -639,13 +648,48 @@ In a configuration that splits AI execution into three jobs — "Think (inferenc
 
 ## 4. Workflow Classification and Responsibilities
 
-To prevent unnecessary runner launches, double updates of the Kanban board, LLM token consumption, and inference variability, all processing is separated into **three layers**. Processing that can be completed in an upper layer (standard features → deterministic code) is never pushed down to a lower layer (Claude).
+To prevent unnecessary runner launches, double updates of the Kanban board, LLM token consumption, and inference variability, all processing is separated into **four layers (1 / 2 / 3 / 4)**. Processing that can be completed in an upper layer (standard features → deterministic code → decision model) is never pushed down to a lower layer (generation / editing by Claude).
 
 | Category | Selection criteria (what to delegate) | Execution platform / cost | Boundary rules (what not to let it do) |
 | :--- | :--- | :--- | :--- |
 | **1. Features that should be handled by the standard GitHub Projects v2 (Kanban) Workflows** | Registering on the Kanban board and initial placement, which complete immediately from standard GitHub events alone without depending on configuration files or domain rules | GitHub standard features (zero Actions runner launches) | Must not be involved in domain-specific status transitions such as `Release` / `Done` / `Wait` (conflicting standard items are turned OFF) |
-| **2. Features that should be handled by deterministic code on GitHub Actions (no Claude)** | Rule evaluation, guardrails, state transitions, Git / GitHub API operations, and command execution where the result is uniquely determined by the input | TypeScript on GitHub Actions (zero LLM calls and zero CLI setup) | Claude is not started on paths where skipping, falling back to `Wait`, or passing is decided deterministically |
-| **3. Features that should be handled by Claude (an LLM)** | Reasoning and editing that cannot be written as fixed rules, such as reading code, interpreting natural language, design / splitting, code generation / editing, and evaluating semantic consistency | Claude Code CLI (started lazily, only when needed) | It is not allowed to operate labels, the Kanban board, or PRs directly; validating its output and state transitions are always done by the deterministic code side |
+| **2. Features that should be handled by deterministic code on GitHub Actions (no LLM)** | Rule evaluation, guardrails, state transitions, Git / GitHub API operations, and command execution where the result is uniquely determined by the input | TypeScript on GitHub Actions (zero LLM calls and zero CLI setup) | The LLM is not started on paths where skipping, falling back to `Wait`, or passing is decided deterministically |
+| **3. Features that should be handled by the decision model (judgment only)** | Semantic judgments that only return, as structured JSON, "may we proceed / pass or fail / is human judgment needed" from embedded input (diff, spec, guardrail results, etc.) | Lightweight model (default `haiku`), no tools, single-turn Claude Code CLI (isolated Decide container) | It is not allowed to generate or edit files or run tools at all. Its output is validated by deterministic code, and it is not allowed to operate labels, the Kanban board, or PRs |
+| **4. Features that should be handled by Claude (generation / editing)** | Tool-using reasoning and editing, such as reading code, design / splitting, code generation / editing, and drafting specs and summaries | Claude Code CLI (started lazily only at the `Think` stage. Default `sonnet` / `haiku` for lightweight tasks) | It is not allowed to operate labels, the Kanban board, or PRs directly; validating its output and state transitions are always done by the deterministic code side |
+
+### Boundary rules between 3 and 4 and the reclassification matrix
+
+Layer 3 (decision model) is "judgment only", and layer 4 (Claude) is "generation / editing". Processing that requires tool execution or file editing is never placed in layer 3.
+
+| Layer | Task | Role key (`anthropic.models`, etc.) | Content |
+| :--- | :--- | :--- | :--- |
+| **3** | Judgment before spec drafting (spec-decider) | `specDecider` | Determines the initial Impact / Severity and whether the granularity is fit to proceed to drafting |
+| **3** | Judgment before implementation (implement-decider) | `implementDecider` | Determines whether to proceed to implementation and whether human judgment is needed |
+| **3** | Judgment before revision (revise-decider) | `reviseDecider` | Determines whether automatic revision in response to review feedback may proceed |
+| **3** | Re-evaluation of the actual PR diff (review-judge) | `reviewJudge` | Determines worsening of Impact / Severity and deviation from the spec |
+| **3** | Acceptance check of the acceptance criteria (acceptance-checker) | `acceptanceChecker` | Determines whether each acceptance criterion is met |
+| **4** | Drafting the spec (spec-writer) | `specWriter` | Codebase investigation and spec generation |
+| **4** | Splitting a Project (project-decomposer) | `projectDecomposer` | Splitting a parent Issue into child Issues |
+| **4** | Implementation (implementer) | `implementer` | Code generation / editing |
+| **4** | Revising a PR (pr-reviser) | `prReviser` | Code editing in line with review feedback |
+| **4** | Conflict resolution (conflict-resolver) | `conflictResolver` | Editing to resolve merge conflicts |
+| **4** | Revision summary (revision-summarizer) | `revisionSummarizer` | Generating a summary of the revisions made |
+| **4** | Exploring improvement ideas (issue-discoverer) | `issueDiscoverer` | Exploring the next improvement ideas and generating the content of the Issue to file |
+
+### Job structure and fail-safe principles
+
+Reusable Workflows that have Decide / Think separate their jobs in the order `Prepare → Decide → Think → Apply`.
+
+| Job | Layer | Role |
+| :--- | :--- | :--- |
+| `Prepare` | 2 | Eligibility check, branch preparation, and input collection (deterministic code) |
+| `Decide` | 3 | Judgment by the decision model (no tools, single turn, isolated container). If `guardrails.decision.enabled` is `false`, the model is not called and whether to proceed is decided solely by the deterministic risk-table check |
+| `Think` | 4 | Generation / editing by Claude (started only when `Decide` has decided to proceed) |
+| `Apply` | 2 | Output validation, push, PR creation, and label / Kanban updates (deterministic code) |
+
+- **Fail-safe first**: When a judgment is ambiguous or inconsistent, it leans toward `Wait` (waiting for human judgment) rather than proceeding.
+- **Fallback on error**: A Decide execution failure, invalid JSON output, or timeout does not proceed automatically; it posts a comment and falls back to `Wait`.
+- On paths where the result is decided by deterministic conditions alone, neither Decide nor Think is started.
 
 ### 1. Features that should be handled by the standard GitHub Projects v2 (Kanban) Workflows
 
@@ -1169,6 +1213,9 @@ Register them under **Settings > Secrets and variables > Actions** of the produc
 | `ANTHROPIC_WORKSPACE_ID` | ✅ | The Workspace ID from Step 5 (`wrkspc_...`) |
 | `DEPLOY_ENVIRONMENT` | Optional | The name of the GitHub Environment in which the deploy job runs. Setting **Required reviewers** or branch restrictions on the Environment makes human approval mandatory before deployment |
 
+> [!NOTE]
+> **Identifying its own App (REVISION_SUMMARY comments)**: The review-revision loop treats as "addressed" only those comments with the `REVISION_SUMMARY` marker that were **written by its own App** (the comment's `performed_via_github_app` `id` / `slug` matches its own App). The same marker written by other bots or humans is ignored. The App's own identifier is obtained from the environment variable `GH_APP_SLUG` (effectively required; set from the `app-slug` input) and the optional `GH_APP_ID` (`GET /app` is not used because it requires an App JWT). If neither can be obtained, a warning is logged and the comment is treated as unaddressed (the safe side).
+
 #### Secrets (the `Secrets` tab)
 
 | Name | Required | Content |
@@ -1251,7 +1298,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   // The deprecated compatibility key "locale" (for example "locale": "ja") is still accepted, and if the value is valid it takes precedence over the display locale derived from language
 
   // object (optional) — OIDC settings (normally passed through GitHub Actions Variables) and optional per-role overrides of the Claude model and reasoning effort
-  // A role key that is unspecified or an empty string in models falls back to the default (specWriter / projectDecomposer / implementer / prReviser / conflictResolver / reviewJudge = "sonnet", acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"), and an unspecified key in efforts becomes "" (no --effort is passed)
+  // A role key that is unspecified or an empty string in models falls back to the default (specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet", reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"), and an unspecified key in efforts becomes "" (no --effort is passed)
   // "anthropic": {
   //   "oidc": {
   //     "federationRuleId": "",
@@ -1266,16 +1313,22 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   //     "implementer": "sonnet",
   //     "prReviser": "sonnet",
   //     "conflictResolver": "sonnet",
-  //     "reviewJudge": "sonnet",
+  //     "reviewJudge": "haiku",
+  //     "specDecider": "haiku",
+  //     "implementDecider": "haiku",
+  //     "reviseDecider": "haiku",
   //     "acceptanceChecker": "haiku",
   //     "revisionSummarizer": "haiku",
   //     "issueDiscoverer": "haiku"
   //   },
   //   "efforts": {
-  //     "implementer": ""
+  //     "implementer": "",
+  //     "specDecider": "",
+  //     "implementDecider": "",
+  //     "reviseDecider": ""
   //   },
   //   // number | object (default: null = no limit) — the billing cap per Claude CLI run (--max-budget-usd, USD). A number applies to all roles, an object is per role. 0 or less and invalid values mean no limit
-  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1 }
+  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
   // },
 
   "board": {
@@ -1374,8 +1427,14 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
       "migrations/**",
       "src/auth/**"
     ],
+    // string[] (default: []) — test directories (prefix or glob; e.g. ["tests", "src/**/__tests__"]) excluded from the change-size checks (maxChangedFiles / maxChangedLines) of gate1 to gate3 and the pre-patch-application verification. protectedGlobs (protected-path check) and forbidTestDeletion (test-deletion check) are not excluded
+    "testDirs": [],
     // boolean (default: true) — whether to forbid deleting existing tests (deleting test files, a decrease in the number of it() / test())
-    "forbidTestDeletion": true
+    "forbidTestDeletion": true,
+    // object — controls layer 3 (decision model) of Chapter 4
+    "decision": {
+      "enabled": true             // boolean (default: true) — whether to use the Decide job (the decision model for spec / implement / revise). If false, the model is not called and the flow proceeds using only the deterministic risk-table check
+    }
   },
 
   // string[] (default: []) — GitHub usernames to assign as reviewers when a PR is created
