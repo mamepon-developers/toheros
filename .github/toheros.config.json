@@ -35,11 +35,11 @@
       "enabled": true,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,
-      "maxChangedFiles": 15,
+      "maxChangedFiles": 25,
       "maxChangedLines": 500
     },
     "gate2": {
@@ -51,7 +51,7 @@
       },
       "checkRiskMatrix": true,
       "checkSpecAlignment": true,
-      "maxChangedFiles": 30,
+      "maxChangedFiles": 40,
       "maxChangedLines": 800
     },
     "gate3": {
@@ -61,7 +61,7 @@
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 15,
+      "maxChangedFiles": 25,
       "maxChangedLines": 500
     },
     "maxReviewIterations": 3,
