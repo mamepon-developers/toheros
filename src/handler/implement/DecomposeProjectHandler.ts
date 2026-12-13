@@ -117,6 +117,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: "project-decomposer.md",
+        tools: CLAUDE_TOOLS_READONLY,
         allowedTools: CLAUDE_TOOLS_READONLY,
         maxTurns: CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER,
         model:

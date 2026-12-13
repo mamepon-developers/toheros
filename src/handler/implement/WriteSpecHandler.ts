@@ -90,6 +90,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
         g = config.guardrails;
       const specRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: "spec-writer.md",
+        tools: CLAUDE_TOOLS_READONLY,
         allowedTools: CLAUDE_TOOLS_READONLY,
         maxTurns: CLAUDE_MAX_TURNS.SPEC_WRITER,
         model:

@@ -201,33 +201,38 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       let verifiedIndices: number[] = [],
         unmetIndices: number[] = [];
       if (unchecked.length > 0 && gateErr === null && agentErr === null) {
-        const checkRaw = await this.claudeRepo.runJson<unknown>({
-          promptFileName: "acceptance-checker.md",
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-          model:
-            anth?.models?.acceptanceChecker?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-          effort: anth?.efforts?.acceptanceChecker?.getValue(),
-          maxBudgetUsd: anth?.maxBudgetUsd
-            ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
-            : undefined,
-          oidcConfig: anth?.oidc?.toPlain(),
-          cwd,
-          variables: {
-            ISSUE_NUMBER: num.getValue(),
-            ISSUE_TITLE: issue.title.getValue(),
-            ISSUE_BODY: currentIssueBodyStr,
-            HUMAN_COMMENTS: humanComments,
-            CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
-            QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-            IMPLEMENTED_DIFF: patchSlice,
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          },
-        });
-        const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
-        verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
-        unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        try {
+          const checkRaw = await this.claudeRepo.runJson<unknown>({
+            promptFileName: "acceptance-checker.md",
+            tools: CLAUDE_TOOLS_JUDGE,
+            allowedTools: CLAUDE_TOOLS_JUDGE,
+            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
+            model:
+              anth?.models?.acceptanceChecker?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            effort: anth?.efforts?.acceptanceChecker?.getValue(),
+            maxBudgetUsd: anth?.maxBudgetUsd
+              ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
+              : undefined,
+            oidcConfig: anth?.oidc?.toPlain(),
+            cwd,
+            variables: {
+              ISSUE_NUMBER: num.getValue(),
+              ISSUE_TITLE: issue.title.getValue(),
+              ISSUE_BODY: currentIssueBodyStr,
+              HUMAN_COMMENTS: humanComments,
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+              IMPLEMENTED_DIFF: patchSlice,
+              OUTPUT_LANGUAGE: config.language.getValue(),
+            },
+          });
+          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
+          verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
+          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        } catch (e) {
+          agentErr = e;
+        }
       }
       let revisionSummary: RevisionSummaryDto | null = null;
       if (

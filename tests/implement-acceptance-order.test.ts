@@ -65,17 +65,26 @@ type Scenario = {
   changedFilesOutput?: string;
   useRealShellRunForGates?: boolean;
   agentErrorMessage?: string;
+  acceptanceErrorMessage?: string;
 };
 
 const runImplement = async (scenario: Scenario) => {
   const calls: string[] = [],
     bodies: string[] = [],
     prComments: { pr: number; body: string }[] = [],
-    waitReasons: string[] = [];
+    waitReasons: string[] = [],
+    jsonRequests: Parameters<IClaudeRepository["runJson"]>[0][] = [];
   const mockClaude: IClaudeRepository = {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
       calls.push(`runJson:${req.promptFileName}`);
+      jsonRequests.push(req);
+      if (
+        req.promptFileName === "acceptance-checker.md" &&
+        scenario.acceptanceErrorMessage
+      ) {
+        throw new Error(scenario.acceptanceErrorMessage);
+      }
       return (
         req.promptFileName === "acceptance-checker.md"
           ? scenario.acceptance
@@ -298,7 +307,7 @@ const runImplement = async (scenario: Scenario) => {
   const res = await c
     .get<IImplementHandler>(DI_TYPES.ImplementHandler)
     .handle(ctx);
-  return { res, calls, bodies, prComments, waitReasons };
+  return { res, calls, bodies, prComments, waitReasons, jsonRequests };
 };
 
 const count = (calls: string[], name: string) =>
@@ -646,5 +655,41 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(agentProt.res.success, false);
     assert.equal(count(agentProt.calls, "pushBranch"), 0);
     assert.equal(count(agentProt.calls, "createOrUpdatePullRequest"), 0);
+  });
+
+  it("acceptance-checker 例外時も変更コミットを push し PR 作成・失敗コメント・Wait 退避を行う (#806)", async () => {
+    const { res, calls, prComments, waitReasons, jsonRequests } =
+      await runImplement({
+        checklist: true,
+        acceptance: { verified_indices: [0, 1], unmet_required_indices: [] },
+        acceptanceErrorMessage:
+          "Claude Code CLI failed (exit 1): Reached maximum number of turns (15)",
+      });
+    const acReq = jsonRequests.find(
+      (r) => r.promptFileName === "acceptance-checker.md",
+    );
+    assert.equal(acReq?.tools, "Read,Glob,Grep");
+    assert.equal(acReq?.allowedTools, "Read,Glob,Grep");
+    assert.equal(acReq?.maxTurns, 15);
+    assert.equal(res.success, false);
+    assert.match(res.message ?? "", /Reached maximum number of turns \(15\)/);
+    assert.equal(count(calls, "runJson:acceptance-checker.md"), 1);
+    assert.equal(count(calls, "runJson:revision-summarizer.md"), 0);
+    assert.equal(count(calls, "pushBranch"), 1);
+    assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
+    assert.equal(count(calls, "addLabels"), 1);
+    assert.equal(count(calls, "requestReviewers"), 0);
+    assert.equal(prComments.length, 1);
+    assert.match(
+      prComments[0]?.body ?? "",
+      /Reached maximum number of turns \(15\)/,
+    );
+    assert.match(waitReasons[0] ?? "", /PR: #500/);
+    assert.equal(
+      calls.includes(`sync:${KanbanStatus.InReview.getValue()}`),
+      false,
+    );
+    assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
+    assert.equal(calls.at(-1), "postWaitComment");
   });
 });

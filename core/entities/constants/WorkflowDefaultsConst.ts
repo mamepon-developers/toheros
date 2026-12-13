@@ -146,7 +146,7 @@ export const SENSITIVE_ENV_SUFFIX_PATTERN =
 
 export const CLAUDE_TOOLS_READONLY = "Read,Glob,Grep";
 export const CLAUDE_TOOLS_NONE = "";
-export const CLAUDE_TOOLS_JUDGE = "Read,Grep";
+export const CLAUDE_TOOLS_JUDGE = "Read,Glob,Grep";
 export const CLAUDE_TOOLS_AGENT_WRITE =
   "Read,Write,Edit,MultiEdit,Glob,Grep,Bash";
 
@@ -157,7 +157,7 @@ export const CLAUDE_MAX_TURNS = {
   IMPLEMENTER: 50,
   PR_REVISER: 50,
   CONFLICT_RESOLVER: 15,
-  ACCEPTANCE_CHECKER: 6,
+  ACCEPTANCE_CHECKER: 15,
   REVISION_SUMMARIZER: 6,
   REVIEW_JUDGE: 8,
   ISSUE_DISCOVERER: 12,

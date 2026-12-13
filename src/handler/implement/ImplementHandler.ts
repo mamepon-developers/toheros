@@ -608,39 +608,44 @@ export class ImplementHandler implements IImplementHandler {
         qualityGateError === null &&
         agentError === null
       ) {
-        const checkRaw = await this.claudeRepo.runJson<unknown>({
-          promptFileName: "acceptance-checker.md",
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-          model:
-            config.anthropic?.models?.acceptanceChecker?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-          effort: config.anthropic?.efforts?.acceptanceChecker?.getValue(),
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd
-            ? (config.anthropic.maxBudgetUsd.acceptanceChecker?.getValue() ??
-              null)
-            : undefined,
-          oidcConfig: config.anthropic?.oidc?.toPlain(),
-          cwd: ctx.cwd,
-          variables: {
-            ISSUE_NUMBER: num.getValue(),
-            ISSUE_TITLE: issue.title.getValue(),
-            ISSUE_BODY: workingBody,
-            HUMAN_COMMENTS: humanComments,
-            CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
-            QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-            IMPLEMENTED_DIFF: this.git.diffAgainst(baseBranch, 35_000, {
-              cwd: ctx.cwd,
-            }),
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          },
-        });
-        const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
-        workingBody = this.issuePresenter.applyVerifiedChecklist(
-          workingBody,
-          check.verifiedIndices.map((n) => n.getValue()),
-        );
-        unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        try {
+          const checkRaw = await this.claudeRepo.runJson<unknown>({
+            promptFileName: "acceptance-checker.md",
+            tools: CLAUDE_TOOLS_JUDGE,
+            allowedTools: CLAUDE_TOOLS_JUDGE,
+            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
+            model:
+              config.anthropic?.models?.acceptanceChecker?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            effort: config.anthropic?.efforts?.acceptanceChecker?.getValue(),
+            maxBudgetUsd: config.anthropic?.maxBudgetUsd
+              ? (config.anthropic.maxBudgetUsd.acceptanceChecker?.getValue() ??
+                null)
+              : undefined,
+            oidcConfig: config.anthropic?.oidc?.toPlain(),
+            cwd: ctx.cwd,
+            variables: {
+              ISSUE_NUMBER: num.getValue(),
+              ISSUE_TITLE: issue.title.getValue(),
+              ISSUE_BODY: workingBody,
+              HUMAN_COMMENTS: humanComments,
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+              IMPLEMENTED_DIFF: this.git.diffAgainst(baseBranch, 35_000, {
+                cwd: ctx.cwd,
+              }),
+              OUTPUT_LANGUAGE: config.language.getValue(),
+            },
+          });
+          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
+          workingBody = this.issuePresenter.applyVerifiedChecklist(
+            workingBody,
+            check.verifiedIndices.map((n) => n.getValue()),
+          );
+          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        } catch (e) {
+          agentError = e;
+        }
       }
       // 保護領域（.github/** 等）への変更は push 前に拒否する。push 後に検出しても、
       // 改ざんされたワークフロー定義が pull_request イベントでシークレット付きで実行されてしまうため。
