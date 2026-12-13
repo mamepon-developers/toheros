@@ -68,6 +68,9 @@
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",

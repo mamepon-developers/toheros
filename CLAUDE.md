@@ -51,4 +51,4 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - ブランチ: `branches.*` に従う。親 `Project` 統合は `feature/base-issue-<親Issue番号>`、単体／子 Issue は `feature/issue-<Issue番号>`。
 - 自動実装対象は `AI` ラベル付きで、`(Impact, Severity)` が `guardrails.riskMatrix` で許可されたセル（既定 `Low×Low` / `Low×Medium` / `Medium×Low`）のみ。
 - 規模上限: `gate1`（仕様・分割見積もり）12 ファイル / 400 行、`gate2`（PR 実差分監査）15 ファイル / 500 行。
-- 変更禁止（`guardrails.protectedGlobs`）: `.github/**`、`**/Dockerfile`、`package.json`、ロックファイル、`templates/caller-repo/.github/workflows/**`、`core/entities/utility/ShellExecutor.ts`、`core/entities/utility/UntrustedExecution.ts`、`src/repository/**`、`src/router/implement/WorkflowRouter.ts`。`templates/caller-repo/.github/` のそれ以外は編集可。
+- 変更禁止（`guardrails.protectedGlobs`）: `.github/**`、`CLAUDE.md`、`.claude/**`、`prompts/**`、`**/Dockerfile`、`package.json`、ロックファイル、`templates/caller-repo/.github/workflows/**`、`core/entities/utility/ShellExecutor.ts`、`core/entities/utility/UntrustedExecution.ts`、`src/repository/**`、`src/router/implement/WorkflowRouter.ts`。`templates/caller-repo/.github/` のそれ以外は編集可。

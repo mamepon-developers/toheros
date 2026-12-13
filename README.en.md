@@ -1347,10 +1347,13 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "maxReviewIterations": 3,
     // boolean (default: true) — whether to automatically rebase and resolve conflicts on Approve if there are any (false, or unresolvable, goes to Wait)
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
     // Root-relative path patterns the AI must not change (if even one is changed, it goes to Wait)
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",

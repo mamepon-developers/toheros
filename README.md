@@ -1356,10 +1356,13 @@ gh secret list   --repo "$TARGET_REPO"
     "maxReviewIterations": 3,
     // boolean (default: true) — Approve 時に競合があれば自動でリベース・競合解消するか（false または解消不可なら Wait へ）
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
     // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ）
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",

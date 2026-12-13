@@ -71,6 +71,9 @@ export const DEFAULT_AUTO_REBASE_ON_CONFLICT = true;
 export const DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES = 2;
 export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ".github/**",
+  "CLAUDE.md",
+  ".claude/**",
+  "prompts/**",
   "**/Dockerfile",
   "package.json",
   "pnpm-lock.yaml",
