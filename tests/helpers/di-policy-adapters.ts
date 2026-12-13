@@ -260,7 +260,6 @@ export interface PlainAiLoopConfig {
   readonly locale: DisplayLocaleValue;
   readonly anthropic: AnthropicConfigPlain;
   readonly board: PlainBoardConfig;
-  readonly nodeVersion: string;
   readonly packageManager: string;
   readonly commands: RepoCommandsPlain;
   readonly guardrails: GuardrailsPlain;
@@ -290,7 +289,6 @@ const toPlainConfig = (dto: AiLoopConfigDto): PlainAiLoopConfig => ({
     fields: dto.board.fields.toPlain(),
     statuses: dto.board.statuses.toPlain(),
   },
-  nodeVersion: dto.nodeVersion.getValue(),
   packageManager: dto.packageManager.getValue(),
   commands: dto.commands.toPlain(),
   guardrails: guardrailsToPlain(dto.guardrails),
@@ -439,9 +437,10 @@ export const usesCorepackPackageManager = (pm?: string): boolean =>
   usesCorepack(pm);
 export function buildPackageManagerSetupCommands(config: {
   packageManager?: string;
-  commands: { install?: string };
+  commands: { setup?: string; install?: string };
 }): string[] {
   const cmds: string[] = [];
+  if (config.commands.setup?.trim()) cmds.push(config.commands.setup.trim());
   if (usesCorepack(config.packageManager))
     cmds.push(
       `npm install -g ${COREPACK_NPM_PACKAGE}`,

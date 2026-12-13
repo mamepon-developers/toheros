@@ -11,7 +11,6 @@ import {
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
   DEFAULT_MAX_REVIEW_ITERATIONS,
-  DEFAULT_NODE_VERSION,
   DEFAULT_OUTPUT_LANGUAGE,
   DEFAULT_PACKAGE_MANAGER,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
@@ -424,11 +423,13 @@ export class ConfigLogic implements IConfigLogic {
           wait: trimmed(st.wait, "Wait"),
         }),
       },
-      nodeVersion: new TitleVo(trimmed(s.nodeVersion, DEFAULT_NODE_VERSION)),
       packageManager: new TextVo(
-        trimmed(s.packageManager, DEFAULT_PACKAGE_MANAGER),
+        typeof s.packageManager === "string"
+          ? s.packageManager.trim()
+          : DEFAULT_PACKAGE_MANAGER,
       ),
       commands: RepoCommandsVo.fromPlain({
+        setup: str(c.setup, ""),
         install: str(c.install, "pnpm install --frozen-lockfile"),
         lint: str(c.lint, "pnpm lint"),
         typecheck: str(c.typecheck, "pnpm typecheck"),

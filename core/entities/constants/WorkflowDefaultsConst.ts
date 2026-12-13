@@ -14,7 +14,6 @@ export const CONFIG_PATH_CANDIDATES: readonly string[] = [
   LEGACY_CONFIG_PATH,
 ];
 export const DEFAULT_BASE_BRANCH = "develop";
-export const DEFAULT_NODE_VERSION = "24";
 export const DEFAULT_OUTPUT_LANGUAGE = "Japanese";
 export const DEFAULT_DISPLAY_LOCALE = "ja";
 export const DEFAULT_PACKAGE_MANAGER = "pnpm@10.11.0";

@@ -326,7 +326,7 @@ The main cases that transition to `Wait` (an Issue in `Backlog` is not moved to 
 | **Staged Project development on an integration branch** | Splitting a parent `Project` creates the integration branch `ai/project-<parent Issue number>`, and the working branches and PRs of all child Issues stack up against this integration branch (branch names can be changed via [`branches.*`](#branch-naming-and-pr-templates)). Because the automatic close via `Closes #<number>` does not work when merging into the integration branch, the AI closes child Issues explicitly, and creates the integration PR once all child Issues reach `Release` (a parent Issue without an integration branch moves straight to `Done`). |
 | **Automatic rebase and resolution of conflicts between PRs** | When several PRs progress in parallel and the base branch has moved ahead by the time of Approve, they are automatically rebased onto the latest base branch one by one. If there are conflicts, the AI resolves them except for protected files, and merges after re-running the tests and Check 2 (if unresolvable, it lists the conflicting files and moves to `Wait`). |
 | **Reflecting human instructions via Issue comments** | If you write an answer to `Wait` or additional instructions in an Issue comment, the AI refers to it in its next work (spec writing, implementation, checks, fixes), so there is no need to rewrite the Issue body (the bot's automatic comments are skipped). |
-| **`pnpm` / `yarn` / `npm` support and skipping unnecessary steps** | When `packageManager` is set to `"pnpm@10.11.0"` or `"yarn@4.5.0"`, the version is aligned with Corepack; when set to `"npm"` (or `"npm@..."`), Corepack is skipped automatically and the `npm` bundled with Node.js is used. Unneeded commands are skipped by setting them to an empty string, such as `commands.lint: ""` / `commands.build: ""`. |
+| **Multi-runtime support (`commands.setup`) and skipping unnecessary steps** | The only runtime pre-configured by the engine in jobs such as Think is Node.js for running the engine itself. For non-Node.js repositories (Python / Go / Rust / Java / Ruby, etc.), disable Corepack with `packageManager: ""` and use `commands.setup` to prepare your target runtime or toolchain before `commands.install` and quality gates run. For Node.js repositories, setting `packageManager` to `"pnpm@10.11.0"` or `"yarn@4.5.0"` aligns the version via Corepack, while `"npm"` (or `"npm@..."`) skips Corepack automatically and uses the bundled `npm`. Unneeded commands are skipped by setting them to `""` (such as `commands.setup: ""` / `commands.typecheck: ""` / `commands.build: ""`). |
 
 ---
 
@@ -952,7 +952,7 @@ If the **owners differ** between the adopting repository and the engine fork, th
 
 ### Step 2. Product settings (3 files)
 
-- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Set `board.owner` (the Org name), `packageManager` / `nodeVersion` / `commands` (skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements).
+- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Set `board.owner` (the Org name), `packageManager` (`""` for non-Node.js repositories) / `commands` (including runtime setup via `commands.setup`; skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements).
 - **`CLAUDE.md`**: Write the development rules you want Claude Code to follow, such as the architecture, the role of each directory, coding conventions, and the testing policy.
 - **`.github/scripts/smoke-test.sh`**: Write the post-release checks (build / test verification, a `/health` connectivity check, and so on). If the exit code is non-zero, the target Issue falls back to `Wait`.
 
@@ -1287,15 +1287,13 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     }
   },
 
-  // string (default: "24") — the Node.js version used to run lint / test and so on
-  "nodeVersion": "24",
-
-  // string (default: "pnpm@10.11.0") — the package manager to use (for example "pnpm@10.11.0", "yarn@4.5.0", "npm")
-  // When "npm" / "npm@..." is specified, Corepack is skipped and the npm bundled with Node.js is used (commands.install: "npm ci" is recommended)
+  // string (default: "pnpm@10.11.0") — Node.js package manager (for example "pnpm@10.11.0", "yarn@4.5.0", "npm", "")
+  // Corepack is used only for "pnpm" / "yarn"; skipped for "npm" or an empty string "" (non-Node repositories such as Python / Go / Rust)
   "packageManager": "pnpm@10.11.0",
 
   // object (each key is a string) — run from top to bottom during implementation and checks. An empty string "" skips that step
   "commands": {
+    "setup": "",                                 // default: "" (runtime / toolchain setup run before Corepack / install)
     "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
     "lint": "pnpm lint",                         // default: "pnpm lint"
     "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
@@ -1395,6 +1393,54 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   }
 }
 ```
+
+### Non-Node.js language and runtime setup (`commands.setup`)
+
+In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. For non-Node.js products (Python / Go / Rust / Java / Ruby, etc.), set `packageManager: ""` to disable Corepack and use `commands.setup` to prepare your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
+
+```jsonc
+// Example 1: Python (using uv)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "curl -LsSf https://astral.sh/uv/0.6.14/install.sh | sh",
+    "install": "uv sync --frozen",
+    "lint": "uv run ruff check .",
+    "typecheck": "uv run mypy src",
+    "build": "",
+    "test": "uv run pytest"
+  }
+}
+
+// Example 2: Go (using pre-installed go on ubuntu-latest + tool installation)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8",
+    "install": "go mod download",
+    "lint": "$(go env GOPATH)/bin/golangci-lint run",
+    "typecheck": "",
+    "build": "go build ./...",
+    "test": "go test ./..."
+  }
+}
+
+// Example 3: Rust (using cargo / rustup)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "rustup component add clippy rustfmt",
+    "install": "cargo fetch --locked",
+    "lint": "cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+    "typecheck": "",
+    "build": "cargo build --locked",
+    "test": "cargo test --locked"
+  }
+}
+```
+
+- **Subprocess isolation and `PATH`**: `commands.setup`, `commands.install`, and each quality gate run in separate `bash -c` subprocesses, so `export PATH=...` inside `commands.setup` does not persist to later commands. Install binaries into directories already on `PATH` on `ubuntu-latest` (such as `~/.local/bin`, `~/.cargo/bin`, or `/usr/local/bin`), or invoke the binary by explicit path as in Example 2.
+- **Trust boundary and security policy**: `commands.setup` and `commands.install` run under the Think job's isolation model (no write token and no GitHub secrets), with `sanitizeEnvForRepoCode` (stripping tokens and API keys) and automatic restoration of `.git/config` and `.git/hooks`. When downloading runtimes or installers from external sources, pin versions, verify checksums, or use official distribution packages according to your repository's security requirements.
 
 ### Branch naming and PR templates
 
