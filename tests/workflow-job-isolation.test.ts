@@ -316,10 +316,10 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
-        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName}`);
+        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName?.getValue()}`);
       },
-      runJson: async <T>(o: { promptFileName: string }) => {
-        logs.claudeCalls.push(`${kind}:json:${o.promptFileName}`);
+      runJson: async <T>(o: Parameters<IClaudeRepository["runJson"]>[0]) => {
+        logs.claudeCalls.push(`${kind}:json:${o.promptFileName?.getValue()}`);
         return {
           verified_indices: [0],
           unmet_required_indices: [],
@@ -1039,10 +1039,10 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
-        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName}`);
+        logs.claudeCalls.push(`${kind}:agent:${o.promptFileName?.getValue()}`);
       },
-      runJson: async <T>(o: { promptFileName: string }) => {
-        logs.claudeCalls.push(`${kind}:json:${o.promptFileName}`);
+      runJson: async <T>(o: Parameters<IClaudeRepository["runJson"]>[0]) => {
+        logs.claudeCalls.push(`${kind}:json:${o.promptFileName?.getValue()}`);
         return {
           summary: "Refined variable name per review",
           replies: [],

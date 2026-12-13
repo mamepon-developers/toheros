@@ -629,3 +629,96 @@ describe("starter workflows security posture (#444)", () => {
     }
   });
 });
+
+describe("language-neutral starter templates (#790)", () => {
+  function walkFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const fullPath = join(dir, entry.name);
+      return entry.isDirectory() ? walkFiles(fullPath) : [fullPath];
+    });
+  }
+
+  it("keeps starter toheros.config.json free of Node/pnpm defaults while normalizing cleanly", () => {
+    const raw = readRepoFile(CALLER_GITHUB_DIR, "toheros.config.json");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    assert.equal("nodeVersion" in parsed, false);
+    assert.equal(parsed.packageManager, "");
+    const config = normalizeConfig(parseConfigJson(raw, "starter config"));
+    assert.equal(config.packageManager, "");
+    assert.deepEqual(config.commands, {
+      setup: "",
+      install: "",
+      lint: "",
+      typecheck: "",
+      build: "",
+      test: "",
+      smokeTest: "bash .github/scripts/smoke-test.sh",
+    });
+    for (const nodeGlob of [
+      "package.json",
+      "pnpm-lock.yaml",
+      "package-lock.json",
+    ]) {
+      assert.equal(
+        config.guardrails.protectedGlobs.includes(nodeGlob),
+        false,
+        `starter protectedGlobs should not preset ${nodeGlob}`,
+      );
+    }
+  });
+
+  it("keeps starter CLAUDE.md, smoke-test.sh, and all localized task-spec templates free of pnpm / nodeVersion / npm", () => {
+    const claudeMd = readRepoFile(
+      REPO_ROOT,
+      "templates",
+      "caller-repo",
+      "CLAUDE.md",
+    );
+    for (const cmdKey of [
+      "commands.lint",
+      "commands.typecheck",
+      "commands.build",
+      "commands.test",
+    ]) {
+      assert.ok(
+        claudeMd.includes(cmdKey),
+        `starter CLAUDE.md should reference ${cmdKey}`,
+      );
+    }
+
+    const smokeTestPath = join(CALLER_GITHUB_DIR, "scripts", "smoke-test.sh");
+    execFileSync("bash", ["-n", smokeTestPath], { cwd: REPO_ROOT });
+
+    const callerRepoFiles = walkFiles(
+      join(REPO_ROOT, "templates", "caller-repo"),
+    ).filter((file) => !file.endsWith("setup-board.sh"));
+    const localeCallerFiles = readdirSync(
+      join(REPO_ROOT, "templates", "locales"),
+      { withFileTypes: true },
+    )
+      .filter((entry) => entry.isDirectory())
+      .flatMap((entry) =>
+        walkFiles(
+          join(REPO_ROOT, "templates", "locales", entry.name, "caller-repo"),
+        ),
+      );
+
+    for (const file of [...callerRepoFiles, ...localeCallerFiles]) {
+      const content = readFileSync(file, "utf8");
+      assert.doesNotMatch(
+        content,
+        /pnpm|nodeVersion|npm /i,
+        `${file} should be language-neutral`,
+      );
+    }
+  });
+
+  it("documents packageManager as an optional Node.js setting in README.md and README.en.md", () => {
+    const readmeJa = readRepoFile(REPO_ROOT, "README.md");
+    const readmeEn = readRepoFile(REPO_ROOT, "README.en.md");
+    assert.match(readmeJa, /Node\.js プロジェクト向けの任意項目/);
+    assert.match(readmeJa, /"packageManager": ""/);
+    assert.match(readmeEn, /optional setting for Node\.js projects/);
+    assert.match(readmeEn, /"packageManager": ""/);
+  });
+});

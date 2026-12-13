@@ -819,22 +819,33 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
 
     assert.equal(h.claudeRequests.length, 3);
-    assert.equal(h.claudeRequests[0]?.promptFileName, "spec-writer.md");
-    assert.equal(h.claudeRequests[0]?.model, "sonnet");
-    assert.equal(h.claudeRequests[0]?.effort, "");
+    assert.equal(
+      h.claudeRequests[0]?.promptFileName?.getValue(),
+      "spec-writer.md",
+    );
+    assert.equal(h.claudeRequests[0]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[0]?.effort?.getValue(), "");
 
-    assert.equal(h.claudeRequests[1]?.promptFileName, "project-decomposer.md");
-    assert.equal(h.claudeRequests[1]?.model, "sonnet");
-    assert.equal(h.claudeRequests[1]?.effort, "");
+    assert.equal(
+      h.claudeRequests[1]?.promptFileName?.getValue(),
+      "project-decomposer.md",
+    );
+    assert.equal(h.claudeRequests[1]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[1]?.effort?.getValue(), "");
 
-    assert.equal(h.claudeRequests[2]?.promptFileName, "review-judge.md");
-    assert.equal(h.claudeRequests[2]?.model, "sonnet");
-    assert.equal(h.claudeRequests[2]?.effort, "");
+    assert.equal(
+      h.claudeRequests[2]?.promptFileName?.getValue(),
+      "review-judge.md",
+    );
+    assert.equal(h.claudeRequests[2]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[2]?.effort?.getValue(), "");
 
     const expectedRepoConfigJson =
       h.configLogic.buildPromptRepoConfigJson(defaultConfig);
     for (const req of [h.claudeRequests[0], h.claudeRequests[1]]) {
-      const repoConfigJson = String(req?.variables?.REPO_CONFIG_JSON ?? "");
+      const repoConfigJson = String(
+        req?.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "",
+      );
       assert.equal(repoConfigJson, expectedRepoConfigJson);
       const parsed = JSON.parse(repoConfigJson) as Record<string, unknown>;
       for (const excluded of [
@@ -865,8 +876,8 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       config: customConfig,
       eventAction: "labeled",
     });
-    assert.equal(h.claudeRequests[3]?.model, "opus");
-    assert.equal(h.claudeRequests[3]?.effort, "high");
+    assert.equal(h.claudeRequests[3]?.model?.getValue(), "opus");
+    assert.equal(h.claudeRequests[3]?.effort?.getValue(), "high");
   });
 
   it("writes Spec without human-decision-required label even on blank body or disallowed risk cell, while keeping banner and catch behavior (#586)", async () => {
@@ -1052,9 +1063,18 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       config: defaultCfg,
       eventAction: "labeled",
     });
-    assert.equal(h.claudeRequests[0]?.variables?.MAX_CHANGED_FILES, "10");
-    assert.equal(h.claudeRequests[0]?.variables?.MAX_CHANGED_LINES, "200");
-    assert.equal(h.claudeRequests[0]?.variables?.TEST_DIRS, "(なし)");
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
+      "10",
+    );
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("MAX_CHANGED_LINES")?.getValue(),
+      "200",
+    );
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("TEST_DIRS")?.getValue(),
+      "(なし)",
+    );
 
     // 2. testDirs 指定時は WriteSpec / DecomposeProject 双方の上限注入値・TEST_DIRS・REPO_CONFIG_JSON に反映
     const withTestDirsCfg = h.configLogic.normalizeConfig({
@@ -1082,16 +1102,19 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
     for (const req of [h.claudeRequests[1], h.claudeRequests[2]]) {
       assert.equal(
-        req?.variables?.MAX_CHANGED_FILES,
+        req?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
         "10（testDirs: tests, src/**/__tests__ 配下は除外）",
       );
       assert.equal(
-        req?.variables?.MAX_CHANGED_LINES,
+        req?.variables?.get("MAX_CHANGED_LINES")?.getValue(),
         "200（testDirs: tests, src/**/__tests__ 配下は除外）",
       );
-      assert.equal(req?.variables?.TEST_DIRS, "tests, src/**/__tests__");
+      assert.equal(
+        req?.variables?.get("TEST_DIRS")?.getValue(),
+        "tests, src/**/__tests__",
+      );
       const parsedRepoCfg = JSON.parse(
-        String(req?.variables?.REPO_CONFIG_JSON ?? "{}"),
+        String(req?.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "{}"),
       ) as { guardrails?: { testDirs?: string[] } };
       assert.deepEqual(parsedRepoCfg.guardrails?.testDirs, [
         "tests",

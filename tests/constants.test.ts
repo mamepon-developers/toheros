@@ -117,7 +117,7 @@ describe("constants module integrity & backward-compatible re-exports", () => {
       const src = readRepoFile(relPath);
       assert.match(
         src,
-        new RegExp(`tools:\\s*${expectedConst}\\b`),
+        new RegExp(`tools:\\s*(?:new\\s+TextVo\\(\\s*)?${expectedConst}\\b`),
         `${relPath} must pass tools: ${expectedConst}`,
       );
     }

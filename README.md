@@ -300,7 +300,7 @@ block-beta
 | **`Project`** | `status:project` | 👤🤖 | `status:project`（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記し（`spec-writer.yml`。記入済みなら上書きなし）、要判断時も `human-decision-required` ラベルは付与せず `Backlog` のまま本文のバナーで注意喚起します。 |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` を付与 | `AI` 付き Issue のみ実装を開始します（`implementer.yml`）。開始前に `human-decision-required` の残存とリスク表を検査し、不適格なら `Wait` へ退避します（`AI` がなければカンバン同期のみ）。 |
-| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` | コード実装またはレビュー指摘の修正と、`lint` / `typecheck` / `build` / `test` の品質ゲートを実行します（`implementer.yml` / `revise-pr.yml`）。 |
+| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` | コード実装またはレビュー指摘の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。実装・修正フェーズの `test` は CI に委ね、CI 失敗はレビュー（`Request changes`）で指摘します（`implementer.yml` / `revise-pr.yml`）。 |
 | **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成、レビュアー指定、受け入れ条件更新、差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
 | **`Release`** | `status:release` | 🤖👤 | PR を Approve / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。Squash Merge（`approve-release.yml`）後、スモークテスト通過で完了クローズと次 Issue 起票を行います（`deploy-and-loop.yml`）。 |
 | **`Wait`** | `status:wait` | 🤖👤 | 問題発生 / `status:wait` を付与 | **人間の判断待ち状態**です。AI は作業を止めて Issue から `AI` ラベルを自動で外し、理由をコメントします。人が対応・回答して `human-decision-required` を外し、`AI` と `status:ready` を付け直すと再開します。 |
@@ -361,6 +361,22 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **Medium** | 🤖 **AI** | 👤 **人間** | 👤 **人間** |
 | **High** | 👤 **人間** | 👤 **人間** | 👤 **人間** |
 
+#### Impact / Severity の定義
+
+- **Impact**: 変更が及ぶシステム上の範囲と、壊れた場合の波及度（影響ファイル数、公開 API・外部契約・共有コア・保護パスへの接触の有無）を測る指標です。
+- **Severity**: 誤動作した場合の機能・ビジネス上の深刻さを測る指標です。
+
+| 指標 | 段階 | 判定基準 |
+| :--- | :---: | :--- |
+| **Impact** | **Low** | 単一モジュール内で完結し、外部契約に影響しない |
+| **Impact** | **Medium** | 複数モジュールや層をまたぐが、後方互換を保てる |
+| **Impact** | **High** | 保護パス、認証・認可、共有基盤、外部契約、または上限規模を超える変更 |
+| **Severity** | **Low** | 軽微な不便で、代替手段がある |
+| **Severity** | **Medium** | 主要機能の一部が劣化する。復旧は容易 |
+| **Severity** | **High** | データ損失、セキュリティ、課金、全体停止につながる |
+
+保護パス（`protectedGlobs`）に触れる場合、または変更規模が `maxChangedFiles` / `maxChangedLines` を超える見込みの場合は、Impact を `High` へ引き上げて判定します。特にチェック②（Gate 2）では、規模上限（`gate2.maxChangedFiles` / `gate2.maxChangedLines`、未設定時はトップレベルの `maxChangedFiles` / `maxChangedLines`）の超過またはガードレール違反が検出された場合、Logic が下限 Impact（`High`）を機械的に適用し、AI 判定の Impact と高い方を採用してリスク表を判定します（Severity は AI 判定のままです）。上のリスク表の許可セルは変わりません。
+
 #### チェック①: 実装を始める前（`guardrails.gate1`）
 
 - **リスク表と必須ラベルの検査**: Issue の `Impact × Severity` が上の表で「人間」の場合、または Impact / Severity ラベルが未付与の場合は、実装を開始せず `Wait` へ移します。
@@ -382,7 +398,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **変更ファイル数が多すぎる** | 12 ファイルまで（`gate2.maxChangedFiles`。未指定時は旧キー `maxChangedFiles`。スターター設定は `40`） | `null` または `0` |
 | **変更行数が多すぎる** | 400 行まで（`gate2.maxChangedLines`。未指定時は旧キー `maxChangedLines`。スターター設定は `800`） | `null` または `0` |
 | **既存のテストを消した**（テストファイル削除、`it()` / `test()` 数の減少） | 禁止（`forbidTestDeletion: true`） | `false` |
-| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
+| **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し、規模上限超過・ガードレール違反時の下限 Impact（`High`）との高い方を採用して `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
 | **Issue の仕様からずれている** | 有効（`checkSpecAlignment`） | `false` |
 
 #### チェック③: 自動マージ（`guardrails.gate3`）
@@ -740,8 +756,8 @@ toheros/
 │   ├── DITypes.ts                     # DI サービス識別子（Symbol.for）
 │   ├── di.config.ts                   # Composition Root（buildBaseContainer / buildThinkContainer / buildApplyContainer / createContainer / runWorkflowStage）
 │   ├── router/                        # 起動受付層（IClientRunContext / IClient*Api でイベント＋関連情報補完 → VO 入り DTO 構築 → Handler ディスパッチ）
-│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, shared/{IRouterConfigSource,ITrustPolicy}
-│   │   └── implement/                 # WorkflowContextLoader, WorkflowRouter, shared/{RouterConfigSource,TrustPolicy}
+│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
+│   │   └── implement/                 # WorkflowContextLoader（各ローダーへの委譲）, WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/*（ステージ別 *ContextLoader / *BundleLoader / *BundleSerializer）
 │   ├── handler/                       # ワークフロー進行制御層（全体オーケストレーション）
 │   │   ├── interfaces/                # IAdvanceParentProjectHandler ほか 12 ファイル（IImplementThinkHandler / IImplementApplyHandler を含む全 14 Handler インターフェース）
 │   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementThink / ImplementApply / EvaluateGate / RevisePr / PromoteRelease / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject（全 14 Handler ＋ TagBaseBranchResolver・configuredBoardOption）
@@ -752,7 +768,6 @@ toheros/
 │   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
 │   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
 │   ├── repository/                    # AI エージェント実行・認証層（Anthropic OIDC / Claude Code CLI）
-│   │   ├── dto/                       # InternalClaudeInvocationDto（保護パスの既知例外。DTO は core/entities/dto/ に集約）
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
 │   ├── logic/                         # 純粋ドメイン判定層（外部 I/O 非依存・全 14 Logic）
@@ -977,7 +992,7 @@ sed -i 's#mamepon-developers/toheros#<your-org>/toheros-private#g' .github/workf
 
 ### Step 2. プロダクト用の設定（3ファイル）
 
-- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: `board.owner`（Org 名）、`packageManager`（Node.js 以外は `""`）/ `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します。
+- **`.github/toheros.config.json`**（詳細は [8. 設定リファレンス](#8-設定リファレンス)）: スターターひな形は言語中立（`packageManager: ""`・`commands` 空文字）になっているため、`board.owner`（Org 名）、対象言語に合わせた `commands`（`commands.setup` でのランタイム準備を含め、不要ステップは `""` でスキップ）、`guardrails.protectedGlobs`（保護対象パス。使用言語のマニフェスト・ロックファイルを追加）、`reviewers`（レビュアー）、`branches` / `pullRequest`（[ブランチ命名と PR テンプレート](#ブランチ命名と-pr-テンプレート) 参照）、`loop.focusAreas`（改善探索ディレクトリ）を設定します（Node.js プロジェクトのみ任意で `packageManager` を指定）。
 - **`CLAUDE.md`**: アーキテクチャ、ディレクトリの役割、コーディング規約、テスト方針など、Claude Code に守らせる開発ルールを記述します。
 - **`.github/scripts/smoke-test.sh`**: リリース後の動作確認（ビルド・テスト確認や `/health` 疎通チェックなど）を記述します。終了コードが 0 以外になると対象 Issue が `Wait` に退避します。
 
@@ -1313,18 +1328,19 @@ gh secret list   --repo "$TARGET_REPO"
     }
   },
 
-  // string (default: "pnpm@10.11.0") — Node.js パッケージマネージャ（例: "pnpm@10.11.0", "yarn@4.5.0", "npm", ""）
-  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust 等の非 Node リポジトリ）では Corepack をスキップ
-  "packageManager": "pnpm@10.11.0",
+  // string (Node.js プロジェクト向けの任意項目。スターター既定: "" / キー省略時のエンジン後方互換既定: "pnpm@10.11.0")
+  // 例: ""（非 Node.js プロジェクトで Corepack 無効）, "pnpm@10.11.0", "yarn@4.5.0", "npm"（旧キー nodeVersion は廃止済みで指定不要）
+  // Corepack を使うのは "pnpm" / "yarn" のみ。"npm" や空文字 ""（Python / Go / Rust / Java 等の非 Node リポジトリ）では Corepack をスキップ
+  "packageManager": "",
 
-  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ
+  // object (各キー string) — 実装・チェック時に上から順で実行。空文字 "" にするとそのステップをスキップ（スターターひな形は smokeTest 以外 ""）
   "commands": {
-    "setup": "",                                 // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
-    "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
-    "lint": "pnpm lint",                         // default: "pnpm lint"
-    "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
-    "build": "pnpm build",                       // default: "pnpm build"
-    "test": "pnpm test",                         // default: "pnpm test"
+    "setup": "",     // default: ""（Corepack / install の前に実行するランタイム・ツールチェーン準備）
+    "install": "",   // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm install --frozen-lockfile"）
+    "lint": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm lint"）
+    "typecheck": "", // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm typecheck"）
+    "build": "",     // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm build"）
+    "test": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm test"）
     "smokeTest": "bash .github/scripts/smoke-test.sh" // default: ""（リリース後に実行。空文字ならスキップ）
   },
 
@@ -1373,8 +1389,8 @@ gh secret list   --repo "$TARGET_REPO"
     "maxReviewIterations": 3,
     // boolean (default: true) — Approve 時に競合があれば自動でリベース・競合解消するか（false または解消不可なら Wait へ）
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
-    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ）
+    // string[] (エンジン既定: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // AI に変更させないルート相対パスパターン（1つでも変更されたら Wait へ。使用言語のマニフェスト・ロックファイルを追加してください）
     "protectedGlobs": [
       ".github/**",
       "CLAUDE.md",
@@ -1382,10 +1398,7 @@ gh secret list   --repo "$TARGET_REPO"
       "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
@@ -1470,6 +1483,19 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
     "test": "cargo test --locked"
   }
 }
+
+// 例4: Node.js（pnpm / Corepack を使う場合。protectedGlobs に "package.json", "pnpm-lock.yaml" も追加）
+{
+  "packageManager": "pnpm@10.11.0",
+  "commands": {
+    "setup": "",
+    "install": "pnpm install --frozen-lockfile",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "build": "pnpm build",
+    "test": "pnpm test"
+  }
+}
 ```
 
 - **サブプロセス分離と `PATH`**: `commands.setup`・`commands.install`・各品質ゲートは個別の `bash -c` サブプロセスとして実行されるため、`commands.setup` 内の `export PATH=...` は後続コマンドに引き継がれません。`ubuntu-latest` で既定の `PATH` に含まれるディレクトリ（`~/.local/bin`、`~/.cargo/bin`、`/usr/local/bin` 等）へ配置するか、例2のように実行パスを明示してください。
@@ -1490,7 +1516,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | プレースホルダー | 内容 | 使える場所 |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | Issue 番号（統合ブランチ・統合 PR では親Issue の番号） | `branches.{projectBase,issue,childIssue}`（**必須・ちょうど1回**）、すべての PR タイトル・本文 |
-| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.4.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
+| `{{VERSION}}` | SemVer の次バージョン文字列（例: `2.5.0`） | `branches.tag`（**必須・ちょうど1回**）、リリース候補 PR 本文 |
 | `{{ISSUE_TITLE}}` | Issue のタイトル（統合 PR では親Issue のタイトル） | すべての PR タイトル・本文 |
 | `{{ISSUE_REFERENCE}}` | キーワード・番号（`issueKeyPrefix` 対応）・タイトルを結合した Issue 参照文字列（実装 PR: `Refs #<番号> <タイトル>`、統合 PR: `Closes #<親Issue番号> <タイトル>`） | 実装 PR・統合 PR 本文 |
 | `{{HEAD_BRANCH}}` | PR の作業ブランチ名（統合 PR では統合ブランチ名、リリース候補 PR では tag ブランチ名） | PR タイトル、統合 PR・リリース候補 PR 本文 |

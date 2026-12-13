@@ -42,6 +42,7 @@ import {
   PromoteReleaseOutcomeVo,
   PromoteReleasePrepareOutcomeVo,
   stringifyWithVo,
+  TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
   TransitionEventVo,
@@ -526,10 +527,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
           protectedGlobs: config.guardrails.protectedGlobs,
           hasAnthropicAuth:
             ctx.hasAnthropicAuth ??
-            this.oidcAuth.hasConfiguredAuth(
-              undefined,
-              config.anthropic?.oidc?.toPlain(),
-            ),
+            this.oidcAuth.hasConfiguredAuth(undefined, config.anthropic?.oidc),
           locale,
         });
         if (!allow.allowed) {
@@ -801,20 +799,18 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       );
       if (!rebaseClean || conflicted.length > 0) {
         await this.claudeRepo.runAgent({
-          promptFileName: "conflict-resolver.md",
-          allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-          maxTurns: CLAUDE_MAX_TURNS.CONFLICT_RESOLVER,
-          model:
+          promptFileName: new TextVo("conflict-resolver.md"),
+          allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.CONFLICT_RESOLVER),
+          model: new TextVo(
             config.anthropic?.models?.conflictResolver?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.conflictResolver,
-          effort: config.anthropic?.efforts?.conflictResolver?.getValue(),
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd
-            ? (config.anthropic.maxBudgetUsd.conflictResolver?.getValue() ??
-              null)
-            : undefined,
-          oidcConfig: config.anthropic?.oidc?.toPlain(),
-          cwd,
-          variables: {
+              CLAUDE_DEFAULT_MODELS.conflictResolver,
+          ),
+          effort: config.anthropic?.efforts?.conflictResolver,
+          maxBudgetUsd: config.anthropic?.maxBudgetUsd?.conflictResolver,
+          oidcConfig: config.anthropic?.oidc,
+          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+          variables: TemplateVariablesVo.fromPlain({
             PR_NUMBER: pr.pullRequestNumber.getValue(),
             BASE_BRANCH: pr.baseBranch.getValue(),
             ISSUE_NUMBER: linkedIssue?.issueNumber.getValue() ?? "N/A",
@@ -826,7 +822,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
             REPO_CONFIG_JSON:
               this.configLogic.buildPromptRepoConfigJson(config),
             OUTPUT_LANGUAGE: config.language.getValue(),
-          },
+          }),
         });
         const readFn =
           ("readWorkspaceFile" in ctx ? ctx.readWorkspaceFile : undefined) ??

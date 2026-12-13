@@ -295,7 +295,11 @@ describe("Handler Claude model and effort routing (#381)", () => {
       });
 
     assert.deepEqual(
-      h.calls.map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["spec-writer.md", "sonnet", ""],
         ["project-decomposer.md", "sonnet", ""],
@@ -322,10 +326,12 @@ describe("Handler Claude model and effort routing (#381)", () => {
       "issue-discoverer.md",
     ];
     for (const promptName of repoConfigPrompts) {
-      const call = h.calls.find((r) => r.promptFileName === promptName);
+      const call = h.calls.find(
+        (r) => r.promptFileName?.getValue() === promptName,
+      );
       assert.ok(call, promptName);
       assert.equal(
-        call.variables?.REPO_CONFIG_JSON,
+        call.variables?.get("REPO_CONFIG_JSON")?.getValue(),
         expectedRepoConfigJson,
         promptName,
       );
@@ -356,7 +362,11 @@ describe("Handler Claude model and effort routing (#381)", () => {
       defaultBranch: baseBranch,
     });
     assert.deepEqual(
-      h.calls.map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls.map((r) => [
+        r.promptFileName?.getValue(),
+        r.model?.getValue(),
+        r.effort?.getValue(),
+      ]),
       [
         ["implementer.md", "opus", "high"],
         ["acceptance-checker.md", "sonnet", ""],
@@ -373,7 +383,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
       defaultBranch: baseBranch,
     });
     assert.deepEqual(
-      h.calls.slice(2).map((r) => [r.promptFileName, r.model, r.effort]),
+      h.calls
+        .slice(2)
+        .map((r) => [
+          r.promptFileName?.getValue(),
+          r.model?.getValue(),
+          r.effort?.getValue(),
+        ]),
       [
         ["implementer.md", "sonnet", undefined],
         ["acceptance-checker.md", "haiku", undefined],

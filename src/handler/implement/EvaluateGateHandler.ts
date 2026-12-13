@@ -22,6 +22,8 @@ import {
   EvaluateGateOutcomeVo,
   ItemStateVo,
   type LabelName,
+  PositiveIntVo,
+  TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
@@ -299,20 +301,19 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     const aiJudgeRaw = skipAiJudge
       ? null
       : await this.claudeRepo.runJson<unknown>({
-          promptFileName: "review-judge.md",
-          tools: CLAUDE_TOOLS_JUDGE,
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.REVIEW_JUDGE,
-          model:
+          promptFileName: new TextVo("review-judge.md"),
+          tools: new TextVo(CLAUDE_TOOLS_JUDGE),
+          allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.REVIEW_JUDGE),
+          model: new TextVo(
             config.anthropic?.models?.reviewJudge?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.reviewJudge,
-          effort: config.anthropic?.efforts?.reviewJudge?.getValue(),
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd
-            ? (config.anthropic.maxBudgetUsd.reviewJudge?.getValue() ?? null)
-            : undefined,
-          oidcConfig: config.anthropic?.oidc?.toPlain(),
-          cwd,
-          variables: {
+              CLAUDE_DEFAULT_MODELS.reviewJudge,
+          ),
+          effort: config.anthropic?.efforts?.reviewJudge,
+          maxBudgetUsd: config.anthropic?.maxBudgetUsd?.reviewJudge,
+          oidcConfig: config.anthropic?.oidc,
+          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+          variables: TemplateVariablesVo.fromPlain({
             ISSUE_TITLE: linkedIssue?.title.getValue() || m.noLinkedIssue,
             ISSUE_BODY: linkedIssue?.body.getValue() || "",
             HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
@@ -341,7 +342,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
                 ...(linkedIssue?.labels ?? []),
               ]) ?? VersionBumpVo.fromValue(undefined)
             ).toLabel(),
-          },
+          }),
         });
     if (await this.isStaleState(ctx)) return this.staleResult();
     const aiJudge =

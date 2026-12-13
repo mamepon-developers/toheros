@@ -1,4 +1,4 @@
-import type { ClaudeInvocationRequestDto } from "../dto/InternalClaudeInvocationDto.ts";
+import type { ClaudeInvocationRequestDto } from "../../../core/entities/dto/index.ts";
 
 export interface IClaudeRepository {
   extractJson<T = Record<string, unknown>>(rawStdout: string): T;

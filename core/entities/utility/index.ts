@@ -1,4 +1,10 @@
 export type {
+  ClaudeCliSetupFn,
+  ClaudeProcessRunnerFn,
+  ClaudeProcessRunOptions,
+  PreparedClaudeAuthEnv,
+} from "./ClaudeProcess.ts";
+export type {
   GitHubHttpClientOptions,
   IGitHubHttpClient,
 } from "./GitHubHttpClient.ts";
@@ -26,6 +32,7 @@ export {
   resolveRevisePrArtifactPaths,
   TEMPLATES_DIR,
 } from "./Paths.ts";
+export { withoutTestCommand } from "./QualityGateCommands.ts";
 export type { QualityGateFailureDetail } from "./QualityGateFailure.ts";
 export {
   extractProtectedPathFailureReason,

@@ -18,6 +18,9 @@ import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
+  PositiveIntVo,
+  TemplateVariablesVo,
+  TextVo,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -116,20 +119,18 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     const createdChildNumbers: IssueNumber[] = [];
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
-        promptFileName: "project-decomposer.md",
-        tools: CLAUDE_TOOLS_READONLY,
-        allowedTools: CLAUDE_TOOLS_READONLY,
-        maxTurns: CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER,
-        model:
+        promptFileName: new TextVo("project-decomposer.md"),
+        tools: new TextVo(CLAUDE_TOOLS_READONLY),
+        allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER),
+        model: new TextVo(
           config.anthropic?.models?.projectDecomposer?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.projectDecomposer,
-        effort: config.anthropic?.efforts?.projectDecomposer?.getValue(),
-        maxBudgetUsd: config.anthropic?.maxBudgetUsd
-          ? (config.anthropic.maxBudgetUsd.projectDecomposer?.getValue() ??
-            null)
-          : undefined,
-        oidcConfig: config.anthropic?.oidc?.toPlain(),
-        variables: {
+            CLAUDE_DEFAULT_MODELS.projectDecomposer,
+        ),
+        effort: config.anthropic?.efforts?.projectDecomposer,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.projectDecomposer,
+        oidcConfig: config.anthropic?.oidc,
+        variables: TemplateVariablesVo.fromPlain({
           ISSUE_TITLE: issue.title.getValue(),
           ISSUE_BODY: issue.body.getValue().trim() || msg.noBody,
           HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
@@ -158,7 +159,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
               ? g.protectedGlobs.map((p) => p.getValue()).join(", ")
               : msg.none,
           TEST_DIRS: this.riskLogic.formatTestDirs(g.testDirs, locale),
-        },
+        }),
       });
       const parsedOut = unwrapParsed(parseProjectDecomposerOutput(outRaw)),
         out = {

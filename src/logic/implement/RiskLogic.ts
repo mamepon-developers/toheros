@@ -96,6 +96,13 @@ const parseLevel = (
         : fb;
 };
 
+const toLimit = (
+  v: PositiveIntVo | number | null | undefined,
+): number | null => {
+  const n = v instanceof PositiveIntVo ? v.getValue() : v;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 ? n : null;
+};
+
 @injectable()
 export class RiskLogic implements IRiskLogic {
   constructor(
@@ -115,6 +122,28 @@ export class RiskLogic implements IRiskLogic {
     fallback: RiskLevelValue = "Medium",
   ): RiskSeverity {
     return new RiskSeverity(parseLevel(raw, fallback));
+  }
+  deriveMinimumImpact({
+    guardrailResult,
+    maxChangedFiles,
+    maxChangedLines,
+  }: Parameters<IRiskLogic["deriveMinimumImpact"]>[0]): RiskImpact {
+    const maxFiles = toLimit(maxChangedFiles),
+      maxLines = toLimit(maxChangedLines),
+      files = guardrailResult?.changedFilesCount?.getValue(),
+      lines = guardrailResult?.totalLinesChanged?.getValue(),
+      violated = guardrailResult?.passed?.getValue() === false,
+      overFiles =
+        maxFiles !== null && typeof files === "number" && files > maxFiles,
+      overLines =
+        maxLines !== null && typeof lines === "number" && lines > maxLines;
+    return new RiskImpact(violated || overFiles || overLines ? "High" : "Low");
+  }
+  maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact {
+    return RISK_LEVEL_VALUES.indexOf(b.getValue()) >
+      RISK_LEVEL_VALUES.indexOf(a.getValue())
+      ? b
+      : a;
   }
   hasLabel(
     labels: readonly (LabelName | string)[],
@@ -340,11 +369,23 @@ export class RiskLogic implements IRiskLogic {
     locale?: SupportedLocale,
   ): ReviewGateVerdictDto {
     const msg = getMessages(locale ?? inputLocale ?? DEFAULT_LOCALE),
-      impact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
+      g2 = guardrails?.gate2,
+      aiImpact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
+      floorImpact = this.deriveMinimumImpact({
+        guardrailResult,
+        maxChangedFiles:
+          g2?.maxChangedFiles !== undefined
+            ? g2.maxChangedFiles
+            : guardrails?.maxChangedFiles,
+        maxChangedLines:
+          g2?.maxChangedLines !== undefined
+            ? g2.maxChangedLines
+            : guardrails?.maxChangedLines,
+      }),
+      impact = this.maxImpact(aiImpact, floorImpact),
       severity = this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
       specAligned = aiJudgeResult?.spec_aligned === true,
-      hardPassed = guardrailResult?.passed?.getValue() === true,
-      g2 = guardrails?.gate2;
+      hardPassed = guardrailResult?.passed?.getValue() === true;
     const riskPassed =
       unwrapBool(g2?.checkRiskMatrix) === false
         ? true

@@ -77,16 +77,17 @@ const runImplement = async (scenario: Scenario) => {
   const mockClaude: IClaudeRepository = {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
-      calls.push(`runJson:${req.promptFileName}`);
+      const promptName = req.promptFileName?.getValue();
+      calls.push(`runJson:${promptName}`);
       jsonRequests.push(req);
       if (
-        req.promptFileName === "acceptance-checker.md" &&
+        promptName === "acceptance-checker.md" &&
         scenario.acceptanceErrorMessage
       ) {
         throw new Error(scenario.acceptanceErrorMessage);
       }
       return (
-        req.promptFileName === "acceptance-checker.md"
+        promptName === "acceptance-checker.md"
           ? scenario.acceptance
           : { summary: "ok", replies: [] }
       ) as T;
@@ -254,7 +255,7 @@ const runImplement = async (scenario: Scenario) => {
     commands: scenario.useRealShellRunForGates
       ? { lint: "gate-real:printf 'lint error: %s\\n' foo >&2 && exit 1" }
       : scenario.gateFail
-        ? { test: "run-gate-test" }
+        ? { typecheck: "run-gate-test" }
         : {},
   });
   const issue: IssueContextDto = {
@@ -666,11 +667,11 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
           "Claude Code CLI failed (exit 1): Reached maximum number of turns (15)",
       });
     const acReq = jsonRequests.find(
-      (r) => r.promptFileName === "acceptance-checker.md",
+      (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
     );
-    assert.equal(acReq?.tools, "Read,Glob,Grep");
-    assert.equal(acReq?.allowedTools, "Read,Glob,Grep");
-    assert.equal(acReq?.maxTurns, 15);
+    assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
+    assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
+    assert.equal(acReq?.maxTurns?.getValue(), 15);
     assert.equal(res.success, false);
     assert.match(res.message ?? "", /Reached maximum number of turns \(15\)/);
     assert.equal(count(calls, "runJson:acceptance-checker.md"), 1);

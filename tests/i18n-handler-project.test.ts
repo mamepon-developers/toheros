@@ -74,8 +74,10 @@ function buildProjectHarness(claudeOut: unknown, failLinkAfter = -1) {
   });
   c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async <T>(inp: { variables?: Record<string, unknown> }) => {
-      vars.push(inp.variables ?? {});
+    runJson: async <T>(inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      vars.push(inp.variables?.toPlain() ?? {});
       return claudeOut as T;
     },
     runAgent: async () => {},

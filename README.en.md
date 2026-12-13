@@ -361,6 +361,22 @@ Each Issue is given an **Impact (the magnitude of its effect on the system)** an
 | **Medium** | 🤖 **AI** | 👤 **Human** | 👤 **Human** |
 | **High** | 👤 **Human** | 👤 **Human** | 👤 **Human** |
 
+#### Definitions of Impact / Severity
+
+- **Impact**: measures the scope of the system a change reaches and how far a breakage would ripple (number of affected files, and whether it touches public APIs, external contracts, the shared core, or protected paths).
+- **Severity**: measures how serious it is functionally and for the business if it malfunctions.
+
+| Metric | Level | Criteria |
+| :--- | :---: | :--- |
+| **Impact** | **Low** | Self-contained within a single module; no effect on external contracts |
+| **Impact** | **Medium** | Spans multiple modules or layers, but backward compatibility is kept |
+| **Impact** | **High** | Touches protected paths, authentication/authorization, shared foundations, or external contracts, or exceeds the size limits |
+| **Severity** | **Low** | Minor inconvenience, with a workaround available |
+| **Severity** | **Medium** | Part of a main feature degrades; recovery is easy |
+| **Severity** | **High** | Leads to data loss, a security issue, billing problems, or a total outage |
+
+If a change touches protected paths (`protectedGlobs`), or is expected to exceed `maxChangedFiles` / `maxChangedLines`, Impact is raised to `High` when judging. In particular, in Check 2 (Gate 2), when a size limit (`gate2.maxChangedFiles` / `gate2.maxChangedLines`, falling back to top-level `maxChangedFiles` / `maxChangedLines` when unset) is exceeded or a guardrail violation is detected, the Logic mechanically applies a minimum Impact (`High`) and adopts the higher of the AI-judged Impact and that floor when evaluating the risk table (Severity remains as judged by the AI). The allowed cells of the risk table above are unchanged.
+
 #### Check 1: Before implementation starts (`guardrails.gate1`)
 
 - **Risk table and required-label check**: If an Issue's `Impact × Severity` is "Human" in the table above, or the Impact / Severity labels are missing, implementation does not start and the Issue is moved to `Wait`.
@@ -382,7 +398,7 @@ The actual diff is inspected, and if any of the following applies, the PR gets `
 | **Too many changed files** | Up to 12 files (`gate2.maxChangedFiles`; when unspecified, the legacy key `maxChangedFiles`) | `null` or `0` |
 | **Too many changed lines** | Up to 400 lines (`gate2.maxChangedLines`; when unspecified, the legacy key `maxChangedLines`) | `null` or `0` |
 | **Existing tests were deleted** (deleted test files, a decrease in the number of `it()` / `test()`) | Forbidden (`forbidTestDeletion: true`) | `false` |
-| **The risk turned out to be high on re-review of the diff** (the AI re-evaluates `Impact × Severity` from the actual diff and judges it with the risk table) | Enabled (`checkRiskMatrix`) | `false` |
+| **The risk turned out to be high on re-review of the diff** (the AI re-evaluates `Impact × Severity` from the actual diff, and the higher of the AI-judged Impact and the minimum Impact (`High`) on size-limit breaches or guardrail violations is judged with `gate2.riskMatrix`; default when omitted) | Enabled (`checkRiskMatrix`) | `false` |
 | **Deviates from the Issue's spec** | Enabled (`checkSpecAlignment`) | `false` |
 
 #### Check 3: Auto-merge (`guardrails.gate3`)
@@ -726,8 +742,8 @@ toheros/
 │   ├── DITypes.ts                     # DI service identifiers (Symbol.for)
 │   ├── di.config.ts                   # Composition Root (createContainer / runWorkflowStage: wires all I* to the concrete implement/* and launches)
 │   ├── router/                        # Launch-intake layer (supplement the event with related info via IClientRunContext / IClient*Api → build VO-based DTOs → dispatch to a Handler)
-│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter
-│   │   └── implement/                 # WorkflowContextLoader, WorkflowRouter
+│   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
+│   │   └── implement/                 # WorkflowContextLoader (delegates to each loader), WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/* (per-stage *ContextLoader / *BundleLoader / *BundleSerializer)
 │   ├── handler/                       # Workflow progress-control layer (overall orchestration)
 │   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 10 Handler interfaces
 │   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / EvaluateGate / RevisePr / PromoteRelease / DeployAndDiscover / ResolveCache, etc.
@@ -738,7 +754,6 @@ toheros/
 │   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
 │   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
 │   ├── repository/                    # AI agent execution and authentication layer (Anthropic OIDC / Claude Code CLI)
-│   │   ├── dto/                       # InternalClaudeInvocationDto (known exception on a protected path; DTOs are consolidated in core/entities/dto/)
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
 │   ├── logic/                         # Pure domain-decision layer (no external I/O)
@@ -952,7 +967,7 @@ If the **owners differ** between the adopting repository and the engine fork, th
 
 ### Step 2. Product settings (3 files)
 
-- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Set `board.owner` (the Org name), `packageManager` (`""` for non-Node.js repositories) / `commands` (including runtime setup via `commands.setup`; skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements).
+- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Because the starter template is language-neutral (`packageManager: ""` and empty `commands`), set `board.owner` (the Org name), `commands` for your target language (including runtime setup via `commands.setup`; skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths — add your language's manifest and lockfiles), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements). Set `packageManager` only when adopting in a Node.js project.
 - **`CLAUDE.md`**: Write the development rules you want Claude Code to follow, such as the architecture, the role of each directory, coding conventions, and the testing policy.
 - **`.github/scripts/smoke-test.sh`**: Write the post-release checks (build / test verification, a `/health` connectivity check, and so on). If the exit code is non-zero, the target Issue falls back to `Wait`.
 
@@ -1287,18 +1302,19 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     }
   },
 
-  // string (default: "pnpm@10.11.0") — Node.js package manager (for example "pnpm@10.11.0", "yarn@4.5.0", "npm", "")
-  // Corepack is used only for "pnpm" / "yarn"; skipped for "npm" or an empty string "" (non-Node repositories such as Python / Go / Rust)
-  "packageManager": "pnpm@10.11.0",
+  // string (optional setting for Node.js projects; starter default: "" / engine backward-compatibility default when omitted: "pnpm@10.11.0")
+  // Examples: "" (disables Corepack for non-Node.js projects), "pnpm@10.11.0", "yarn@4.5.0", "npm" (legacy key nodeVersion is deprecated and unnecessary)
+  // Corepack is used only for "pnpm" / "yarn"; skipped for "npm" or an empty string "" (non-Node repositories such as Python / Go / Rust / Java)
+  "packageManager": "",
 
-  // object (each key is a string) — run from top to bottom during implementation and checks. An empty string "" skips that step
+  // object (each key is a string) — run from top to bottom during implementation and checks. An empty string "" skips that step (the starter template sets "" for all except smokeTest)
   "commands": {
-    "setup": "",                                 // default: "" (runtime / toolchain setup run before Corepack / install)
-    "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
-    "lint": "pnpm lint",                         // default: "pnpm lint"
-    "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
-    "build": "pnpm build",                       // default: "pnpm build"
-    "test": "pnpm test",                         // default: "pnpm test"
+    "setup": "",     // default: "" (runtime / toolchain setup run before Corepack / install)
+    "install": "",   // starter default: "" (engine backward-compatibility default when omitted: "pnpm install --frozen-lockfile")
+    "lint": "",      // starter default: "" (engine backward-compatibility default when omitted: "pnpm lint")
+    "typecheck": "", // starter default: "" (engine backward-compatibility default when omitted: "pnpm typecheck")
+    "build": "",     // starter default: "" (engine backward-compatibility default when omitted: "pnpm build")
+    "test": "",      // starter default: "" (engine backward-compatibility default when omitted: "pnpm test")
     "smokeTest": "bash .github/scripts/smoke-test.sh" // default: "" (run after release; skipped when an empty string)
   },
 
@@ -1347,8 +1363,8 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "maxReviewIterations": 3,
     // boolean (default: true) — whether to automatically rebase and resolve conflicts on Approve if there are any (false, or unresolvable, goes to Wait)
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
-    // Root-relative path patterns the AI must not change (if even one is changed, it goes to Wait)
+    // string[] (engine default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // Root-relative path patterns the AI must not change (if even one is changed, it goes to Wait; add your language's manifest and lockfiles)
     "protectedGlobs": [
       ".github/**",
       "CLAUDE.md",
@@ -1356,10 +1372,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
       "prompts/**",
       "**/Dockerfile",
       "migrations/**",
-      "src/auth/**",
-      "package.json",
-      "pnpm-lock.yaml",
-      "package-lock.json"
+      "src/auth/**"
     ],
     // boolean (default: true) — whether to forbid deleting existing tests (deleting test files, a decrease in the number of it() / test())
     "forbidTestDeletion": true
@@ -1440,6 +1453,19 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
     "test": "cargo test --locked"
   }
 }
+
+// Example 4: Node.js (using pnpm / Corepack; also add "package.json" and "pnpm-lock.yaml" to protectedGlobs)
+{
+  "packageManager": "pnpm@10.11.0",
+  "commands": {
+    "setup": "",
+    "install": "pnpm install --frozen-lockfile",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "build": "pnpm build",
+    "test": "pnpm test"
+  }
+}
 ```
 
 - **Subprocess isolation and `PATH`**: `commands.setup`, `commands.install`, and each quality gate run in separate `bash -c` subprocesses, so `export PATH=...` inside `commands.setup` does not persist to later commands. Install binaries into directories already on `PATH` on `ubuntu-latest` (such as `~/.local/bin`, `~/.cargo/bin`, or `/usr/local/bin`), or invoke the binary by explicit path as in Example 2.
@@ -1460,6 +1486,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 | Placeholder | Content | Where it can be used |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
+| `{{VERSION}}` | The next SemVer version string (for example `2.5.0`) | `branches.tag` (**required, exactly once**), the release-candidate PR body |
 | `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
 | `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | All PR bodies |
 | `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |

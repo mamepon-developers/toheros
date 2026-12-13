@@ -25,6 +25,7 @@ import type {
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   GuardrailsConfigDto,
+  OidcConfigDto,
   RepoCommandsDto,
 } from "../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../core/entities/i18n/index.ts";
@@ -37,7 +38,10 @@ import {
   usesCorepack,
 } from "../../core/entities/utility/index.ts";
 import {
+  AnthropicAuthModeVo,
   type AnthropicConfigPlain,
+  type AnthropicOidcPlain,
+  AnthropicOidcVo,
   AuthorAssociationVo,
   type BoardFieldsPlain,
   BodyVo,
@@ -56,6 +60,7 @@ import {
   type KanbanStatusValue,
   LabelName,
   PackageManagerNameVo,
+  PositiveIntVo,
   PullRequestNumber,
   PullRequestReviewStateVo,
   type PullRequestTemplatesPlain,
@@ -83,7 +88,6 @@ import type {
 import type { IActionOutputPresenter } from "../../src/presenter/interfaces/IActionOutputPresenter.ts";
 import type { IIssuePresenter } from "../../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IPullRequestPresenter } from "../../src/presenter/interfaces/IPullRequestPresenter.ts";
-import type { OidcConfigDto } from "../../src/repository/dto/InternalClaudeInvocationDto.ts";
 import type { IClaudeRepository } from "../../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../../src/repository/interfaces/IOidcAuthProvider.ts";
 
@@ -524,19 +528,32 @@ export function evaluateDiffGuardrails({
 export const extractJsonFromModelOutput = <T = Record<string, unknown>>(
   rawStdout: string,
 ): T => claudeRepo.extractJson<T>(rawStdout);
+const toOidcVo = (
+  oidc?: OidcConfigDto | Partial<AnthropicOidcPlain> | null,
+): OidcConfigDto | undefined =>
+  oidc instanceof AnthropicOidcVo
+    ? oidc
+    : oidc
+      ? AnthropicOidcVo.fromPartial(oidc)
+      : undefined;
+
 export const resolveAnthropicAuth = (
   env: NodeJS.ProcessEnv,
-  configOidc?: Partial<OidcConfigDto>,
+  configOidc?: OidcConfigDto | Partial<AnthropicOidcPlain>,
 ) => {
-  const r = oidcAuth.resolveAuth(env, configOidc);
-  return r.mode === "oidc"
-    ? { mode: "oidc" as const, oidc: r.oidc }
-    : { mode: "api-key" as const, apiKey: r.apiKey };
+  const r = oidcAuth.resolveAuth(env, toOidcVo(configOidc));
+  return r.mode.equals(AnthropicAuthModeVo.Oidc) && r.oidc
+    ? { mode: "oidc" as const, oidc: r.oidc.toPlain() }
+    : { mode: "api-key" as const, apiKey: r.apiKey?.getValue() ?? "" };
 };
 export const writeOidcFederationProfile = (
   baseDir: string,
-  oidc: OidcConfigDto,
-): string => oidcAuth.writeFederationProfile(baseDir, oidc);
+  oidc: OidcConfigDto | AnthropicOidcPlain,
+): string =>
+  oidcAuth.writeFederationProfile(
+    baseDir,
+    oidc instanceof AnthropicOidcVo ? oidc : AnthropicOidcVo.fromPlain(oidc),
+  );
 
 export const renderTemplateString = (
   tpl: string,
@@ -1284,7 +1301,10 @@ export async function postRevisionSummary(p: {
   };
   repo: string;
   prNumber: number;
-  config: { language: string; anthropic: { oidc?: Partial<OidcConfigDto> } };
+  config: {
+    language: string;
+    anthropic: { oidc?: OidcConfigDto | Partial<AnthropicOidcPlain> };
+  };
   targetReview?: GitHubPullRequestReview | null;
   targetReviewId?: number | null;
   inlineComments: GitHubPullRequestReviewComment[];
@@ -1336,10 +1356,10 @@ export async function postRevisionSummary(p: {
         (await (p.deps?.runClaudeJson
           ? p.deps.runClaudeJson(prompt)
           : claudeRepo.runJson<RevisionSummaryOutput>({
-              prompt,
-              allowedTools: CLAUDE_TOOLS_JUDGE,
-              maxTurns: CLAUDE_MAX_TURNS.REVISION_SUMMARIZER,
-              oidcConfig: p.config.anthropic.oidc,
+              prompt: new TextVo(prompt),
+              allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
+              maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.REVISION_SUMMARIZER),
+              oidcConfig: toOidcVo(p.config.anthropic.oidc),
             }))) ?? {};
     } catch {
       /* fallback summary */

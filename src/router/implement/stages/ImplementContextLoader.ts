@@ -1,0 +1,168 @@
+import { inject, injectable, optional } from "inversify";
+import type {
+  ClientPullRequestReviewDto,
+  ClientReviewCommentDto,
+} from "../../../../core/entities/dto/index.ts";
+import {
+  CountVo,
+  IssueNumber,
+  type PullRequestNumber,
+  PullRequestReviewStateVo,
+  type RepositorySlug,
+  TextVo,
+} from "../../../../core/entities/vo/index.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
+import { DI_TYPES } from "../../../DITypes.ts";
+import type { ImplementContextDto } from "../../../handler/interfaces/IImplementHandler.ts";
+import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
+import type { IKanbanLogic } from "../../../logic/interfaces/IKanbanLogic.ts";
+import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
+import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
+import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
+import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+import type { ITrustPolicy } from "../../interfaces/shared/ITrustPolicy.ts";
+
+/** implement ステージ（Prepare）のコンテキストを組み立てる。`detectReviewResume` は呼ばれた時のみ API を叩く。 */
+@injectable()
+export class ImplementContextLoader
+  implements IStageContextLoader<ImplementContextDto>
+{
+  private readonly env: NodeJS.ProcessEnv;
+  constructor(
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource: IRouterConfigSource,
+    @inject(DI_TYPES.IssueContextResolver)
+    private readonly issueResolver: IIssueContextResolver,
+    @inject(DI_TYPES.ParentProjectContextLoader)
+    private readonly parentLoader: IParentProjectContextLoader,
+    @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
+    @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi: IClientPullRequestApi,
+    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+  ) {
+    this.env = env ?? {};
+  }
+  async load(): Promise<ImplementContextDto> {
+    const repo = this.configSource.repo(),
+      config = this.configSource.loadConfig(),
+      ev = this.configSource.readEventPayload(),
+      num = new IssueNumber(
+        Number(
+          this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
+        ),
+      ),
+      triggerLabel =
+        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
+    const [{ dto, raw, fromEvent }, comments, defaultBranch] =
+      await Promise.all([
+        this.issueResolver.resolveTriggerIssue(repo, num, ev, triggerLabel),
+        this.issueResolver.fetchTrustedIssueComments(repo, num),
+        this.configSource.resolveDefaultBranch(repo, ev),
+      ]);
+    const h =
+      !fromEvent || raw.hasParent?.getValue()
+        ? await this.parentLoader.fetchHierarchy(repo, num)
+        : null;
+    const parentEvents =
+      h?.parent &&
+      this.kanbanLogic.needsEventsForDisambiguation(
+        h.parent.labels.map((l) => l.getValue()),
+      )
+        ? await this.issueResolver
+            .fetchIssueEvents(repo, h.parent.issueNumber)
+            .catch(() => [])
+        : undefined;
+    const projectBranchExists = h?.parent
+      ? await this.prApi
+          .branchExists(
+            repo,
+            this.branchLogic.expandPattern(
+              config.branches.projectBase.getValue(),
+              h.parent.issueNumber,
+            ),
+          )
+          .catch(() => false)
+      : false;
+    const detectReviewResume: NonNullable<
+      ImplementContextDto["detectReviewResume"]
+    > = async (workingBranch) => {
+      const openPr = await this.prApi.findOpenByHead(repo, workingBranch);
+      if (!openPr) return null;
+      const prNum = openPr.pullRequestNumber;
+      const [reviews, inlineComments, prComments] = await Promise.all([
+        this.listTrustedReviews(repo, prNum),
+        this.listTrustedReviewComments(repo, prNum),
+        this.prApi
+          .listComments(repo, prNum)
+          .then((cs) => this.trustPolicy.filterTrusted(repo, cs, this.prApi)),
+      ]);
+      const targetReview = this.prMergeLogic.selectPendingRevisionReview({
+        reviews,
+        prComments,
+      });
+      if (!targetReview) return null;
+      const iteration = reviews.filter(
+        (r) =>
+          r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
+          !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
+      ).length;
+      return {
+        pullRequestNumber: prNum,
+        targetReview,
+        inlineComments,
+        reviewFeedbackMarkdown: new TextVo(
+          this.prMergeLogic.formatReviewFeedback({
+            reviews,
+            inlineComments,
+            targetReviewId: targetReview.id,
+          }),
+        ),
+        iteration: new CountVo(iteration),
+      };
+    };
+    return {
+      issue: dto,
+      config,
+      defaultBranch,
+      parentIssueNumber: h?.parent?.issueNumber ?? null,
+      parentLabels: h?.parent?.labels,
+      parentEvents,
+      projectBranchExists,
+      issueComments: comments,
+      commitAuthor: this.configSource.commitAuthor(),
+      runUrl: this.configSource.runUrl(repo),
+      artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
+      reloadLatestIssue: async () =>
+        (await this.issueResolver.fetchIssue(repo, num)).dto,
+      reloadIssueBody: async () =>
+        (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),
+      detectReviewResume,
+    };
+  }
+  /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
+  private async listTrustedReviews(
+    repo: RepositorySlug,
+    prNum: PullRequestNumber,
+  ): Promise<ClientPullRequestReviewDto[]> {
+    return this.trustPolicy.filterTrusted(
+      repo,
+      await this.prApi.listReviews(repo, prNum),
+      this.prApi,
+    );
+  }
+  /** 認可 Bot または write+ 権限ユーザーのインラインコメントのみを返す。 */
+  private async listTrustedReviewComments(
+    repo: RepositorySlug,
+    prNum: PullRequestNumber,
+  ): Promise<ClientReviewCommentDto[]> {
+    return this.trustPolicy.filterTrusted(
+      repo,
+      await this.prApi.listReviewComments(repo, prNum),
+      this.prApi,
+    );
+  }
+}

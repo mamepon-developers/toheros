@@ -3,12 +3,20 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { injectable } from "inversify";
 import { MS_PER_SECOND } from "../../../core/entities/constants/index.ts";
-import { sanitizeEnvForUntrusted } from "../../../core/entities/utility/index.ts";
 import type {
   OidcConfigDto,
-  PreparedClaudeAuthEnvDto,
   ResolvedAnthropicAuthDto,
-} from "../dto/InternalClaudeInvocationDto.ts";
+} from "../../../core/entities/dto/index.ts";
+import {
+  type PreparedClaudeAuthEnv,
+  sanitizeEnvForUntrusted,
+} from "../../../core/entities/utility/index.ts";
+import {
+  AnthropicAuthModeVo,
+  AnthropicOidcVo,
+  type Nullable,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
 import type { IOidcAuthProvider } from "../interfaces/IOidcAuthProvider.ts";
 
 const DEFAULT_AUDIENCE = "https://api.anthropic.com";
@@ -21,49 +29,56 @@ const PRIVATE_DIR_MODE = 0o700,
 export class OidcAuthProviderImpl implements IOidcAuthProvider {
   resolveAuth(
     env: NodeJS.ProcessEnv = process.env,
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
   ): ResolvedAnthropicAuthDto {
     const federationRuleId = (
       env.ANTHROPIC_FEDERATION_RULE_ID ??
-      configOidc?.federationRuleId ??
+      configOidc?.federationRuleId.getValue() ??
       ""
     ).trim();
     const organizationId = (
       env.ANTHROPIC_ORGANIZATION_ID ??
-      configOidc?.organizationId ??
+      configOidc?.organizationId.getValue() ??
       ""
     ).trim();
     const serviceAccountId = (
       env.ANTHROPIC_SERVICE_ACCOUNT_ID ??
-      configOidc?.serviceAccountId ??
+      configOidc?.serviceAccountId.getValue() ??
       ""
     ).trim();
     const workspaceId = (
       env.ANTHROPIC_WORKSPACE_ID ??
-      configOidc?.workspaceId ??
+      configOidc?.workspaceId.getValue() ??
       ""
     ).trim();
     const audience =
       (
         env.ANTHROPIC_OIDC_AUDIENCE ??
-        configOidc?.audience ??
+        configOidc?.audience.getValue() ??
         DEFAULT_AUDIENCE
       ).trim() || DEFAULT_AUDIENCE;
     const apiKey = (env.ANTHROPIC_API_KEY ?? "").trim();
 
     if (federationRuleId && organizationId) {
       return {
-        mode: "oidc",
-        oidc: {
+        mode: AnthropicAuthModeVo.Oidc,
+        oidc: AnthropicOidcVo.fromPlain({
           federationRuleId,
           organizationId,
           serviceAccountId,
           workspaceId,
           audience,
-        },
+        }),
+        apiKey: null,
       };
     }
-    if (apiKey) return { mode: "api-key", apiKey };
+    if (apiKey) {
+      return {
+        mode: AnthropicAuthModeVo.ApiKey,
+        oidc: null,
+        apiKey: new TextVo(apiKey),
+      };
+    }
     if (federationRuleId || organizationId) {
       throw new Error(
         "Anthropic OIDC Workload Identity Federation requires both ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID.",
@@ -76,7 +91,7 @@ export class OidcAuthProviderImpl implements IOidcAuthProvider {
 
   hasConfiguredAuth(
     env: NodeJS.ProcessEnv = process.env,
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
   ): boolean {
     try {
       this.resolveAuth(env, configOidc);
@@ -118,11 +133,11 @@ export class OidcAuthProviderImpl implements IOidcAuthProvider {
     const fp = createHash("sha256")
       .update(
         JSON.stringify([
-          oidc.federationRuleId,
-          oidc.organizationId,
-          oidc.serviceAccountId,
-          oidc.workspaceId,
-          oidc.audience,
+          oidc.federationRuleId.getValue(),
+          oidc.organizationId.getValue(),
+          oidc.serviceAccountId.getValue(),
+          oidc.workspaceId.getValue(),
+          oidc.audience.getValue(),
         ]),
       )
       .digest("hex")
@@ -145,15 +160,15 @@ export class OidcAuthProviderImpl implements IOidcAuthProvider {
   }
 
   async prepareAuthEnv(
-    configOidc?: Partial<OidcConfigDto>,
+    configOidc?: Nullable<OidcConfigDto>,
     baseEnv: NodeJS.ProcessEnv = process.env,
-  ): Promise<PreparedClaudeAuthEnvDto> {
+  ): Promise<PreparedClaudeAuthEnv> {
     const resolved = this.resolveAuth(baseEnv, configOidc);
     // Claude Code（Bash を実行し得る AI エージェント）へは GitHub トークン・PAT・OIDC 発行用トークン・
     // デプロイ鍵などを引き継がない。Anthropic 認証に必要な値のみ以下で明示的に付与する。
     const childEnv: NodeJS.ProcessEnv = sanitizeEnvForUntrusted(baseEnv);
-    if (resolved.mode === "api-key") {
-      childEnv.ANTHROPIC_API_KEY = resolved.apiKey;
+    if (resolved.mode.equals(AnthropicAuthModeVo.ApiKey) || !resolved.oidc) {
+      childEnv.ANTHROPIC_API_KEY = resolved.apiKey?.getValue() ?? "";
       return { env: childEnv, cleanup: () => {} };
     }
     const { oidc } = resolved;
@@ -166,17 +181,22 @@ export class OidcAuthProviderImpl implements IOidcAuthProvider {
     );
     const tokenFile = join(tokenDir, "identity-token");
     const writeToken = async (): Promise<void> => {
-      const jwt = await this.fetchGitHubOidcToken(oidc.audience, baseEnv);
+      const jwt = await this.fetchGitHubOidcToken(
+        oidc.audience.getValue(),
+        baseEnv,
+      );
       mkdirSync(tokenDir, { recursive: true, mode: PRIVATE_DIR_MODE });
       writeFileSync(tokenFile, jwt, { mode: PRIVATE_FILE_MODE });
     };
     await writeToken();
 
-    childEnv.ANTHROPIC_FEDERATION_RULE_ID = oidc.federationRuleId;
-    childEnv.ANTHROPIC_ORGANIZATION_ID = oidc.organizationId;
-    if (oidc.serviceAccountId)
-      childEnv.ANTHROPIC_SERVICE_ACCOUNT_ID = oidc.serviceAccountId;
-    if (oidc.workspaceId) childEnv.ANTHROPIC_WORKSPACE_ID = oidc.workspaceId;
+    childEnv.ANTHROPIC_FEDERATION_RULE_ID = oidc.federationRuleId.getValue();
+    childEnv.ANTHROPIC_ORGANIZATION_ID = oidc.organizationId.getValue();
+    const serviceAccountId = oidc.serviceAccountId.getValue();
+    const workspaceId = oidc.workspaceId.getValue();
+    if (serviceAccountId)
+      childEnv.ANTHROPIC_SERVICE_ACCOUNT_ID = serviceAccountId;
+    if (workspaceId) childEnv.ANTHROPIC_WORKSPACE_ID = workspaceId;
     childEnv.ANTHROPIC_IDENTITY_TOKEN_FILE = tokenFile;
     childEnv.ANTHROPIC_CONFIG_DIR = this.writeFederationProfile(tokenDir, oidc);
     childEnv.ANTHROPIC_PROFILE = "default";

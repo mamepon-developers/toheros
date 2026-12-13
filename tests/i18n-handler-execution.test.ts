@@ -62,8 +62,10 @@ function buildHarness(failGate = false, cleanStatus = false) {
   });
   bind(DI_TYPES.ClaudeRepository, {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async (inp: { variables?: Record<string, unknown> }) => {
-      promptVars.push(inp.variables ?? {});
+    runJson: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      promptVars.push(inp.variables?.toPlain() ?? {});
       return {
         impact: "Low",
         severity: "Low",
@@ -73,8 +75,10 @@ function buildHarness(failGate = false, cleanStatus = false) {
         unmet_required_indices: [],
       };
     },
-    runAgent: async (inp: { variables?: Record<string, unknown> }) => {
-      promptVars.push(inp.variables ?? {});
+    runAgent: async (inp: {
+      variables?: { toPlain(): Record<string, string> };
+    }) => {
+      promptVars.push(inp.variables?.toPlain() ?? {});
     },
   });
   bind(

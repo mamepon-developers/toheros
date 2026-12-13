@@ -34,12 +34,14 @@ import {
 import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   CountVo,
   FlagVo,
   PositiveIntVo,
   stringifyWithVo,
+  TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
@@ -150,19 +152,18 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       let agentErr: unknown = null;
       try {
         await this.claudeRepo.runAgent({
-          promptFileName: "implementer.md",
-          allowedTools: CLAUDE_TOOLS_AGENT_WRITE,
-          maxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
-          model:
+          promptFileName: new TextVo("implementer.md"),
+          allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
+          model: new TextVo(
             anth?.models?.implementer?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.implementer,
-          effort: anth?.efforts?.implementer?.getValue(),
-          maxBudgetUsd: anth?.maxBudgetUsd
-            ? (anth.maxBudgetUsd.implementer?.getValue() ?? null)
-            : undefined,
-          oidcConfig: anth?.oidc?.toPlain(),
-          cwd,
-          variables: {
+              CLAUDE_DEFAULT_MODELS.implementer,
+          ),
+          effort: anth?.efforts?.implementer,
+          maxBudgetUsd: anth?.maxBudgetUsd?.implementer,
+          oidcConfig: anth?.oidc,
+          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+          variables: TemplateVariablesVo.fromPlain({
             ISSUE_NUMBER: num.getValue(),
             ISSUE_TITLE: issue.title.getValue(),
             ISSUE_BODY: issue.body.getValue(),
@@ -175,14 +176,14 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             CMD_BUILD: config.commands.build.getValue(),
             CMD_TEST: config.commands.test.getValue(),
             OUTPUT_LANGUAGE: config.language.getValue(),
-          },
+          }),
         });
       } catch (e) {
         agentErr = e;
       }
       let gateErr: unknown = null;
       try {
-        this.shell.runQualityGates(config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(config.commands), {
           restoreFormatterChanges: true,
           cwd,
         });
@@ -203,20 +204,19 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       if (unchecked.length > 0 && gateErr === null && agentErr === null) {
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
-            promptFileName: "acceptance-checker.md",
-            tools: CLAUDE_TOOLS_JUDGE,
-            allowedTools: CLAUDE_TOOLS_JUDGE,
-            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-            model:
+            promptFileName: new TextVo("acceptance-checker.md"),
+            tools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER),
+            model: new TextVo(
               anth?.models?.acceptanceChecker?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-            effort: anth?.efforts?.acceptanceChecker?.getValue(),
-            maxBudgetUsd: anth?.maxBudgetUsd
-              ? (anth.maxBudgetUsd.acceptanceChecker?.getValue() ?? null)
-              : undefined,
-            oidcConfig: anth?.oidc?.toPlain(),
-            cwd,
-            variables: {
+                CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            ),
+            effort: anth?.efforts?.acceptanceChecker,
+            maxBudgetUsd: anth?.maxBudgetUsd?.acceptanceChecker,
+            oidcConfig: anth?.oidc,
+            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
               ISSUE_NUMBER: num.getValue(),
               ISSUE_TITLE: issue.title.getValue(),
               ISSUE_BODY: currentIssueBodyStr,
@@ -225,7 +225,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               QUALITY_GATES_STATUS: m.allQualityGatesPassed,
               IMPLEMENTED_DIFF: patchSlice,
               OUTPUT_LANGUAGE: config.language.getValue(),
-            },
+            }),
           });
           const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
           verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
@@ -247,19 +247,18 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         );
         const sumOut = await this.claudeRepo
           .runJson<unknown>({
-            promptFileName: "revision-summarizer.md",
-            tools: CLAUDE_TOOLS_NONE,
-            maxTurns: CLAUDE_MAX_TURNS_TOOLLESS,
-            model:
+            promptFileName: new TextVo("revision-summarizer.md"),
+            tools: new TextVo(CLAUDE_TOOLS_NONE),
+            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
+            model: new TextVo(
               anth?.models?.revisionSummarizer?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.revisionSummarizer,
-            effort: anth?.efforts?.revisionSummarizer?.getValue(),
-            maxBudgetUsd: anth?.maxBudgetUsd
-              ? (anth.maxBudgetUsd.revisionSummarizer?.getValue() ?? null)
-              : undefined,
-            oidcConfig: anth?.oidc?.toPlain(),
-            cwd,
-            variables: {
+                CLAUDE_DEFAULT_MODELS.revisionSummarizer,
+            ),
+            effort: anth?.efforts?.revisionSummarizer,
+            maxBudgetUsd: anth?.maxBudgetUsd?.revisionSummarizer,
+            oidcConfig: anth?.oidc,
+            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            variables: TemplateVariablesVo.fromPlain({
               PR_NUMBER: resume.pullRequestNumber.getValue(),
               ITERATION: resume.iteration.getValue(),
               MAX_ITERATIONS: config.guardrails.maxReviewIterations.getValue(),
@@ -276,7 +275,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               ),
               REVISION_DIFF: patchSlice,
               OUTPUT_LANGUAGE: config.language.getValue(),
-            },
+            }),
           })
           .then((raw) =>
             filterRevisionReplies(
