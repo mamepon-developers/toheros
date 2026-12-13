@@ -27,7 +27,7 @@ import {
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   ItemStateVo,
-  KanbanStatus,
+  type KanbanStatus,
   TextVo,
   ThinkResultStatusVo,
   TransitionEventVo,
@@ -48,6 +48,7 @@ import type {
   ImplementContextDto,
   ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -73,6 +74,27 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     @optional()
     private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  private targetStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("implementer");
+  }
+
+  private failureStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("implementer");
+  }
+
+  private inProgressStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveInProgressStatus("implementer");
+  }
 
   /**
    * 書き込み直前に Issue を再読込し、想定 from(Ready)・Open・AI ラベルを検証する。
@@ -125,7 +147,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
-      status: prepared.escalationStatus ?? KanbanStatus.Wait,
+      ...configuredBoardOption(config.board),
+      status: prepared.escalationStatus ?? this.failureStatus(),
     });
     await this.issuePresenter.postWaitComment(
       repo,
@@ -165,7 +188,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
-          status: KanbanStatus.Wait,
+          ...configuredBoardOption(config.board),
+          status: this.failureStatus(),
         })
         .catch(() => {});
       await this.issuePresenter
@@ -181,6 +205,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     };
     try {
       if (await this.isStaleState(ctx, true)) return this.staleResult();
+      if (
+        thought.artifact.changedFiles.length === 0 &&
+        thought.artifact.patch.getValue() === ""
+      )
+        return this.staleResult();
       if (!prepared.workingBranch || !prepared.baseBranch || !prepared.baseSha)
         throw new Error("prepare result is incomplete.");
       const verified = this.patchVerifier.verify({
@@ -271,7 +300,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
-        status: KanbanStatus.InProgress,
+        status: this.inProgressStatus(),
       });
       const agentFailedMsg = thought.agentErrorMessage?.getValue() || null,
         gateFailedMsg = thought.qualityGateErrorMessage?.getValue() || null,
@@ -428,17 +457,27 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       const nextBody = this.issuePresenter.upsertPullRequestSection(
         workingBody,
         prUrl,
+        rendered.title.getValue(),
+        pr.pullRequestNumber.getValue(),
       );
       if (nextBody !== currentIssueBodyStr)
         await this.issuePresenter.updateIssueBody(repo, num, nextBody);
       if (isProjectBranch && ctx.parentIssueNumber)
         await this.issuePresenter
-          .linkChildPullRequestToParent(repo, ctx.parentIssueNumber, num, prUrl)
+          .linkChildPullRequestToParent(
+            repo,
+            ctx.parentIssueNumber,
+            num,
+            prUrl,
+            rendered.title.getValue(),
+            pr.pullRequestNumber.getValue(),
+          )
           .catch(() => {});
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
-        status: KanbanStatus.InReview,
+        ...configuredBoardOption(config.board),
+        status: this.targetStatus(),
       });
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Implemented,
@@ -502,7 +541,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       .syncIssueLabels({
         repository: repo,
         issueNumber: num,
-        status: KanbanStatus.Wait,
+        ...configuredBoardOption(config.board),
+        status: this.failureStatus(),
       })
       .catch(() => {});
     await this.issuePresenter

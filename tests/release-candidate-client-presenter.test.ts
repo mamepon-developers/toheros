@@ -161,7 +161,7 @@ describe("リリース候補 PR の Presenter", () => {
   it("本文に収録 PR 一覧と version ラベルを整形する", () => {
     const { body, title } =
       build(false).presenter.renderReleaseCandidatePr(input);
-    assert.ok(body.includes("- #2 a\n- #5 b"));
+    assert.ok(body.includes("- Refs #2 a\n- Refs #5 b"));
     assert.ok(body.includes("version:minor"));
     assert.ok(title.includes("1.2.0"));
   });
@@ -179,7 +179,7 @@ describe("リリース候補 PR の Presenter", () => {
     });
     assert.ok(
       body.includes(
-        "- v1.2.0\n  - #10 親\n    - #11 子A\n    - #12 子B\n  - #20 孤児\n  - #30",
+        "- v1.2.0\n  - Refs #10 親\n    - Refs #11 子A\n    - Refs #12 子B\n  - Refs #20 孤児\n  - Refs #30",
       ),
     );
   });
@@ -208,7 +208,7 @@ describe("リリース候補 PR の Presenter", () => {
     const res = await presenter.createOrUpdateReleaseCandidatePr(repo, input);
     assert.equal(res.created, false);
     assert.equal(calls[0], "update:develop");
-    assert.ok(calls[1].includes("- #5 b"));
+    assert.ok(calls[1].includes("- Refs #5 b"));
     assert.ok(calls.includes("label:version:minor"));
   });
 });

@@ -19,17 +19,22 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-kanban-sync:
+    # Bot によるラベル更新・クローズは各 Handler 内で Projects v2 ボードまで直接同期するため再起動せず、人間の手動操作時のみ起動する。
     if: >-
-      github.event.action == 'closed' ||
+      !endsWith(github.event.sender.login, '[bot]') &&
+      github.event.sender.type != 'Bot' &&
       (
-        github.event.action == 'labeled' &&
+        github.event.action == 'closed' ||
         (
-          startsWith(github.event.label.name, 'status:') ||
-          startsWith(github.event.label.name, 'impact:') ||
-          startsWith(github.event.label.name, 'severity:')
+          github.event.action == 'labeled' &&
+          (
+            startsWith(github.event.label.name, 'status:') ||
+            startsWith(github.event.label.name, 'impact:') ||
+            startsWith(github.event.label.name, 'severity:')
+          )
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@2534e7fc6c6e7e2839a6e50dbc09da2f63ba3ad0 # v2.2.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@85eb6372961c9dcd569d25eb535d614a7874abde # v2.4.0
     with:
       issue-number: ${{ github.event.issue.number }}
       event-action: ${{ github.event.action }}

@@ -15,6 +15,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
@@ -34,6 +35,9 @@ export class AdvanceParentProjectHandler
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
 
   async handle(
@@ -55,6 +59,7 @@ export class AdvanceParentProjectHandler
         body.includes(
           this.issuePresenter.formatProjectIntegrationPrLine(null, "en"),
         );
+    this.stateTransition?.getRulesForStage("advance-parent");
     const completion = this.projectLogic.evaluateParentProjectCompletion({
       parentState: parent.state,
       parentLabels: parent.labels,

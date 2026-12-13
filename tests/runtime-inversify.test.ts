@@ -85,18 +85,20 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
     });
   });
 
-  it("configures gate1 (15 files / 500 lines), gate2 (30 files / 800 lines), and gate3 (enabled, 15 files / 500 lines) in .github/toheros.config.json", () => {
+  it("configures gate1 (25 files / 500 lines, Medium×Medium enabled), gate2 (40 files / 800 lines), and gate3 (enabled, 25 files / 500 lines) in .github/toheros.config.json", () => {
     const config = loadRepoConfig(
       join(REPO_ROOT, ".github", "toheros.config.json"),
     );
-    assert.equal(config.guardrails.gate1.maxChangedFiles, 15);
+    assert.equal(config.guardrails.gate1.riskMatrix.Medium.Medium, true);
+    assert.equal(config.guardrails.gate1.maxChangedFiles, 25);
     assert.equal(config.guardrails.gate1.maxChangedLines, 500);
-    assert.equal(config.guardrails.gate2.maxChangedFiles, 30);
+    assert.equal(config.guardrails.gate2.riskMatrix.Medium.Medium, false);
+    assert.equal(config.guardrails.gate2.maxChangedFiles, 40);
     assert.equal(config.guardrails.gate2.maxChangedLines, 800);
     assert.equal(config.guardrails.gate3.enabled, true);
-    assert.equal(config.guardrails.gate3.maxChangedFiles, 15);
+    assert.equal(config.guardrails.gate3.maxChangedFiles, 25);
     assert.equal(config.guardrails.gate3.maxChangedLines, 500);
-    assert.equal(config.guardrails.maxChangedFiles, 30);
+    assert.equal(config.guardrails.maxChangedFiles, 40);
     assert.equal(config.guardrails.maxChangedLines, 800);
   });
 

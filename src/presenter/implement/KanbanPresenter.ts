@@ -182,43 +182,23 @@ export class KanbanPresenter implements IKanbanPresenter {
       );
   }
 
-  async syncIssueLabels({
+  private async syncBoardFields({
     repository,
-    issueNumber,
-    status,
-    impact,
-    severity,
-  }: KanbanLabelSyncRequestDto): Promise<void> {
-    if (!status && !impact && !severity) return;
-    const issue = await this.issueApi.getIssue(repository, issueNumber);
-    await this.applyIssueLabels(
-      repository,
-      issueNumber,
-      issue.labels.map((l) => l.getValue()),
-      status,
-      impact,
-      severity,
-    );
-  }
-
-  async syncIssueKanban({
-    repository,
-    issueNumber,
+    nodeId,
     board,
     projectNumberOverride,
     status,
     impact,
     severity,
-  }: KanbanSyncRequestDto): Promise<{ readonly projectItemId: string | null }> {
-    const issue = await this.issueApi.getIssue(repository, issueNumber);
-    await this.applyIssueLabels(
-      repository,
-      issueNumber,
-      issue.labels.map((l) => l.getValue()),
-      status,
-      impact,
-      severity,
-    );
+  }: {
+    readonly repository: RepositorySlug;
+    readonly nodeId: TextVo;
+    readonly board: KanbanSyncRequestDto["board"];
+    readonly projectNumberOverride?: KanbanSyncRequestDto["projectNumberOverride"];
+    readonly status?: KanbanStatus | null;
+    readonly impact?: RiskImpact | null;
+    readonly severity?: RiskSeverity | null;
+  }): Promise<string | null> {
     const project = await this.boardApi.resolveBoard({
       repository,
       owner: board.owner,
@@ -227,8 +207,8 @@ export class KanbanPresenter implements IKanbanPresenter {
           ? projectNumberOverride
           : board.projectNumber,
     });
-    if (!project) return { projectItemId: null };
-    const itemId = await this.ensureItemId(project.id, issue.nodeId);
+    if (!project) return null;
+    const itemId = await this.ensureItemId(project.id, nodeId);
     for (const [fieldName, optVal] of [
       [
         board.fields.status.getValue(),
@@ -253,6 +233,66 @@ export class KanbanPresenter implements IKanbanPresenter {
           optionId: option.id,
         });
     }
-    return { projectItemId: itemId.getValue() };
+    return itemId.getValue();
+  }
+
+  async syncIssueLabels({
+    repository,
+    issueNumber,
+    board,
+    status,
+    impact,
+    severity,
+  }: KanbanLabelSyncRequestDto): Promise<void> {
+    if (!status && !impact && !severity) return;
+    const issue = await this.issueApi.getIssue(repository, issueNumber);
+    await this.applyIssueLabels(
+      repository,
+      issueNumber,
+      issue.labels.map((l) => l.getValue()),
+      status,
+      impact,
+      severity,
+    );
+    if (board && typeof this.boardApi?.resolveBoard === "function") {
+      await this.syncBoardFields({
+        repository,
+        nodeId: issue.nodeId,
+        board,
+        status,
+        impact,
+        severity,
+      }).catch(() => null);
+    }
+  }
+
+  async syncIssueKanban({
+    repository,
+    issueNumber,
+    board,
+    projectNumberOverride,
+    status,
+    impact,
+    severity,
+  }: KanbanSyncRequestDto): Promise<{ readonly projectItemId: string | null }> {
+    const issue = await this.issueApi.getIssue(repository, issueNumber);
+    await this.applyIssueLabels(
+      repository,
+      issueNumber,
+      issue.labels.map((l) => l.getValue()),
+      status,
+      impact,
+      severity,
+    );
+    const projectItemId = await this.syncBoardFields({
+      repository,
+      nodeId: issue.nodeId,
+      board,
+      projectNumberOverride,
+      status,
+      impact,
+      severity,
+    });
+    return { projectItemId };
   }
 }

@@ -81,6 +81,8 @@ export interface PromoteReleaseLatestStateDto {
   /** 最新の有効な write+ による APPROVED レビューの commitId（無ければ null）。 */
   readonly approvedCommitId: Nullable<CommitSha>;
   readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly prLabels?: readonly LabelName[];
+  readonly prMerged?: Nullable<FlagVo>;
 }
 
 /** PromoteReleaseHandler.prepare のステージ結果。 */
@@ -113,6 +115,7 @@ export interface PromoteReleaseStageContextDto {
   readonly defaultBranch: BranchName;
   readonly mergeable?: Nullable<FlagVo>;
   readonly mergeableState?: Nullable<PullRequestMergeableStateVo>;
+  readonly prMerged?: Nullable<FlagVo>;
   readonly hasAnthropicAuth?: FlagVo;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;

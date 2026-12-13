@@ -86,6 +86,11 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean>;
+  /** 実行中の CI check-run が完了するまで待機したうえで成功しているかを返す（失敗確定時は即 false）。 */
+  waitForHeadCiSucceeded?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean>;
   /** 未解決（resolved=false かつ outdated でない）のレビュースレッド数。 */
   countUnresolvedReviewThreads(
     repository: RepositorySlug,

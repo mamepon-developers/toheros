@@ -369,9 +369,9 @@ jobs:
         with:
           target-dir: caller
           config-path: ${{ inputs.config-path }}
-          cache-mode: read-write
+          cache-mode: none
           cache-pm: "false"
-          cache-claude: "true"
+          cache-claude: "false"
 
       # invokes src/stages/auto-merge-gate3.ts via run-stage
       - name: Run Gate 3 Auto-Merge UseCase

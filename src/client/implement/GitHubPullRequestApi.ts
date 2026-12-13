@@ -73,6 +73,12 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     private readonly env?: NodeJS.ProcessEnv,
   ) {}
 
+  /** CI 完了ポーリング時の待機関数（テストでは差し替えて待機を省略できる）。 */
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+  ciPollAttempts = 18;
+  ciPollIntervalMs = 10_000;
+
   async branchExists(
     repository: RepositorySlug,
     branch: BranchName,
@@ -167,6 +173,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       body?: string | null;
       mergeable?: boolean | null;
       mergeable_state?: string | null;
+      merged?: boolean | null;
       head: { ref: string; sha?: string };
       base: { ref: string };
       labels?: ReadonlyArray<{ readonly name?: string } | string>;
@@ -193,6 +200,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       mergeableState: PullRequestMergeableStateVo.fromNullable(
         raw.mergeable_state,
       ),
+      merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,
     };
   }
 
@@ -429,16 +437,16 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     return out;
   }
 
-  async isHeadCiSucceeded(
+  private async inspectHeadCi(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
-  ): Promise<boolean> {
+  ): Promise<"succeeded" | "pending" | "failed"> {
     const slug = repository.getValue(),
       pr = await this.http.rest<{ head?: { sha?: string } }>(
         `/repos/${slug}/pulls/${pullRequestNumber.getValue()}`,
       ),
       sha = pr?.head?.sha;
-    if (!sha) return false;
+    if (!sha) return "failed";
     const runs = await this.http.rest<{
         total_count?: number;
         check_runs?: Array<{
@@ -456,7 +464,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       allCheckRuns = runs?.check_runs ?? [];
     // ページングで取り切れない場合は成功と断定しない（安全側）。
     if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
-      return false;
+      return "failed";
     // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
     const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
       selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
@@ -468,16 +476,47 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
               ),
           )
         : allCheckRuns;
-    const runsOk = checkRuns.every(
+    const totalSignals = checkRuns.length + (status?.total_count ?? 0);
+    if (totalSignals === 0) return "failed";
+    const hasFailedRun = checkRuns.some(
         (c) =>
           c.status === "completed" &&
-          ["success", "neutral", "skipped"].includes(String(c.conclusion)),
+          !["success", "neutral", "skipped"].includes(String(c.conclusion)),
       ),
-      statusOk =
-        (status?.total_count ?? 0) === 0 || status?.state === "success";
+      hasFailedStatus =
+        (status?.total_count ?? 0) > 0 &&
+        status?.state !== "success" &&
+        status?.state !== "pending";
+    if (hasFailedRun || hasFailedStatus) return "failed";
+    const hasPendingRun = checkRuns.some((c) => c.status !== "completed"),
+      hasPendingStatus =
+        (status?.total_count ?? 0) > 0 && status?.state === "pending";
+    return hasPendingRun || hasPendingStatus ? "pending" : "succeeded";
+  }
+
+  async isHeadCiSucceeded(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean> {
     return (
-      checkRuns.length + (status?.total_count ?? 0) > 0 && runsOk && statusOk
+      (await this.inspectHeadCi(repository, pullRequestNumber)) === "succeeded"
     );
+  }
+
+  async waitForHeadCiSucceeded(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<boolean> {
+    const inActions =
+        (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
+      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
+      const state = await this.inspectHeadCi(repository, pullRequestNumber);
+      if (state === "succeeded") return true;
+      if (state === "failed") return false;
+    }
+    return false;
   }
 
   async countUnresolvedReviewThreads(

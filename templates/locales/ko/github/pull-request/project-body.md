@@ -1,6 +1,7 @@
-## 개요
-Closes #{{ISSUE_NUMBER}}
+## Issue
+- {{ISSUE_REFERENCE}}
 
+## 개요
 상위 Project "{{ISSUE_TITLE}}"의 통합 브랜치 `{{HEAD_BRANCH}}`를 기본 브랜치 `{{BASE_BRANCH}}`로 병합하는 통합 Pull Request입니다.
 
 {{PROJECT_OVERVIEW}}

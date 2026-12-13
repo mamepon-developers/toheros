@@ -181,6 +181,7 @@ export interface ClientPullRequestDto {
   readonly labels: readonly LabelName[];
   readonly mergeable: FlagVo | null;
   readonly mergeableState: PullRequestMergeableStateVo | null;
+  readonly merged?: Nullable<FlagVo>;
 }
 
 /**
@@ -241,6 +242,7 @@ export interface ClientEventPullRequestDto {
   readonly headBranch: Nullable<BranchName>;
   readonly baseBranch: Nullable<BranchName>;
   readonly labels: readonly LabelName[];
+  readonly merged?: Nullable<FlagVo>;
 }
 
 export interface ClientEventReviewDto {

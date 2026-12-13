@@ -60,7 +60,7 @@ export function usesCorepack(packageManager?: string): boolean {
       .trim()
       .toLowerCase()
       .split("@")[0] ?? "";
-  return name !== "" && name !== "npm";
+  return name === "pnpm" || name === "yarn";
 }
 
 /** POSIX single-quote escaping: disables `$`, backtick and glob expansion in `bash -c`. */
@@ -69,6 +69,8 @@ export const shellQuote = (value: string): string =>
 
 export function buildSetupCommands(input: PackageManagerSetupInput): string[] {
   const cmds: string[] = [];
+  const setup = String(input.commands.setup ?? "").trim();
+  if (setup) cmds.push(setup);
   if (usesCorepack(input.packageManager))
     cmds.push(
       `npm install -g ${COREPACK_NPM_PACKAGE}`,
@@ -224,13 +226,19 @@ export class ShellExecutor implements IShellExecutor {
     input: PackageManagerSetupInput,
     { cwd }: { cwd?: string } = {},
   ): void {
-    // `install` はリポジトリ（PR ブランチ）の lifecycle スクリプトを実行し得るため、
-    // GitHub トークン等を除去した環境で実行する。プライベートレジストリ用トークンのみ引き継ぐ。
+    // `setup` / `install` はリポジトリ（PR ブランチ）のスクリプト等を実行し得るため、
+    // GitHub トークン等を除去した環境で実行し、Git 設定・フックの改ざんも元に戻す。
     const env: NodeJS.ProcessEnv = {
       ...sanitizeEnvForRepoCode(process.env, INSTALL_ENV_KEEP),
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     };
-    for (const cmd of buildSetupCommands(input)) this.runFn(cmd, { cwd, env });
+    const guard = snapshotGitConfig(cwd ?? process.cwd());
+    try {
+      for (const cmd of buildSetupCommands(input))
+        this.runFn(cmd, { cwd, env });
+    } finally {
+      warnRestoredGitPaths("setup", guard.restore());
+    }
   }
 
   /** Runs lint/typecheck/build/test; `restoreFormatterChanges` reverts tracked files newly modified by the gates (formatters). */

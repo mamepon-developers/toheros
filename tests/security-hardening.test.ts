@@ -12,8 +12,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import {
+  CONFIG_PATH_CANDIDATES,
+  DEFAULT_PROTECTED_GLOBS,
+} from "../core/entities/constants/index.ts";
 import type {
   ClientEventPayloadDto,
+  ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
 } from "../core/entities/dto/index.ts";
@@ -23,12 +28,19 @@ import {
   snapshotGitConfig,
 } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
+import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
 import type { IClientRunContext } from "../src/client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
+import type { IAutoMergeGate3Handler } from "../src/handler/interfaces/IAutoMergeGate3Handler.ts";
+import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
+import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
+import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import { OidcAuthProviderImpl } from "../src/repository/implement/OidcAuthProviderImpl.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IWorkflowRouter } from "../src/router/interfaces/IWorkflowRouter.ts";
@@ -469,6 +481,260 @@ describe("Security: protected paths are rejected before push", () => {
       logic.findProtectedPathChanges("src/a.ts\n", [".github/**"]),
       [],
     );
+  });
+
+  it("includes CLAUDE.md, .claude/**, and prompts/** in DEFAULT_PROTECTED_GLOBS, repo config, and caller-repo starter config", () => {
+    const repoRoot = join(import.meta.dirname, "..");
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const defaultGlobs = configLogic
+      .normalizeConfig({})
+      .guardrails.protectedGlobs.map((g) => g.getValue());
+    const repoGlobs = configLogic
+      .normalizeConfig(
+        configLogic.parseConfigJson(
+          readFileSync(
+            join(repoRoot, ".github", "toheros.config.json"),
+            "utf8",
+          ),
+          "repo config",
+        ),
+      )
+      .guardrails.protectedGlobs.map((g) => g.getValue());
+    const starterGlobs = configLogic
+      .normalizeConfig(
+        configLogic.parseConfigJson(
+          readFileSync(
+            join(
+              repoRoot,
+              "templates",
+              "caller-repo",
+              ".github",
+              "toheros.config.json",
+            ),
+            "utf8",
+          ),
+          "starter config",
+        ),
+      )
+      .guardrails.protectedGlobs.map((g) => g.getValue());
+
+    for (const expected of ["CLAUDE.md", ".claude/**", "prompts/**"]) {
+      assert.ok(
+        DEFAULT_PROTECTED_GLOBS.includes(expected),
+        `DEFAULT_PROTECTED_GLOBS missing ${expected}`,
+      );
+      assert.ok(
+        defaultGlobs.includes(expected),
+        `normalized default protectedGlobs missing ${expected}`,
+      );
+      assert.ok(
+        repoGlobs.includes(expected),
+        `repo toheros.config.json protectedGlobs missing ${expected}`,
+      );
+      assert.ok(
+        starterGlobs.includes(expected),
+        `caller-repo starter toheros.config.json protectedGlobs missing ${expected}`,
+      );
+    }
+  });
+
+  it("detects CLAUDE.md, .claude/**, prompts/**, and .github/toheros*.json in Gate 2 / findProtectedPathChanges while allowing src/foo.ts", () => {
+    const c = createContainer({});
+    const configLogic = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
+    const diffGuardrail = c.get<IDiffGuardrailLogic>(
+      DI_TYPES.DiffGuardrailLogic,
+    );
+    const globs = [
+      ...configLogic.normalizeConfig({}).guardrails.protectedGlobs,
+      ...CONFIG_PATH_CANDIDATES,
+    ];
+
+    assert.deepEqual(
+      logic.findProtectedPathChanges(
+        [
+          "CLAUDE.md",
+          ".claude/settings.json",
+          "prompts/x.md",
+          ".github/toheros.config.json",
+          ".github/toheros.json",
+          "src/foo.ts",
+          "templates/caller-repo/CLAUDE.md",
+        ].join("\n"),
+        globs,
+      ),
+      [
+        "CLAUDE.md",
+        ".claude/settings.json",
+        "prompts/x.md",
+        ".github/toheros.config.json",
+        ".github/toheros.json",
+      ],
+    );
+
+    for (const blockedFile of [
+      "CLAUDE.md",
+      ".claude/settings.json",
+      "prompts/x.md",
+      ".github/toheros.config.json",
+      ".github/toheros.json",
+    ]) {
+      const verdict = diffGuardrail.evaluate({
+        numstatOutput: `1\t0\t${blockedFile}`,
+      });
+      assert.equal(
+        verdict.passed.getValue(),
+        false,
+        `expected Gate 2 violation for ${blockedFile}`,
+      );
+    }
+
+    const allowedVerdict = diffGuardrail.evaluate({
+      numstatOutput: "1\t0\tsrc/foo.ts",
+    });
+    assert.equal(allowedVerdict.passed.getValue(), true);
+  });
+
+  it("holds Gate 3 auto-merge for CLAUDE.md, .claude/**, prompts/**, and .github/toheros*.json while merging src/foo.ts", async () => {
+    const gate3Labels = [
+      new vo.LabelName("AI"),
+      new vo.LabelName("auto-release:eligible"),
+      new vo.LabelName("impact:low"),
+      new vo.LabelName("severity:low"),
+    ];
+    const projectBase = new vo.BranchName("ai/project-152");
+    const gate3Event: ClientEventPayloadDto = {
+      ...prEvent(undefined),
+      pullRequest: {
+        pullRequestNumber: new vo.PullRequestNumber(42),
+        state: vo.ItemStateVo.Open,
+        title: new vo.TextVo("PR"),
+        body: new vo.BodyVo("Closes #7"),
+        mergeable: new vo.FlagVo(true),
+        mergeableState: vo.PullRequestMergeableStateVo.Clean,
+        headBranch: new vo.BranchName("ai/issue-7"),
+        baseBranch: projectBase,
+        labels: gate3Labels,
+      },
+    };
+    const runGate3ForFile = async (filename: string) => {
+      const { c } = buildContainer({
+        ev: gate3Event,
+        capture: (cmd) => {
+          if (cmd.includes("git show")) {
+            return JSON.stringify({
+              guardrails: { gate3: { enabled: true } },
+            });
+          }
+          return "";
+        },
+      });
+      const merges: number[] = [];
+      c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
+        getIssue: async (_r: unknown, issueNumber: vo.IssueNumber) => ({
+          issueNumber,
+          state: vo.ItemStateVo.Open,
+          title: new vo.TextVo("Issue"),
+          body: new vo.BodyVo(""),
+          labels: [
+            new vo.LabelName("AI"),
+            new vo.LabelName("impact:low"),
+            new vo.LabelName("severity:low"),
+          ],
+          authorAssociation: vo.AuthorAssociationVo.Member,
+          user: vo.ClientActorVo.fromPlain({ login: "dev", type: "User" }),
+          isPullRequest: new vo.FlagVo(false),
+        }),
+        listEvents: async () => [],
+        listComments: async () => [],
+        getHierarchy: async () => ({
+          parent: null,
+          subIssues: [],
+          parentSubIssues: [],
+        }),
+      } as unknown as IClientIssueApi);
+      c.rebind<IClientPullRequestApi>(
+        DI_TYPES.ClientPullRequestApi,
+      ).toConstantValue({
+        get: async (_r: unknown, pullRequestNumber: vo.PullRequestNumber) => ({
+          pullRequestNumber,
+          state: vo.ItemStateVo.Open,
+          title: new vo.TextVo("PR"),
+          body: new vo.BodyVo("Closes #7"),
+          headBranch: new vo.BranchName("ai/issue-7"),
+          baseBranch: projectBase,
+          labels: gate3Labels,
+          mergeable: new vo.FlagVo(true),
+          mergeableState: vo.PullRequestMergeableStateVo.Clean,
+        }),
+        listChangedFiles: async (): Promise<
+          readonly ClientPullRequestFileDto[]
+        > => [
+          {
+            filename: new vo.TextVo(filename),
+            additions: new vo.CountVo(2),
+            deletions: new vo.CountVo(1),
+          },
+        ],
+        isHeadCiSucceeded: async () => new vo.FlagVo(true),
+        waitForHeadCiSucceeded: async () => new vo.FlagVo(true),
+        countUnresolvedReviewThreads: async () => new vo.CountVo(0),
+        listReviews: async () => [],
+        listReviewComments: async () => [],
+        listComments: async () => [],
+      } as unknown as IClientPullRequestApi);
+      c.rebind<IPullRequestPresenter>(
+        DI_TYPES.PullRequestPresenter,
+      ).toConstantValue({
+        postComment: async () => {},
+        setAutoReleaseGateLabel: async () => {},
+        squashMerge: async (_r: unknown, p: vo.PullRequestNumber) => {
+          merges.push(p.getValue());
+        },
+      } as unknown as IPullRequestPresenter);
+      c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
+        postComment: async () => {},
+        postWaitComment: async () => {},
+        closeIssue: async () => {},
+      } as unknown as IIssuePresenter);
+      c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
+        syncIssueLabels: async () => {},
+      } as unknown as IKanbanPresenter);
+
+      const ctx = await c
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadAutoMergeGate3Context();
+      const res = await c
+        .get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler)
+        .handle(ctx);
+      return { ctx, res, merges };
+    };
+
+    for (const blockedFile of [
+      "CLAUDE.md",
+      ".claude/settings.json",
+      "prompts/x.md",
+      ".github/toheros.config.json",
+      ".github/toheros.json",
+    ]) {
+      const { ctx, res, merges } = await runGate3ForFile(blockedFile);
+      assert.equal(ctx.protectedPathChanged, true, blockedFile);
+      assert.ok(res.success, blockedFile);
+      assert.equal(res.data?.outcome.getValue(), "held", blockedFile);
+      assert.equal(
+        res.data?.reasonCode.getValue(),
+        "protected_path_changed",
+        blockedFile,
+      );
+      assert.equal(merges.length, 0, blockedFile);
+    }
+
+    const allowed = await runGate3ForFile("src/foo.ts");
+    assert.equal(allowed.ctx.protectedPathChanged, false);
+    assert.ok(allowed.res.success);
+    assert.equal(allowed.res.data?.outcome.getValue(), "merged");
+    assert.deepEqual(allowed.merges, [42]);
   });
 });
 

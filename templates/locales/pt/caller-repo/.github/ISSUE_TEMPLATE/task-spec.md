@@ -38,6 +38,6 @@ assignees: []
 - Liste os comandos de teste a executar e os pontos de verificação.
 
 ## 5. Justificativa do risco inicial
-- Estimativa de arquivos e linhas alterados (dentro dos limites de 12 arquivos / 400 linhas):
+- Estimativa de arquivos e linhas alterados (dentro dos limites de 25 arquivos / 500 linhas):
 - Confirmação de que os caminhos protegidos (`protectedGlobs`) não foram alterados:
 - Justificativa para `Impact` / `Severity`:

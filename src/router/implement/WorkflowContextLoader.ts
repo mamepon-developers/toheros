@@ -117,6 +117,7 @@ import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
+import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
 const toState = (s?: string | ItemStateVo): ClientItemStateDto =>
@@ -205,6 +206,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransitionLogic: IStateTransitionLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource: IRouterConfigSource,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext: IClientRunContext,
@@ -216,87 +219,26 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   ) {
     this.env = env ?? {};
   }
+  private repo(): RepositorySlug {
+    return this.configSource.repo();
+  }
+  private runUrl(repo: RepositorySlug): string {
+    return this.configSource.runUrl(repo);
+  }
+  private commitAuthor(): GitAuthorVo {
+    return this.configSource.commitAuthor();
+  }
+  private readEventPayload(): ClientEventPayloadDto | null {
+    return this.configSource.readEventPayload();
+  }
   private loadConfig(): AiLoopConfigDto {
-    const explicit = this.env.STAGE_CONFIG_PATH;
-    const p = explicit
-      ? explicit
-      : (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
-    return existsSync(p)
-      ? this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(readFileSync(p, "utf8"), p),
-        )
-      : this.configLogic.normalizeConfig({});
+    return this.configSource.loadConfig();
   }
-  /**
-   * PR を対象とするステージ（review-gate / revise-pr / approve-release）用に、
-   * PR の head ではなく **ベースブランチ** 上の設定ファイルを読み込む。
-   * PR 自身が `.github/toheros.json` を書き換えてガードレール（protectedGlobs・riskMatrix 等）や
-   * 品質ゲートのコマンドを改変できないようにするため。新パスが取得できない場合のみ旧パスを試し、
-   * どれも取得できない場合は既定値（安全側）を使う。
-   */
-  private loadConfigFromBaseRef(baseRef: string): AiLoopConfigDto {
-    const candidates = (
-      this.env.STAGE_CONFIG_PATH
-        ? [this.env.STAGE_CONFIG_PATH]
-        : CONFIG_PATH_CANDIDATES
-    ).map((c) => c.replace(/^\.\//, ""));
-    let lastErr: unknown;
-    for (const p of candidates) {
-      try {
-        const raw = this.shell.capture(
-          `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
-        );
-        return this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
-        );
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    console.warn(
-      `[config] Could not load ${candidates.join(" / ")} from base branch "${baseRef}" (${lastErr instanceof Error ? lastErr.message : String(lastErr)}); falling back to default configuration.`,
-    );
-    return this.configLogic.normalizeConfig({});
-  }
-  /** PR のベースブランチ名を解決する（イベントペイロード優先、無ければ API で取得）。 */
-  private async resolvePrBaseRef(
-    repo: RepositorySlug,
-    ev: ClientEventPayloadDto | null,
-  ): Promise<string> {
-    const prNum = Number(
-      this.env.STAGE_PR_NUMBER || ev?.pullRequest?.pullRequestNumber.getValue(),
-    );
-    if (
-      ev?.pullRequest &&
-      ev.pullRequest.pullRequestNumber.getValue() === prNum &&
-      ev.pullRequest.baseBranch
-    )
-      return ev.pullRequest.baseBranch.getValue();
-    return (
-      await this.prApi.get(repo, new PullRequestNumber(prNum))
-    ).baseBranch.getValue();
-  }
-  private async loadPrStageConfig(
+  private loadPrStageConfig(
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
   ): Promise<AiLoopConfigDto> {
-    return this.loadConfigFromBaseRef(await this.resolvePrBaseRef(repo, ev));
-  }
-  private readEventPayload(): ClientEventPayloadDto | null {
-    return this.runContext.readEventPayload();
-  }
-  private repo(): RepositorySlug {
-    return this.runContext.repository();
-  }
-  private runUrl(repo: RepositorySlug): string {
-    return this.runContext.runUrl(repo).getValue();
-  }
-  private commitAuthor(): GitAuthorVo {
-    const slug = (this.env.GH_APP_SLUG ?? "").trim();
-    return slug
-      ? GitAuthorVo.of(`${slug}[bot]`, `${slug}[bot]@users.noreply.github.com`)
-      : GitAuthorVo.DEFAULT_BOT;
+    return this.configSource.loadPrStageConfig(repo, ev);
   }
   private toIssueDto(
     repo: RepositorySlug,
@@ -341,7 +283,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     repo: RepositorySlug,
     ev?: ClientEventPayloadDto | null,
   ): Promise<BranchName> {
-    return this.runContext.resolveDefaultBranch(repo, ev);
+    return this.configSource.resolveDefaultBranch(repo, ev);
   }
   private async fetchBranchExists(
     repo: RepositorySlug,
@@ -1234,6 +1176,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     prState: ClientItemStateDto;
     mergeable: boolean | null;
     mergeableState: string | null;
+    prMerged: boolean | null;
     linkedIssue: IssueContextDto | null;
     linkedIssueComments: ClientIssueCommentDto[];
   }> {
@@ -1252,7 +1195,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         evPr !== null &&
         evHead !== null &&
         evBase !== null &&
-        (!opts.requireMergeable || evPr.mergeable !== null);
+        (!opts.requireMergeable ||
+          evPr.mergeable !== null ||
+          evPr.merged?.getValue() === true);
     const raw: ClientPullRequestDto =
       canUseEventPr && evPr && evHead && evBase
         ? {
@@ -1265,6 +1210,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
             labels: evPr.labels,
             mergeable: evPr.mergeable,
             mergeableState: evPr.mergeableState,
+            merged: evPr.merged,
           }
         : await this.prApi.get(repo, prNum);
     const linkedNum = this.prMergeLogic.extractLinkedIssueNumber(
@@ -1287,6 +1233,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         prState: raw.state,
         mergeable: raw.mergeable?.getValue() ?? null,
         mergeableState: raw.mergeableState?.getValue() ?? null,
+        prMerged: raw.merged?.getValue() ?? null,
         linkedIssue: null,
         linkedIssueComments: [],
       };
@@ -1301,6 +1248,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       prState: raw.state,
       mergeable: raw.mergeable?.getValue() ?? null,
       mergeableState: raw.mergeableState?.getValue() ?? null,
+      prMerged: raw.merged?.getValue() ?? null,
       linkedIssue: iss.dto,
       linkedIssueComments,
     };
@@ -1694,6 +1642,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         headSha: pr.headSha ?? null,
         approvedCommitId: approved,
         linkedIssue: linked?.dto ?? null,
+        prLabels: pr.labels,
+        prMerged: pr.merged ?? null,
       };
     };
   }
@@ -1724,6 +1674,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       defaultBranch,
       mergeable: b.mergeable,
       mergeableState: b.mergeableState,
+      prMerged: b.prMerged,
       hasAnthropicAuth:
         rawAuthFlag === "true"
           ? true
@@ -1826,6 +1777,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         typeof raw.mergeableState === "string"
           ? PullRequestMergeableStateVo.fromNullable(raw.mergeableState)
           : null,
+      prMerged:
+        typeof raw.prMerged === "boolean" ? new FlagVo(raw.prMerged) : null,
       commitAuthor,
       runUrl: new TextVo(
         typeof raw.runUrl === "string" && raw.runUrl
@@ -1964,7 +1917,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       prNum = b.pr.pullRequestNumber,
       [files, ciSucceeded, unresolvedReviewComments] = await Promise.all([
         this.prApi.listChangedFiles(repo, prNum),
-        this.prApi.isHeadCiSucceeded(repo, prNum),
+        this.prApi.waitForHeadCiSucceeded
+          ? this.prApi.waitForHeadCiSucceeded(repo, prNum)
+          : this.prApi.isHeadCiSucceeded(repo, prNum),
         this.prApi.countUnresolvedReviewThreads(repo, prNum),
       ]),
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
@@ -2011,14 +1966,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     config: AiLoopConfigDto,
     branch: string,
   ): IssueNumber | null {
-    return this.branchLogic.extractIssueNumberFromBranch(
-      [
-        config.branches.issue.getValue(),
-        config.branches.childIssue.getValue(),
-        config.branches.projectBase.getValue(),
-      ],
-      branch,
-    );
+    return this.branchLogic.extractIssueNumberFromBranch(branch, [
+      config.branches.issue.getValue(),
+      config.branches.childIssue.getValue(),
+      config.branches.projectBase.getValue(),
+    ]);
   }
   async resolveAcceptance(input: {
     readonly stage: string;
@@ -2026,7 +1978,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }): Promise<WorkflowAcceptanceDto> {
     const repo = this.repo(),
       ev = this.readEventPayload(),
-      slug = repo.getValue(),
       triggerLabel =
         this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
       prNumRaw = Number(
@@ -2063,9 +2014,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           ? ev.issue.labels
           : (await this.fetchIssue(repo, issueNum)).dto.labels;
     }
-    const lockKey = issueNum
-      ? `toheros-${slug}-issue-${issueNum.getValue()}`
-      : `toheros-${slug}-pr-${prNum}`;
+    const lockKey = this.stateTransitionLogic.resolveLockKey({
+      stage: input.stage,
+      repository: repo,
+      issueNumber: issueNum,
+      pullRequestNumber: prNum,
+    });
     const internal =
       input.event.getValue() === "workflow_dispatch" ||
       input.event.getValue() === "push" ||
@@ -2073,17 +2027,20 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     const actorTrusted = ev?.sender
       ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
       : internal;
+    const resolvedStatus = this.kanbanLogic.resolveLatestStatus(
+      labels,
+      [],
+      triggerLabel,
+    );
     const result = this.stateTransitionLogic.evaluateTransition({
       stage: input.stage,
       event: input.event,
-      currentStatus: this.kanbanLogic.resolveLatestStatus(
-        labels,
-        [],
-        triggerLabel,
-      ),
+      currentStatus:
+        resolvedStatus ??
+        (input.stage === "spec-writer" ? KanbanStatus.Backlog : null),
       actorTrusted,
     });
-    return { lockKey: new TextVo(lockKey), outcome: result.outcome };
+    return { lockKey, outcome: result.outcome };
   }
   persistDirectApplyBundle(
     input: Parameters<
@@ -2222,6 +2179,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         defaultBranch: input.context.defaultBranch.getValue(),
         mergeable: input.context.mergeable ?? null,
         mergeableState: input.context.mergeableState ?? null,
+        prMerged: input.context.prMerged ?? null,
         commitAuthor: input.context.commitAuthor ?? null,
         runUrl: input.context.runUrl ?? null,
         directMergeError: input.prepared.directMergeError.getValue(),

@@ -18,13 +18,18 @@ export class BranchLogic implements IBranchLogic {
   }
 
   extractIssueNumberFromBranch(
+    branchName: string,
     patterns: readonly string[],
-    branch: string,
   ): IssueNumber | null {
     for (const pattern of patterns) {
+      if (
+        typeof pattern !== "string" ||
+        !pattern.includes(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
+      )
+        continue;
       const m = new RegExp(
         `^${this.patternToRegexSource(pattern, "(\\d+)")}$`,
-      ).exec(branch);
+      ).exec(branchName);
       const n = Number(m?.[1]);
       if (Number.isSafeInteger(n) && n > 0) return new IssueNumber(n);
     }

@@ -163,6 +163,8 @@ export interface IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge(input: {
     readonly baseBranch: BranchName | string;
     readonly defaultBranch: BranchName | string;
+    /** 4 階層運用のリリース候補ブランチ（feature/tag-*）。一致時は develop マージまで Open を維持する。 */
+    readonly tagPattern?: TagBranchPatternVo | string;
   }): boolean;
   evaluateDiscoveryQuota(input: {
     readonly loopConfig?:

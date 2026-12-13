@@ -3,13 +3,14 @@
 このドキュメントは、Claude Code が本リポジトリで自律調査・自動実装・差分監査を行う際のプロジェクト規約を定義します。
 
 ## 1. 必須品質ゲートコマンド
+<!-- 対象リポジトリの言語・ランタイム（Python / Go / Rust / Java / Ruby / Node.js 等）に合わせ、`.github/toheros.config.json` の `commands`（非 Node の場合は `packageManager: ""` と `commands.setup` も含む）と揃えて編集してください -->
 コード変更後は必ずルートディレクトリで `.github/toheros.config.json` の `commands` に定義された以下のコマンドを実行し、すべてエラーゼロで通過させてください。
 
 ```bash
-pnpm lint          # 静的解析・フォーマットチェック
-pnpm typecheck     # 型チェック (tsc --noEmit 等)
-pnpm build         # ビルド検証
-pnpm test          # 単体テスト実行
+pnpm lint          # 静的解析・フォーマットチェック（commands.lint）
+pnpm typecheck     # 型チェック（commands.typecheck。未設定時はスキップ）
+pnpm build         # ビルド検証（commands.build。未設定時はスキップ）
+pnpm test          # 単体テスト実行（commands.test）
 ```
 
 ## 2. アーキテクチャ・コーディング規約
@@ -19,8 +20,8 @@ pnpm test          # 単体テスト実行
 - 機能追加・バグ修正を行う際は、対応する単体テストを追加または更新すること。
 
 ## 3. 自動実装のリスク判定と保護領域（変更禁止パス）
-- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `Low×Low` / `Low×Medium` / `Medium×Low` のタスクのみ** です。
-- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
+- AI 自動実装の対象は **`AI` ラベルが付与され、かつ `(Impact, Severity)` が `.github/toheros.config.json` の `guardrails.gate1.riskMatrix` で許可されたタスク（スターター設定: `Low×Low` / `Low×Medium` / `Medium×Low` / `Medium×Medium`、Gate 2 は `Low×Low` / `Low×Medium` / `Medium×Low`）のみ** です。
+- `.github/toheros.config.json` の `guardrails.protectedGlobs` に指定された保護領域（CI/CD ワークフロー、`CLAUDE.md`・`.claude/**`・`prompts/**`、Dockerfile、DB マイグレーション、認証・認可基盤、パッケージ定義・ロックファイル等）は **絶対に変更しないでください**。
 - 既存のテストファイルや既存テストケース（`it()` / `test()`）を削除しないでください（新規テストケースの追加は推奨）。
 
 ## 4. ブランチ運用（Project 統合ブランチ）

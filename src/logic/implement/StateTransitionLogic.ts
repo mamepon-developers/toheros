@@ -5,13 +5,16 @@ import type {
   TransitionEvaluationResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
-  type KanbanStatus,
+  KanbanStatus,
+  PullRequestNumber,
   TextVo,
   TransitionEvaluationOutcomeVo,
+  type TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import type {
   EvaluateTransitionInput,
   IStateTransitionLogic,
+  ResolveLockKeyInput,
 } from "../interfaces/IStateTransitionLogic.ts";
 
 const result = (
@@ -43,8 +46,141 @@ const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
 const nodeIndex = (status: KanbanStatus): number =>
   DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
 
+const toPositiveInt = (
+  raw: PullRequestNumber | number | null | undefined,
+): number | null => {
+  if (raw === null || raw === undefined) return null;
+  const n = raw instanceof PullRequestNumber ? raw.getValue() : Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+
 @injectable()
 export class StateTransitionLogic implements IStateTransitionLogic {
+  getRulesForStage(stage: string): readonly StateTransitionRuleDto[] {
+    const rules = STATE_TRANSITIONS.filter((r) => r.stage.getValue() === stage);
+    if (rules.length === 0) {
+      throw new Error(`状態遷移表に未定義のステージです: ${stage}`);
+    }
+    return rules;
+  }
+
+  resolveRule(
+    stage: string,
+    from?: KanbanStatus | null,
+    event?: TransitionEventVo,
+  ): StateTransitionRuleDto {
+    const stageRules = this.getRulesForStage(stage);
+    const byEvent = event
+      ? stageRules.filter((r) => r.on.equals(event))
+      : stageRules;
+    if (byEvent.length === 0) {
+      throw new Error(
+        `状態遷移表にないステージ／イベントです: ${stage} (${event?.getValue() ?? ""})`,
+      );
+    }
+    if (from) {
+      const matched = byEvent.find((r) => r.from.some((f) => f.equals(from)));
+      if (!matched) {
+        throw new Error(
+          `状態遷移表にない遷移元ステータスです: ${stage} from=${from.getValue()}`,
+        );
+      }
+      return matched;
+    }
+    const first = byEvent[0];
+    if (!first) {
+      throw new Error(`状態遷移表に未定義のステージです: ${stage}`);
+    }
+    return first;
+  }
+
+  resolveTargetStatus(
+    stage: string,
+    from?: KanbanStatus | null,
+    event?: TransitionEventVo,
+  ): KanbanStatus {
+    const rule = this.resolveRule(stage, from, event);
+    if (from) {
+      this.assertValidTransition(stage, from, rule.to);
+    }
+    return rule.to;
+  }
+
+  resolveFailureStatus(
+    stage: string,
+    from?: KanbanStatus | null,
+    event?: TransitionEventVo,
+  ): KanbanStatus {
+    const rule = this.resolveRule(stage, from, event);
+    if (from) {
+      this.assertValidTransition(stage, from, rule.onFailure);
+    }
+    return rule.onFailure;
+  }
+
+  resolveInProgressStatus(stage: string): KanbanStatus {
+    this.getRulesForStage(stage);
+    return KanbanStatus.InProgress;
+  }
+
+  isAllowedFromStatus(
+    stage: string,
+    status: KanbanStatus | null | undefined,
+    options?: { readonly allowInProgress?: boolean },
+  ): boolean {
+    if (!status) return false;
+    const rules = this.getRulesForStage(stage);
+    if (rules.some((r) => r.from.some((f) => f.equals(status)))) {
+      return true;
+    }
+    return (
+      options?.allowInProgress === true &&
+      status.equals(KanbanStatus.InProgress)
+    );
+  }
+
+  resolveLockKey(input: ResolveLockKeyInput): TextVo {
+    const rules = this.getRulesForStage(input.stage);
+    const scope = rules[0]?.lockScope.getValue();
+    const slug = input.repository.getValue();
+    switch (scope) {
+      case "issue": {
+        const issueNum = input.issueNumber?.getValue();
+        if (!issueNum) {
+          throw new Error(
+            `lockKey を解決できません（ステージ "${input.stage}" には Issue 番号が必要）。`,
+          );
+        }
+        return new TextVo(`toheros-${slug}-issue-${issueNum}`);
+      }
+      case "issue_or_pr": {
+        const issueNum = input.issueNumber?.getValue();
+        if (issueNum) {
+          return new TextVo(`toheros-${slug}-issue-${issueNum}`);
+        }
+        const prNum = toPositiveInt(input.pullRequestNumber);
+        if (prNum) {
+          return new TextVo(`toheros-${slug}-pr-${prNum}`);
+        }
+        throw new Error("lockKey を解決できません（Issue / PR 番号が不明）。");
+      }
+      case "parent_issue": {
+        const parentNum =
+          input.parentIssueNumber?.getValue() ?? input.issueNumber?.getValue();
+        if (!parentNum) {
+          throw new Error(
+            `lockKey を解決できません（ステージ "${input.stage}" には親 Issue 番号が必要）。`,
+          );
+        }
+        return new TextVo(`toheros-${slug}-issue-${parentNum}`);
+      }
+      case "deploy":
+        return new TextVo(`toheros-${slug}-deploy`);
+      default:
+        throw new Error(`未対応の lockScope です: ${String(scope)}`);
+    }
+  }
+
   evaluateTransition(
     input: EvaluateTransitionInput,
   ): TransitionEvaluationResultDto {

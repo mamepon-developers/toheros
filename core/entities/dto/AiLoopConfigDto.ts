@@ -41,6 +41,7 @@ export interface BoardConfigDto {
 
 /** リポジトリコマンド設定 DTO。各コマンドは {@link TextVo}（空文字は未設定）。 */
 export interface RepoCommandsDto {
+  readonly setup: TextVo;
   readonly install: TextVo;
   readonly lint: TextVo;
   readonly typecheck: TextVo;
@@ -101,7 +102,6 @@ export interface AiLoopConfigDto {
   readonly locale: DisplayLocale;
   readonly anthropic: AnthropicConfigVo;
   readonly board: BoardConfigDto;
-  readonly nodeVersion: TitleVo;
   readonly packageManager: TextVo;
   readonly commands: RepoCommandsVo;
   readonly guardrails: GuardrailsConfigDto;
