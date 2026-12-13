@@ -632,6 +632,24 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | **Ensuring accuracy via acceptance-criteria checking and quality gates** | Using the spec, `CLAUDE.md`, and human comments as input, the acceptance-criteria check by `acceptance-checker` and a self-correction loop that uses the failure logs of the quality gates (lint / typecheck / test, etc.) reduce rework. Diffs in files the AI did not edit are also reverted. |
 | **Cap on autonomous Issue filing** | `loop.maxOpenAiBacklogIssues` (default 2) limits the number of unstarted AI-filed Issues, preventing usage from growing through a chain of filing and implementing. |
 
+### The four workflow stages (prepare → decide → think → apply)
+
+`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single per-Issue lock and `think` / `apply` separation" under "Reliability").
+
+```mermaid
+flowchart LR
+  P["prepare<br/>intake / resolve lock key"] --> D["decide<br/>deterministic decisions<br/>(implement / revise-pr only)"]
+  D --> T["think<br/>Claude reasoning only<br/>(no state writes)"]
+  T --> A["apply<br/>verify / update state"]
+```
+
+| Stage | Job | Role | Main inputs | Main outputs / side effects | Stage file | Lock |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| prepare | `prepare` | Intake, engine-ref verification, resolving `outcome` and `lock-key` | Event, `toheros.config.json` | `outcome` / `lock-key` (used in later jobs' conditions) | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | None |
+| decide | No job in the current `reusable-*.yml` (defined in `DECIDE_STAGES` in `src/di.config.ts`; not yet wired to the WorkflowRouter) | Deterministic decisions before Claude runs (isolated container with no external writes) | Result of prepare | Decision result | `implement-decide.ts` / `revise-pr-decide.ts` (does not exist for `promote-release`) | None |
+| think | `think` (`needs: [prepare]`) | Claude reasoning / edit proposals only; writes no state | prepare outputs, repository (read-only) | Artifact | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply` (`needs: [prepare, think]`, receives `think-job-result`) | Verifies and applies the think artifact; updates Issue / PR / labels / kanban | think artifact, `think` job result | push, Issue / PR / kanban state updates | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
+
 ### Security assumptions of the 3-job configuration (Think / Apply / Publish)
 
 In a configuration that splits AI execution into three jobs — "Think (inference only)", "Apply (verify and apply)", and "Publish (push)" — observe the following assumptions.
