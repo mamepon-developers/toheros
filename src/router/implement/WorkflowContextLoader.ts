@@ -203,7 +203,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.BranchLogic) readonly _branchLogic: IBranchLogic,
-    @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
+    @inject(DI_TYPES.KanbanLogic) readonly _kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.RouterConfigSource)
@@ -239,6 +239,13 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     >,
     @inject(DI_TYPES.RevisePrContextLoader)
     private readonly revisePrLoader: IRevisePrContextLoader,
+    @inject(DI_TYPES.RevisePrBundleLoader)
+    private readonly revisePrBundleLoader: IStageBundleLoader<
+      RevisePrContextDto & RevisePrReloadableContext,
+      RevisePrThinkStageInputDto,
+      RevisePrApplyStageInputDto,
+      RevisePrPrepareDto
+    >,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -372,194 +379,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   > {
     return this.revisePrLoader.load();
   }
-  private readRevisePrBundle(artifactDir: string): RevisePrThinkStageInputDto {
-    const paths = resolveRevisePrArtifactPaths(artifactDir);
-    if (!existsSync(paths.contextPath))
-      throw new Error(
-        `Missing revise-pr context artifact: ${paths.contextPath}`,
-      );
-    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    const repo = new RepositorySlug(
-        String(raw.repository || this.repo().getValue()),
-      ),
-      prNum = new PullRequestNumber(Number(raw.prNumber)),
-      config = this.configLogic.normalizeConfig(
-        (raw.config ?? {}) as Readonly<Record<string, unknown>>,
-      ),
-      prBody = typeof raw.prBody === "string" ? raw.prBody : "",
-      rawLinked = raw.linkedIssue as {
-        issueNumber?: number;
-        state?: string;
-        title?: string;
-        body?: string;
-        labels?: readonly string[];
-      } | null,
-      linkedIssue =
-        rawLinked && typeof rawLinked.issueNumber === "number"
-          ? this.toIssueDto(repo, {
-              number: rawLinked.issueNumber,
-              title: rawLinked.title ?? "",
-              body: rawLinked.body ?? "",
-              state: rawLinked.state ?? "open",
-              labels: Array.isArray(rawLinked.labels) ? rawLinked.labels : [],
-            })
-          : null,
-      commitAuthor =
-        GitAuthorVo.fromPlain(
-          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
-        ) ?? undefined;
-    const context: RevisePrContextDto & RevisePrReloadableContext = {
-      pullRequest: {
-        repository: repo,
-        pullRequestNumber: prNum,
-        linkedIssueNumber:
-          linkedIssue?.issueNumber ??
-          this.prMergeLogic.extractLinkedIssueNumber(
-            prBody,
-            config.issueKeyPrefix.getValue(),
-          ),
-        headBranch: new BranchName(String(raw.headRef ?? "")),
-        baseBranch: new BranchName(String(raw.baseRef ?? "main")),
-        title: new TextVo(typeof raw.prTitle === "string" ? raw.prTitle : ""),
-        body: new BodyVo(prBody),
-        labels: Array.isArray(raw.prLabels)
-          ? raw.prLabels
-              .filter((l): l is string => typeof l === "string")
-              .map((l) => new LabelName(l))
-          : [],
-      },
-      prState: toState(typeof raw.prState === "string" ? raw.prState : "open"),
-      linkedIssue,
-      linkedIssueComments: Array.isArray(raw.linkedIssueComments)
-        ? raw.linkedIssueComments.map(rehydrateComment)
-        : [],
-      config,
-      reviews: Array.isArray(raw.reviews)
-        ? raw.reviews.map(rehydrateReview)
-        : [],
-      inlineComments: Array.isArray(raw.inlineComments)
-        ? raw.inlineComments.map(rehydrateReviewComment)
-        : [],
-      targetReviewId: toOptCount(raw.targetReviewId),
-      commitAuthor,
-      runUrl: new TextVo(
-        typeof raw.runUrl === "string" && raw.runUrl
-          ? raw.runUrl
-          : this.runUrl(repo),
-      ),
-      artifactDir: new TextVo(artifactDir),
-      reloadLatestState: this.revisePrLoader.createReloader(
-        repo,
-        prNum,
-        linkedIssue?.issueNumber ??
-          this.prMergeLogic.extractLinkedIssueNumber(
-            prBody,
-            config.issueKeyPrefix.getValue(),
-          ),
-      ),
-    };
-    const prepared: RevisePrPrepareDto = {
-      outcome:
-        raw.outcome === "escalated_wait"
-          ? RevisePrPrepareOutcomeVo.EscalatedWait
-          : raw.outcome === "skipped"
-            ? RevisePrPrepareOutcomeVo.Skipped
-            : RevisePrPrepareOutcomeVo.Ready,
-      iteration: toCount(raw.iteration ?? 1),
-      maxIterations: toCount(raw.maxIterations ?? 3),
-      feedbackMarkdown: new TextVo(
-        typeof raw.feedbackMarkdown === "string" ? raw.feedbackMarkdown : "",
-      ),
-      expectedRemote:
-        typeof raw.headSha === "string" && raw.headSha
-          ? CommitSha.of(raw.headSha)
-          : null,
-      contextJson: new TextVo(JSON.stringify(raw)),
-      escalationReason:
-        typeof raw.escalationReason === "string"
-          ? new TextVo(raw.escalationReason)
-          : null,
-    };
-    return { context, prepared };
+  loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto> {
+    return this.revisePrBundleLoader.loadThinkInput();
   }
-  async loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error("STAGE_ARTIFACT_DIR is required for revise-pr-think.");
-    return this.readRevisePrBundle(dir);
-  }
-  async loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto> {
-    const dir = (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
-    if (!dir)
-      throw new Error("STAGE_ARTIFACT_DIR is required for revise-pr-apply.");
-    const { context, prepared } = this.readRevisePrBundle(dir);
-    if (prepared.outcome.equals(RevisePrPrepareOutcomeVo.EscalatedWait)) {
-      return { context, prepared, patch: null };
-    }
-    const thinkJobResult = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim();
-    if (thinkJobResult && thinkJobResult !== "success") {
-      return {
-        context,
-        prepared,
-        patch: null,
-        thinkFailedReason: new TextVo(
-          `Think job completed with status "${thinkJobResult}".`,
-        ),
-      };
-    }
-    const paths = resolveRevisePrArtifactPaths(dir);
-    const parsed = this.artifactReader.read(
-      paths.patchPath,
-      paths.thinkResultPath,
-    );
-    if (!parsed.ok) {
-      return {
-        context,
-        prepared,
-        patch: null,
-        thinkFailedReason: new TextVo(parsed.reason),
-      };
-    }
-    const p = parsed.rawPatchRecord,
-      targetRev =
-        (context.targetReviewId
-          ? context.reviews.find((r) => r.id.equals(context.targetReviewId))
-          : undefined) ??
-        context.reviews
-          .filter(
-            (r) =>
-              r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
-              !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
-          )
-          .at(-1),
-      allowedReplyIds = this.prMergeLogic
-        .selectRevisionReplyTargetComments(
-          context.inlineComments,
-          targetRev?.id ?? context.targetReviewId,
-        )
-        .map((c) => c.id.getValue()),
-      revisionSummary = this.artifactReader.parseRevisionSummaryOrNull(
-        p.revisionSummary,
-        allowedReplyIds,
-      ),
-      qualityGateErrorMessage =
-        typeof p.qualityGateErrorMessage === "string" &&
-        p.qualityGateErrorMessage
-          ? new TextVo(p.qualityGateErrorMessage)
-          : null;
-    return {
-      context: {
-        ...context,
-        revisionSummary,
-        thinkResult: parsed.thinkResult,
-        qualityGateErrorMessage,
-      },
-      prepared,
-      patch: parsed.artifact,
-    };
+  loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto> {
+    return this.revisePrBundleLoader.loadApplyInput();
   }
   /** promote-release の apply が書き込み直前に PR・承認 commitId・紐付き Issue の最新状態を取得する関数を作る。 */
   private promoteReleaseReloader(
@@ -863,52 +687,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       return;
     }
     if (input.kind === "revise-pr") {
-      const dir = (
-        input.context.artifactDir?.getValue() ??
-        this.env.STAGE_ARTIFACT_DIR ??
-        ""
-      ).trim();
-      if (!dir) return;
-      const targetPath = resolveRevisePrArtifactPaths(dir).contextPath;
-      if (existsSync(targetPath)) return;
-      const { pullRequest: pr, linkedIssue, config } = input.context;
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(
-        targetPath,
-        stringifyWithVo({
-          outcome: input.prepared.outcome.getValue(),
-          repository: pr.repository.getValue(),
-          prNumber: pr.pullRequestNumber.getValue(),
-          prState: input.context.prState.getValue(),
-          headRef: pr.headBranch.getValue(),
-          baseRef: pr.baseBranch.getValue(),
-          prTitle: pr.title.getValue(),
-          prBody: pr.body.getValue(),
-          prLabels: pr.labels.map((l) => l.getValue()),
-          linkedIssue: linkedIssue
-            ? {
-                issueNumber: linkedIssue.issueNumber.getValue(),
-                state: linkedIssue.state.getValue(),
-                title: linkedIssue.title.getValue(),
-                body: linkedIssue.body.getValue(),
-                labels: linkedIssue.labels.map((l) => l.getValue()),
-              }
-            : null,
-          linkedIssueComments: input.context.linkedIssueComments ?? [],
-          config,
-          reviews: input.context.reviews,
-          inlineComments: input.context.inlineComments,
-          targetReviewId: input.context.targetReviewId?.getValue() ?? null,
-          commitAuthor: input.context.commitAuthor ?? null,
-          runUrl: input.context.runUrl?.getValue() ?? null,
-          iteration: input.prepared.iteration.getValue(),
-          maxIterations: input.prepared.maxIterations.getValue(),
-          feedbackMarkdown: input.prepared.feedbackMarkdown.getValue(),
-          headSha: input.prepared.expectedRemote?.getValue() ?? null,
-          escalationReason: input.prepared.escalationReason?.getValue() ?? null,
-        }),
-        "utf8",
-      );
+      this.revisePrBundleLoader.persistDirectApplyBundle?.({
+        context: input.context,
+        prepared: input.prepared,
+      });
       return;
     }
     const dir = (
