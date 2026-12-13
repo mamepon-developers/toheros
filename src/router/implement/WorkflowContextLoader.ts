@@ -1,105 +1,28 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { inject, injectable, optional } from "inversify";
-import {
-  AI_BACKLOG_ISSUES_QUERY_LIMIT,
-  CONFIG_PATH_CANDIDATES,
-  LABEL_PREFIX_IMPACT,
-  LABEL_PREFIX_SEVERITY,
-  LABEL_PREFIX_STATUS,
-  LABEL_PREFIX_VERSION,
-  LABEL_STATUS_BACKLOG,
-  LABEL_STATUS_RELEASE,
-  LOCKFILES,
-  RECENT_ISSUES_DISCOVERY_LIMIT,
-  RELEASE_ISSUES_QUERY_LIMIT,
-  UNTRUSTED_ISSUE_PLACEHOLDER,
-} from "../../../core/entities/constants/index.ts";
-import {
-  type AdvanceParentProjectContextDto,
-  type AiLoopConfigDto,
-  type ClientEventPayloadDto,
-  type ClientIssueCommentDto,
-  type ClientIssueDto,
-  type ClientIssueEventDto,
-  type ClientItemStateDto,
-  type ClientPullRequestDto,
-  type ClientPullRequestReviewDto,
-  type ClientReviewCommentDto,
-  type DecomposeProjectLatestStateDto,
-  type EvaluateGateContextDto,
-  filterRevisionReplies,
-  type ImplementApplyStageInputDto,
-  type ImplementPrepareDto,
-  type ImplementReviewResumeDto,
-  type ImplementStageContextDto,
-  type ImplementThinkStageInputDto,
-  type IssueContextDto,
-  type PatchArtifactDto,
-  type PatchModeChangeDto,
-  type PromoteReleaseApplyStageInputDto,
-  type PromoteReleaseLatestStateDto,
-  type PromoteReleasePrepareDto,
-  type PromoteReleaseStageContextDto,
-  type PromoteReleaseThinkStageInputDto,
-  type PullRequestContextDto,
-  parseRevisionSummary,
-  parseThinkResult,
-  type ReleaseTargetInputDto,
-  type ResolveCacheContextDto,
-  type RevisePrApplyStageInputDto,
-  type RevisePrContextDto,
-  type RevisePrPrepareDto,
-  type RevisePrThinkStageInputDto,
-  type RevisionSummaryDto,
-  type ThinkResultDto,
-  type WorkflowAcceptanceDto,
-  type WriteSpecLatestStateDto,
+import { inject, injectable } from "inversify";
+import type {
+  AdvanceParentProjectContextDto,
+  AiLoopConfigDto,
+  ImplementApplyStageInputDto,
+  ImplementPrepareDto,
+  ImplementThinkStageInputDto,
+  PromoteReleaseApplyStageInputDto,
+  PromoteReleasePrepareDto,
+  PromoteReleaseThinkStageInputDto,
+  ResolveCacheContextDto,
+  RevisePrApplyStageInputDto,
+  RevisePrContextDto,
+  RevisePrPrepareDto,
+  RevisePrThinkStageInputDto,
+  WorkflowAcceptanceDto,
 } from "../../../core/entities/dto/index.ts";
-import {
-  type IShellExecutor,
-  resolveImplementArtifactPaths,
-  resolvePromoteReleaseArtifactPaths,
-  resolveRevisePrArtifactPaths,
-  shellQuote,
-} from "../../../core/entities/utility/index.ts";
-import {
-  AuthorAssociationVo,
-  BodyVo,
-  type BranchName,
-  ClientActorVo,
-  CommitSha,
-  CountVo,
-  FlagVo,
-  type GitAuthorVo,
-  ImplementPrepareOutcomeVo,
-  type IssueNumber,
-  IssueStateFilterVo,
-  ItemStateVo,
-  KanbanStatus,
-  LabelName,
-  PromoteReleasePrepareOutcomeVo,
-  PullRequestMergeableStateVo,
-  PullRequestNumber,
-  PullRequestReviewStateVo,
-  type RepositorySlug,
-  RevisePrPrepareOutcomeVo,
-  stringifyWithVo,
-  TextVo,
-  type TransitionEventVo,
-} from "../../../core/entities/vo/index.ts";
-import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
+import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type { EvaluateGateReloadableContext } from "../../handler/interfaces/IEvaluateGateHandler.ts";
-import type {
-  ImplementContextDto,
-  ImplementReloadableContext,
-} from "../../handler/interfaces/IImplementHandler.ts";
+import type { ImplementContextDto } from "../../handler/interfaces/IImplementHandler.ts";
 import type {
   PromoteReleaseContextDto,
   PromoteReleaseReloadableContext,
@@ -107,111 +30,22 @@ import type {
 import type { RevisePrReloadableContext } from "../../handler/interfaces/IRevisePrHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
-import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
-import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
-import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
-import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
 import type { IPromoteReleaseContextLoader } from "../interfaces/IPromoteReleaseContextLoader.ts";
 import type { IRevisePrContextLoader } from "../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
-import type { IIssueContextResolver } from "../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../interfaces/shared/IParentProjectContextLoader.ts";
-import type { IPrBundleLoader } from "../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
-import type { IThinkPatchArtifactReader } from "../interfaces/shared/IThinkPatchArtifactReader.ts";
 import type { ITrustPolicy } from "../interfaces/shared/ITrustPolicy.ts";
 
-const toState = (s?: string | ItemStateVo): ClientItemStateDto =>
-  ItemStateVo.from(s);
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const toCount = (v: unknown): CountVo => {
-  const n = Number(v ?? 0);
-  return new CountVo(Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0);
-};
-const toOptCount = (v: unknown): CountVo | null =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
-    ? new CountVo(v)
-    : null;
-const toOptText = (v: unknown): TextVo | null =>
-  typeof v === "string" ? new TextVo(v) : null;
-const toOptActor = (v: unknown): ClientActorVo | null =>
-  isObj(v)
-    ? ClientActorVo.fromPlain({
-        login: typeof v.login === "string" ? v.login : null,
-        type: typeof v.type === "string" ? v.type : null,
-      })
-    : null;
-const rehydrateComment = (raw: unknown): ClientIssueCommentDto => {
-  const o = isObj(raw) ? raw : {};
-  return {
-    ...(o.body !== undefined
-      ? { body: o.body === null ? null : new BodyVo(String(o.body)) }
-      : {}),
-    ...(typeof o.createdAt === "string"
-      ? { createdAt: new TextVo(o.createdAt) }
-      : {}),
-    ...(o.authorAssociation !== undefined
-      ? {
-          authorAssociation: AuthorAssociationVo.fromNullable(
-            o.authorAssociation,
-          ),
-        }
-      : {}),
-    ...(o.user !== undefined ? { user: toOptActor(o.user) } : {}),
-  };
-};
-const toOptCommitSha = (v: unknown): CommitSha | null => {
-  if (typeof v !== "string") return null;
-  const sha = CommitSha.of(v);
-  return sha.isValid() ? sha : null;
-};
-const rehydrateReview = (raw: unknown): ClientPullRequestReviewDto => {
-  const o = isObj(raw) ? raw : {};
-  return {
-    id: toCount(o.id),
-    state: PullRequestReviewStateVo.fromNullable(o.state),
-    body: typeof o.body === "string" ? new BodyVo(o.body) : null,
-    submittedAt: toOptText(o.submittedAt),
-    htmlUrl: toOptText(o.htmlUrl),
-    authorAssociation: AuthorAssociationVo.fromNullable(o.authorAssociation),
-    user: toOptActor(o.user),
-    commitId: toOptCommitSha(o.commitId),
-  };
-};
-const rehydrateReviewComment = (raw: unknown): ClientReviewCommentDto => {
-  const o = isObj(raw) ? raw : {};
-  return {
-    id: toCount(o.id),
-    pullRequestReviewId: toOptCount(o.pullRequestReviewId),
-    inReplyToId: toOptCount(o.inReplyToId),
-    path: new TextVo(typeof o.path === "string" ? o.path : ""),
-    line: toOptCount(o.line),
-    originalLine: toOptCount(o.originalLine),
-    diffHunk: toOptText(o.diffHunk),
-    body: new BodyVo(typeof o.body === "string" ? o.body : ""),
-    authorAssociation: AuthorAssociationVo.fromNullable(o.authorAssociation),
-    user: toOptActor(o.user),
-  };
-};
 @injectable()
 export class WorkflowContextLoader implements IWorkflowContextLoader {
   constructor(
-    @inject(DI_TYPES.ConfigLogic) readonly _configLogic: IConfigLogic,
-    @inject(DI_TYPES.BranchLogic) readonly _branchLogic: IBranchLogic,
-    @inject(DI_TYPES.KanbanLogic) readonly _kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) readonly _prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
-    @inject(DI_TYPES.IssueContextResolver)
-    private readonly issueResolver: IIssueContextResolver,
-    @inject(DI_TYPES.PrBundleLoader)
-    private readonly prBundleLoader: IPrBundleLoader,
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.ResolveCacheContextLoader)
@@ -257,86 +91,15 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     >,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
-    @inject(DI_TYPES.ThinkPatchArtifactReader)
-    readonly _artifactReader: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() readonly _env?: NodeJS.ProcessEnv,
   ) {}
-  private repo(): RepositorySlug {
-    return this.configSource.repo();
-  }
-  private runUrl(repo: RepositorySlug): string {
-    return this.configSource.runUrl(repo);
-  }
-  private commitAuthor(): GitAuthorVo {
-    return this.configSource.commitAuthor();
-  }
-  private readEventPayload(): ClientEventPayloadDto | null {
-    return this.configSource.readEventPayload();
-  }
-  private loadConfig(): AiLoopConfigDto {
-    return this.configSource.loadConfig();
-  }
-  private loadPrStageConfig(
-    repo: RepositorySlug,
-    ev: ClientEventPayloadDto | null,
-  ): Promise<AiLoopConfigDto> {
-    return this.configSource.loadPrStageConfig(repo, ev);
-  }
-  private toIssueDto(
-    ...args: Parameters<IIssueContextResolver["toIssueDto"]>
-  ): IssueContextDto {
-    return this.issueResolver.toIssueDto(...args);
-  }
-  private async resolveDefaultBranch(
-    repo: RepositorySlug,
-    ev?: ClientEventPayloadDto | null,
-  ): Promise<BranchName> {
-    return this.configSource.resolveDefaultBranch(repo, ev);
-  }
-  private fetchIssue(
-    ...args: Parameters<IIssueContextResolver["fetchIssue"]>
-  ): ReturnType<IIssueContextResolver["fetchIssue"]> {
-    return this.issueResolver.fetchIssue(...args);
-  }
-  private resolveTriggerIssue(
-    ...args: Parameters<IIssueContextResolver["resolveTriggerIssue"]>
-  ): ReturnType<IIssueContextResolver["resolveTriggerIssue"]> {
-    return this.issueResolver.resolveTriggerIssue(...args);
-  }
-  private fetchIssueEvents(
-    repo: RepositorySlug,
-    num: IssueNumber,
-  ): Promise<ClientIssueEventDto[]> {
-    return this.issueResolver.fetchIssueEvents(repo, num);
-  }
-  /**
-   * `WorkflowRouter`（保護パス・同期呼び出し）互換のため同期シグネチャを維持する。
-   * レビュー投稿者の信頼判定は Permission API（非同期）が必要なため、判定本体は
-   * {@link assertTrustedReviewTrigger}（`loadRevisePrContext` / `loadPromoteReleaseContext` 内）で行う。
-   */
+  /** `WorkflowRouter` 互換の同期シグネチャ。判定本体は各 Context Loader 内（TrustPolicy 経由）。 */
   rejectUntrustedReviewTrigger(): string | null {
     return null;
   }
-  private assertTrustedReviewTrigger(repo: RepositorySlug): Promise<void> {
-    return this.trustPolicy.assertTrustedReviewTrigger(
-      repo,
-      this.readEventPayload(),
-      this.prApi,
-    );
-  }
-  private fetchHierarchy(
-    ...args: Parameters<IParentProjectContextLoader["fetchHierarchy"]>
-  ): ReturnType<IParentProjectContextLoader["fetchHierarchy"]> {
-    return this.parentLoader.fetchHierarchy(...args);
-  }
-  private buildParentAdvanceContext(
-    ...args: Parameters<
-      IParentProjectContextLoader["buildParentAdvanceContext"]
-    >
-  ): ReturnType<IParentProjectContextLoader["buildParentAdvanceContext"]> {
-    return this.parentLoader.buildParentAdvanceContext(...args);
+  private loadConfig(): AiLoopConfigDto {
+    return this.configSource.loadConfig();
   }
   loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
@@ -361,11 +124,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }
   loadImplementApplyInput(): Promise<ImplementApplyStageInputDto> {
     return this.implementBundleLoader.loadApplyInput();
-  }
-  private resolvePrBundle(
-    ...args: Parameters<IPrBundleLoader["resolvePrBundle"]>
-  ): ReturnType<IPrBundleLoader["resolvePrBundle"]> {
-    return this.prBundleLoader.resolvePrBundle(...args);
   }
   loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     return this.evaluateGateLoader.load();
@@ -395,8 +153,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   /** `auto-merge-gate3` ステージの信頼境界検査（判定は TrustPolicy へ委譲）。 */
   rejectUntrustedLabelTrigger(): Promise<string | null> {
     return this.trustPolicy.rejectUntrustedLabelTrigger(
-      this.repo(),
-      this.readEventPayload(),
+      this.configSource.repo(),
+      this.configSource.readEventPayload(),
       this.prApi,
     );
   }
