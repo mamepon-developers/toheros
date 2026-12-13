@@ -356,8 +356,10 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       includedPullRequests: [{ number: 750, title: "Project #459" }],
       closesIssueNumbers: [459],
     });
-    assert.ok(updatedBody.includes("Closes #100\nCloses #459"));
-    assert.ok(updatedBody.includes("- #740 First PR\n- #750 Project #459"));
+    assert.ok(updatedBody.includes("- Closes #100\n- Closes #459"));
+    assert.ok(
+      updatedBody.includes("- Refs #740 First PR\n- Refs #750 Project #459"),
+    );
   });
 
   it("競合防止: review-gate 実行中に Approve され prepare が escalated_wait になっても、ロック取得後に eligible が付与済みなら誤 Wait 退避せずマージする", async () => {

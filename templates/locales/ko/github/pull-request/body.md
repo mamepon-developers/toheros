@@ -1,5 +1,5 @@
 ## Issue
-Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
+- {{ISSUE_REFERENCE}}{{BASE_BRANCH_NOTE}}
 
 ## 개요
 이 Pull Request는 AI 대상 작업으로서 Claude Code가 자동으로 구현했습니다.

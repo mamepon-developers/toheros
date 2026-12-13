@@ -1,5 +1,5 @@
 ## Issue
-Closes #{{ISSUE_NUMBER}}
+- {{ISSUE_REFERENCE}}
 
 ## Zusammenfassung
 Integrations-Pull-Request, der den Integrations-Branch `{{HEAD_BRANCH}}` des übergeordneten Projects „{{ISSUE_TITLE}}“ in den Standard-Branch `{{BASE_BRANCH}}` mergt.

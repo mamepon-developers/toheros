@@ -457,12 +457,21 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       const nextBody = this.issuePresenter.upsertPullRequestSection(
         workingBody,
         prUrl,
+        rendered.title.getValue(),
+        pr.pullRequestNumber.getValue(),
       );
       if (nextBody !== currentIssueBodyStr)
         await this.issuePresenter.updateIssueBody(repo, num, nextBody);
       if (isProjectBranch && ctx.parentIssueNumber)
         await this.issuePresenter
-          .linkChildPullRequestToParent(repo, ctx.parentIssueNumber, num, prUrl)
+          .linkChildPullRequestToParent(
+            repo,
+            ctx.parentIssueNumber,
+            num,
+            prUrl,
+            rendered.title.getValue(),
+            pr.pullRequestNumber.getValue(),
+          )
           .catch(() => {});
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,

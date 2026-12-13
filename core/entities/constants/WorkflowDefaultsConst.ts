@@ -46,22 +46,22 @@ export const PROJECT_INTEGRATION_PR_LINE_MARKER =
 /**
  * PR 本文から紐づく Issue 参照を検出する共通パターン。
  * GitHub のクローズキーワード 9 種（close/closes/closed/fix/fixes/fixed/resolve/resolves/resolved）と
- * 後方互換の `Refs` / `Issue` を大文字小文字を区別せず認識し、キーワード直後の `:` も許容する。
+ * 後方互換の `Refs` / `Issue` を大文字小文字を区別せず認識し、先頭の `- ` 箇条書きやキーワード直後の `:`・後続タイトル文言も許容する。
  * `g` フラグ付きのため `String#matchAll` で使用すること（matchAll は内部で複製するため lastIndex 状態を持ち越さない）。
  */
 export const LINKED_ISSUE_REFERENCE_PATTERN =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\s*:?\s+#(\d+)\b/gi;
+  /(?:^-\s+|\b)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\s*:?\s+#(\d+)\b/gim;
 
-/** `issueKeyPrefix`（例: `PROJ`）指定時に `Refs PROJ-123` 形式を抽出する正規表現を生成する。未指定時は従来の `#123` 形式。 */
+/** `issueKeyPrefix`（例: `PROJ`）指定時に `- Refs PROJ-123 <タイトル>` / `Refs PROJ-123` 形式を抽出する正規表現を生成する。未指定時は `#123` 形式。 */
 export const buildLinkedIssueReferencePattern = (
   issueKeyPrefix?: string | null,
 ): RegExp => {
   const prefix = String(issueKeyPrefix ?? "").trim();
-  if (!prefix) return new RegExp(LINKED_ISSUE_REFERENCE_PATTERN.source, "gi");
+  if (!prefix) return new RegExp(LINKED_ISSUE_REFERENCE_PATTERN.source, "gim");
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
-    `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\\s*:?\\s+${escaped}-(\\d+)\\b`,
-    "gi",
+    `(?:^-\\s+|\\b)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\\s*:?\\s+${escaped}-(\\d+)\\b`,
+    "gim",
   );
 };
 

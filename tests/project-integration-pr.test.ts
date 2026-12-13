@@ -210,11 +210,11 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     const create = findCreatePrCall(calls);
     const body = create?.body as { title: string; body: string; head: string };
     assert.equal(body.title, `chore: integrate 設定駆動の PR (#${PARENT})`);
-    assert.match(body.body, new RegExp(`Closes #${PARENT}`));
+    assert.match(body.body, new RegExp(`- Closes #${PARENT} 設定駆動の PR`));
     assert.match(body.body, /## 概要/);
     assert.match(body.body, /ブランチ命名と PR テンプレートを設定駆動にする。/);
     assert.match(body.body, /## 変更内容/);
-    assert.match(body.body, /- #120 設定追加\n- #125 統合 PR 作成/);
+    assert.match(body.body, /- Refs #120 設定追加\n- Refs #125 統合 PR 作成/);
     assert.match(body.body, /## レビュー/);
     assert.ok(!body.body.includes("{{"), "all placeholders expanded");
     // Integration PRs must not get the AI label.

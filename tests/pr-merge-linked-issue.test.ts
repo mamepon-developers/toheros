@@ -37,6 +37,11 @@ describe("extractLinkedIssueNumber (linked issue reference boundaries)", () => {
   it("keeps backward compatibility with Refs / Issue", () => {
     assert.equal(extractLinkedIssueNumber("Refs #10"), 10);
     assert.equal(extractLinkedIssueNumber("Issue #11"), 11);
+    assert.equal(extractLinkedIssueNumber("- Refs #7 タイトル"), 7);
+    assert.equal(
+      extractLinkedIssueNumber("## Issue\n- Closes #25 親 Project"),
+      25,
+    );
   });
 
   it("accepts a colon right after the keyword", () => {
@@ -88,11 +93,11 @@ describe("extractLinkedIssueNumber (linked issue reference boundaries)", () => {
 describe("ensureLinkedIssueReference stays aligned with extractLinkedIssueNumber", () => {
   it("prepends the target reference when another closing keyword comes first", () => {
     const out = ensureLinkedIssueReference("Close #5\nRefs #72", 72, "Refs");
-    assert.equal(out, "Refs #72\n\nClose #5\nRefs #72");
+    assert.equal(out, "- Refs #72\n\nClose #5\nRefs #72");
     assert.equal(extractLinkedIssueNumber(out), 72);
   });
 
-  it("recognizes newly supported keywords and returns the body unchanged", () => {
+  it("recognizes newly supported keywords and bullet format and returns the body unchanged", () => {
     assert.equal(
       ensureLinkedIssueReference("Resolved #72", 72, "Refs"),
       "Resolved #72",
@@ -100,6 +105,10 @@ describe("ensureLinkedIssueReference stays aligned with extractLinkedIssueNumber
     assert.equal(
       ensureLinkedIssueReference("Closes: #72", 72, "Refs"),
       "Closes: #72",
+    );
+    assert.equal(
+      ensureLinkedIssueReference("## Issue\n- Refs #72 タイトル", 72, "Refs"),
+      "## Issue\n- Refs #72 タイトル",
     );
   });
 });
@@ -139,6 +148,12 @@ describe("issueKeyPrefix（外部チケットキー）", () => {
       123,
     );
     assert.equal(
+      l
+        .extractLinkedIssueNumber("- Refs PROJ-123 タイトル", "PROJ")
+        ?.getValue(),
+      123,
+    );
+    assert.equal(
       l.extractLinkedIssueNumber("closes: proj-45", "PROJ")?.getValue(),
       45,
     );
@@ -157,18 +172,38 @@ describe("issueKeyPrefix（外部チケットキー）", () => {
   it("ensureLinkedIssueReference は prefix 指定時に PROJ-n を先頭へ保証する", () => {
     const p = presenter(),
       n = new IssueNumber(123);
-    assert.equal(p.ensureLinkedIssueReference("body", n), "Refs #123\n\nbody");
+    assert.equal(
+      p.ensureLinkedIssueReference("body", n),
+      "- Refs #123\n\nbody",
+    );
+    assert.equal(
+      p.ensureLinkedIssueReference("body", n, "Refs", "", "タイトル"),
+      "- Refs #123 タイトル\n\nbody",
+    );
     assert.equal(
       p.ensureLinkedIssueReference("body", n, "Closes", "PROJ"),
-      "Closes PROJ-123\n\nbody",
+      "- Closes PROJ-123\n\nbody",
+    );
+    assert.equal(
+      p.ensureLinkedIssueReference("body", n, "Closes", "PROJ", "外部課題"),
+      "- Closes PROJ-123 外部課題\n\nbody",
     );
     assert.equal(
       p.ensureLinkedIssueReference("Refs PROJ-123\nx", n, "Refs", "PROJ"),
       "Refs PROJ-123\nx",
     );
     assert.equal(
+      p.ensureLinkedIssueReference(
+        "- Refs PROJ-123 外部課題\nx",
+        n,
+        "Refs",
+        "PROJ",
+      ),
+      "- Refs PROJ-123 外部課題\nx",
+    );
+    assert.equal(
       p.ensureLinkedIssueReference("Refs #123", n, "Refs", "PROJ"),
-      "Refs PROJ-123\n\nRefs #123",
+      "- Refs PROJ-123\n\nRefs #123",
     );
   });
 

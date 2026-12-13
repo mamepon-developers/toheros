@@ -1239,7 +1239,7 @@ gh secret list   --repo "$TARGET_REPO"
   "language": "ja",
 
   // string (default: "") — 外部チケット管理（Jira 等）併用時のキー接頭辞（例: "PROJ"）。末尾の "-" と前後空白は除去され、英字始まりの英数字・_ 以外は "" 扱い
-  // 空文字なら従来どおり PR 本文は `Refs #123` / `Closes #123`。指定時は `Refs PROJ-123` / `Closes PROJ-123` を出力・抽出し、コミットメッセージのフォールバック抽出も PROJ-123 のみを対象にする（Squash Merge 末尾の `(#45)` は誤抽出しない）
+  // 空文字なら従来どおり PR 本文は `- Refs #123 <タイトル>` / `- Closes #123 <タイトル>`。指定時は `- Refs PROJ-123 <タイトル>` / `- Closes PROJ-123 <タイトル>` を出力・抽出し、コミットメッセージのフォールバック抽出も PROJ-123 のみを対象にする（Squash Merge 末尾の `(#45)` は誤抽出しない）
   // "issueKeyPrefix": "PROJ",
 
   // 非推奨の互換キー "locale"（例: "locale": "ja"）は引き続き受け付け、有効な値なら language から導出した表示ロケールより優先する
@@ -1421,10 +1421,11 @@ gh secret list   --repo "$TARGET_REPO"
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | Issue 番号（統合ブランチ・統合 PR では親Issue の番号） | `branches.*`（**必須・ちょうど1回**）、すべての PR タイトル・本文 |
 | `{{ISSUE_TITLE}}` | Issue のタイトル（統合 PR では親Issue のタイトル） | すべての PR タイトル・本文 |
+| `{{ISSUE_REFERENCE}}` | キーワード・番号（`issueKeyPrefix` 対応）・タイトルを結合した Issue 参照文字列（実装 PR: `Refs #<番号> <タイトル>`、統合 PR: `Closes #<親Issue番号> <タイトル>`） | すべての PR 本文 |
 | `{{HEAD_BRANCH}}` | PR の作業ブランチ名（統合 PR では統合ブランチ名） | PR タイトル、統合 PR 本文 |
 | `{{BASE_BRANCH}}` | PR のマージ先ブランチ名 | PR タイトル、統合 PR 本文 |
 | `{{PROJECT_OVERVIEW}}` | 親Issue の概要（`## 1. 概要・目的` / `## 概要` セクション。1500 文字で切り詰め） | 統合 PR 本文 |
-| `{{SUB_ISSUE_LIST}}` | 統合ブランチに取り込まれた子Issue の一覧（`- #<番号> <タイトル>`、番号順） | 統合 PR 本文 |
+| `{{SUB_ISSUE_LIST}}` | 統合ブランチに取り込まれた子Issue の一覧（`- Refs #<番号> <タイトル>`、番号順） | 統合 PR 本文 |
 | `{{BASE_BRANCH_NOTE}}` | 子Issue の PR が統合ブランチ向けのときの補足（親Issue 番号つき）。それ以外は空 | Issue の実装 PR 本文 |
 
 - **ブランチ名の検証ルール**: `branches.*`（`branches.projectBase` / `branches.issue` / `branches.childIssue`）は `{{ISSUE_NUMBER}}` をちょうど1回含み、展開後に有効な Git ブランチ名になる必要があります（違反時は既定値へフォールバックし、`childIssue` は `branches.issue` の値へ戻ります）。
@@ -1457,11 +1458,11 @@ gh secret list   --repo "$TARGET_REPO"
 
 - **相対パス指定**: `bodyTemplatePath` には導入先リポジトリのルートからの相対パス（例: `.github/toheros/pr-body.md`）を指定し、プレースホルダーを含む Markdown を配置します。
 - **安全なフォールバック**: 絶対パス、`..` を含むパス、リポジトリ外へのシンボリックリンク、未存在・読み込み失敗時はエラーで停止せず、警告を出して内蔵テンプレート（`templates/github/pull-request/body.md` / `project-body.md`）を使用します。
-- **Issue 参照の自動補完**: 本文に関連 Issue 参照が含まれない場合は先頭に自動付与されるため（実装 PR は `Refs #<番号>`、統合 PR は `Closes #<親Issue番号>`）、カスタムテンプレートでもチェック②や親Issue クローズが正常に動作します。
+- **Issue 参照の自動補完**: 本文に関連 Issue 参照が含まれない場合は先頭に自動付与されるため（実装 PR は `- Refs #<番号> <タイトル>`、統合 PR は `- Closes #<親Issue番号> <タイトル>`。タイトル省略時は番号のみ）、カスタムテンプレートでもチェック②や親Issue クローズが正常に動作します。
 
 #### 統合 PR の本文構成とレビュアー
 
-- **概要セクション**: `Closes #<親Issue番号>`、統合ブランチ → ベースブランチの説明、親Issue の概要（`{{PROJECT_OVERVIEW}}`）を出力します。
+- **Issue・概要セクション**: `## Issue` 見出し配下に `- Closes #<親Issue番号> <タイトル>` を出力し、`## 概要` セクションに統合ブランチ → ベースブランチの説明、親Issue の概要（`{{PROJECT_OVERVIEW}}`）を出力します。
 - **変更内容セクション**: 統合ブランチに取り込まれた子Issue の一覧（`{{SUB_ISSUE_LIST}}`）を番号順で列挙します。
 - **レビューセクションと自動アサイン**: AI Review Gate と自動マージの対象外であり人間が Approve・手動マージする旨を明記し、`reviewers` のユーザーを自動でレビュアー指定します（指定失敗時も PR 作成は続行）。
 
