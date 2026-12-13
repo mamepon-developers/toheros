@@ -151,8 +151,13 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           {
             body: new BodyVo(REVISION_SUMMARY_COMMENT_MARKER),
             createdAt: new TextVo("2026-12-07T10:00:00Z"),
+            performedViaApp: {
+              id: new CountVo(42),
+              slug: new TextVo("toheros-app"),
+            },
           },
         ],
+        selfApp: { id: new CountVo(42), slug: new TextVo("toheros-app") },
       }),
       null,
     );
@@ -272,6 +277,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     const repo = new RepositorySlug("mamepon-developers/toheros");
     const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
       guardrails: {
+        decision: { enabled: false },
         gate1: { maxChangedLines: 250 },
         gate2: { maxChangedLines: 500 },
       },

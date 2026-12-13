@@ -404,6 +404,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       },
       listReviews: async () => [],
       listReviewComments: async () => [],
+      getSelfAppIdentity: () => null,
       listComments: async () => [],
       createComment: async () => {},
       create: async (_repo, input) => {
@@ -554,6 +555,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       },
       listReviews: async () => [],
       listReviewComments: async () => [],
+      getSelfAppIdentity: () => null,
       listComments: async () => [],
       createComment: async (_r, num, body) => {
         log.push(`comment:${num.getValue()}:${body}`);

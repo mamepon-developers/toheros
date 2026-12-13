@@ -1,5 +1,8 @@
+import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  ClientAppIdentityDto,
   ClientIssueCommentDto,
+  ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -31,6 +34,11 @@ export type ReviewRevisionDecisionDto = {
   readonly feedbackMarkdown: string;
   readonly reason: string;
 };
+export type RevisionDecisionEvaluationDto = {
+  readonly action: "think" | "wait" | "skip";
+  readonly waitReason: WaitReasonCategory | null;
+  readonly reason: string;
+};
 export type DiscoveryQuotaDecisionDto = {
   readonly shouldDiscover: boolean;
   readonly reason: string;
@@ -49,6 +57,16 @@ export type Gate3AutoMergeInputDto = {
   readonly linkedIssueLabels?: readonly (LabelName | string)[];
   readonly changedFiles: number;
   readonly changedLines: number;
+  /** 指定時は `testDirs` 配下を除外して変更ファイル数・行数を算出する。 */
+  readonly changedFileStats?: ReadonlyArray<
+    | ClientPullRequestFileDto
+    | {
+        readonly filename: TextVo | string;
+        readonly additions: CountVo | number;
+        readonly deletions: CountVo | number;
+      }
+  >;
+  readonly testDirs?: readonly (TextVo | string)[];
   readonly protectedPathChanged: boolean;
   readonly mergeable: boolean | null;
   readonly mergeableState?: string | null;
@@ -87,6 +105,8 @@ export interface IPrMergeLogic {
   selectPendingRevisionReview(input: {
     readonly reviews?: readonly ClientPullRequestReviewDto[];
     readonly prComments?: readonly ClientIssueCommentDto[];
+    /** 自 App の識別子。未指定（null）の場合は REVISION_SUMMARY を対応済みとみなさない（安全側）。 */
+    readonly selfApp?: ClientAppIdentityDto | null;
   }): ClientPullRequestReviewDto | null;
   buildRevisionSummaryComment(
     input: {
@@ -125,6 +145,15 @@ export interface IPrMergeLogic {
     },
     locale?: SupportedLocale,
   ): ReviewRevisionDecisionDto;
+  /** 既存の `evaluateReviewRevision` 結果と `revise-decider` 出力を統合する（安全側優先）。 */
+  evaluateRevisionDecision(input: {
+    readonly revision: ReviewRevisionDecisionDto;
+    readonly decision?: {
+      readonly proceed?: boolean | null;
+      readonly needs_human_decision?: boolean | null;
+      readonly reason?: string | null;
+    } | null;
+  }): RevisionDecisionEvaluationDto;
   evaluateReleasePromotion(input: {
     readonly issueNumber: IssueNumber;
     readonly prState: ItemStateVo | string;

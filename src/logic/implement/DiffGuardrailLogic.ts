@@ -98,6 +98,57 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       .filter((g) => new RegExp(this.globToRegExp(g).source, "i").test(clean));
   }
 
+  findProtectedCandidatePaths(
+    candidatePaths: readonly string[],
+    protectedGlobs: readonly (TextVo | string)[],
+  ): readonly string[] {
+    return candidatePaths.filter(
+      (p) => this.matchesAnyGlob(String(p ?? ""), protectedGlobs).length > 0,
+    );
+  }
+
+  isTestPath(
+    filePath: string,
+    testDirs: readonly (TextVo | string)[],
+  ): boolean {
+    if (!filePath || !Array.isArray(testDirs) || testDirs.length === 0)
+      return false;
+    const pathStack: string[] = [];
+    for (const seg of String(filePath).trim().replace(/\\/g, "/").split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") {
+        if (pathStack.length === 0) return false;
+        pathStack.pop();
+      } else {
+        pathStack.push(seg);
+      }
+    }
+    if (pathStack.length === 0) return false;
+
+    const globs: string[] = [];
+    for (const raw of testDirs) {
+      const segs: string[] = [];
+      let hasParentRef = false;
+      for (const seg of unwrapGlob(raw).trim().replace(/\\/g, "/").split("/")) {
+        if (seg === "" || seg === ".") continue;
+        if (seg === "..") {
+          hasParentRef = true;
+          break;
+        }
+        segs.push(seg);
+      }
+      if (hasParentRef || segs.length === 0) continue;
+      const normalized = segs.join("/");
+      globs.push(normalized);
+      if (normalized !== "**" && !normalized.endsWith("/**"))
+        globs.push(`${normalized}/**`);
+    }
+    return (
+      globs.length > 0 &&
+      this.matchesAnyGlob(pathStack.join("/"), globs).length > 0
+    );
+  }
+
   parseNumstat(numstatOutput: string): readonly DiffFileStatDto[] {
     return String(numstatOutput ?? "")
       .split("\n")
@@ -183,21 +234,34 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       ...CONFIG_PATH_CANDIDATES,
     ];
     const files = this.parseNumstat(numstatOutput);
-    const totalLinesChanged = files.reduce(
+    const sourcePaths = extractRenameSourcePaths(numstatOutput);
+    const testDirs = Array.isArray(guardrails.testDirs)
+      ? guardrails.testDirs
+      : [];
+    const countedFiles =
+      testDirs.length > 0
+        ? files.filter((f, i) => {
+            const oldPath = sourcePaths[i];
+            return !(
+              this.isTestPath(f.filePath.getValue(), testDirs) &&
+              (!oldPath || this.isTestPath(oldPath, testDirs))
+            );
+          })
+        : files;
+    const totalLinesChanged = countedFiles.reduce(
       (s, f) => s + f.added.getValue() + f.deleted.getValue(),
       0,
     );
     const violations: string[] = [];
 
-    if (maxFiles !== null && maxFiles > 0 && files.length > maxFiles)
+    if (maxFiles !== null && maxFiles > 0 && countedFiles.length > maxFiles)
       violations.push(
-        `Changed files (${files.length}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
+        `Changed files (${countedFiles.length}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
       );
     if (maxLines !== null && maxLines > 0 && totalLinesChanged > maxLines)
       violations.push(
         `Total changed lines (${totalLinesChanged}) exceeds gate2.maxChangedLines (${maxLines}).`,
       );
-    const sourcePaths = extractRenameSourcePaths(numstatOutput);
     files.forEach((f, i) => {
       const filePath = f.filePath.getValue();
       const m = this.matchesAnyGlob(filePath, globs);
@@ -223,7 +287,7 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
       violations.push(...this.detectTestDeletions(rawDiffOutput));
     return {
       passed: new FlagVo(violations.length === 0),
-      changedFilesCount: new CountVo(files.length),
+      changedFilesCount: new CountVo(countedFiles.length),
       totalLinesChanged: new CountVo(totalLinesChanged),
       changedFiles: files.map((f) => f.filePath),
       violations: violations.map((v) => new TextVo(v)),

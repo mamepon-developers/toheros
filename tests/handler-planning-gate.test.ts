@@ -45,6 +45,7 @@ import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -216,6 +217,7 @@ const createHarness = (startIssueNum: number) => {
     createdBranches,
     claudeRequests,
     configLogic: c.get<IConfigLogic>(DI_TYPES.ConfigLogic),
+    riskLogic: c.get<IRiskLogic>(DI_TYPES.RiskLogic),
     decomposer: c.get<IDecomposeProjectHandler>(
       DI_TYPES.DecomposeProjectHandler,
     ),
@@ -362,6 +364,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const repo = new RepositorySlug("mamepon-developers/toheros"),
       config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
         branches: { projectBase: "feature/base-issue-{{ISSUE_NUMBER}}" },
+        guardrails: { decision: { enabled: false } },
       });
     const projIssue: IssueContextDto = {
       repository: repo,
@@ -759,6 +762,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const h = createHarness(500);
     const defaultConfig = h.configLogic.normalizeConfig({
       board: { owner: "org", projectNumber: 9 },
+      guardrails: { decision: { enabled: false } },
     });
     const blankIssue: IssueContextDto = {
       ...h.projIssue,
@@ -835,7 +839,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       h.claudeRequests[2]?.promptFileName?.getValue(),
       "review-judge.md",
     );
-    assert.equal(h.claudeRequests[2]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[2]?.model?.getValue(), "haiku");
     assert.equal(h.claudeRequests[2]?.effort?.getValue(), "");
 
     const expectedRepoConfigJson =
@@ -857,6 +861,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     }
 
     const customConfig = h.configLogic.normalizeConfig({
+      guardrails: { decision: { enabled: false } },
       anthropic: {
         models: {
           specWriter: "opus",
@@ -880,7 +885,9 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
 
   it("writes Spec without human-decision-required label even on blank body or disallowed risk cell, while keeping banner and catch behavior (#586)", async () => {
     const h = createHarness(600);
-    const config = h.configLogic.normalizeConfig({});
+    const config = h.configLogic.normalizeConfig({
+      guardrails: { decision: { enabled: false } },
+    });
     const blankIssue: IssueContextDto = {
       ...h.projIssue,
       issueNumber: new IssueNumber(601),
@@ -1030,5 +1037,162 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         KanbanStatus.Wait,
       ),
     );
+  });
+
+  it("gate1 系 Handler（WriteSpec / DecomposeProject）の上限注入および RiskLogic の規模判定に testDirs を反映する (#826)", async () => {
+    const h = createHarness(800);
+    const blankIssue: IssueContextDto = {
+      ...h.projIssue,
+      issueNumber: new IssueNumber(801),
+      title: new TextVo("Gate1 testDirs task"),
+      body: new BodyVo(""),
+      labels: [new LabelName("AI")],
+      status: null,
+    };
+
+    // 1. testDirs が []（既定）のときは従来どおり数値のみ（上限 null は無制限）と TEST_DIRS: なし
+    const defaultCfg = h.configLogic.normalizeConfig({
+      guardrails: {
+        decision: { enabled: false },
+        gate1: { maxChangedFiles: 10, maxChangedLines: 200 },
+        gate2: { maxChangedFiles: 20, maxChangedLines: 400 },
+      },
+    });
+    h.state.nextJson = {
+      impact: "Low",
+      severity: "Low",
+      needs_human_decision: false,
+      overview: "Spec",
+    };
+    await h.writer.handle({
+      issue: blankIssue,
+      config: defaultCfg,
+      eventAction: "labeled",
+    });
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
+      "10",
+    );
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("MAX_CHANGED_LINES")?.getValue(),
+      "200",
+    );
+    assert.equal(
+      h.claudeRequests[0]?.variables?.get("TEST_DIRS")?.getValue(),
+      "(なし)",
+    );
+
+    // 2. testDirs 指定時は WriteSpec / DecomposeProject 双方の上限注入値・TEST_DIRS・REPO_CONFIG_JSON に反映
+    const withTestDirsCfg = h.configLogic.normalizeConfig({
+      guardrails: {
+        decision: { enabled: false },
+        gate1: { maxChangedFiles: 10, maxChangedLines: 200 },
+        gate2: { maxChangedFiles: 20, maxChangedLines: 400 },
+        testDirs: ["tests", "src/**/__tests__"],
+      },
+    });
+    await h.writer.handle({
+      issue: blankIssue,
+      config: withTestDirsCfg,
+      eventAction: "labeled",
+    });
+    h.state.nextJson = {
+      needs_human_decision: false,
+      tasks: [
+        { title: "Step 1", impact: "Low", severity: "Low", ai_eligible: true },
+      ],
+    };
+    await h.decomposer.handle({
+      issue: h.projIssue,
+      config: withTestDirsCfg,
+      defaultBranch: new BranchName("develop"),
+    });
+    for (const req of [h.claudeRequests[1], h.claudeRequests[2]]) {
+      assert.equal(
+        req?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
+        "10（testDirs: tests, src/**/__tests__ 配下は除外）",
+      );
+      assert.equal(
+        req?.variables?.get("MAX_CHANGED_LINES")?.getValue(),
+        "200（testDirs: tests, src/**/__tests__ 配下は除外）",
+      );
+      assert.equal(
+        req?.variables?.get("TEST_DIRS")?.getValue(),
+        "tests, src/**/__tests__",
+      );
+      const parsedRepoCfg = JSON.parse(
+        String(req?.variables?.get("REPO_CONFIG_JSON")?.getValue() ?? "{}"),
+      ) as { guardrails?: { testDirs?: string[] } };
+      assert.deepEqual(parsedRepoCfg.guardrails?.testDirs, [
+        "tests",
+        "src/**/__tests__",
+      ]);
+    }
+
+    // 3. 英語ロケールおよび上限無制限（null）時のフォーマット確認
+    assert.equal(
+      h.riskLogic.formatGate1Limit(25, ["tests"], "en"),
+      "25 (excluding testDirs: tests)",
+    );
+    assert.equal(
+      h.riskLogic.formatGate1Limit(null, ["tests"], "ja"),
+      "上限なし",
+    );
+    assert.equal(
+      h.riskLogic.formatGate1Limit(null, ["tests"], "en"),
+      "unlimited",
+    );
+    assert.equal(h.riskLogic.formatTestDirs([], "en"), "(none)");
+
+    // 4. RiskLogic.evaluateGate1 の見積もり規模判定で testDirs 配下を除外し、境界外や本体超過は検出する
+    const readyLabels = ["AI", "impact:low", "severity:low"];
+    const heavyTestsPass = h.riskLogic.evaluateGate1({
+      labels: readyLabels,
+      guardrails: {
+        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
+        testDirs: ["tests", "src/**/__tests__"],
+      },
+      estimatedFiles: [
+        { filePath: "src/a.ts", changedLines: 30 },
+        { filePath: "tests/a.test.ts", changedLines: 400 },
+        { filePath: "tests/b.test.ts", changedLines: 300 },
+        { filePath: "src/foo/__tests__/c.test.ts", changedLines: 200 },
+      ],
+    });
+    assert.equal(heavyTestsPass.eligible, true);
+
+    // testDirs が [] のときはテストファイルも含めて上限超過で Wait になる
+    const emptyTestDirsReject = h.riskLogic.evaluateGate1({
+      labels: readyLabels,
+      guardrails: {
+        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
+        testDirs: [],
+      },
+      estimatedFiles: [
+        { filePath: "src/a.ts", changedLines: 30 },
+        { filePath: "tests/a.test.ts", changedLines: 400 },
+        { filePath: "tests/b.test.ts", changedLines: 300 },
+      ],
+    });
+    assert.equal(emptyTestDirsReject.eligible, false);
+    assert.equal(
+      emptyTestDirsReject.nextStatusOnReject?.equals(KanbanStatus.Wait),
+      true,
+    );
+
+    // 境界パス tests-extra/* は除外されず、本体側超過も従来どおり Wait になる
+    const boundaryReject = h.riskLogic.evaluateGate1({
+      labels: readyLabels,
+      guardrails: {
+        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
+        testDirs: ["tests"],
+      },
+      estimatedFiles: [
+        { filePath: "src/a.ts", changedLines: 30 },
+        { filePath: "tests-extra/helper.ts", changedLines: 30 },
+      ],
+    });
+    assert.equal(boundaryReject.eligible, false);
+    assert.match(boundaryReject.reason, /gate1\.maxChangedLines/);
   });
 });

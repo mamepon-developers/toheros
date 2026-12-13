@@ -683,9 +683,9 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
       const acReq = h.log.jsonRequests.find(
         (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
       );
-      assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
-      assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
-      assert.equal(acReq?.maxTurns?.getValue(), 15);
+      assert.equal(acReq?.tools?.getValue(), "");
+      assert.equal(acReq?.allowedTools?.getValue(), "");
+      assert.equal(acReq?.maxTurns?.getValue(), 1);
       assert.match(
         thought.data.agentErrorMessage?.getValue() ?? "",
         /Reached maximum number of turns \(15\)/,

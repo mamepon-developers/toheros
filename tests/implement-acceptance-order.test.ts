@@ -255,7 +255,7 @@ const runImplement = async (scenario: Scenario) => {
     commands: scenario.useRealShellRunForGates
       ? { lint: "gate-real:printf 'lint error: %s\\n' foo >&2 && exit 1" }
       : scenario.gateFail
-        ? { test: "run-gate-test" }
+        ? { typecheck: "run-gate-test" }
         : {},
   });
   const issue: IssueContextDto = {
@@ -669,9 +669,9 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     const acReq = jsonRequests.find(
       (r) => r.promptFileName?.getValue() === "acceptance-checker.md",
     );
-    assert.equal(acReq?.tools?.getValue(), "Read,Glob,Grep");
-    assert.equal(acReq?.allowedTools?.getValue(), "Read,Glob,Grep");
-    assert.equal(acReq?.maxTurns?.getValue(), 15);
+    assert.equal(acReq?.tools?.getValue(), "");
+    assert.equal(acReq?.allowedTools?.getValue(), "");
+    assert.equal(acReq?.maxTurns?.getValue(), 1);
     assert.equal(res.success, false);
     assert.match(res.message ?? "", /Reached maximum number of turns \(15\)/);
     assert.equal(count(calls, "runJson:acceptance-checker.md"), 1);

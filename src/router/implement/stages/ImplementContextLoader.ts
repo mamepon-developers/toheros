@@ -100,9 +100,15 @@ export class ImplementContextLoader
           .listComments(repo, prNum)
           .then((cs) => this.trustPolicy.filterTrusted(repo, cs, this.prApi)),
       ]);
+      const selfApp = this.prApi.getSelfAppIdentity();
+      if (!selfApp)
+        console.warn(
+          "[implement] 自 App の識別子（GH_APP_ID / GH_APP_SLUG）を取得できません。REVISION_SUMMARY コメントは対応済みとみなさず、未対応扱いにします。",
+        );
       const targetReview = this.prMergeLogic.selectPendingRevisionReview({
         reviews,
         prComments,
+        selfApp,
       });
       if (!targetReview) return null;
       const iteration = reviews.filter(

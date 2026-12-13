@@ -2,7 +2,9 @@ import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
+  CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_JUDGE,
+  CLAUDE_TOOLS_NONE,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
@@ -298,13 +300,19 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         config.guardrails.gate2.checkRiskMatrix.getValue() === false &&
         config.guardrails.gate2.checkSpecAlignment.getValue() === false,
       skipAiJudge = hardViolation || aiChecksDisabled;
+    // レイヤー 3（Decision）有効時はツール無し・1 ターンで判定する。
+    const decisionEnabled = config.guardrails.decision.enabled.getValue(),
+      judgeTools = decisionEnabled ? CLAUDE_TOOLS_NONE : CLAUDE_TOOLS_JUDGE,
+      judgeMaxTurns = decisionEnabled
+        ? CLAUDE_MAX_TURNS_TOOLLESS
+        : CLAUDE_MAX_TURNS.REVIEW_JUDGE;
     const aiJudgeRaw = skipAiJudge
       ? null
       : await this.claudeRepo.runJson<unknown>({
           promptFileName: new TextVo("review-judge.md"),
-          tools: new TextVo(CLAUDE_TOOLS_JUDGE),
-          allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
-          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.REVIEW_JUDGE),
+          tools: new TextVo(judgeTools),
+          allowedTools: new TextVo(judgeTools),
+          maxTurns: new PositiveIntVo(judgeMaxTurns),
           model: new TextVo(
             config.anthropic?.models?.reviewJudge?.getValue() ??
               CLAUDE_DEFAULT_MODELS.reviewJudge,

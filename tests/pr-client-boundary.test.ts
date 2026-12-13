@@ -135,6 +135,7 @@ function buildHarness(opts?: {
       },
     ],
     listReviewComments: empty,
+    getSelfAppIdentity: () => null,
     listComments: async (_r, p) => {
       prLog.listComments.push({
         n: p.getValue(),

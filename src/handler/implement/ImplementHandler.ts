@@ -36,6 +36,7 @@ import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
   shellQuote,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   BodyVo,
@@ -568,7 +569,7 @@ export class ImplementHandler implements IImplementHandler {
       // エージェント途中終了・品質ゲート失敗・受け入れ条件未達でも、変更があれば PR を作成・更新したうえで Wait にする。
       let qualityGateError: unknown = null;
       try {
-        this.shell.runQualityGates(config.commands, {
+        this.shell.runQualityGates(withoutTestCommand(config.commands), {
           restoreFormatterChanges: true,
           cwd: ctx.cwd,
         });
@@ -609,12 +610,20 @@ export class ImplementHandler implements IImplementHandler {
         qualityGateError === null &&
         agentError === null
       ) {
+        // レイヤー 3（Decision）有効時はツール無し・1 ターンで検収する。
+        const decisionEnabled = config.guardrails.decision.enabled.getValue(),
+          checkerTools = decisionEnabled
+            ? CLAUDE_TOOLS_NONE
+            : CLAUDE_TOOLS_JUDGE,
+          checkerMaxTurns = decisionEnabled
+            ? CLAUDE_MAX_TURNS_TOOLLESS
+            : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER;
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
             promptFileName: new TextVo("acceptance-checker.md"),
-            tools: new TextVo(CLAUDE_TOOLS_JUDGE),
-            allowedTools: new TextVo(CLAUDE_TOOLS_JUDGE),
-            maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER),
+            tools: new TextVo(checkerTools),
+            allowedTools: new TextVo(checkerTools),
+            maxTurns: new PositiveIntVo(checkerMaxTurns),
             model: new TextVo(
               config.anthropic?.models?.acceptanceChecker?.getValue() ??
                 CLAUDE_DEFAULT_MODELS.acceptanceChecker,

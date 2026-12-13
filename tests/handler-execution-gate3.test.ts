@@ -17,6 +17,7 @@ import {
 import {
   BodyVo,
   BranchName,
+  CountVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
@@ -123,7 +124,8 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
   const base = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
       guardrails: { gate3: { enabled: gate3Enabled } },
     }),
-    config: AiLoopConfigDto = base;
+    config: AiLoopConfigDto = base,
+    configLogic = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
   const repo = new RepositorySlug("mamepon-developers/toheros"),
     issue: IssueContextDto = {
       repository: repo,
@@ -168,6 +170,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     });
   return {
     handler: c.get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler),
+    configLogic,
     merges,
     shellCmds,
     prComments,
@@ -273,5 +276,37 @@ describe("AutoMergeGate3Handler", () => {
     assert.ok(r.success);
     assert.equal(r.data?.reasonCode.getValue(), "missing_risk_labels");
     assert.equal(t.merges.length, 0);
+  });
+  it("excludes guardrails.testDirs from gate3 size limits via changedFileStats (#825)", async () => {
+    const t = setup(true),
+      cfgWithTestDirs = t.configLogic.normalizeConfig({
+        guardrails: {
+          gate3: { enabled: true, maxChangedFiles: 5, maxChangedLines: 500 },
+          testDirs: ["tests"],
+        },
+      }),
+      r = await t.handler.handle(
+        t.ctx({
+          config: cfgWithTestDirs,
+          changedFiles: 2,
+          changedLines: 610,
+          changedFileStats: [
+            {
+              filename: new TextVo("tests/big.test.ts"),
+              additions: new CountVo(600),
+              deletions: new CountVo(0),
+            },
+            {
+              filename: new TextVo("src/small.ts"),
+              additions: new CountVo(10),
+              deletions: new CountVo(0),
+            },
+          ],
+        }),
+      );
+    assert.ok(r.success);
+    assert.equal(r.data?.outcome.getValue(), "merged");
+    assert.equal(r.data?.reasonCode.getValue(), "ok");
+    assert.deepEqual(t.merges, [187]);
   });
 });

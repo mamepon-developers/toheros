@@ -1,10 +1,14 @@
-import type { AutoMergeGate3ResultDto } from "../../../core/entities/dto/index.ts";
+import type {
+  AutoMergeGate3ResultDto,
+  ClientPullRequestFileDto,
+} from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type { PromoteReleaseContextDto } from "./IPromoteReleaseHandler.ts";
 
 export type AutoMergeGate3ContextDto = PromoteReleaseContextDto & {
   readonly changedFiles: number;
   readonly changedLines: number;
+  readonly changedFileStats?: readonly ClientPullRequestFileDto[];
   readonly protectedPathChanged: boolean;
   readonly ciSucceeded: boolean;
   readonly unresolvedReviewComments: number;

@@ -213,3 +213,119 @@ describe("evaluateGate3AutoMerge: リリース候補 PR (feature/tag-*) は自�
     assert.equal(d.shouldMerge.getValue(), true);
   });
 });
+
+describe("evaluateGate3AutoMerge with guardrails.testDirs (#825)", () => {
+  it("テスト +600 行・本体 +10 行・maxChangedLines: 500 のとき testDirs 設定で行数超過にならない", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 500 },
+      changedFiles: 2,
+      changedLines: 610,
+      changedFileStats: [
+        { filename: "tests/a.test.ts", additions: 600, deletions: 0 },
+        { filename: "src/a.ts", additions: 10, deletions: 0 },
+      ],
+      testDirs: ["tests"],
+    });
+    assert.equal(res.shouldMerge.getValue(), true);
+    assert.equal(res.reasonCode.getValue(), "ok");
+  });
+
+  it("testDirs 配下のファイルが多数でもそれだけを理由にファイル数超過にならない", () => {
+    const testStats = Array.from({ length: 30 }, (_, i) => ({
+      filename: `tests/f${i}.test.ts`,
+      additions: 20,
+      deletions: 5,
+    }));
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 500 },
+      changedFiles: 31,
+      changedLines: 760,
+      changedFileStats: [
+        ...testStats,
+        { filename: "src/feature.ts", additions: 8, deletions: 2 },
+      ],
+      testDirs: ["tests"],
+    });
+    assert.equal(res.shouldMerge.getValue(), true);
+    assert.equal(res.reasonCode.getValue(), "ok");
+  });
+
+  it("testDirs が [] の場合はテストファイルも含めて従来どおり超過判定される", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 500 },
+      changedFiles: 2,
+      changedLines: 610,
+      changedFileStats: [
+        { filename: "tests/a.test.ts", additions: 600, deletions: 0 },
+        { filename: "src/a.ts", additions: 10, deletions: 0 },
+      ],
+      testDirs: [],
+    });
+    assert.equal(res.shouldMerge.getValue(), false);
+    assert.equal(res.reasonCode.getValue(), "too_many_lines");
+  });
+
+  it("testDirs 配下のパスが protectedGlobs に一致する場合は従来どおり保護パスとして拒否する", () => {
+    const protectedMatches = logic.findProtectedPathChanges(
+      "tests/protected/secret.test.ts\nsrc/a.ts",
+      ["tests/protected/**"],
+    );
+    assert.deepEqual(protectedMatches, ["tests/protected/secret.test.ts"]);
+
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      changedFiles: 2,
+      changedLines: 20,
+      changedFileStats: [
+        {
+          filename: "tests/protected/secret.test.ts",
+          additions: 10,
+          deletions: 0,
+        },
+        { filename: "src/a.ts", additions: 10, deletions: 0 },
+      ],
+      testDirs: ["tests"],
+      protectedPathChanged: protectedMatches.length > 0,
+    });
+    assert.equal(res.shouldMerge.getValue(), false);
+    assert.equal(res.reasonCode.getValue(), "protected_path_changed");
+  });
+
+  it("本体側の変更が上限を超える場合は testDirs 設定時でも従来どおり超過と判定する", () => {
+    const manySrc = Array.from({ length: 13 }, (_, i) => ({
+      filename: `src/f${i}.ts`,
+      additions: 5,
+      deletions: 0,
+    }));
+    const tooManyFiles = logic.evaluateGate3AutoMerge({
+      ...base,
+      gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 500 },
+      changedFiles: 14,
+      changedLines: 165,
+      changedFileStats: [
+        ...manySrc,
+        { filename: "tests/a.test.ts", additions: 100, deletions: 0 },
+      ],
+      testDirs: ["tests"],
+    });
+    assert.equal(tooManyFiles.shouldMerge.getValue(), false);
+    assert.equal(tooManyFiles.reasonCode.getValue(), "too_many_files");
+
+    const tooManyLines = logic.evaluateGate3AutoMerge({
+      ...base,
+      gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 500 },
+      changedFiles: 2,
+      changedLines: 700,
+      changedFileStats: [
+        { filename: "src/big.ts", additions: 501, deletions: 0 },
+        { filename: "tests/a.test.ts", additions: 199, deletions: 0 },
+      ],
+      testDirs: ["tests"],
+    });
+    assert.equal(tooManyLines.shouldMerge.getValue(), false);
+    assert.equal(tooManyLines.reasonCode.getValue(), "too_many_lines");
+  });
+});

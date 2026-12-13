@@ -49,6 +49,7 @@ type ReviewGateCommentInput = Parameters<
 
 const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
   const runJsonCalls: string[] = [],
+    runJsonRequests: Array<Parameters<IClaudeRepository["runJson"]>[0]> = [],
     synced: KanbanLabelSyncRequestDto[] = [],
     gateLabels: boolean[] = [],
     rendered: ReviewGateCommentInput[] = [],
@@ -58,6 +59,7 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runJson: async <T>(opts: Parameters<IClaudeRepository["runJson"]>[0]) => {
       runJsonCalls.push(opts.promptFileName?.getValue() ?? "");
+      runJsonRequests.push(opts);
       return judge as T;
     },
     runAgent: async () => {},
@@ -146,6 +148,7 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
   };
   return {
     runJsonCalls,
+    runJsonRequests,
     synced,
     gateLabels,
     rendered,
@@ -243,6 +246,38 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
     assert.equal(sync?.impact?.equals(RiskImpact.Low), true);
     assert.equal(sync?.severity?.equals(RiskSeverity.Low), true);
     assert.equal(h.rendered.at(-1)?.aiReason.getValue(), "LGTM");
+  });
+
+  it("review-judge を haiku・ツール無し・1 ターンで実行する（レイヤー 3, #634）", async () => {
+    const h = createHarness(LGTM);
+    await h.gate.handle({
+      pullRequest: h.pullRequest,
+      linkedIssue: h.linkedIssue,
+      config: h.configLogic.normalizeConfig({}),
+      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+      rawDiffOutput: new TextVo(""),
+    });
+    const req = h.runJsonRequests[0];
+    assert.equal(req?.model?.getValue(), "haiku");
+    assert.equal(req?.tools?.getValue(), "");
+    assert.equal(req?.allowedTools?.getValue(), "");
+    assert.equal(req?.maxTurns?.getValue(), 1);
+  });
+
+  it("guardrails.decision.enabled: false では従来の読み取りツール・ターン数で review-judge を実行する", async () => {
+    const h = createHarness(LGTM);
+    await h.gate.handle({
+      pullRequest: h.pullRequest,
+      linkedIssue: h.linkedIssue,
+      config: h.configLogic.normalizeConfig({
+        guardrails: { decision: { enabled: false } },
+      }),
+      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+      rawDiffOutput: new TextVo(""),
+    });
+    const req = h.runJsonRequests[0];
+    assert.equal(req?.tools?.getValue(), "Read,Glob,Grep");
+    assert.equal(req?.maxTurns?.getValue(), 8);
   });
 });
 

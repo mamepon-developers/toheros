@@ -1,3 +1,5 @@
+import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
+import type { SpecDecisionDto } from "../../../core/entities/dto/DecisionDto.ts";
 import type {
   ClientIssueEventDto,
   GuardrailEvaluationDto,
@@ -6,6 +8,7 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  CountVo,
   FlagVo,
   Gate1ConfigPlain,
   Gate1ConfigVo,
@@ -19,8 +22,16 @@ import type {
   RiskLevelValue,
   RiskMatrixPlain,
   RiskSeverity,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 export type RiskMatrixInput = RiskMatrixDto | RiskMatrixPlain;
+export type Gate1EstimatedFileInput =
+  | TextVo
+  | string
+  | {
+      readonly filePath: TextVo | string;
+      readonly changedLines?: CountVo | number;
+    };
 export type Gate1GuardrailInput =
   | Gate1ConfigVo
   | (Omit<
@@ -72,7 +83,47 @@ export type SpecWriteEligibilityDto = {
   readonly syncProjectBoard: boolean;
   readonly reason: string;
 };
+/** `spec-decider` の生出力（未検証）。 */
+export type SpecDeciderOutputInputDto = {
+  readonly impact?: string | null;
+  readonly severity?: string | null;
+  readonly needs_human_decision?: boolean | null;
+  readonly reason?: string | null;
+};
+export type SpecDecisionEvaluationDto = {
+  readonly decision: SpecDecisionDto;
+  /** `needs_human_decision: true` の場合は false（起草不可）。 */
+  readonly canDraft: boolean;
+};
+/** 実装判定ディシジョンモデル（レイヤー 3）の生出力（未検証）。 */
+export type ImplementDeciderOutputInputDto = {
+  readonly impact?: string | null;
+  readonly severity?: string | null;
+  readonly can_implement?: boolean | null;
+  readonly should_wait?: boolean | null;
+  readonly touches_protected_paths?: boolean | null;
+  readonly reason?: string | null;
+};
+export type ImplementDecisionEvaluationDto = {
+  readonly action: "proceed" | "wait";
+  readonly waitReason: WaitReasonCategory | null;
+  readonly impact: RiskImpact | null;
+  readonly severity: RiskSeverity | null;
+  readonly reason: string;
+};
 export interface IRiskLogic {
+  /** `Low < Medium < High` の順で厳しい（高い）方を返す。 */
+  mergeRiskLevels(a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue;
+  evaluateSpecDecision(
+    output: SpecDeciderOutputInputDto,
+  ): SpecDecisionEvaluationDto;
+  /** レイヤー 2（Gate 1）とレイヤー 3 を安全側（厳しい方）優先で統合する。 */
+  evaluateImplementDecision(input: {
+    readonly gate1: Pick<Gate1DecisionDto, "eligible" | "reason">;
+    readonly labels: readonly (LabelName | string)[];
+    readonly decision?: ImplementDeciderOutputInputDto | null;
+    readonly guardrails?: { readonly gate1?: Gate1GuardrailInput };
+  }): ImplementDecisionEvaluationDto;
   normalizeImpact(raw?: string | null, fallback?: RiskLevelValue): RiskImpact;
   normalizeSeverity(
     raw?: string | null,
@@ -103,6 +154,15 @@ export interface IRiskLogic {
     matrix?: RiskMatrixInput,
     locale?: SupportedLocale,
   ): string;
+  formatGate1Limit(
+    limit: PositiveIntVo | number | null | undefined,
+    testDirs?: readonly (TextVo | string)[],
+    locale?: SupportedLocale,
+  ): string;
+  formatTestDirs(
+    testDirs?: readonly (TextVo | string)[],
+    locale?: SupportedLocale,
+  ): string;
   extractRiskFromLabels(labels: readonly (LabelName | string)[]): {
     readonly impact: RiskImpact | null;
     readonly severity: RiskSeverity | null;
@@ -117,7 +177,11 @@ export interface IRiskLogic {
     input: {
       readonly labels: readonly (LabelName | string)[];
       readonly aiLabel?: LabelName | string;
-      readonly guardrails?: { readonly gate1?: Gate1GuardrailInput };
+      readonly guardrails?: {
+        readonly gate1?: Gate1GuardrailInput;
+        readonly testDirs?: readonly (TextVo | string)[];
+      };
+      readonly estimatedFiles?: readonly Gate1EstimatedFileInput[];
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
