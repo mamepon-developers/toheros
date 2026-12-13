@@ -1,5 +1,5 @@
 ## Issue
-Refs #{{ISSUE_NUMBER}}{{BASE_BRANCH_NOTE}}
+- {{ISSUE_REFERENCE}}{{BASE_BRANCH_NOTE}}
 
 ## Summary
 This Pull Request was automatically implemented by Claude Code as an AI-eligible task.

@@ -20,9 +20,9 @@
       "done": "Done"
     }
   },
-  "nodeVersion": "24",
   "packageManager": "pnpm@10.11.0",
   "commands": {
+    "setup": "",
     "install": "pnpm install --frozen-lockfile",
     "lint": "pnpm lint",
     "typecheck": "pnpm typecheck",
@@ -68,6 +68,9 @@
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",

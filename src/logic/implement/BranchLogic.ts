@@ -11,6 +11,39 @@ export class BranchLogic implements IBranchLogic {
     return new BranchName(name).isValid();
   }
 
+  isProjectIntegrationBranch(pattern: string, branch: string): boolean {
+    return new RegExp(`^${this.patternToRegexSource(pattern, "\\d+")}$`).test(
+      branch,
+    );
+  }
+
+  extractIssueNumberFromBranch(
+    branchName: string,
+    patterns: readonly string[],
+  ): IssueNumber | null {
+    for (const pattern of patterns) {
+      if (
+        typeof pattern !== "string" ||
+        !pattern.includes(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
+      )
+        continue;
+      const m = new RegExp(
+        `^${this.patternToRegexSource(pattern, "(\\d+)")}$`,
+      ).exec(branchName);
+      const n = Number(m?.[1]);
+      if (Number.isSafeInteger(n) && n > 0) return new IssueNumber(n);
+    }
+    return null;
+  }
+
+  private patternToRegexSource(pattern: string, replacement: string): string {
+    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return pattern
+      .split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
+      .map(esc)
+      .join(replacement);
+  }
+
   expandPattern(
     pattern: string,
     issueNumber: IssueNumber | number,

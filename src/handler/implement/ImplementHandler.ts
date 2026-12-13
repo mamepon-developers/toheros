@@ -44,7 +44,7 @@ import {
   GitAuthorVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
-  KanbanStatus,
+  type KanbanStatus,
   type PullRequestNumber,
   stringifyWithVo,
   TextVo,
@@ -55,6 +55,7 @@ import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -98,7 +99,30 @@ export class ImplementHandler implements IImplementHandler {
     @inject(DI_TYPES.VersionLogic)
     @optional()
     private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition?: IStateTransitionLogic,
   ) {}
+
+  private targetStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("implementer");
+  }
+
+  private failureStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("implementer");
+  }
+
+  private inProgressStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveInProgressStatus("implementer");
+  }
 
   /** 親 Project を持たない単体 Issue の base を feature/tag-<x.y.z> へ解決する。 */
   private async resolveStandaloneBase(
@@ -121,11 +145,19 @@ export class ImplementHandler implements IImplementHandler {
     ctx: ImplementContextDto,
   ): Promise<LogicResult<ImplementPrepareDto>> {
     // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
       num = issue.issueNumber,
-      lockKey = `implement:${repo.getValue()}#${num.getValue()}`;
+      lockKeyVo = this.stateTransition.resolveLockKey({
+        stage: "implementer",
+        repository: repo,
+        issueNumber: num,
+      }),
+      lockKey = lockKeyVo.getValue();
     const emptyPrep = (
       outcome: ImplementPrepareOutcomeVo,
       escalation?: { reason: string; status: KanbanStatus },
@@ -135,7 +167,7 @@ export class ImplementHandler implements IImplementHandler {
         workingBranch: null,
         baseBranch: null,
         isProjectBranch: new FlagVo(false),
-        lockKey: new TextVo(lockKey),
+        lockKey: lockKeyVo,
         baseSha: null,
         expectedRemote: null,
         resume: null,
@@ -158,7 +190,7 @@ export class ImplementHandler implements IImplementHandler {
     if (!gate1.eligible)
       return emptyPrep(ImplementPrepareOutcomeVo.EscalatedWait, {
         reason: gate1.reason,
-        status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
+        status: gate1.nextStatusOnReject ?? this.failureStatus(),
       });
     const baseDec = this.projectLogic.resolveImplementationBaseBranch({
         defaultBranch: ctx.defaultBranch,
@@ -248,7 +280,7 @@ export class ImplementHandler implements IImplementHandler {
         workingBranch,
         baseBranch,
         isProjectBranch: new FlagVo(baseDec.isProjectBranch),
-        lockKey: new TextVo(lockKey),
+        lockKey: lockKeyVo,
         baseSha,
         expectedRemote,
         resume,
@@ -280,7 +312,7 @@ export class ImplementHandler implements IImplementHandler {
         repository: ctx.issue.repository,
         issueNumber: ctx.issue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: KanbanStatus.Wait,
+        status: this.failureStatus(),
       })
       .catch(() => {});
     await this.issuePresenter
@@ -375,7 +407,7 @@ export class ImplementHandler implements IImplementHandler {
               repository: ctx.issue.repository,
               issueNumber: ctx.issue.issueNumber,
               ...configuredBoardOption(ctx.config.board),
-              status: KanbanStatus.Wait,
+              status: this.failureStatus(),
             })
             .catch(() => {});
           await this.issuePresenter
@@ -421,7 +453,7 @@ export class ImplementHandler implements IImplementHandler {
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
-        status: gate1.nextStatusOnReject ?? KanbanStatus.Wait,
+        status: gate1.nextStatusOnReject ?? this.failureStatus(),
       });
       await this.issuePresenter.postWaitComment(
         repo,
@@ -455,7 +487,7 @@ export class ImplementHandler implements IImplementHandler {
       repository: repo,
       issueNumber: num,
       ...configuredBoardOption(config.board),
-      status: KanbanStatus.InProgress,
+      status: this.inProgressStatus(),
     });
     let createdPrNumber: number | null = null;
     let baseBranch = baseDec.baseBranch;
@@ -576,39 +608,44 @@ export class ImplementHandler implements IImplementHandler {
         qualityGateError === null &&
         agentError === null
       ) {
-        const checkRaw = await this.claudeRepo.runJson<unknown>({
-          promptFileName: "acceptance-checker.md",
-          allowedTools: CLAUDE_TOOLS_JUDGE,
-          maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-          model:
-            config.anthropic?.models?.acceptanceChecker?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.acceptanceChecker,
-          effort: config.anthropic?.efforts?.acceptanceChecker?.getValue(),
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd
-            ? (config.anthropic.maxBudgetUsd.acceptanceChecker?.getValue() ??
-              null)
-            : undefined,
-          oidcConfig: config.anthropic?.oidc?.toPlain(),
-          cwd: ctx.cwd,
-          variables: {
-            ISSUE_NUMBER: num.getValue(),
-            ISSUE_TITLE: issue.title.getValue(),
-            ISSUE_BODY: workingBody,
-            HUMAN_COMMENTS: humanComments,
-            CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
-            QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-            IMPLEMENTED_DIFF: this.git.diffAgainst(baseBranch, 35_000, {
-              cwd: ctx.cwd,
-            }),
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          },
-        });
-        const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
-        workingBody = this.issuePresenter.applyVerifiedChecklist(
-          workingBody,
-          check.verifiedIndices.map((n) => n.getValue()),
-        );
-        unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        try {
+          const checkRaw = await this.claudeRepo.runJson<unknown>({
+            promptFileName: "acceptance-checker.md",
+            tools: CLAUDE_TOOLS_JUDGE,
+            allowedTools: CLAUDE_TOOLS_JUDGE,
+            maxTurns: CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
+            model:
+              config.anthropic?.models?.acceptanceChecker?.getValue() ??
+              CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+            effort: config.anthropic?.efforts?.acceptanceChecker?.getValue(),
+            maxBudgetUsd: config.anthropic?.maxBudgetUsd
+              ? (config.anthropic.maxBudgetUsd.acceptanceChecker?.getValue() ??
+                null)
+              : undefined,
+            oidcConfig: config.anthropic?.oidc?.toPlain(),
+            cwd: ctx.cwd,
+            variables: {
+              ISSUE_NUMBER: num.getValue(),
+              ISSUE_TITLE: issue.title.getValue(),
+              ISSUE_BODY: workingBody,
+              HUMAN_COMMENTS: humanComments,
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+              IMPLEMENTED_DIFF: this.git.diffAgainst(baseBranch, 35_000, {
+                cwd: ctx.cwd,
+              }),
+              OUTPUT_LANGUAGE: config.language.getValue(),
+            },
+          });
+          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
+          workingBody = this.issuePresenter.applyVerifiedChecklist(
+            workingBody,
+            check.verifiedIndices.map((n) => n.getValue()),
+          );
+          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+        } catch (e) {
+          agentError = e;
+        }
       }
       // 保護領域（.github/** 等）への変更は push 前に拒否する。push 後に検出しても、
       // 改ざんされたワークフロー定義が pull_request イベントでシークレット付きで実行されてしまうため。
@@ -792,18 +829,27 @@ export class ImplementHandler implements IImplementHandler {
       const nextBody = this.issuePresenter.upsertPullRequestSection(
         workingBody,
         prUrl,
+        rendered.title.getValue(),
+        pr.pullRequestNumber.getValue(),
       );
       if (nextBody !== currentBody)
         await this.issuePresenter.updateIssueBody(repo, num, nextBody);
       if (baseDec.isProjectBranch && ctx.parentIssueNumber)
         await this.issuePresenter
-          .linkChildPullRequestToParent(repo, ctx.parentIssueNumber, num, prUrl)
+          .linkChildPullRequestToParent(
+            repo,
+            ctx.parentIssueNumber,
+            num,
+            prUrl,
+            rendered.title.getValue(),
+            pr.pullRequestNumber.getValue(),
+          )
           .catch(() => {});
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
-        status: KanbanStatus.InReview,
+        status: this.targetStatus(),
       });
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Implemented,
@@ -835,7 +881,7 @@ export class ImplementHandler implements IImplementHandler {
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         })
         .catch(() => {});
       await this.issuePresenter

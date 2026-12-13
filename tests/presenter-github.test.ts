@@ -190,7 +190,10 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       renderedPr.title.getValue(),
       "feat: feat: presenter test (#160)",
     );
-    assert.match(renderedPr.body.getValue(), /Refs #160[\s\S]*親 Project #152/);
+    assert.match(
+      renderedPr.body.getValue(),
+      /- Refs #160 feat: presenter "\$test"[\s\S]*親 Project #152/,
+    );
     const projPr = prPres.renderProjectIntegrationPr({
       parentIssueNumber: new IssueNumber(152),
       parentTitle: new TextVo("6-Layer DIP"),
@@ -204,7 +207,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     });
     assert.match(
       projPr.body.getValue(),
-      /Closes #152[\s\S]*DIP architecture[\s\S]*- #154 VO\n- #160 Presenter/,
+      /- Closes #152 6-Layer DIP[\s\S]*DIP architecture[\s\S]*- Refs #154 VO\n- Refs #160 Presenter/,
     );
     prPres.pushBranch(new BranchName("feature/issue-160"), {
       forceWithLease: true,

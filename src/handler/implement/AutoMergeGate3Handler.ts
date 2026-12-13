@@ -18,6 +18,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type {
   AutoMergeGate3ContextDto,
@@ -72,6 +73,8 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.PromoteReleaseHandler)
     private readonly promoteRelease: IPromoteReleaseHandler,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
   async handle(
     ctx: AutoMergeGate3ContextDto,
@@ -79,6 +82,7 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
     const { pullRequest: pr, config } = ctx,
       gate3 = config.guardrails.gate3,
       m = getMessages(config.locale);
+    this.stateTransition.getRulesForStage("auto-merge-gate3");
     if (gate3?.enabled.getValue() !== true)
       return ok(ErrorCode.Success, {
         outcome: AutoMergeGate3OutcomeVo.Skipped,

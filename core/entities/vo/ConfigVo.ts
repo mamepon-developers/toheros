@@ -112,6 +112,7 @@ export class StatusOptionMapVo extends StructVo<
 }
 
 export const REPO_COMMAND_KEYS = [
+  "setup",
   "install",
   "lint",
   "typecheck",
@@ -127,9 +128,18 @@ export type RepoCommandsPlain = Readonly<Record<RepoCommandKey, string>>;
 export class RepoCommandsVo extends StructVo<
   Readonly<Record<RepoCommandKey, TextVo>>
 > {
-  static fromPlain(plain: RepoCommandsPlain): RepoCommandsVo {
+  static fromPlain(
+    plain: Omit<RepoCommandsPlain, "setup"> & { readonly setup?: string },
+  ): RepoCommandsVo {
     const members = {} as Record<RepoCommandKey, TextVo>;
-    for (const key of REPO_COMMAND_KEYS) members[key] = new TextVo(plain[key]);
+    for (const key of REPO_COMMAND_KEYS)
+      members[key] = new TextVo(
+        key === "setup"
+          ? plain.setup === undefined
+            ? ""
+            : plain.setup
+          : plain[key],
+      );
     return new RepoCommandsVo(members);
   }
 
@@ -143,6 +153,9 @@ export class RepoCommandsVo extends StructVo<
     );
   }
 
+  get setup(): TextVo {
+    return this.value.setup;
+  }
   get install(): TextVo {
     return this.value.install;
   }

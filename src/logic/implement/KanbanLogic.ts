@@ -4,6 +4,7 @@ import {
   LABEL_PREFIX_IMPACT,
   LABEL_PREFIX_SEVERITY,
   LABEL_PREFIX_STATUS,
+  LABEL_PREFIX_VERSION,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from "../../../core/entities/constants/index.ts";
 import type {
@@ -45,6 +46,23 @@ const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
 
 @injectable()
 export class KanbanLogic implements IKanbanLogic {
+  needsEventsForDisambiguation(
+    labels: readonly (LabelName | string)[],
+    triggerLabel = "",
+  ): boolean {
+    const trig = triggerLabel.trim().toLowerCase(),
+      lowers = labels.map((l) => labelStr(l).toLowerCase());
+    return [
+      LABEL_PREFIX_STATUS,
+      LABEL_PREFIX_IMPACT,
+      LABEL_PREFIX_SEVERITY,
+      LABEL_PREFIX_VERSION,
+    ].some(
+      (p) =>
+        lowers.filter((l) => l.startsWith(p)).length > 1 &&
+        !(trig.startsWith(p) && lowers.includes(trig)),
+    );
+  }
   pickLatestPrefixedValue(
     labels: readonly (LabelName | string)[],
     prefix: "status:" | "impact:" | "severity:",

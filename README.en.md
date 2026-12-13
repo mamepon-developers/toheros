@@ -326,7 +326,7 @@ The main cases that transition to `Wait` (an Issue in `Backlog` is not moved to 
 | **Staged Project development on an integration branch** | Splitting a parent `Project` creates the integration branch `ai/project-<parent Issue number>`, and the working branches and PRs of all child Issues stack up against this integration branch (branch names can be changed via [`branches.*`](#branch-naming-and-pr-templates)). Because the automatic close via `Closes #<number>` does not work when merging into the integration branch, the AI closes child Issues explicitly, and creates the integration PR once all child Issues reach `Release` (a parent Issue without an integration branch moves straight to `Done`). |
 | **Automatic rebase and resolution of conflicts between PRs** | When several PRs progress in parallel and the base branch has moved ahead by the time of Approve, they are automatically rebased onto the latest base branch one by one. If there are conflicts, the AI resolves them except for protected files, and merges after re-running the tests and Check 2 (if unresolvable, it lists the conflicting files and moves to `Wait`). |
 | **Reflecting human instructions via Issue comments** | If you write an answer to `Wait` or additional instructions in an Issue comment, the AI refers to it in its next work (spec writing, implementation, checks, fixes), so there is no need to rewrite the Issue body (the bot's automatic comments are skipped). |
-| **`pnpm` / `yarn` / `npm` support and skipping unnecessary steps** | When `packageManager` is set to `"pnpm@10.11.0"` or `"yarn@4.5.0"`, the version is aligned with Corepack; when set to `"npm"` (or `"npm@..."`), Corepack is skipped automatically and the `npm` bundled with Node.js is used. Unneeded commands are skipped by setting them to an empty string, such as `commands.lint: ""` / `commands.build: ""`. |
+| **Multi-runtime support (`commands.setup`) and skipping unnecessary steps** | The only runtime pre-configured by the engine in jobs such as Think is Node.js for running the engine itself. For non-Node.js repositories (Python / Go / Rust / Java / Ruby, etc.), disable Corepack with `packageManager: ""` and use `commands.setup` to prepare your target runtime or toolchain before `commands.install` and quality gates run. For Node.js repositories, setting `packageManager` to `"pnpm@10.11.0"` or `"yarn@4.5.0"` aligns the version via Corepack, while `"npm"` (or `"npm@..."`) skips Corepack automatically and uses the bundled `npm`. Unneeded commands are skipped by setting them to `""` (such as `commands.setup: ""` / `commands.typecheck: ""` / `commands.build: ""`). |
 
 ---
 
@@ -600,7 +600,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | **Not starting Claude on paths settled by deterministic code** | Cases such as a Gate 1 failure, a hard violation, exceeding `maxReviewIterations`, or a protected-path conflict fall back to `Wait` without starting Claude. |
 | **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 9 reasoning and editing tasks. |
 | **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` / `reviewJudge` use `sonnet`, and the lightweight `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
-| **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `acceptanceChecker` / `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
+| **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
 | **Truncating input diffs and logs** | The diff passed to Claude is limited to 35,000 characters. Quality-gate failure logs are truncated to the last 3,000 characters, and human comments to 4,000 characters each. |
 | **Limiting output with read-only tools + structured JSON** | Judgment and summarization roles are limited to read-only tools and structured JSON output, and the agents that edit the workspace are separated into the implementation, revision, and conflict-resolution roles. |
 | **Early stopping via Gate 1 / Gate 2 / revision-count limit** | Gate 1 at the spec stage, Gate 2 on the actual diff, and `maxReviewIterations` (default 3) stop wasteful runs early for oversized changes, risk violations, and revisions that do not converge. |
@@ -952,7 +952,7 @@ If the **owners differ** between the adopting repository and the engine fork, th
 
 ### Step 2. Product settings (3 files)
 
-- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Set `board.owner` (the Org name), `packageManager` / `nodeVersion` / `commands` (skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements).
+- **`.github/toheros.config.json`** (see [8. Configuration Reference](#8-configuration-reference) for details): Set `board.owner` (the Org name), `packageManager` (`""` for non-Node.js repositories) / `commands` (including runtime setup via `commands.setup`; skip unneeded steps with `""`), `guardrails.protectedGlobs` (protected paths), `reviewers`, `branches` / `pullRequest` (see [Branch naming and PR templates](#branch-naming-and-pr-templates)), and `loop.focusAreas` (directories to explore for improvements).
 - **`CLAUDE.md`**: Write the development rules you want Claude Code to follow, such as the architecture, the role of each directory, coding conventions, and the testing policy.
 - **`.github/scripts/smoke-test.sh`**: Write the post-release checks (build / test verification, a `/health` connectivity check, and so on). If the exit code is non-zero, the target Issue falls back to `Wait`.
 
@@ -1230,7 +1230,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   "language": "ja",
 
   // string (default: "") — key prefix when used together with an external ticket system (such as Jira) (for example "PROJ"). A trailing "-" and surrounding whitespace are removed, and anything other than alphanumerics / _ starting with a letter is treated as ""
-  // With an empty string, PR bodies use `Refs #123` / `Closes #123` as before. When specified, it outputs / extracts `Refs PROJ-123` / `Closes PROJ-123`, and the fallback extraction from commit messages also targets only PROJ-123 (a trailing `(#45)` from a Squash Merge is not extracted by mistake)
+  // With an empty string, PR bodies use `- Refs #123 <title>` / `- Closes #123 <title>`. When specified, it outputs / extracts `- Refs PROJ-123 <title>` / `- Closes PROJ-123 <title>`, and the fallback extraction from commit messages also targets only PROJ-123 (a trailing `(#45)` from a Squash Merge is not extracted by mistake)
   // "issueKeyPrefix": "PROJ",
 
   // The deprecated compatibility key "locale" (for example "locale": "ja") is still accepted, and if the value is valid it takes precedence over the display locale derived from language
@@ -1287,15 +1287,13 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     }
   },
 
-  // string (default: "24") — the Node.js version used to run lint / test and so on
-  "nodeVersion": "24",
-
-  // string (default: "pnpm@10.11.0") — the package manager to use (for example "pnpm@10.11.0", "yarn@4.5.0", "npm")
-  // When "npm" / "npm@..." is specified, Corepack is skipped and the npm bundled with Node.js is used (commands.install: "npm ci" is recommended)
+  // string (default: "pnpm@10.11.0") — Node.js package manager (for example "pnpm@10.11.0", "yarn@4.5.0", "npm", "")
+  // Corepack is used only for "pnpm" / "yarn"; skipped for "npm" or an empty string "" (non-Node repositories such as Python / Go / Rust)
   "packageManager": "pnpm@10.11.0",
 
   // object (each key is a string) — run from top to bottom during implementation and checks. An empty string "" skips that step
   "commands": {
+    "setup": "",                                 // default: "" (runtime / toolchain setup run before Corepack / install)
     "install": "pnpm install --frozen-lockfile", // default: "pnpm install --frozen-lockfile"
     "lint": "pnpm lint",                         // default: "pnpm lint"
     "typecheck": "pnpm typecheck",               // default: "pnpm typecheck"
@@ -1349,10 +1347,13 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "maxReviewIterations": 3,
     // boolean (default: true) — whether to automatically rebase and resolve conflicts on Approve if there are any (false, or unresolvable, goes to Wait)
     "autoRebaseOnConflict": true,
-    // string[] (default: [".github/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
+    // string[] (default: [".github/**", "CLAUDE.md", ".claude/**", "prompts/**", "**/Dockerfile", "package.json", "pnpm-lock.yaml", "package-lock.json"])
     // Root-relative path patterns the AI must not change (if even one is changed, it goes to Wait)
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "migrations/**",
       "src/auth/**",
@@ -1396,6 +1397,54 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 }
 ```
 
+### Non-Node.js language and runtime setup (`commands.setup`)
+
+In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. For non-Node.js products (Python / Go / Rust / Java / Ruby, etc.), set `packageManager: ""` to disable Corepack and use `commands.setup` to prepare your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
+
+```jsonc
+// Example 1: Python (using uv)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "curl -LsSf https://astral.sh/uv/0.6.14/install.sh | sh",
+    "install": "uv sync --frozen",
+    "lint": "uv run ruff check .",
+    "typecheck": "uv run mypy src",
+    "build": "",
+    "test": "uv run pytest"
+  }
+}
+
+// Example 2: Go (using pre-installed go on ubuntu-latest + tool installation)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8",
+    "install": "go mod download",
+    "lint": "$(go env GOPATH)/bin/golangci-lint run",
+    "typecheck": "",
+    "build": "go build ./...",
+    "test": "go test ./..."
+  }
+}
+
+// Example 3: Rust (using cargo / rustup)
+{
+  "packageManager": "",
+  "commands": {
+    "setup": "rustup component add clippy rustfmt",
+    "install": "cargo fetch --locked",
+    "lint": "cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+    "typecheck": "",
+    "build": "cargo build --locked",
+    "test": "cargo test --locked"
+  }
+}
+```
+
+- **Subprocess isolation and `PATH`**: `commands.setup`, `commands.install`, and each quality gate run in separate `bash -c` subprocesses, so `export PATH=...` inside `commands.setup` does not persist to later commands. Install binaries into directories already on `PATH` on `ubuntu-latest` (such as `~/.local/bin`, `~/.cargo/bin`, or `/usr/local/bin`), or invoke the binary by explicit path as in Example 2.
+- **Trust boundary and security policy**: `commands.setup` and `commands.install` run under the Think job's isolation model (no write token and no GitHub secrets), with `sanitizeEnvForRepoCode` (stripping tokens and API keys) and automatic restoration of `.git/config` and `.git/hooks`. When downloading runtimes or installers from external sources, pin versions, verify checksums, or use official distribution packages according to your repository's security requirements.
+
 ### Branch naming and PR templates
 
 #### Version management and release procedure (SemVer, 4-level branches)
@@ -1412,10 +1461,11 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
 | `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
+| `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | All PR bodies |
 | `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |
 | `{{BASE_BRANCH}}` | The name of the branch the PR merges into | PR titles, the integration PR body |
 | `{{PROJECT_OVERVIEW}}` | The parent Issue's overview (the `## 1. 概要・目的` / `## 概要` section, truncated to 1500 characters) | The integration PR body |
-| `{{SUB_ISSUE_LIST}}` | The list of child Issues pulled into the integration branch (`- #<number> <title>`, in number order) | The integration PR body |
+| `{{SUB_ISSUE_LIST}}` | The list of child Issues pulled into the integration branch (`- Refs #<number> <title>`, in number order) | The integration PR body |
 | `{{BASE_BRANCH_NOTE}}` | A note (with the parent Issue number) for when a child Issue's PR targets the integration branch. Empty otherwise | The body of an Issue implementation PR |
 
 - **Branch name validation rules**: `branches.*` (`branches.projectBase` / `branches.issue` / `branches.childIssue`) must contain `{{ISSUE_NUMBER}}` exactly once and must be a valid Git branch name after expansion (on a violation it falls back to the default, and `childIssue` reverts to the value of `branches.issue`).
@@ -1448,11 +1498,11 @@ With this configuration, the integration branch of parent Issue #10 becomes `fea
 
 - **Relative path specification**: For `bodyTemplatePath`, specify a path relative to the root of the adopting repository (for example `.github/toheros/pr-body.md`) and place a Markdown file containing the placeholders there.
 - **Safe fallback**: For absolute paths, paths containing `..`, symbolic links pointing outside the repository, and files that do not exist or fail to load, it does not stop with an error; it prints a warning and uses the built-in template (`templates/github/pull-request/body.md` / `project-body.md`).
-- **Automatic completion of Issue references**: If the body does not contain a related Issue reference, it is added to the top automatically (`Refs #<number>` for implementation PRs, `Closes #<parent Issue number>` for integration PRs), so Check 2 and closing the parent Issue work correctly even with a custom template.
+- **Automatic completion of Issue references**: If the body does not contain a related Issue reference, it is added to the top automatically (`- Refs #<number> <title>` for implementation PRs, `- Closes #<parent Issue number> <title>` for integration PRs, or omitting `<title>` when unavailable), so Check 2 and closing the parent Issue work correctly even with a custom template.
 
 #### Body structure and reviewers of the integration PR
 
-- **Overview section**: Outputs `Closes #<parent Issue number>`, an explanation of integration branch → base branch, and the parent Issue's overview (`{{PROJECT_OVERVIEW}}`).
+- **Issue & Overview sections**: Outputs `- Closes #<parent Issue number> <title>` under `## Issue`, followed by an explanation of integration branch → base branch and the parent Issue's overview (`{{PROJECT_OVERVIEW}}`) under the overview section.
 - **Changes section**: Lists, in number order, the child Issues pulled into the integration branch (`{{SUB_ISSUE_LIST}}`).
 - **Review section and automatic assignment**: States clearly that it is excluded from the AI Review Gate and auto-merge and that a human Approves and merges it manually, and automatically assigns the users in `reviewers` as reviewers (PR creation continues even if the assignment fails).
 

@@ -60,6 +60,7 @@ function buildHarness(opts?: {
   patchText?: string;
   changedFiles?: string[];
   agentError?: string;
+  acceptanceError?: string;
   hasChanges?: boolean;
   acceptance?: { verified_indices: number[]; unmet_required_indices: number[] };
   issueBody?: string;
@@ -78,6 +79,7 @@ function buildHarness(opts?: {
     prGateLabels: [] as boolean[],
     updatedBodies: [] as string[],
     waitReasons: [] as string[],
+    jsonRequests: [] as Parameters<IClaudeRepository["runJson"]>[0][],
   };
   const artifact: PatchArtifactDto = {
     baseSha: CommitSha.of(BASE_SHA),
@@ -106,6 +108,13 @@ function buildHarness(opts?: {
     },
     runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) => {
       log.claude.push(`json:${req.promptFileName}`);
+      log.jsonRequests.push(req);
+      if (
+        req.promptFileName === "acceptance-checker.md" &&
+        opts?.acceptanceError
+      ) {
+        throw new Error(opts.acceptanceError);
+      }
       return (opts?.acceptance ?? {
         verified_indices: [0],
         unmet_required_indices: [],
@@ -566,7 +575,7 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
     assert.equal(prep.data.outcome.getValue(), "ready");
     assert.equal(
       prep.data.lockKey.getValue(),
-      "implement:mamepon-developers/toheros#471",
+      "toheros-mamepon-developers/toheros-issue-471",
     );
     assert.deepEqual(h.log.githubWrites, []);
   });
@@ -652,5 +661,68 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
       "skipped_stale_state",
     );
     assert.deepEqual(h.log.githubWrites, []);
+  });
+
+  it("acceptance-checker に tools=Read,Glob,Grep / maxTurns=15 を渡し、例外時もパッチ成果物を維持して PR 作成・失敗コメント・Wait 退避する (#806)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "impl-ac-err-"));
+    try {
+      const h = buildHarness({
+        acceptanceError:
+          "Claude Code CLI failed (exit 1): Reached maximum number of turns (15)",
+        hasChanges: true,
+        env: { STAGE_ARTIFACT_DIR: dir },
+      });
+      const ctx = h.makeCtx(dir);
+      const prep = await h.handler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+
+      const thought = await h.thinkOnly.think(ctx, prep.data);
+      assert.ok(thought.success && thought.data);
+      assert.deepEqual(h.log.claude, [
+        "agent:implementer.md",
+        "json:acceptance-checker.md",
+      ]);
+      const acReq = h.log.jsonRequests.find(
+        (r) => r.promptFileName === "acceptance-checker.md",
+      );
+      assert.equal(acReq?.tools, "Read,Glob,Grep");
+      assert.equal(acReq?.allowedTools, "Read,Glob,Grep");
+      assert.equal(acReq?.maxTurns, 15);
+      assert.match(
+        thought.data.agentErrorMessage?.getValue() ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.equal(
+        thought.data.thinkResult.status.equals(ThinkResultStatusVo.Failed),
+        true,
+      );
+
+      const loaded = await h.c
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadImplementApplyInput();
+      assert.ok(loaded.thought);
+      h.log.githubWrites.length = 0;
+      const applied = await h.applyOnly.apply(ctx, prep.data, loaded.thought);
+      assert.equal(applied.success, false);
+      assert.match(
+        applied.message ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.ok(h.log.git.includes("applyVerified"));
+      assert.ok(h.log.git.some((g) => g.startsWith("push:ai/issue-471:")));
+      assert.ok(h.log.githubWrites.includes("pr:upsert"));
+      assert.ok(h.log.githubWrites.includes("pr:addLabels"));
+      assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
+      assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
+      assert.ok(h.log.githubWrites.includes("kanban:wait"));
+      assert.equal(h.log.prComments.length, 1);
+      assert.match(
+        h.log.prComments[0] ?? "",
+        /Reached maximum number of turns \(15\)/,
+      );
+      assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

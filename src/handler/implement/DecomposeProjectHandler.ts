@@ -18,7 +18,6 @@ import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
-  KanbanStatus,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -29,6 +28,7 @@ import type {
   IProjectLogic,
 } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
@@ -60,6 +60,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   async handle(
@@ -97,16 +99,25 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
+    const fromStatus = this.kanbanLogic.resolveLatestStatus(
+      issue.labels,
+      latest?.issueEvents ?? ctx.issueEvents,
+      ctx.triggerLabel,
+    );
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
       ...configuredBoardOption(config.board),
-      status: KanbanStatus.Project,
+      status: this.stateTransition.resolveTargetStatus(
+        "project-decomposer",
+        fromStatus,
+      ),
     });
     const createdChildNumbers: IssueNumber[] = [];
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: "project-decomposer.md",
+        tools: CLAUDE_TOOLS_READONLY,
         allowedTools: CLAUDE_TOOLS_READONLY,
         maxTurns: CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER,
         model:
@@ -176,7 +187,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.stateTransition.resolveFailureStatus(
+            "project-decomposer",
+            fromStatus,
+          ),
         });
         await this.issuePresenter.postWaitComment(
           repo,
@@ -397,7 +411,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.stateTransition.resolveFailureStatus(
+            "project-decomposer",
+            fromStatus,
+          ),
         })
         .catch(() => {});
       await this.issuePresenter

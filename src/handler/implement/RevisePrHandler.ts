@@ -46,7 +46,7 @@ import {
   FlagVo,
   GitAuthorVo,
   ItemStateVo,
-  KanbanStatus,
+  type KanbanStatus,
   PositiveIntVo,
   PullRequestReviewStateVo,
   RevisePrOutcomeVo,
@@ -56,10 +56,12 @@ import {
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
@@ -94,7 +96,48 @@ export class RevisePrHandler implements IRevisePrHandler {
     @inject(DI_TYPES.PatchVerificationLogic)
     @optional()
     private readonly patchVerifier?: IPatchVerificationLogic,
+    @inject(DI_TYPES.StateTransitionLogic)
+    @optional()
+    private readonly stateTransition?: IStateTransitionLogic,
+    @inject(DI_TYPES.BranchLogic)
+    @optional()
+    private readonly branchLogic?: IBranchLogic,
   ) {}
+
+  private targetStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveTargetStatus("revise-pr");
+  }
+
+  private failureStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveFailureStatus("revise-pr");
+  }
+
+  private inProgressStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveInProgressStatus("revise-pr");
+  }
+
+  private extractBranchIssueNumber(ctx: RevisePrContextDto) {
+    if (!this.branchLogic) return null;
+    const branches = ctx.config.branches;
+    return this.branchLogic.extractIssueNumberFromBranch(
+      ctx.pullRequest.headBranch.getValue(),
+      [
+        branches?.issue?.getValue() ?? "",
+        branches?.childIssue?.getValue() ?? "",
+        branches?.projectBase?.getValue() ?? "",
+        "ai/issue-{{ISSUE_NUMBER}}",
+      ].filter(Boolean),
+    );
+  }
 
   async handle(
     ctx: RevisePrContextDto,
@@ -111,7 +154,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
-        status: KanbanStatus.InProgress,
+        status: this.inProgressStatus(),
       });
     try {
       this.shell.setupPackageManager(
@@ -223,7 +266,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         });
         await this.issuePresenter.postWaitComment(
           repo,
@@ -302,10 +345,20 @@ export class RevisePrHandler implements IRevisePrHandler {
       cwd = ctx.cwd?.getValue(),
       artifactDir = ctx.artifactDir?.getValue(),
       dec = this.evaluate(ctx);
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
     // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
-    const lockKey = new TextVo(
-        `revise-pr:${repo.getValue()}#${prNum.getValue()}`,
-      ),
+    const resolvedIssueNumber =
+        linkedIssue?.issueNumber ??
+        pr.linkedIssueNumber ??
+        this.extractBranchIssueNumber(ctx),
+      lockKey = this.stateTransition.resolveLockKey({
+        stage: "revise-pr",
+        repository: repo,
+        issueNumber: resolvedIssueNumber,
+        pullRequestNumber: prNum,
+      }),
       parentIssueNumber = linkedIssue?.issueNumber ?? null;
     if (!dec.shouldRevise) {
       return ok(ErrorCode.Success, {
@@ -421,11 +474,14 @@ export class RevisePrHandler implements IRevisePrHandler {
       return true;
     if (latest.linkedIssue) {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
-      const st = latest.linkedIssue.status;
+      if (!this.stateTransition) {
+        throw new Error("IStateTransitionLogic is required.");
+      }
       if (
-        !st ||
-        !(
-          st.equals(KanbanStatus.InReview) || st.equals(KanbanStatus.InProgress)
+        !this.stateTransition.isAllowedFromStatus(
+          "revise-pr",
+          latest.linkedIssue.status,
+          { allowInProgress: true },
         )
       )
         return true;
@@ -457,7 +513,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
-        status: KanbanStatus.Wait,
+        status: this.failureStatus(),
       });
       await this.issuePresenter.postWaitComment(
         repo,
@@ -751,7 +807,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: pr.repository,
           issueNumber: ctx.linkedIssue.issueNumber,
-          status: KanbanStatus.InProgress,
+          status: this.inProgressStatus(),
         });
       }
       const gateFailedMsg = ctx.qualityGateErrorMessage?.getValue() || null,
@@ -874,7 +930,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
-        status: KanbanStatus.InReview,
+        status: this.targetStatus(),
       });
     }
   }
@@ -904,7 +960,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           repository: repo,
           issueNumber: linkedIssue.issueNumber,
           ...configuredBoardOption(config.board),
-          status: KanbanStatus.Wait,
+          status: this.failureStatus(),
         })
         .catch(() => {});
       const detailSuffix =

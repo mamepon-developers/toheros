@@ -101,8 +101,32 @@ export class IssuePresenter implements IIssuePresenter {
       },
     );
   }
-  upsertPullRequestSection(issueBody: string, prUrl: string): string {
-    const block = `${PR_SECTION_START_MARKER}\n## Pull Request\n- ${prUrl.trim()}\n${PR_SECTION_END_MARKER}`,
+  private formatPullRequestLinkLine(
+    prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
+  ): string {
+    const trimmedUrl = String(prUrl ?? "").trim(),
+      cleanTitle = String(prTitle ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      resolvedNum =
+        typeof prNumber === "number" &&
+        Number.isSafeInteger(prNumber) &&
+        prNumber > 0
+          ? prNumber
+          : Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(trimmedUrl)?.[1] ?? 0),
+      ref = resolvedNum > 0 ? `#${resolvedNum}` : trimmedUrl;
+    return cleanTitle ? `- Refs ${ref} ${cleanTitle}` : `- Refs ${ref}`;
+  }
+  upsertPullRequestSection(
+    issueBody: string,
+    prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
+  ): string {
+    const line = this.formatPullRequestLinkLine(prUrl, prTitle, prNumber),
+      block = `${PR_SECTION_START_MARKER}\n## Pull Request\n${line}\n${PR_SECTION_END_MARKER}`,
       cur = String(issueBody ?? ""),
       s = cur.indexOf(PR_SECTION_START_MARKER),
       e = cur.indexOf(PR_SECTION_END_MARKER);
@@ -120,10 +144,31 @@ export class IssuePresenter implements IIssuePresenter {
     parentBody: string,
     childIssueNumber: number,
     prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
   ): string {
     const cur = String(parentBody ?? ""),
-      linePrefix = `- #${childIssueNumber}:`,
-      line = `${linePrefix} ${prUrl.trim()}`,
+      trimmedUrl = String(prUrl ?? "").trim(),
+      cleanTitle = String(prTitle ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      resolvedPrNum =
+        typeof prNumber === "number" &&
+        Number.isSafeInteger(prNumber) &&
+        prNumber > 0
+          ? prNumber
+          : Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(trimmedUrl)?.[1] ?? 0),
+      prDisplay =
+        resolvedPrNum > 0
+          ? cleanTitle
+            ? `Refs #${resolvedPrNum} ${cleanTitle}`
+            : `Refs #${resolvedPrNum}`
+          : cleanTitle
+            ? `${trimmedUrl} ${cleanTitle}`
+            : trimmedUrl,
+      legacyPrefix = `- #${childIssueNumber}:`,
+      newPrefix = `- Refs #${childIssueNumber}:`,
+      line = `${newPrefix} ${prDisplay}`,
       s = cur.indexOf(CHILD_PR_LINKS_START_MARKER),
       e = cur.indexOf(CHILD_PR_LINKS_END_MARKER);
     if (s !== -1 && e !== -1 && e > s) {
@@ -136,7 +181,10 @@ export class IssuePresenter implements IIssuePresenter {
               l.trim() !== "## Child Pull Requests" &&
               l.trim() !== "## Pull Request",
           ),
-        idx = inner.findIndex((l) => l.trim().startsWith(linePrefix));
+        idx = inner.findIndex((l) => {
+          const t = l.trim();
+          return t.startsWith(newPrefix) || t.startsWith(legacyPrefix);
+        });
       if (idx === -1) inner.push(line);
       else inner[idx] = line;
       return `${cur.slice(0, s)}${CHILD_PR_LINKS_START_MARKER}\n## Pull Request\n${inner.join("\n")}\n${cur.slice(e)}`;
@@ -150,6 +198,8 @@ export class IssuePresenter implements IIssuePresenter {
     parentIssueNumber: IssueNumber,
     childIssueNumber: IssueNumber,
     prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
   ): Promise<void> {
     const parent = await this.issueApi.getIssue(repository, parentIssueNumber),
       current = parent.body?.getValue() ?? "",
@@ -157,6 +207,8 @@ export class IssuePresenter implements IIssuePresenter {
         current,
         childIssueNumber.getValue(),
         prUrl,
+        prTitle,
+        prNumber,
       );
     if (next !== current)
       await this.issueApi.updateBody(repository, parentIssueNumber, next);

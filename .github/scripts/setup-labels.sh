@@ -43,6 +43,11 @@ create_label "severity:low"      "bfdadc" "Business/Functional Severity: Low"
 create_label "severity:medium"   "f9c513" "Business/Functional Severity: Medium"
 create_label "severity:high"     "d93f0b" "Business/Functional Severity: High"
 
+# SemVer Version Impact Labels (exclusive; decides the release tag branch feature/tag-<x.y.z>)
+create_label "version:major"     "b60205" "SemVer: Major (breaking change)"
+create_label "version:minor"     "1d76db" "SemVer: Minor (backward-compatible feature)"
+create_label "version:patch"     "5319e7" "SemVer: Patch (backward-compatible fix)"
+
 # PR Gate & Loop Labels
 create_label "auto-release:eligible"   "0e8a16" "Eligible for auto-merge & Release upon human approval"
 create_label "auto-release:blocked"    "d93f0b" "Escalated to Wait; requires human release decision"

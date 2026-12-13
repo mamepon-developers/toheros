@@ -20,9 +20,9 @@
       "done": "Done"
     }
   },
-  "nodeVersion": "24",
   "packageManager": "pnpm@10.11.0",
   "commands": {
+    "setup": "",
     "install": "pnpm install --frozen-lockfile",
     "lint": "pnpm lint:check",
     "typecheck": "pnpm typecheck",
@@ -68,6 +68,9 @@
     "autoRebaseOnConflict": true,
     "protectedGlobs": [
       ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
       "**/Dockerfile",
       "package.json",
       "pnpm-lock.yaml",
@@ -89,7 +92,8 @@
   "branches": {
     "projectBase": "feature/base-issue-{{ISSUE_NUMBER}}",
     "issue": "feature/issue-{{ISSUE_NUMBER}}",
-    "childIssue": "feature/issue-{{ISSUE_NUMBER}}"
+    "childIssue": "feature/issue-{{ISSUE_NUMBER}}",
+    "tag": "feature/tag-{{VERSION}}"
   },
   "pullRequest": {
     "issue": {

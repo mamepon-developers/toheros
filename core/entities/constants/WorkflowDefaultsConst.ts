@@ -14,7 +14,6 @@ export const CONFIG_PATH_CANDIDATES: readonly string[] = [
   LEGACY_CONFIG_PATH,
 ];
 export const DEFAULT_BASE_BRANCH = "develop";
-export const DEFAULT_NODE_VERSION = "24";
 export const DEFAULT_OUTPUT_LANGUAGE = "Japanese";
 export const DEFAULT_DISPLAY_LOCALE = "ja";
 export const DEFAULT_PACKAGE_MANAGER = "pnpm@10.11.0";
@@ -46,22 +45,22 @@ export const PROJECT_INTEGRATION_PR_LINE_MARKER =
 /**
  * PR 本文から紐づく Issue 参照を検出する共通パターン。
  * GitHub のクローズキーワード 9 種（close/closes/closed/fix/fixes/fixed/resolve/resolves/resolved）と
- * 後方互換の `Refs` / `Issue` を大文字小文字を区別せず認識し、キーワード直後の `:` も許容する。
+ * 後方互換の `Refs` / `Issue` を大文字小文字を区別せず認識し、先頭の `- ` 箇条書きやキーワード直後の `:`・後続タイトル文言も許容する。
  * `g` フラグ付きのため `String#matchAll` で使用すること（matchAll は内部で複製するため lastIndex 状態を持ち越さない）。
  */
 export const LINKED_ISSUE_REFERENCE_PATTERN =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\s*:?\s+#(\d+)\b/gi;
+  /(?:^-\s+|\b)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\s*:?\s+#(\d+)\b/gim;
 
-/** `issueKeyPrefix`（例: `PROJ`）指定時に `Refs PROJ-123` 形式を抽出する正規表現を生成する。未指定時は従来の `#123` 形式。 */
+/** `issueKeyPrefix`（例: `PROJ`）指定時に `- Refs PROJ-123 <タイトル>` / `Refs PROJ-123` 形式を抽出する正規表現を生成する。未指定時は `#123` 形式。 */
 export const buildLinkedIssueReferencePattern = (
   issueKeyPrefix?: string | null,
 ): RegExp => {
   const prefix = String(issueKeyPrefix ?? "").trim();
-  if (!prefix) return new RegExp(LINKED_ISSUE_REFERENCE_PATTERN.source, "gi");
+  if (!prefix) return new RegExp(LINKED_ISSUE_REFERENCE_PATTERN.source, "gim");
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
-    `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\\s*:?\\s+${escaped}-(\\d+)\\b`,
-    "gi",
+    `(?:^-\\s+|\\b)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs|issue)\\s*:?\\s+${escaped}-(\\d+)\\b`,
+    "gim",
   );
 };
 
@@ -72,6 +71,9 @@ export const DEFAULT_AUTO_REBASE_ON_CONFLICT = true;
 export const DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES = 2;
 export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ".github/**",
+  "CLAUDE.md",
+  ".claude/**",
+  "prompts/**",
   "**/Dockerfile",
   "package.json",
   "pnpm-lock.yaml",
@@ -144,7 +146,7 @@ export const SENSITIVE_ENV_SUFFIX_PATTERN =
 
 export const CLAUDE_TOOLS_READONLY = "Read,Glob,Grep";
 export const CLAUDE_TOOLS_NONE = "";
-export const CLAUDE_TOOLS_JUDGE = "Read,Grep";
+export const CLAUDE_TOOLS_JUDGE = "Read,Glob,Grep";
 export const CLAUDE_TOOLS_AGENT_WRITE =
   "Read,Write,Edit,MultiEdit,Glob,Grep,Bash";
 
@@ -155,7 +157,7 @@ export const CLAUDE_MAX_TURNS = {
   IMPLEMENTER: 50,
   PR_REVISER: 50,
   CONFLICT_RESOLVER: 15,
-  ACCEPTANCE_CHECKER: 6,
+  ACCEPTANCE_CHECKER: 15,
   REVISION_SUMMARIZER: 6,
   REVIEW_JUDGE: 8,
   ISSUE_DISCOVERER: 12,

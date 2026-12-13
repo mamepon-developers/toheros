@@ -5,6 +5,7 @@ import {
   TransitionActorPolicyVo,
   TransitionEventVo,
   TransitionGuardIdVo,
+  TransitionLockScopeVo,
 } from "../vo/index.ts";
 
 /** 状態遷移表に登場するステージ名（9 ワークフロー + advance-parent）。 */
@@ -29,6 +30,7 @@ type RuleInput = {
   readonly guard: ConstructorParameters<typeof TransitionGuardIdVo>[0];
   readonly to: KanbanStatus;
   readonly onFailure: KanbanStatus;
+  readonly lockScope: ConstructorParameters<typeof TransitionLockScopeVo>[0];
 };
 
 const rule = (r: RuleInput): StateTransitionRuleDto =>
@@ -40,11 +42,12 @@ const rule = (r: RuleInput): StateTransitionRuleDto =>
     guard: new TransitionGuardIdVo(r.guard),
     to: r.to,
     onFailure: r.onFailure,
+    lockScope: new TransitionLockScopeVo(r.lockScope),
   });
 
 const S = KanbanStatus;
 
-/** 状態遷移の唯一の正本テーブル。 */
+/** 状態遷移と同時実行ロックスコープの唯一の正本テーブル。 */
 export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
   Object.freeze([
     rule({
@@ -55,6 +58,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Backlog,
       onFailure: S.Wait,
+      lockScope: "issue",
     }),
     rule({
       stage: "project-decomposer",
@@ -64,6 +68,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Project,
       onFailure: S.Wait,
+      lockScope: "issue",
     }),
     rule({
       stage: "implementer",
@@ -73,6 +78,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "risk_matrix_allowed",
       to: S.InReview,
       onFailure: S.Wait,
+      lockScope: "issue",
     }),
     rule({
       stage: "review-gate",
@@ -82,6 +88,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.InReview,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "review-gate",
@@ -91,6 +98,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.InReview,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "review-gate",
@@ -100,6 +108,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.InReview,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "revise-pr",
@@ -109,6 +118,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.InReview,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "approve-release",
@@ -118,6 +128,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "review_gate_passed",
       to: S.Release,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "approve-release",
@@ -127,6 +138,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Project,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "auto-merge-gate3",
@@ -136,6 +148,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "gate3_passed",
       to: S.Release,
       onFailure: S.Wait,
+      lockScope: "issue_or_pr",
     }),
     rule({
       stage: "kanban-sync",
@@ -153,6 +166,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Done,
       onFailure: S.Wait,
+      lockScope: "issue",
     }),
     rule({
       stage: "deploy-and-loop",
@@ -162,6 +176,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Backlog,
       onFailure: S.Wait,
+      lockScope: "deploy",
     }),
     rule({
       stage: "advance-parent",
@@ -171,5 +186,6 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "all_children_done",
       to: S.Done,
       onFailure: S.Wait,
+      lockScope: "parent_issue",
     }),
   ]);
