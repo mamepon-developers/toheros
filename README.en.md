@@ -1310,7 +1310,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
       "enabled": true,            // boolean (default: true) — whether to use Check 1
       "riskMatrix": {             // object (default: Low×Low / Low×Medium / Medium×Low) — risk table for Check 1
         "Low": { "Low": true, "Medium": true, "High": false },
-        "Medium": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "requireRiskLabels": true,  // boolean (default: true) — whether to move Issues without Impact / Severity labels to Wait
@@ -1332,14 +1332,14 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     },
     // Check 3 (auto-merge; disabled by default)
     "gate3": {
-      "enabled": false,           // boolean (default: false) — whether to use auto-merge (opt-in)
+      "enabled": true,            // boolean (default: false) — whether to use auto-merge (opt-in)
       "riskMatrix": {             // Impact × Severity allowed for auto-merge (default: Low × Low only)
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
-      "maxChangedFiles": 20,      // number | null (default: 12) — changed file count limit for auto-merge (null / 0 means unlimited)
-      "maxChangedLines": 400      // number | null (default: 400) — changed line count limit for auto-merge (null / 0 means unlimited)
+      "maxChangedFiles": 25,      // number | null (default: 12) — changed file count limit for auto-merge (null / 0 means unlimited)
+      "maxChangedLines": 500      // number | null (default: 400) — changed line count limit for auto-merge (null / 0 means unlimited)
     },
     // number | null (default: 12) — legacy key for compatibility (the fallback when maxChangedFiles is unspecified in gate2 / gate1; an invalid value is treated as unspecified)
     // "maxChangedFiles": 12,
