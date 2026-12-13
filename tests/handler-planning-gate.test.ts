@@ -837,7 +837,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       h.claudeRequests[2]?.promptFileName?.getValue(),
       "review-judge.md",
     );
-    assert.equal(h.claudeRequests[2]?.model?.getValue(), "sonnet");
+    assert.equal(h.claudeRequests[2]?.model?.getValue(), "haiku");
     assert.equal(h.claudeRequests[2]?.effort?.getValue(), "");
 
     const expectedRepoConfigJson =

@@ -250,6 +250,7 @@ export class ConfigLogic implements IConfigLogic {
         .filter((d) => d !== "")
         .map((d) => new TextVo(d)),
       forbidTestDeletion: new FlagVo(bool(s.forbidTestDeletion, true)),
+      decision: { enabled: new FlagVo(bool(rec(s.decision).enabled, true)) },
     };
   }
 

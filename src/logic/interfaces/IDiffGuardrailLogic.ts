@@ -47,6 +47,11 @@ export interface IDiffGuardrailLogic {
     filePath: string,
     globs: readonly (TextVo | string)[],
   ): readonly string[];
+  /** `candidate_paths` のうち `protectedGlobs` に一致するパスを返す。 */
+  findProtectedCandidatePaths(
+    candidatePaths: readonly string[],
+    protectedGlobs: readonly (TextVo | string)[],
+  ): readonly string[];
   isTestPath(filePath: string, testDirs: readonly (TextVo | string)[]): boolean;
   parseNumstat(numstatOutput: string): readonly DiffFileStatDto[];
   detectTestDeletions(rawDiffOutput: string): readonly string[];

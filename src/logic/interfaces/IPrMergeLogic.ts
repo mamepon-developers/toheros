@@ -1,3 +1,4 @@
+import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   ClientAppIdentityDto,
   ClientCheckRunDto,
@@ -32,6 +33,11 @@ export type ReviewRevisionDecisionDto = {
   readonly iteration: number;
   readonly maxIterations: number;
   readonly feedbackMarkdown: string;
+  readonly reason: string;
+};
+export type RevisionDecisionEvaluationDto = {
+  readonly action: "think" | "wait" | "skip";
+  readonly waitReason: WaitReasonCategory | null;
   readonly reason: string;
 };
 export type DiscoveryQuotaDecisionDto = {
@@ -142,6 +148,15 @@ export interface IPrMergeLogic {
     },
     locale?: SupportedLocale,
   ): ReviewRevisionDecisionDto;
+  /** 既存の `evaluateReviewRevision` 結果と `revise-decider` 出力を統合する（安全側優先）。 */
+  evaluateRevisionDecision(input: {
+    readonly revision: ReviewRevisionDecisionDto;
+    readonly decision?: {
+      readonly proceed?: boolean | null;
+      readonly needs_human_decision?: boolean | null;
+      readonly reason?: string | null;
+    } | null;
+  }): RevisionDecisionEvaluationDto;
   evaluateReleasePromotion(input: {
     readonly issueNumber: IssueNumber;
     readonly prState: ItemStateVo | string;

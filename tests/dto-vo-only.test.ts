@@ -235,8 +235,14 @@ describe("DTO VO-only 静的検査 (#596)", () => {
     for (const required of [
       "ClaudeInvocationDto.ts",
       "ClientDto.ts",
+      "DecisionDto.ts",
       "HandlerDto.ts",
+      "PatchArtifactDto.ts",
       "PresenterDto.ts",
+      "RebaseResultDto.ts",
+      "ThinkResultDto.ts",
+      "WorkflowContextDto.ts",
+      "WorkflowDecisionDto.ts",
     ]) {
       assert.ok(dtoFiles.includes(required), `${required} must exist`);
     }
@@ -504,6 +510,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       protectedGlobs: [new TextVo(".github/**")],
       testDirs: [],
       forbidTestDeletion: new FlagVo(true),
+      decision: { enabled: new FlagVo(true) },
     });
     assert.equal(plain.gate1.maxChangedFiles, 12);
     assert.equal(plain.gate1.maxChangedLines, null);

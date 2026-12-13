@@ -427,6 +427,7 @@ export type GuardrailsPlain = {
   readonly protectedGlobs: readonly string[];
   readonly testDirs: readonly string[];
   readonly forbidTestDeletion: boolean;
+  readonly decision: { readonly enabled: boolean };
 };
 
 /** VO 構成のガードレール設定をプロンプト JSON・互換表示向けのプレーン構造へ変換する。 */
@@ -441,6 +442,7 @@ export const guardrailsToPlain = (g: {
   readonly protectedGlobs: readonly TextVo[];
   readonly testDirs: readonly TextVo[];
   readonly forbidTestDeletion: FlagVo;
+  readonly decision: { readonly enabled: FlagVo };
 }): GuardrailsPlain => ({
   gate1: g.gate1.toPlain(),
   gate2: g.gate2.toPlain(),
@@ -452,6 +454,7 @@ export const guardrailsToPlain = (g: {
   protectedGlobs: g.protectedGlobs.map((p) => p.getValue()),
   testDirs: g.testDirs.map((d) => d.getValue()),
   forbidTestDeletion: g.forbidTestDeletion.getValue(),
+  decision: { enabled: g.decision.enabled.getValue() },
 });
 
 /** Gate 1 / Gate 2 の既定リスクマトリクス（Low×Low / Low×Medium / Medium×Low を許可）。 */
