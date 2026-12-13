@@ -113,6 +113,7 @@ import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
+import type { IPromoteReleaseContextLoader } from "../interfaces/IPromoteReleaseContextLoader.ts";
 import type { IRevisePrContextLoader } from "../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
@@ -246,6 +247,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       RevisePrApplyStageInputDto,
       RevisePrPrepareDto
     >,
+    @inject(DI_TYPES.PromoteReleaseContextLoader)
+    private readonly promoteReleaseLoader: IPromoteReleaseContextLoader,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -303,17 +306,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     num: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
     return this.issueResolver.fetchIssueEvents(repo, num);
-  }
-  /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
-  private async listTrustedReviews(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-  ): Promise<ClientPullRequestReviewDto[]> {
-    return this.trustPolicy.filterTrusted(
-      repo,
-      await this.prApi.listReviews(repo, prNum),
-      this.prApi,
-    );
   }
   /**
    * `WorkflowRouter`（保護パス・同期呼び出し）互換のため同期シグネチャを維持する。
@@ -385,83 +377,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto> {
     return this.revisePrBundleLoader.loadApplyInput();
   }
-  /** promote-release の apply が書き込み直前に PR・承認 commitId・紐付き Issue の最新状態を取得する関数を作る。 */
-  private promoteReleaseReloader(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-    linkedIssueNumber: IssueNumber | null | undefined,
-  ): () => Promise<PromoteReleaseLatestStateDto> {
-    return async () => {
-      const [pr, reviews, linked] = await Promise.all([
-        this.prApi.get(repo, prNum),
-        this.listTrustedReviews(repo, prNum),
-        linkedIssueNumber ? this.fetchIssue(repo, linkedIssueNumber) : null,
-      ]);
-      // 最新の有効な（write+ による）APPROVED レビュー。後続の CHANGES_REQUESTED / DISMISSED で失効する。
-      const approved = this.prMergeLogic.resolveLatestApprovedCommitId(reviews);
-      return {
-        prState: pr.state,
-        headSha: pr.headSha ?? null,
-        approvedCommitId: approved,
-        linkedIssue: linked?.dto ?? null,
-        prLabels: pr.labels,
-        prMerged: pr.merged ?? null,
-      };
-    };
-  }
-  async loadPromoteReleaseContext(): Promise<
+  loadPromoteReleaseContext(): Promise<
     PromoteReleaseContextDto & PromoteReleaseReloadableContext
   > {
-    const repo = this.repo(),
-      ev = this.readEventPayload();
-    await this.assertTrustedReviewTrigger(repo);
-    const config = await this.loadPrStageConfig(repo, ev),
-      [b, defaultBranch] = await Promise.all([
-        this.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
-          requireMergeable: true,
-          includeLinkedComments: false,
-        }),
-        this.resolveDefaultBranch(repo, ev),
-      ]),
-      rawAuthFlag = (
-        this.env.STAGE_CONFLICT_AI_ENABLED ??
-        this.env.STAGE_HAS_ANTHROPIC_AUTH ??
-        ""
-      ).trim();
-    return {
-      pullRequest: b.pr,
-      prState: b.prState,
-      linkedIssue: b.linkedIssue,
-      config,
-      defaultBranch,
-      mergeable: b.mergeable,
-      mergeableState: b.mergeableState,
-      prMerged: b.prMerged,
-      hasAnthropicAuth:
-        rawAuthFlag === "true"
-          ? true
-          : rawAuthFlag === "false"
-            ? false
-            : undefined,
-      commitAuthor: this.commitAuthor(),
-      runUrl: this.runUrl(repo),
-      artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
-      reloadLatestState: this.promoteReleaseReloader(
-        repo,
-        b.pr.pullRequestNumber,
-        b.pr.linkedIssueNumber,
-      ),
-      loadParentAdvanceContext: () =>
-        b.linkedIssue
-          ? this.buildParentAdvanceContext(
-              repo,
-              config,
-              b.linkedIssue.issueNumber,
-              defaultBranch,
-              ev,
-            )
-          : Promise.resolve(null),
-    };
+    return this.promoteReleaseLoader.load();
   }
   private readPromoteReleaseBundle(
     artifactDir: string,
@@ -548,7 +467,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           : this.runUrl(repo),
       ),
       artifactDir: new TextVo(artifactDir),
-      reloadLatestState: this.promoteReleaseReloader(
+      reloadLatestState: this.promoteReleaseLoader.createReloader(
         repo,
         prNum,
         linkedIssue?.issueNumber ??
