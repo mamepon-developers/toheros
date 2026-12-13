@@ -300,6 +300,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       ? null
       : await this.claudeRepo.runJson<unknown>({
           promptFileName: "review-judge.md",
+          tools: CLAUDE_TOOLS_JUDGE,
           allowedTools: CLAUDE_TOOLS_JUDGE,
           maxTurns: CLAUDE_MAX_TURNS.REVIEW_JUDGE,
           model:

@@ -600,7 +600,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **決定論的コードで確定する経路では Claude を起動しない** | Gate 1 不可、ハード違反、`maxReviewIterations` 超過、保護パス競合などは、Claude を起動せずに `Wait` へ退避します。 |
 | **Claude CLI の遅延起動** | Claude CLI は必要になった時点でのみ起動します。Claude の担当は 9 つの推論・編集タスクに限定しています。 |
 | **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` / `reviewJudge` が `sonnet`、軽量な `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
-| **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`acceptanceChecker` / `revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
+| **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` / `acceptanceChecker` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
 | **入力差分・ログの切り詰め** | Claude に渡す差分は 35,000 文字までに制限します。品質ゲート失敗ログは末尾 3,000 文字、人間コメントは 1 件あたり 4,000 文字で切り詰めます。 |
 | **読み取り専用ツール + 構造化 JSON による出力の限定** | 判定・要約系の役割は読み取り専用ツールと構造化 JSON の出力に限定し、ワークスペースを編集するエージェントは実装・手直し・コンフリクト解消の役割に分けています。 |
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |

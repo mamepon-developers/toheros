@@ -187,6 +187,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       });
     const discovery = await this.claudeRepo.runJson<{ title?: string }>({
       promptFileName: "issue-discoverer.md",
+      tools: CLAUDE_TOOLS_READONLY,
       allowedTools: CLAUDE_TOOLS_READONLY,
       maxTurns: CLAUDE_MAX_TURNS.ISSUE_DISCOVERER,
       model:
