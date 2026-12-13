@@ -78,6 +78,15 @@ export interface IRiskLogic {
     raw?: string | null,
     fallback?: RiskLevelValue,
   ): RiskSeverity;
+  deriveMinimumImpact(input: {
+    readonly guardrailResult: Pick<
+      GuardrailEvaluationDto,
+      "passed" | "changedFilesCount" | "totalLinesChanged"
+    >;
+    readonly maxChangedFiles?: PositiveIntVo | number | null;
+    readonly maxChangedLines?: PositiveIntVo | number | null;
+  }): RiskImpact;
+  maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact;
   hasLabel(
     labels: readonly (LabelName | string)[],
     target: LabelName | string,
