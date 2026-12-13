@@ -29,10 +29,12 @@ import { DecomposeProjectHandler } from "./handler/implement/DecomposeProjectHan
 import { DeployAndDiscoverHandler } from "./handler/implement/DeployAndDiscoverHandler.ts";
 import { EvaluateGateHandler } from "./handler/implement/EvaluateGateHandler.ts";
 import { ImplementApplyHandler } from "./handler/implement/ImplementApplyHandler.ts";
+import { ImplementDecideHandler } from "./handler/implement/ImplementDecideHandler.ts";
 import { ImplementHandler } from "./handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler.ts";
 import { PromoteReleaseHandler } from "./handler/implement/PromoteReleaseHandler.ts";
 import { ResolveCacheHandler } from "./handler/implement/ResolveCacheHandler.ts";
+import { ReviseDecideHandler } from "./handler/implement/ReviseDecideHandler.ts";
 import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
@@ -202,11 +204,21 @@ const bindSingletons = (
   return container;
 };
 
+/** Decide 用: レイヤー 3（ディシジョンモデル）専用隔離コンテナ。IGitPublisher / IGitWorkspace / PatchVerificationLogic は登録しない（外部書き込み不可）。 */
+export function buildDecideContainer(
+  env: NodeJS.ProcessEnv = process.env,
+): Container {
+  return bindSingletons(buildBaseContainer(env), [
+    [DI_TYPES.ImplementDecideHandler, ImplementDecideHandler],
+    [DI_TYPES.ReviseDecideHandler, ReviseDecideHandler],
+  ]);
+}
+
 /** Think 用: 読み取り専用の IGitWorkspace のみ。IGitPublisher は登録しない（push 不可）。 */
 export function buildThinkContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return bindSingletons(buildBaseContainer(env), [
+  return bindSingletons(buildDecideContainer(env), [
     [DI_TYPES.GitWorkspace, GitWorkspace],
     [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
   ]);
@@ -247,9 +259,14 @@ export type RunWorkflowStageOptions = {
 /** README 差分翻訳ステージ（Router を経由しない単独ステージ）の名前。 */
 export const TRANSLATE_README_STAGE = "translate-readme";
 
+/** Decide ステージ（子 Issue #633 で WorkflowRouter へ接続予定）の名前一覧。 */
+export const DECIDE_STAGES = ["implement-decide", "revise-pr-decide"] as const;
+export type DecideStageName = (typeof DECIDE_STAGES)[number];
+
 export type ComposedStageName =
   | WorkflowStageName
-  | typeof TRANSLATE_README_STAGE;
+  | typeof TRANSLATE_README_STAGE
+  | DecideStageName;
 
 /** 環境変数（`TRANSLATE_README_BEFORE` / `TRANSLATE_README_SHA` 等）から翻訳ステージの入力を組み立てる。 */
 function loadTranslateReadmeContext(
@@ -285,13 +302,19 @@ export async function runWorkflowStage(
   options: RunWorkflowStageOptions = {},
 ): Promise<LogicResult<unknown>> {
   const env = options.env ?? process.env;
+  const isDecideStage =
+    stage === "implement-decide" || stage === "revise-pr-decide";
   const isThinkStage =
     stage === "implement-think" ||
     stage === "revise-pr-think" ||
     stage === "promote-release-think";
   const container =
     options.container ??
-    (isThinkStage ? buildThinkContainer(env) : createContainer(env));
+    (isDecideStage
+      ? buildDecideContainer(env)
+      : isThinkStage
+        ? buildThinkContainer(env)
+        : createContainer(env));
   const res =
     stage === TRANSLATE_README_STAGE
       ? await container

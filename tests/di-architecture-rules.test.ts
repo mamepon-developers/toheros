@@ -20,9 +20,11 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import {
   buildApplyContainer,
   buildBaseContainer,
+  buildDecideContainer,
   buildLegacyContainer,
   buildThinkContainer,
   createContainer,
+  DECIDE_STAGES,
   runWorkflowStage,
 } from "../src/di.config.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
@@ -434,7 +436,9 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       .sort();
     assert.deepEqual(
       files,
-      [...WORKFLOW_STAGES, "translate-readme"].map((s) => `${s}.ts`).sort(),
+      [...WORKFLOW_STAGES, ...DECIDE_STAGES, "translate-readme"]
+        .map((s) => `${s}.ts`)
+        .sort(),
     );
     for (const file of files) {
       const stageName = file.replace(/\.ts$/, "");
@@ -563,6 +567,28 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
 
 describe("Think / Apply コンテナ分離（Think で push できないことの保証）", () => {
   const root = resolve(dirname(new URL(import.meta.url).pathname), "..");
+
+  it("buildDecideContainer では IGitPublisher / IGitWorkspace / PatchVerificationLogic が非バインドで外部書き込み不可", () => {
+    const c = buildDecideContainer({});
+    assert.equal(c.isBound(DI_TYPES.GitPublisher), false);
+    assert.equal(c.isBound(DI_TYPES.GitWorkspace), false);
+    assert.equal(c.isBound(DI_TYPES.PatchVerificationLogic), false);
+    assert.equal(c.isBound(DI_TYPES.ImplementApplyHandler), false);
+    assert.throws(() => c.get(DI_TYPES.GitPublisher));
+    assert.throws(() => c.get(DI_TYPES.GitWorkspace));
+    assert.ok(c.get(DI_TYPES.ImplementDecideHandler));
+    assert.ok(c.get(DI_TYPES.ReviseDecideHandler));
+    for (const rel of [
+      "src/handler/implement/ImplementDecideHandler.ts",
+      "src/handler/implement/ReviseDecideHandler.ts",
+    ]) {
+      const src = readFileSync(join(root, rel), "utf8");
+      assert.doesNotMatch(
+        src,
+        /\b(?:GitPublisher|GitWorkspace|IssuePresenter|PullRequestPresenter|KanbanPresenter)\b/,
+      );
+    }
+  });
 
   it("buildThinkContainer では IGitPublisher の解決が例外になる", () => {
     const c = buildThinkContainer({});
