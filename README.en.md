@@ -1215,6 +1215,8 @@ Register them under **Settings > Secrets and variables > Actions** of the produc
 
 > [!NOTE]
 > **Identifying its own App (REVISION_SUMMARY comments)**: The review-revision loop treats as "addressed" only those comments with the `REVISION_SUMMARY` marker that were **written by its own App** (the comment's `performed_via_github_app` `id` / `slug` matches its own App). The same marker written by other bots or humans is ignored. The App's own identifier is obtained from the environment variable `GH_APP_SLUG` (effectively required; set from the `app-slug` input) and the optional `GH_APP_ID` (`GET /app` is not used because it requires an App JWT). If neither can be obtained, a warning is logged and the comment is treated as unaddressed (the safe side).
+>
+> **Determining "addressed" via Check Run**: When a fix is completed, a Check Run `toheros/revision` (`external_id` = the ID of the review that was addressed) is recorded on the head SHA, and only Check Runs **created by its own App** are used as input for the "addressed" decision (Check Runs from other Apps are ignored). `toheros/gate2` is recorded in the same format. Creating and fetching Check Runs requires **`checks: write`** in the workflow `permissions` (a human must add it in the adopting repository). If it is not granted (403), a warning is logged, the decision falls back to the comment-based one above, and the revision loop continues.
 
 #### Secrets (the `Secrets` tab)
 
@@ -1545,7 +1547,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 | Placeholder | Content | Where it can be used |
 | :--- | :--- | :--- |
 | `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
-| `{{VERSION}}` | The next SemVer version string (for example `2.5.0`) | `branches.tag` (**required, exactly once**), the release-candidate PR body |
+| `{{VERSION}}` | The next SemVer version string (for example `2.6.0`) | `branches.tag` (**required, exactly once**), the release-candidate PR body |
 | `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
 | `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | All PR bodies |
 | `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |
