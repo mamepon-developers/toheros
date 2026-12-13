@@ -18,7 +18,6 @@ import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
-  KanbanStatus,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -29,6 +28,7 @@ import type {
   IProjectLogic,
 } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
@@ -37,6 +37,7 @@ import type {
   DecomposeProjectContextDto,
   IDecomposeProjectHandler,
 } from "../interfaces/IDecomposeProjectHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const stripHeading = (t?: string | null): string =>
   String(t ?? "")
@@ -59,6 +60,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
+    @inject(DI_TYPES.StateTransitionLogic)
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   async handle(
@@ -96,10 +99,19 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
+    const fromStatus = this.kanbanLogic.resolveLatestStatus(
+      issue.labels,
+      latest?.issueEvents ?? ctx.issueEvents,
+      ctx.triggerLabel,
+    );
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
-      status: KanbanStatus.Project,
+      ...configuredBoardOption(config.board),
+      status: this.stateTransition.resolveTargetStatus(
+        "project-decomposer",
+        fromStatus,
+      ),
     });
     const createdChildNumbers: IssueNumber[] = [];
     try {
@@ -173,7 +185,11 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: num,
-          status: KanbanStatus.Wait,
+          ...configuredBoardOption(config.board),
+          status: this.stateTransition.resolveFailureStatus(
+            "project-decomposer",
+            fromStatus,
+          ),
         });
         await this.issuePresenter.postWaitComment(
           repo,
@@ -323,6 +339,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.kanbanPresenter.syncIssueLabels({
           repository: repo,
           issueNumber: child.issueNumber,
+          ...configuredBoardOption(config.board),
           status: norm.initialStatus,
           impact: norm.impact,
           severity: norm.severity,
@@ -392,7 +409,11 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
-          status: KanbanStatus.Wait,
+          ...configuredBoardOption(config.board),
+          status: this.stateTransition.resolveFailureStatus(
+            "project-decomposer",
+            fromStatus,
+          ),
         })
         .catch(() => {});
       await this.issuePresenter

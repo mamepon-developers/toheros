@@ -79,12 +79,20 @@ export class TrustPolicy implements ITrustPolicy {
     api?: TrustPermissionApi,
   ): Promise<void> {
     const review = ev?.review;
-    if (!review) return;
-    if (await this.isTrustedActor(repo, review.user, api)) return;
-    const login = review.user?.login?.getValue() ?? "unknown";
-    throw new Error(
-      `Ignored review by untrusted author "${login}" (permission is below write).`,
-    );
+    if (review) {
+      if (await this.isTrustedActor(repo, review.user, api)) return;
+      const login = review.user?.login?.getValue() ?? "unknown";
+      throw new Error(
+        `Ignored review by untrusted author "${login}" (permission is below write).`,
+      );
+    }
+    if (ev?.action?.equals(EventActionVo.Closed) && ev.sender) {
+      if (await this.isTrustedActor(repo, ev.sender, api)) return;
+      const login = ev.sender.login?.getValue() ?? "unknown";
+      throw new Error(
+        `Ignored review by untrusted author "${login}" (permission is below write).`,
+      );
+    }
   }
   /**
    * `auto-merge-gate3` ステージの信頼境界検査。許可する場合は null、拒否する場合は理由を返す。

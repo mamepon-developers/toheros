@@ -1176,6 +1176,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     prState: ClientItemStateDto;
     mergeable: boolean | null;
     mergeableState: string | null;
+    prMerged: boolean | null;
     linkedIssue: IssueContextDto | null;
     linkedIssueComments: ClientIssueCommentDto[];
   }> {
@@ -1194,7 +1195,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         evPr !== null &&
         evHead !== null &&
         evBase !== null &&
-        (!opts.requireMergeable || evPr.mergeable !== null);
+        (!opts.requireMergeable ||
+          evPr.mergeable !== null ||
+          evPr.merged?.getValue() === true);
     const raw: ClientPullRequestDto =
       canUseEventPr && evPr && evHead && evBase
         ? {
@@ -1207,6 +1210,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
             labels: evPr.labels,
             mergeable: evPr.mergeable,
             mergeableState: evPr.mergeableState,
+            merged: evPr.merged,
           }
         : await this.prApi.get(repo, prNum);
     const linkedNum = this.prMergeLogic.extractLinkedIssueNumber(
@@ -1229,6 +1233,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         prState: raw.state,
         mergeable: raw.mergeable?.getValue() ?? null,
         mergeableState: raw.mergeableState?.getValue() ?? null,
+        prMerged: raw.merged?.getValue() ?? null,
         linkedIssue: null,
         linkedIssueComments: [],
       };
@@ -1243,6 +1248,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       prState: raw.state,
       mergeable: raw.mergeable?.getValue() ?? null,
       mergeableState: raw.mergeableState?.getValue() ?? null,
+      prMerged: raw.merged?.getValue() ?? null,
       linkedIssue: iss.dto,
       linkedIssueComments,
     };
@@ -1636,6 +1642,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         headSha: pr.headSha ?? null,
         approvedCommitId: approved,
         linkedIssue: linked?.dto ?? null,
+        prLabels: pr.labels,
+        prMerged: pr.merged ?? null,
       };
     };
   }
@@ -1666,6 +1674,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       defaultBranch,
       mergeable: b.mergeable,
       mergeableState: b.mergeableState,
+      prMerged: b.prMerged,
       hasAnthropicAuth:
         rawAuthFlag === "true"
           ? true
@@ -1768,6 +1777,8 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         typeof raw.mergeableState === "string"
           ? PullRequestMergeableStateVo.fromNullable(raw.mergeableState)
           : null,
+      prMerged:
+        typeof raw.prMerged === "boolean" ? new FlagVo(raw.prMerged) : null,
       commitAuthor,
       runUrl: new TextVo(
         typeof raw.runUrl === "string" && raw.runUrl
@@ -1906,7 +1917,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       prNum = b.pr.pullRequestNumber,
       [files, ciSucceeded, unresolvedReviewComments] = await Promise.all([
         this.prApi.listChangedFiles(repo, prNum),
-        this.prApi.isHeadCiSucceeded(repo, prNum),
+        this.prApi.waitForHeadCiSucceeded
+          ? this.prApi.waitForHeadCiSucceeded(repo, prNum)
+          : this.prApi.isHeadCiSucceeded(repo, prNum),
         this.prApi.countUnresolvedReviewThreads(repo, prNum),
       ]),
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
@@ -1953,14 +1966,11 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     config: AiLoopConfigDto,
     branch: string,
   ): IssueNumber | null {
-    return this.branchLogic.extractIssueNumberFromBranch(
-      [
-        config.branches.issue.getValue(),
-        config.branches.childIssue.getValue(),
-        config.branches.projectBase.getValue(),
-      ],
-      branch,
-    );
+    return this.branchLogic.extractIssueNumberFromBranch(branch, [
+      config.branches.issue.getValue(),
+      config.branches.childIssue.getValue(),
+      config.branches.projectBase.getValue(),
+    ]);
   }
   async resolveAcceptance(input: {
     readonly stage: string;
@@ -1968,7 +1978,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }): Promise<WorkflowAcceptanceDto> {
     const repo = this.repo(),
       ev = this.readEventPayload(),
-      slug = repo.getValue(),
       triggerLabel =
         this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
       prNumRaw = Number(
@@ -2005,9 +2014,12 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
           ? ev.issue.labels
           : (await this.fetchIssue(repo, issueNum)).dto.labels;
     }
-    const lockKey = issueNum
-      ? `toheros-${slug}-issue-${issueNum.getValue()}`
-      : `toheros-${slug}-pr-${prNum}`;
+    const lockKey = this.stateTransitionLogic.resolveLockKey({
+      stage: input.stage,
+      repository: repo,
+      issueNumber: issueNum,
+      pullRequestNumber: prNum,
+    });
     const internal =
       input.event.getValue() === "workflow_dispatch" ||
       input.event.getValue() === "push" ||
@@ -2015,17 +2027,20 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     const actorTrusted = ev?.sender
       ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
       : internal;
+    const resolvedStatus = this.kanbanLogic.resolveLatestStatus(
+      labels,
+      [],
+      triggerLabel,
+    );
     const result = this.stateTransitionLogic.evaluateTransition({
       stage: input.stage,
       event: input.event,
-      currentStatus: this.kanbanLogic.resolveLatestStatus(
-        labels,
-        [],
-        triggerLabel,
-      ),
+      currentStatus:
+        resolvedStatus ??
+        (input.stage === "spec-writer" ? KanbanStatus.Backlog : null),
       actorTrusted,
     });
-    return { lockKey: new TextVo(lockKey), outcome: result.outcome };
+    return { lockKey, outcome: result.outcome };
   }
   persistDirectApplyBundle(
     input: Parameters<
@@ -2164,6 +2179,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         defaultBranch: input.context.defaultBranch.getValue(),
         mergeable: input.context.mergeable ?? null,
         mergeableState: input.context.mergeableState ?? null,
+        prMerged: input.context.prMerged ?? null,
         commitAuthor: input.context.commitAuthor ?? null,
         runUrl: input.context.runUrl ?? null,
         directMergeError: input.prepared.directMergeError.getValue(),

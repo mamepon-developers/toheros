@@ -82,6 +82,7 @@ describe("pull-request-policy", () => {
   describe("ensureLinkedIssueReference", () => {
     it("returns the body unchanged when the linked Issue is already extractable", () => {
       for (const body of [
+        "- Refs #72 Title\n\nBody",
         "Refs #72\n\nBody",
         "Body\n\nCloses #72",
         "fixes #72",
@@ -96,7 +97,7 @@ describe("pull-request-policy", () => {
         72,
         "Refs",
       );
-      assert.equal(out, "Refs #72\n\n## Summary\nCustom body");
+      assert.equal(out, "- Refs #72\n\n## Summary\nCustom body");
       assert.equal(extractLinkedIssueNumber(out), 72);
     });
 
@@ -106,15 +107,15 @@ describe("pull-request-policy", () => {
         72,
         "Closes",
       );
-      assert.equal(out, "Closes #72\n\nRefs #5 related work");
+      assert.equal(out, "- Closes #72\n\nRefs #5 related work");
       assert.equal(extractLinkedIssueNumber(out), 72);
     });
 
     it("handles empty bodies", () => {
-      assert.equal(ensureLinkedIssueReference("", 72, "Refs"), "Refs #72");
+      assert.equal(ensureLinkedIssueReference("", 72, "Refs"), "- Refs #72");
       assert.equal(
         ensureLinkedIssueReference(null, 72, "Closes"),
-        "Closes #72",
+        "- Closes #72",
       );
     });
   });
@@ -197,14 +198,14 @@ describe("pull-request-policy", () => {
           { number: 72, title: "first" },
           { number: 73, title: "second\nline" },
         ]),
-        "- #72 first\n- #73 second line\n- #74 third",
+        "- Refs #72 first\n- Refs #73 second line\n- Refs #74 third",
       );
     });
 
     it("outputs only the number when the title is missing", () => {
       assert.equal(
         formatSubIssueList([{ number: 9 }, { number: 3, title: "  " }]),
-        "- #3\n- #9",
+        "- Refs #3\n- Refs #9",
       );
     });
 
@@ -230,8 +231,9 @@ describe("pull-request-policy", () => {
       assert.deepEqual(vars, {
         ISSUE_NUMBER: 71,
         ISSUE_TITLE: "Project: PR 設定",
+        ISSUE_REFERENCE: "Closes #71 Project: PR 設定",
         PROJECT_OVERVIEW: "ブランチ命名と PR テンプレートを設定可能にする。",
-        SUB_ISSUE_LIST: "- #72 a\n- #73 b",
+        SUB_ISSUE_LIST: "- Refs #72 a\n- Refs #73 b",
         HEAD_BRANCH: "ai/project-71",
         BASE_BRANCH: "main",
       });

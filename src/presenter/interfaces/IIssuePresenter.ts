@@ -22,17 +22,26 @@ export interface IIssuePresenter {
     input: ReviewGateCommentInputDto,
     locale?: SupportedLocale,
   ): string;
-  upsertPullRequestSection(issueBody: string, prUrl: string): string;
+  upsertPullRequestSection(
+    issueBody: string,
+    prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
+  ): string;
   upsertChildPullRequestLink(
     parentBody: string,
     childIssueNumber: number,
     prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
   ): string;
   linkChildPullRequestToParent(
     repository: RepositorySlug,
     parentIssueNumber: IssueNumber,
     childIssueNumber: IssueNumber,
     prUrl: string,
+    prTitle?: string,
+    prNumber?: number,
   ): Promise<void>;
   extractUncheckedChecklist(markdown: string): readonly ChecklistItemDto[];
   applyVerifiedChecklist(

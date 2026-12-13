@@ -556,10 +556,22 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
-      case "deploy-and-discover":
-        return this.deployAndDiscover.handle(
+      case "deploy-and-discover": {
+        const res = await this.deployAndDiscover.handle(
           await this.loader.loadDeployAndDiscoverContext(),
         );
+        if (res.success && isObj(res.data)) {
+          const rawParents = (res.data as Record<string, unknown>)
+            .parentIssueNumbers;
+          const firstParent = Array.isArray(rawParents)
+            ? toOutputStr(rawParents[0])
+            : null;
+          this.writeNonEmptyOutputs({
+            "parent-issue-number": firstParent,
+          });
+        }
+        return res;
+      }
       default:
         return fail(
           ErrorCode.ValidationError,

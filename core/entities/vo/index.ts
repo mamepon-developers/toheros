@@ -195,6 +195,11 @@ export {
   TransitionEvaluationOutcomeVo,
   TransitionGuardIdVo,
 } from "./TransitionGuardIdVo.ts";
+export type { TransitionLockScopeValue } from "./TransitionLockScopeVo.ts";
+export {
+  TRANSITION_LOCK_SCOPE_VALUES,
+  TransitionLockScopeVo,
+} from "./TransitionLockScopeVo.ts";
 export type { Primitive } from "./ValueObject.ts";
 export { stringifyWithVo, ValueObject } from "./ValueObject.ts";
 export type { VersionBumpValue } from "./VersionBumpVo.ts";

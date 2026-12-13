@@ -124,7 +124,7 @@ runs:
         STAGE_PR_NUMBER: ${{ inputs.pr-number }}
         STAGE_REVIEW_ID: ${{ inputs.review-id }}
         STAGE_EVENT_NAME: ${{ github.event_name }}
-        STAGE_EVENT_ACTION: ${{ inputs.event-action }}
+        STAGE_EVENT_ACTION: ${{ inputs.event-action || github.event.action }}
         STAGE_TRIGGER_LABEL: ${{ inputs.trigger-label }}
         STAGE_TARGET_STAGE: ${{ inputs.target-stage }}
         STAGE_TRANSITION_EVENT: ${{ inputs.transition-event }}
@@ -199,7 +199,8 @@ runs:
         STAGE_ISSUE_NUMBER: ${{ inputs.issue-number }}
         STAGE_PR_NUMBER: ${{ inputs.pr-number }}
         STAGE_REVIEW_ID: ${{ inputs.review-id }}
-        STAGE_EVENT_ACTION: ${{ inputs.event-action }}
+        STAGE_EVENT_NAME: ${{ github.event_name }}
+        STAGE_EVENT_ACTION: ${{ inputs.event-action || github.event.action }}
         STAGE_TRIGGER_LABEL: ${{ inputs.trigger-label }}
         STAGE_CONFIG_PATH: ${{ inputs.config-path }}
         STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}

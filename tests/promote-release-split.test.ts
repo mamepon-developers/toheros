@@ -24,6 +24,8 @@ import {
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
+import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const dataOf = <T>(r: { success: boolean; data?: T }) => r.data;
 const A = "a".repeat(40);
@@ -160,6 +162,10 @@ function build(
     shell as never,
     workspace as never,
     publisher as never,
+    undefined,
+    undefined,
+    new StateTransitionLogic(),
+    new BranchLogic(),
   );
   return { h, calls, waits, comments };
 }
@@ -306,7 +312,7 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
     });
     const res = await h.prepare(ctx);
     assert.equal(dataOf(res)?.outcome.getValue(), "ready_direct");
-    assert.equal(dataOf(res)?.lockKey?.getValue(), "promote-release:o/r#5");
+    assert.equal(dataOf(res)?.lockKey?.getValue(), "toheros-o/r-issue-1");
     assert.equal(dataOf(res)?.parentIssueNumber?.getValue(), 1);
     assert.ok(!calls.some((c) => c.startsWith("squashMerge")));
   });

@@ -33,6 +33,8 @@ export type ReleaseCandidatePrRenderInput = {
     /** 親 PR 番号（任意）。未指定・一覧に無い場合はバージョン直下に表示する。 */
     readonly parentNumber?: number | null;
   }>;
+  /** デフォルトブランチへのマージ時に自動クローズする親 Project 等の Issue 番号。 */
+  readonly closesIssueNumbers?: readonly number[];
   readonly template?:
     | PullRequestTemplateInputDto
     | {
@@ -86,6 +88,7 @@ export interface IPullRequestPresenter {
     issueNumber: IssueNumber,
     keyword?: "Refs" | "Closes",
     issueKeyPrefix?: string,
+    issueTitle?: string,
   ): string;
   renderIssuePr(
     input: IssuePrRenderInputDto,

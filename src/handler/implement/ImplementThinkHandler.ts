@@ -85,6 +85,48 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       artifactDir = optStr(ctx.artifactDir);
     try {
       if (!prepared.baseSha) throw new Error("Missing baseSha from prepare.");
+      // 3-job 分離時、待機中に先行 Run が既にリモート作業ブランチを更新済みなら Claude 推論を省略する。
+      if (
+        artifactDir &&
+        prepared.workingBranch &&
+        typeof this.git.remoteBranchSha === "function"
+      ) {
+        const currentRemote = this.git.remoteBranchSha(prepared.workingBranch, {
+          cwd,
+        });
+        const remoteAdvanced = prepared.expectedRemote
+          ? currentRemote !== null &&
+            !currentRemote.equals(prepared.expectedRemote)
+          : currentRemote !== null && !currentRemote.equals(prepared.baseSha);
+        if (remoteAdvanced) {
+          const emptyArtifact = {
+              baseSha: prepared.baseSha,
+              patch: new TextVo(""),
+              changedFiles: [],
+              modeChanges: [],
+            },
+            staleThinkResult: ThinkResultDto = {
+              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+              status: ThinkResultStatusVo.Success,
+              qualityGates: [],
+              acceptanceCriteria: [],
+            },
+            staleJson = serializeThinkResult(staleThinkResult),
+            paths = resolveImplementArtifactPaths(artifactDir);
+          mkdirSync(artifactDir, { recursive: true });
+          writeFileSync(
+            paths.patchPath,
+            serializePatchArtifact(emptyArtifact),
+            "utf8",
+          );
+          writeFileSync(paths.thinkResultPath, staleJson, "utf8");
+          return ok(ErrorCode.Success, {
+            artifact: emptyArtifact,
+            thinkResult: staleThinkResult,
+            resultJson: new TextVo(staleJson),
+          });
+        }
+      }
       this.shell.setupPackageManager(
         {
           packageManager: config.packageManager.getValue(),
