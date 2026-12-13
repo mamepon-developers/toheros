@@ -895,6 +895,15 @@ export class RevisePrHandler implements IRevisePrHandler {
         }),
       )
       .catch(() => {});
+    const checkRunReviewId = targetRev?.id ?? ctx.targetReviewId;
+    if (checkRunReviewId)
+      await Promise.resolve(
+        this.prPresenter.recordRevisionCheckRun?.(
+          repo,
+          headCommitSha,
+          checkRunReviewId,
+        ),
+      ).catch(() => {});
     for (const { commentId, reply } of resolvedSummary.replies) {
       const id = commentId.getValue();
       await this.prPresenter

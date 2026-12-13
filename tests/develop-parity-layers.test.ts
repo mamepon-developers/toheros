@@ -219,6 +219,8 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
     ).toConstantValue({
+      recordCheckRun: async () => true,
+      recordRevisionCheckRun: async () => true,
       renderTitle: () => "t",
       ensureLinkedIssueReference: (b) => b,
       renderIssuePr: () => ({

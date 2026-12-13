@@ -1,5 +1,6 @@
 import type {
   ClientAppIdentityDto,
+  ClientCheckRunDto,
   ClientIssueCommentDto,
   ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
@@ -101,6 +102,8 @@ export interface IPrMergeLogic {
     readonly prComments?: readonly ClientIssueCommentDto[];
     /** 自 App の識別子。未指定（null）の場合は REVISION_SUMMARY を対応済みとみなさない（安全側）。 */
     readonly selfApp?: ClientAppIdentityDto | null;
+    /** head SHA の Check Run 一覧。自 App 作成の `toheros/revision` のみ対応済み判定に使う。 */
+    readonly checkRuns?: readonly ClientCheckRunDto[];
   }): ClientPullRequestReviewDto | null;
   buildRevisionSummaryComment(
     input: {
