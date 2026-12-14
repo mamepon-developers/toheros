@@ -1329,3 +1329,86 @@ function mkdirSyncForTestFile(baseDir: string, relPath: string, body: string) {
   if (idx > 0) mkdirSync(full.slice(0, idx), { recursive: true });
   writeFileSync(full, body, "utf8");
 }
+
+describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲート分離 (#893)", () => {
+  const QUALITY_GATE_PATTERN =
+    /\bpnpm\s+(?:install|i|lint|typecheck|build|test)\b|\bnpm\s+(?:ci|install|run|test)\b|smoke-?test|commands\.(?:install|lint|typecheck|build|test|smokeTest)|--frozen-lockfile/i;
+
+  const loadDoc = (file: string) =>
+    parseWorkflowYaml(
+      readFileSync(join(REPO_ROOT, ".github", "workflows", file), "utf8"),
+    );
+
+  // エンジン自身の依存導入（setup-engine composite）は対象リポジトリの品質ゲートではないため、展開せず workflow 直下の step のみ検査する。
+  const qualityGateSteps = (
+    job: NonNullable<ReturnType<typeof loadDoc>["jobs"]>[string],
+  ) =>
+    (job.steps ?? []).filter((s) =>
+      QUALITY_GATE_PATTERN.test(`${s.name ?? ""}\n${s.run ?? ""}`),
+    );
+
+  it("reusable-approve-release.yml の apply ジョブに品質ゲート step が無い", () => {
+    const apply = loadDoc("reusable-approve-release.yml").jobs?.apply;
+    assert.ok(apply);
+    assert.deepEqual(
+      qualityGateSteps(apply).map((s) => s.name),
+      [],
+    );
+  });
+
+  // 3 ジョブ化（親 Project #876 の子 Issue 4）が未反映の間は skip し、反映後に自動で有効化する。
+  const reviewGateDoc = loadDoc("reusable-review-gate.yml");
+  const isThreeJob = ["prepare", "think", "apply"].every(
+    (id) => reviewGateDoc.jobs?.[id] !== undefined,
+  );
+
+  it("reusable-review-gate.yml が validateThreeJobWorkflowIsolation の違反ゼロである", {
+    skip: !isThreeJob,
+  }, () => {
+    assert.deepEqual(
+      validateThreeJobWorkflowIsolation(reviewGateDoc, {
+        repoRoot: REPO_ROOT,
+        allowOidcInThink: true,
+        allowPrepareEngineOidc: true,
+      }),
+      [],
+    );
+  });
+
+  it("reusable-review-gate.yml の apply ジョブに品質ゲート step が無い", {
+    skip: !isThreeJob,
+  }, () => {
+    const apply = reviewGateDoc.jobs?.apply;
+    assert.ok(apply);
+    assert.deepEqual(
+      qualityGateSteps(apply).map((s) => s.name),
+      [],
+    );
+  });
+
+  it("reusable-review-gate.yml の think ジョブに secrets / 書き込みトークンが無く credential helper が false である", {
+    skip: !isThreeJob,
+  }, () => {
+    const think = reviewGateDoc.jobs?.think;
+    assert.ok(think);
+    const expanded = expandLocalCompositeSteps(think, REPO_ROOT);
+    const serialized = JSON.stringify(think);
+    assert.doesNotMatch(serialized, /secrets\./);
+    assert.doesNotMatch(
+      serialized,
+      /PROJECT_PAT|GH_APP_PRIVATE_KEY|create-github-app-token|app-token/,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(expanded),
+      /\bsecrets\.|PROJECT_PAT|GH_APP_PRIVATE_KEY/,
+    );
+    for (const step of think.steps ?? []) {
+      const helper = step.with?.["configure-credential-helper"];
+      if (helper !== undefined) assert.equal(String(helper), "false");
+    }
+    assert.deepEqual(think.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+  });
+});
