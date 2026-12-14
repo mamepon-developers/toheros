@@ -33,8 +33,8 @@ const result = (
 });
 
 const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
-  ["project", "PRJ", '"Project"'],
   ["backlog", "B", '"Backlog"'],
+  ["project", "PRJ", '"Project"'],
   ["ready", "RD", '"Ready"'],
   ["inprogress", "IP", '"InProgress"'],
   ["inreview", "IR", '"InReview"'],
