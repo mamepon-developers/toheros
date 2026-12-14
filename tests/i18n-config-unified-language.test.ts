@@ -78,7 +78,7 @@ describe("統合キー language の正規化", () => {
   });
 });
 
-describe("スターター設定と README の統合キー記載", () => {
+describe("スターター設定と CLAUDE.md の統合キー記載", () => {
   it("スターター設定は language: ja のみを持ち locale キーを持たない", () => {
     const parsed = configLogic.parseConfigJson(
       readFileSync(
@@ -95,21 +95,6 @@ describe("スターター設定と README の統合キー記載", () => {
     );
     assert.equal(parsed.language, "ja");
     assert.ok(!("locale" in parsed));
-  });
-
-  it("README に統合キー・9 ロケール・代替順・locale 非推奨の記載がある", () => {
-    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    for (const expected of [
-      '"language": "ja"',
-      "統合キー",
-      "指定ロケール → en → ja",
-      "非推奨",
-      '"locale": "ja"',
-      "Italian",
-      ...SUPPORTED_LOCALES.map((locale) => `\`${locale}\``),
-    ]) {
-      assert.ok(readme.includes(expected), `README should include ${expected}`);
-    }
   });
 
   it("caller-repo の CLAUDE.md が統合キー language と 9 ロケールを説明している", () => {

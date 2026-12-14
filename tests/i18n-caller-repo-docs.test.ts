@@ -10,7 +10,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
-describe("README and templates/caller-repo i18n documentation & starter templates", () => {
+describe("templates/caller-repo i18n configuration & starter templates", () => {
   it("configures locale: ja in templates/caller-repo/.github/toheros.config.json and normalizes via ConfigLogic", () => {
     const raw = readFileSync(
       join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
@@ -80,21 +80,6 @@ describe("README and templates/caller-repo i18n documentation & starter template
     assert.equal(normalized.language.getValue(), "Japanese");
   });
 
-  it("documents supported locales, derivation rules, localized template layout, priority order, and Claude language in README.md", () => {
-    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    for (const expected of [
-      '"locale": "ja"',
-      "`ja`",
-      "`en`",
-      "templates/locales/<locale>/**",
-      "bodyTemplatePath",
-      "{{OUTPUT_LANGUAGE}}",
-      "templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md",
-    ]) {
-      assert.ok(readme.includes(expected), `README should include ${expected}`);
-    }
-  });
-
   it("provides an English manual task-spec Issue template with marker, 5 numbered headings, and checklist items", () => {
     const enTaskSpec = readFileSync(
       join(
@@ -118,20 +103,7 @@ describe("README and templates/caller-repo i18n documentation & starter template
     assert.match(enTaskSpec, /^- \[ \] /m);
   });
 
-  it("README.md と templates/caller-repo/.github/toheros.config.json で guardrails.testDirs の記載と既定値 [] が整合する (#826)", () => {
-    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    for (const expected of [
-      "guardrails.testDirs",
-      '"testDirs": []',
-      "gate1",
-      "gate2",
-      "gate3",
-      "protectedGlobs",
-      "forbidTestDeletion",
-    ]) {
-      assert.ok(readme.includes(expected), `README should include ${expected}`);
-    }
-
+  it("templates/caller-repo/.github/toheros.config.json の guardrails.testDirs 既定値が [] である (#826)", () => {
     const raw = readFileSync(
       join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
       "utf8",

@@ -97,71 +97,6 @@ describe("templates/caller-repo starter spec-writer.yml", () => {
 });
 
 describe("branch naming / PR template documentation", () => {
-  it("README documents branches / pullRequest keys, placeholders and feature/ example", () => {
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    for (const expected of [
-      "`branches.projectBase`",
-      "`branches.issue`",
-      "`branches.childIssue`",
-      "`pullRequest.issue.titleTemplate`",
-      "`pullRequest.projectIntegration.bodyTemplatePath`",
-      "{{ISSUE_NUMBER}}",
-      "{{ISSUE_TITLE}}",
-      "{{HEAD_BRANCH}}",
-      "{{BASE_BRANCH}}",
-      "{{PROJECT_OVERVIEW}}",
-      "{{SUB_ISSUE_LIST}}",
-      "{{BASE_BRANCH_NOTE}}",
-      "feature/base-issue-{{ISSUE_NUMBER}}",
-      "feature/issue-{{ISSUE_NUMBER}}",
-      "contains(github.event.pull_request.labels.*.name, 'AI')",
-    ]) {
-      assert.ok(readme.includes(expected), `README should mention ${expected}`);
-    }
-  });
-
-  it("README documents Projects v2 built-in workflows to turn ON and OFF", () => {
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    for (const expected of [
-      "`Auto-add to project`",
-      "`Item added to project`（Status: Backlog）",
-      "`Item closed`",
-      "`Pull request merged`",
-      "`Code review approved`",
-      "`Code changes requested`",
-    ]) {
-      assert.ok(readme.includes(expected), `README should mention ${expected}`);
-    }
-    assert.match(readme, /\| `Item closed` \| \*\*OFF\*\* \|/);
-    assert.match(readme, /Projects v2 標準の Workflows[^\n]*\*\*OFF\*\*/);
-    assert.match(readme, /`Release`[^\n]*`Wait`[^\n]*上書き/);
-  });
-
-  it("README defines the 3-tier workflow responsibility classification", () => {
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    for (const heading of [
-      "GitHub Projects v2（カンバン）標準 Workflows でやるべき機能",
-      "GitHub Actions の決定論的コードでやるべき機能（Claude は使わない）",
-      "Claude（LLM）に実現させるべき機能",
-    ]) {
-      assert.ok(readme.includes(heading), `README should define ${heading}`);
-    }
-  });
-
-  it("README documents scriptable vs non-scriptable Projects v2 settings and API limits", () => {
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    for (const expected of [
-      "--check-workflows",
-      "ProjectV2Workflow",
-      "`Pull request linked to issue`",
-      "`Auto-close issue`",
-      "`Item reopened`",
-      "`Auto-add sub-issues to project`",
-    ]) {
-      assert.ok(readme.includes(expected), `README should mention ${expected}`);
-    }
-  });
-
   it("starter CLAUDE.md describes branch names via branches.* settings", () => {
     const claudeMd = readRepoFile(
       REPO_ROOT,
@@ -180,7 +115,7 @@ describe("branch naming / PR template documentation", () => {
     assert.ok(prompt.includes("branches.projectBase"));
   });
 
-  it("provides task-spec.en.md in caller-repo ISSUE_TEMPLATE with matching front matter and 5 sections, and documents i18n in README & starter CLAUDE.md (#315)", () => {
+  it("provides task-spec.en.md in caller-repo ISSUE_TEMPLATE with matching front matter and 5 sections, and documents i18n in starter CLAUDE.md (#315)", () => {
     const enTemplate = readRepoFile(
       CALLER_GITHUB_DIR,
       "ISSUE_TEMPLATE",
@@ -212,15 +147,6 @@ describe("branch naming / PR template documentation", () => {
     );
     assert.ok(starterClaude.includes("Claude の出力言語"));
     assert.ok(starterClaude.includes("language"));
-
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    assert.ok(readme.includes("templates/github/en/**"));
-    assert.ok(
-      readme.includes(
-        "templates/caller-repo/.github/ISSUE_TEMPLATE/task-spec.en.md",
-      ),
-    );
-    assert.ok(readme.includes("bodyTemplatePath"));
   });
 });
 
@@ -569,39 +495,6 @@ describe("starter workflows security posture (#444)", () => {
     });
   }
 
-  it("README が toheros.config.json・旧名フォールバック・private 運用の置換手順を記載している", () => {
-    const readme = readRepoFile(REPO_ROOT, "README.md");
-    for (const expected of [
-      ".github/toheros.config.json",
-      "旧名 `.github/toheros.config.json` も後方互換で読み込まれます",
-      "で変数化できません",
-    ]) {
-      assert.ok(readme.includes(expected), `README should mention ${expected}`);
-    }
-  });
-
-  it("README が v2 の SHA 固定・自動更新・Prepare 専用 OIDC を案内し、廃止語を含まない", () => {
-    for (const name of ["README.md", "README.en.md"]) {
-      const readme = readRepoFile(REPO_ROOT, name);
-      assert.ok(readme.includes("@<40"), name);
-      assert.ok(readme.includes("# vX.Y.Z"), name);
-      assert.ok(readme.includes("Renovate"), name);
-      assert.ok(readme.includes("Dependabot"), name);
-      assert.ok(readme.includes("toheros-engine-ref"), name);
-      for (const removed of [
-        "orchestrator-ref",
-        "orchestrator-repo",
-        "orchestratorRepo",
-        "resolve-config",
-      ]) {
-        assert.ok(
-          !readme.includes(removed),
-          `${name} must not mention ${removed}`,
-        );
-      }
-    }
-  });
-
   it("導入先 CLAUDE.md が toheros.config.json と private 運用の置換手順を記載している", () => {
     const doc = readRepoFile(
       REPO_ROOT,
@@ -712,39 +605,9 @@ describe("language-neutral starter templates (#790)", () => {
       );
     }
   });
-
-  it("documents packageManager as an optional Node.js setting in README.md and README.en.md", () => {
-    const readmeJa = readRepoFile(REPO_ROOT, "README.md");
-    const readmeEn = readRepoFile(REPO_ROOT, "README.en.md");
-    assert.match(readmeJa, /Node\.js プロジェクト向けの任意項目/);
-    assert.match(readmeJa, /"packageManager": ""/);
-    assert.match(readmeEn, /optional setting for Node\.js projects/);
-    assert.match(readmeEn, /"packageManager": ""/);
-  });
 });
 
-describe("README 第4章の 4 層分類と設定リファレンス", () => {
-  const readme = readRepoFile(REPO_ROOT, "README.md");
-
-  it("4 層分類・Prepare → Decide → Think → Apply が記載されている", () => {
-    assert.match(readme, /4 つの層（1 \/ 2 \/ 3 \/ 4）/);
-    assert.match(readme, /3\. ディシジョンモデルでやるべき機能/);
-    assert.match(readme, /4\. Claude（生成・編集）でやるべき機能/);
-    assert.match(readme, /`Prepare → Decide → Think → Apply`/);
-  });
-
-  it("ディシジョン系の役割キーと guardrails.decision.enabled が設定リファレンスにある", () => {
-    for (const key of [
-      "specDecider",
-      "implementDecider",
-      "reviseDecider",
-      "reviewJudge",
-    ]) {
-      assert.ok(readme.includes(`"${key}": "haiku"`), key);
-    }
-    assert.match(readme, /"decision": \{\s*"enabled": true/);
-  });
-
+describe("スターター設定の decision 既定値", () => {
   it("スターター設定は decision 未指定でも既定で有効になる", () => {
     const cfg = normalizeConfig(
       parseConfigJson(

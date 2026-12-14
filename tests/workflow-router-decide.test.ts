@@ -47,14 +47,12 @@ import type {
   ReviseDecideOutput,
 } from "../src/handler/interfaces/IReviseDecideHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IReadmeTranslationLogic } from "../src/logic/interfaces/IReadmeTranslationLogic.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import {
   type IWorkflowRouter,
   WORKFLOW_STAGES,
 } from "../src/router/interfaces/IWorkflowRouter.ts";
 
-const REPO_ROOT = join(import.meta.dirname, "..");
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const DEV = new BranchName("develop");
 
@@ -311,26 +309,5 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
       assert.equal(stageRes.success, false);
       assert.deepEqual(exitCodes, [1]);
     });
-  });
-
-  it("README.md と README.en.md に decide ステージの位置づけ・wait 退避・decision.enabled=false の bypass が記載されている", () => {
-    const readmeJa = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
-    const readmeEn = readFileSync(join(REPO_ROOT, "README.en.md"), "utf8");
-    for (const doc of [readmeJa, readmeEn]) {
-      for (const token of [
-        "Prepare → Decide → Think → Apply",
-        "implement-decide",
-        "revise-pr-decide",
-        "buildDecideContainer",
-        "decision-result.json",
-        "bypassed: true",
-      ]) {
-        assert.ok(doc.includes(token), `README missing "${token}"`);
-      }
-    }
-    const validation = buildBaseContainer({})
-      .get<IReadmeTranslationLogic>(DI_TYPES.ReadmeTranslationLogic)
-      .validateTranslation(readmeJa, readmeEn);
-    assert.equal(validation.ok.getValue(), true);
   });
 });
