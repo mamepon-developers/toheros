@@ -720,7 +720,7 @@ To prevent unnecessary runner launches, double updates of the Kanban board, LLM 
 Decide which layer a new process belongs to in the following order. If it can be completed in an upper layer, it is not pushed down to a lower one.
 
 ```mermaid
-flowchart TD
+flowchart LR
     Start(["Process to handle"]) --> Q1{"Completes from standard GitHub events alone,<br/>without config or domain rules<br/>(Kanban registration / initial placement)?"}
     Q1 -- "Yes" --> L1["Layer 1: Standard Kanban Workflows"]
     Q1 -- "No" --> Q2{"Is the result uniquely determined by the input<br/>(rule evaluation, guardrails, state transitions,<br/>Git / API operations)?"}
