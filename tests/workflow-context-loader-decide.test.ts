@@ -11,14 +11,14 @@ describe("WorkflowContextLoader decide 入力ロード", () => {
   const reviseInput = { tag: "rev" } as unknown as RevisePrThinkStageInputDto;
   const calls: string[] = [];
   const args: unknown[] = new Array(18).fill(undefined);
-  // implementBundleLoader は 13 番目、revisePrBundleLoader は 15 番目の引数
-  args[12] = {
+  // implementBundleLoader は 12 番目、revisePrBundleLoader は 14 番目の引数
+  args[11] = {
     loadThinkInput: async () => {
       calls.push("impl");
       return implInput;
     },
   };
-  args[14] = {
+  args[13] = {
     loadThinkInput: async () => {
       calls.push("revise");
       return reviseInput;
