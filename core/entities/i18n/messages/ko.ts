@@ -190,4 +190,6 @@ export const koMessages: MessageCatalog = {
     `🔄 **PR #${pr}을 최신 \`${base}\`로 자동 리베이스하고 품질 게이트 및 가드레일 재검증을 통과하여 자동 병합했습니다**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **통합 PR 생성됨**: 모든 하위 Issue가 \`Release\`에 도달하여 통합 PR ${prRef} (\`${head}\` → \`${base}\`)을 생성했습니다. 사람이 리뷰하고 병합하면 이 Project Issue는 자동으로 닫히고 \`Done\`으로 이동합니다.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **판단 모델의 추정에 따라 리스크 라벨을 상향 조정했습니다** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

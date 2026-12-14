@@ -193,4 +193,6 @@ export const enMessages: MessageCatalog = {
     `🔄 **PR #${pr} was automatically rebased onto the latest \`${base}\`, passed quality gates & guardrail re-verification, and was auto-merged**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **Integration PR Created**: Because all sub-issues reached \`Release\`, integration PR ${prRef} (\`${head}\` → \`${base}\`) has been opened. After human review and merge, this Project Issue will automatically close and move to \`Done\`.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Elevated risk labels based on the decision model estimate** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

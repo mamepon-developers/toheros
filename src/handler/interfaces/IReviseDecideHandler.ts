@@ -5,7 +5,10 @@ import type {
   RevisePrPrepareDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
-import type { TextVo } from "../../../core/entities/vo/index.ts";
+import type {
+  RiskLevelValue,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
 import type { RevisionDecisionEvaluationDto } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { DecideOutcome } from "./IImplementDecideHandler.ts";
 
@@ -17,6 +20,9 @@ export interface ReviseDecisionResultPayload {
     readonly reason: string;
   };
   readonly waitReason: WaitReasonCategory | null;
+  readonly estimatedImpact?: RiskLevelValue | null;
+  readonly estimatedSeverity?: RiskLevelValue | null;
+  readonly deciderReason?: string;
   readonly candidatePaths: readonly string[];
   readonly protectedCandidatePaths: readonly string[];
   readonly bypassed: boolean;
