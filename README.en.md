@@ -1185,9 +1185,9 @@ This is the list of labels created by `setup-labels.sh`. The names, colors, and 
 
 | Label | Color | Applied by | Main timing / workflow | Purpose |
 | :--- | :---: | :---: | :--- | :--- |
-| `version:major` | `#b60205` | 🤖👤 | Applied during spec confirmation (a human may review and change it) | SemVer major: breaking change |
-| `version:minor` | `#1d76db` | 🤖👤 | Same as above | SemVer minor: backward-compatible feature addition |
-| `version:patch` | `#5319e7` | 🤖👤 | Same as above | SemVer patch: backward-compatible fix |
+| `version:major` | `#b60205` | 🤖👤 | Applied during spec confirmation (a human may review and change it) | SemVer major (`(x+1).0.0`): service-external breaking change (removing or incompatibly changing public APIs, external contracts, configuration keys, or output formats) |
+| `version:minor` | `#1d76db` | 🤖👤 | Same as above | SemVer minor (`x.(y+1).0`, default): backward-compatible feature addition / service-internal incompatible change (internal interfaces / DTOs, etc.) |
+| `version:patch` | `#5319e7` | 🤖👤 | Same as above | SemVer patch (`x.y.(z+1)`): backward-compatible non-breaking change (bug fixes, internal refactoring, or docs / tests / wording only) |
 
 ##### PR gate and autonomous-loop control
 
@@ -1603,7 +1603,13 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 
 #### Version management and release procedure (SemVer, 4-level branches)
 
-- **Three SemVer levels**: The labels `version:major` (breaking change) / `version:minor` (backward-compatible feature addition) / `version:patch` (backward-compatible fix) express an Issue's version impact (they are created by `setup-labels.sh`).
+- **Three SemVer levels**: Each label expresses an Issue's version impact (created by `setup-labels.sh`; for example, current `1.0.0` → `patch`: `1.0.1` / `minor`: `1.1.0` / `major`: `2.0.0`). `spec-writer`, `project-decomposer`, and `review-judge` strictly refer to the table below when judging, and treat ambiguous, omitted, or invalid values as the default `minor` (`version:minor`).
+
+| Level | Label | Version update | Definition / criteria |
+| --- | --- | --- | --- |
+| Patch<br>(`patch`) | `version:patch` | `x.y.(z+1)` | Backward-compatible non-breaking change<br>• Bug fixes<br>• Internal refactoring<br>• Documentation-, test-, or wording-only changes |
+| Minor<br>(`minor`)<br>*default* | `version:minor` | `x.(y+1).0` | Backward-compatible feature addition / service-internal incompatible change<br>• Adding new features, or backward-compatible additions to public specifications (configuration keys or outputs)<br>• Internal structural changes or internal interface / DTO signature changes that do not affect external consumers |
+| Major<br>(`major`) | `version:major` | `(x+1).0.0` | Service-external breaking change (breaks backward compatibility)<br>• Removing or incompatibly changing public APIs (such as endpoints) or external contracts<br>• Removing or changing the meaning of user-facing configuration keys or output formats |
 - **4-level branches**: `develop` ← `feature/tag-<x.y.z>` (`branches.tag`, a pattern containing `{{VERSION}}`) ← `feature/base-issue-<parent>` (`branches.projectBase`) ← `feature/issue-<child>` (`branches.childIssue`).
 - **Calculating, reusing, and bumping the tag branch**: The next version is calculated by applying the largest level among the target Issues to the latest release tag. If a tag branch for the same version exists it is reused, and when an Issue with a larger level is added it is bumped to a new version.
 - **No direct merges into `develop`**: Integration branches are brought into `develop` only via the tag branch.

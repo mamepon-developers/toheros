@@ -1225,9 +1225,9 @@ bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-rep
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `version:major` | `#b60205` | 🤖👤 | 仕様確認時に付与（人が見直して変更可） | SemVer メジャー：破壊的変更 |
-| `version:minor` | `#1d76db` | 🤖👤 | 同上 | SemVer マイナー：後方互換のある機能追加 |
-| `version:patch` | `#5319e7` | 🤖👤 | 同上 | SemVer パッチ：後方互換のある修正 |
+| `version:major` | `#b60205` | 🤖👤 | 仕様確認時に付与（人が見直して変更可） | SemVer メジャー（`(x+1).0.0`）：サービス外部での破壊的変更（公開 API・外部契約・設定キー・出力形式の削除・非互換変更） |
+| `version:minor` | `#1d76db` | 🤖👤 | 同上 | SemVer マイナー（`x.(y+1).0`・既定値）：後方互換のある機能追加 / サービス内部（内部 IF / DTO 等）の非互換変更 |
+| `version:patch` | `#5319e7` | 🤖👤 | 同上 | SemVer パッチ（`x.y.(z+1)`）：後方互換のある非破壊的変更（バグ修正・内部リファクタリング・ドキュメント/テスト/文言のみ） |
 
 ##### PR ゲート・自律ループ制御
 
@@ -1646,7 +1646,13 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 
 #### バージョン管理とリリース手順（SemVer・4 階層ブランチ）
 
-- **SemVer 3 区分**: `version:major`（破壊的変更）/ `version:minor`（後方互換のある機能追加）/ `version:patch`（後方互換のある修正）の各ラベルで Issue のバージョン影響度を表します（`setup-labels.sh` で作成されます）。
+- **SemVer 3 区分**: 各ラベルで Issue のバージョン影響度を表します（`setup-labels.sh` で作成されます。例: 現行 `1.0.0` → `patch`: `1.0.1` / `minor`: `1.1.0` / `major`: `2.0.0`）。`spec-writer` / `project-decomposer` / `review-judge` は以下の定義表を厳密に参照して判定し、迷う場合・省略・不正値は既定の `minor`（`version:minor`）として扱います。
+
+| 区分 | ラベル | バージョン更新 | 定義・判定基準 |
+| --- | --- | --- | --- |
+| パッチ<br>(`patch`) | `version:patch` | `x.y.(z+1)` | 後方互換のある非破壊的変更<br>・バグ修正<br>・内部リファクタリング<br>・ドキュメント、テスト、文言のみの変更 |
+| マイナー<br>(`minor`)<br>※既定値 | `version:minor` | `x.(y+1).0` | 後方互換のある機能追加 / サービス内部の非互換変更<br>・新機能の追加、公開仕様（設定項目・出力）の後方互換な追加<br>・サービス外部に影響しない内部構造や内部 IF / DTO のシグネチャ変更 |
+| メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
 - **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン） ← `feature/base-issue-<親>`（`branches.projectBase`） ← `feature/issue-<子>`（`branches.childIssue`）。
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
 - **`develop` への直接マージ禁止**: 統合ブランチは tag ブランチ経由でのみ `develop` に取り込みます。
