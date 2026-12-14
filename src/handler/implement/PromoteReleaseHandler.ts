@@ -61,6 +61,7 @@ import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepos
 import type { IOidcAuthProvider } from "../../repository/interfaces/IOidcAuthProvider.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
+import type { IPromoteReleaseEffects } from "../interfaces/IPromoteReleaseEffects.ts";
 import type {
   IPromoteReleaseHandler,
   PromoteReleaseContextDto,
@@ -70,7 +71,7 @@ import type {
   AnyPromoteContext,
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
-import { configuredBoardOption } from "./configuredBoardOption.ts";
+import { PromoteReleaseEffects } from "./PromoteReleaseEffects.ts";
 import { PromoteReleaseSupport } from "./PromoteReleaseSupport.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
@@ -92,7 +93,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
-    private readonly kanbanPresenter: IKanbanPresenter,
+    kanbanPresenter: IKanbanPresenter,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly workspace: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
@@ -104,7 +105,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @optional()
     private readonly patchVerifier: IPatchVerificationLogic | undefined,
     @inject(DI_TYPES.VersionLogic)
-    private readonly versionLogic: IVersionLogic,
+    versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.BranchLogic)
@@ -112,141 +113,33 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.PromoteReleaseSupport)
     @optional()
     support?: IPromoteReleaseSupport,
+    @inject(DI_TYPES.PromoteReleaseEffects)
+    @optional()
+    effects?: IPromoteReleaseEffects,
   ) {
     // 未注入（直接 new）の場合は自身の依存から共通ヘルパーを組み立てる。
     this.support =
       support ?? new PromoteReleaseSupport(shell, stateTransition, branchLogic);
+    this.effects =
+      effects ??
+      new PromoteReleaseEffects(
+        prMergeLogic,
+        issuePresenter,
+        prPresenter,
+        kanbanPresenter,
+        versionLogic,
+        this.support,
+      );
   }
 
   private readonly support: IPromoteReleaseSupport;
+  private readonly effects: IPromoteReleaseEffects;
 
   private readonly escalate = (
     ctx: AnyPromoteContext,
     reason: string,
   ): Promise<LogicResult<PromoteReleaseResultDto>> =>
-    this.escalateWait(ctx, reason);
-
-  /**
-   * feature/issue-* / feature/base-issue-* が feature/tag-<x.y.z> にマージされた際、
-   * feature/tag-<x.y.z> → デフォルトブランチのリリース候補 PR を作成／更新する（best-effort）。
-   * develop へのマージ自体は Gate 3 で自動マージ禁止とし、必ず人間が判断する。
-   */
-  private async upsertReleaseCandidatePr(
-    ctx: AnyPromoteContext,
-    options?: { readonly closesLinkedIssue?: boolean },
-  ): Promise<void> {
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      tagPattern = config.branches?.tag,
-      version = tagPattern?.extractVersion(pr.baseBranch.getValue());
-    if (
-      !tagPattern ||
-      !version ||
-      tagPattern.extractVersion(pr.headBranch.getValue()) !== null ||
-      !this.versionLogic ||
-      typeof this.prPresenter.createOrUpdateReleaseCandidatePr !== "function"
-    )
-      return;
-    try {
-      const bump = this.versionLogic.resolveVersionBumpFromLabels([
-        ...pr.labels,
-        ...(linkedIssue?.labels ?? []),
-      ]);
-      await this.prPresenter.createOrUpdateReleaseCandidatePr(pr.repository, {
-        version: version.replace(/^v/, ""),
-        bump,
-        headBranch: pr.baseBranch,
-        baseBranch: ctx.defaultBranch,
-        includedPullRequests: [
-          {
-            number: pr.pullRequestNumber.getValue(),
-            title: pr.title.getValue(),
-          },
-        ],
-        ...(options?.closesLinkedIssue && linkedIssue
-          ? { closesIssueNumbers: [linkedIssue.issueNumber.getValue()] }
-          : {}),
-        locale: config.locale.getValue(),
-        reviewers: config.reviewers.map((r) => r.getValue()).filter(Boolean),
-      });
-    } catch {
-      /* リリース候補 PR の作成失敗はマージ結果に影響させない */
-    }
-  }
-
-  private async escalateWait(
-    ctx: AnyPromoteContext,
-    reason: string,
-  ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    await this.prPresenter.setAutoReleaseGateLabel(
-      ctx.pullRequest.repository,
-      ctx.pullRequest.pullRequestNumber,
-      false,
-    );
-    if (ctx.linkedIssue) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: ctx.pullRequest.repository,
-        issueNumber: ctx.linkedIssue.issueNumber,
-        ...configuredBoardOption(ctx.config.board),
-        status: this.support.failureStatus(),
-      });
-      const locale = ctx.config.locale.getValue(),
-        m = getMessages(locale);
-      await this.issuePresenter.postWaitComment(
-        ctx.pullRequest.repository,
-        ctx.linkedIssue.issueNumber,
-        m.promoteHoldWaitReason(
-          ctx.pullRequest.pullRequestNumber.getValue(),
-          reason,
-          m.runLogSuffix(optStr(ctx.runUrl)),
-        ),
-        locale,
-        WaitReasonCategory.ReleaseHold,
-        ctx.config.aiLabel,
-      );
-    }
-    return ok(ErrorCode.Success, {
-      outcome: PromoteReleaseOutcomeVo.EscalatedWait,
-      rebased: new FlagVo(false),
-      explicitlyClosedIssue: new FlagVo(false),
-      advancedParent: new FlagVo(false),
-    });
-  }
-
-  private async finalizeMerged(
-    ctx: AnyPromoteContext,
-    rebased: boolean,
-  ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    const { pullRequest: pr, linkedIssue } = ctx,
-      repo = pr.repository;
-    let explicitlyClosedIssue = false;
-    await this.upsertReleaseCandidatePr(ctx);
-    if (linkedIssue) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: linkedIssue.issueNumber,
-        ...configuredBoardOption(ctx.config.board),
-        status: this.support.targetStatus(),
-      });
-      if (
-        this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
-          baseBranch: pr.baseBranch,
-          defaultBranch: ctx.defaultBranch,
-          tagPattern: ctx.config.branches?.tag,
-        }) &&
-        linkedIssue.state.equals(ItemStateVo.Open)
-      ) {
-        await this.issuePresenter.closeIssue(repo, linkedIssue.issueNumber);
-        explicitlyClosedIssue = true;
-      }
-    }
-    return ok(ErrorCode.Success, {
-      outcome: PromoteReleaseOutcomeVo.Merged,
-      rebased: new FlagVo(rebased),
-      explicitlyClosedIssue: new FlagVo(explicitlyClosedIssue),
-      advancedParent: new FlagVo(false),
-      parentIssueNumber: linkedIssue?.issueNumber ?? null,
-    });
-  }
+    this.effects.escalateWait(ctx, reason);
 
   private async prepareEligible(
     ctx: PromoteReleaseContextDto,
@@ -302,14 +195,14 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       try {
         await this.prPresenter.squashMerge(repo, prNum);
         return this.support.terminal(
-          this.support.unwrap(await this.finalizeMerged(ctx, false)),
+          this.support.unwrap(await this.effects.finalizeMerged(ctx, false)),
         );
       } catch (err) {
         directMergeError = err instanceof Error ? err.message : String(err);
         if (!allowRebase || !config.guardrails.autoRebaseOnConflict.getValue())
           return this.support.terminal(
             this.support.unwrap(
-              await this.escalateWait(
+              await this.effects.escalateWait(
                 ctx,
                 `${m.promoteDirectMergeFailedNoRebaseReason} (${directMergeError})`,
               ),
@@ -730,7 +623,9 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       m = getMessages(config.locale.getValue()),
       latest = await this.reloadLatest(ctx);
     if (this.support.isMergedProjectIntegrationOnTag(ctx, latest)) {
-      await this.upsertReleaseCandidatePr(ctx, { closesLinkedIssue: true });
+      await this.effects.upsertReleaseCandidatePr(ctx, {
+        closesLinkedIssue: true,
+      });
       return ok(ErrorCode.Success, {
         outcome: PromoteReleaseOutcomeVo.Merged,
         rebased: new FlagVo(false),
@@ -760,13 +655,13 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       if (expectedHeadSha && /409|sha|head branch was modified/i.test(msg))
         return this.staleResult(ctx);
       if (!ctx.linkedIssue) return fail(ErrorCode.ExternalServiceError, msg);
-      await this.escalateWait(
+      await this.effects.escalateWait(
         ctx,
         `${m.promoteDirectMergeFailedNoRebaseReason} (${msg})`,
       );
       return fail(ErrorCode.ExternalServiceError, msg);
     }
-    return this.finalizeMerged(ctx, false);
+    return this.effects.finalizeMerged(ctx, false);
   }
 
   /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する（待機中に Gate 2 が合格済みの場合は直接マージへ進む）。 */
@@ -794,7 +689,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         return this.applyDirect(ctx);
       }
     }
-    return this.escalateWait(ctx, reason);
+    return this.effects.escalateWait(ctx, reason);
   }
 
   private resultOrFail(
@@ -921,7 +816,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
             baseRef,
           ),
         );
-      return this.finalizeMerged(ctx, true);
+      return this.effects.finalizeMerged(ctx, true);
     } catch (err) {
       this.support.abortRebase(ctx);
       return this.support.failWithWait(ctx, prepared, err, this.escalate);
