@@ -78,6 +78,7 @@ function build(
   };
   const workspace = {
     checkoutBranch: () => calls.push("checkout"),
+    fetchBase: () => {},
     headSha: () => CommitSha.of(A),
     conflictedFiles: () => ["src/a.ts"],
     exportPatch: () => {
@@ -206,6 +207,10 @@ const ctx = {
 } as never;
 
 describe("PromoteReleaseHandler prepare / think / apply", () => {
+  const artifactCtx = {
+    ...(ctx as object),
+    artifactDir: new TextVo("/tmp/artifact"),
+  } as never;
   it("prepare は競合を検出し ready で返す（push / merge はしない）", async () => {
     const { h, calls } = build({ rebaseFails: true });
     const res = await h.prepare(ctx);
@@ -250,7 +255,7 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
   });
   it("apply は expectedRemote 付きで push して merge する", async () => {
     const { h, calls } = build();
-    const res = await h.apply(ctx, prepared(), patch);
+    const res = await h.apply(artifactCtx, prepared(), patch);
     assert.equal(dataOf(res)?.outcome.getValue(), "merged");
     assert.equal(dataOf(res)?.rebased.getValue(), true);
     assert.ok(calls.includes(`push:${A}`));
@@ -258,16 +263,41 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
   });
   it("apply は品質ゲート fail 時に push / merge を行わない", async () => {
     const { h, calls, waits } = build({ gatesFail: true });
-    const res = await h.apply(ctx, prepared(), patch);
-    assert.equal(res.success, false);
-    assert.equal(waits.length, 1);
-    assert.ok(
-      !calls.some((c) => c.startsWith("push") || c.startsWith("squashMerge")),
-    );
+    const res = await h.apply(artifactCtx, prepared(), patch);
+    // Apply では品質ゲートを実行しないため、ゲート fail 設定でも gates は 0 回。
+    assert.ok(!calls.includes("gates"));
+    assert.equal(res.success, true);
+    assert.equal(waits.length, 0);
+    assert.ok(calls.includes("applyVerified"));
+  });
+  it("apply は非 artifact 入力を書き込み・品質ゲートなしで拒否する", async () => {
+    for (const p of [patch, null]) {
+      for (const rebaseClean of [true, false]) {
+        const { h, calls, waits, comments } = build();
+        const res = await h.apply(
+          ctx,
+          prepared({ rebaseClean: new FlagVo(rebaseClean) }),
+          p,
+        );
+        assert.equal(res.success, false);
+        assert.ok(!calls.includes("gates"));
+        assert.ok(
+          !calls.some(
+            (c) =>
+              c.startsWith("push") ||
+              c.startsWith("squashMerge") ||
+              c === "applyVerified" ||
+              c === "rebaseOnto",
+          ),
+        );
+        assert.equal(waits.length, 0);
+        assert.equal(comments.length, 0);
+      }
+    }
   });
   it("apply は競合解消パッチ欠落時に push / merge を行わない", async () => {
     const { h, calls } = build();
-    const res = await h.apply(ctx, prepared(), null);
+    const res = await h.apply(artifactCtx, prepared(), null);
     assert.equal(res.success, false);
     assert.ok(
       !calls.some((c) => c.startsWith("push") || c.startsWith("squashMerge")),
@@ -276,8 +306,9 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
   it("handle（互換パス）は競合解消後に merged を返す", async () => {
     const { h } = build({ rebaseFails: true });
     const res = await h.handle(ctx);
-    assert.equal(dataOf(res)?.outcome.getValue(), "merged");
-    assert.equal(dataOf(res)?.rebased.getValue(), true);
+    // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。
+    assert.equal(dataOf(res)?.outcome.getValue(), "escalated_wait");
+    assert.equal(dataOf(res)?.rebased.getValue(), false);
   });
   it("handle（互換パス）は AI 解消不可なら escalated_wait を返す", async () => {
     const { h } = build({ rebaseFails: true, allow: false });
@@ -302,7 +333,7 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
     ...over,
   });
   const withReload = (l: PromoteReleaseLatestStateDto) =>
-    ({ ...(ctx as object), reloadLatestState: async () => l }) as never;
+    ({ ...(artifactCtx as object), reloadLatestState: async () => l }) as never;
   const direct = () =>
     prepared({ outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect });
 
