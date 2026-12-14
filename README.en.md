@@ -717,22 +717,6 @@ To prevent unnecessary runner launches, double updates of the Kanban board, LLM 
 | **3. Features that should be handled by the decision model (judgment only)** | Semantic judgments that only return, as structured JSON, "may we proceed / pass or fail / is human judgment needed" from embedded input (diff, spec, guardrail results, etc.) | Lightweight model (default `haiku`), no tools, single-turn Claude Code CLI (isolated Decide container) | It is not allowed to generate or edit files or run tools at all. Its output is validated by deterministic code, and it is not allowed to operate labels, the Kanban board, or PRs |
 | **4. Features that should be handled by Claude (generation / editing)** | Tool-using reasoning and editing, such as reading code, design / splitting, code generation / editing, and drafting specs and summaries | Claude Code CLI (started lazily only at the `Think` stage. Default `sonnet` / `haiku` for lightweight tasks) | It is not allowed to operate labels, the Kanban board, or PRs directly; validating its output and state transitions are always done by the deterministic code side |
 
-Decide which layer a new process belongs to in the following order. If it can be completed in an upper layer, it is not pushed down to a lower one.
-
-```mermaid
-flowchart LR
-    Start(["Process to handle"]) --> Q1{"Completes from standard GitHub events alone,<br/>without config or domain rules<br/>(Kanban registration / initial placement)?"}
-    Q1 -- "Yes" --> L1["Layer 1: Standard Kanban Workflows"]
-    Q1 -- "No" --> Q2{"Is the result uniquely determined by the input<br/>(rule evaluation, guardrails, state transitions,<br/>Git / API operations)?"}
-    Q2 -- "Yes" --> L2["Layer 2: Deterministic code (no LLM)"]
-    Q2 -- "No" --> Q3{"Only a judgment such as<br/>'may we proceed / pass or fail'<br/>from embedded input?"}
-    Q3 -- "Yes" --> L3["Layer 3: Decision model<br/>(haiku, no tools, single turn)"]
-    Q3 -- "No" --> Q4{"Needs code reading, generation,<br/>editing, or drafting?"}
-    Q4 -- "Yes" --> L4["Layer 4: Claude generation / editing<br/>(Think stage only)"]
-    L3 -. "Output validated, state transitions" .-> L2
-    L4 -. "Output validated, state transitions" .-> L2
-```
-
 ### Boundary rules between 3 and 4 and the reclassification matrix
 
 Layer 3 (decision model) is "judgment only", and layer 4 (Claude) is "generation / editing". Processing that requires tool execution or file editing is never placed in layer 3.
