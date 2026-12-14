@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: "Pull Request number that received the auto-release:eligible label"
-        required: true
+        description: "Pull Request number (resolved from workflow_run event or head branch when empty)"
+        required: false
         type: string
+        default: ""
       config-path:
         description: "Path to toheros.config.json (containing board & guardrail config) in caller repo"
         required: false

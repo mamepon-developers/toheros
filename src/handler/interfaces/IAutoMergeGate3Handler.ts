@@ -11,6 +11,8 @@ export type AutoMergeGate3ContextDto = PromoteReleaseContextDto & {
   readonly changedFileStats?: readonly ClientPullRequestFileDto[];
   readonly protectedPathChanged: boolean;
   readonly ciSucceeded: boolean;
+  readonly ciPending?: boolean;
+  readonly isCiCompletionTrigger?: boolean;
   readonly unresolvedReviewComments: number;
   readonly isParentProjectPr: boolean;
   readonly isProjectChildPr: boolean;

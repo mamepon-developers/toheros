@@ -151,6 +151,16 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       lockScope: "issue_or_pr",
     }),
     rule({
+      stage: "auto-merge-gate3",
+      from: [S.InReview],
+      on: "workflow_run.completed",
+      actor: "trusted_collaborator",
+      guard: "gate3_passed",
+      to: S.Release,
+      onFailure: S.Wait,
+      lockScope: "issue_or_pr",
+    }),
+    rule({
       stage: "kanban-sync",
       from: [S.Project],
       on: "issues.closed",
