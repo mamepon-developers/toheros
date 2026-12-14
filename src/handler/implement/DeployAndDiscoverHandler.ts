@@ -65,8 +65,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       locale = config.locale.getValue(),
       msg = getMessages(locale),
       releasedIssueNumbers: IssueNumber[] = [];
-    const parentIssueNumbers: IssueNumber[] = [],
-      skippedStaleIssueNumbers: IssueNumber[] = [];
+    const skippedStaleIssueNumbers: IssueNumber[] = [];
     const advancedParentCount = 0;
     if (!ctx.discoverOnly) {
       try {
@@ -134,15 +133,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
-          // 親統合はインプロセスで行わず、親 Issue 番号のみを収集する（advance-parent ステージが担う）。
-          const advCtx =
-            target.parentAdvanceContext ??
-            (ctx.loadParentAdvanceContext
-              ? await ctx.loadParentAdvanceContext(target.issueNumber)
-              : null);
-          const parentNum = advCtx?.hierarchy?.parent.issueNumber;
-          if (parentNum && !parentIssueNumbers.some((n) => n.equals(parentNum)))
-            parentIssueNumbers.push(parentNum);
         }
       } catch (err) {
         const waitStatus =
@@ -184,7 +174,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
-        parentIssueNumbers,
         skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
@@ -216,7 +205,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
-        parentIssueNumbers,
         skippedStaleIssueNumbers,
         discoveredIssueNumber: null,
       });
@@ -228,7 +216,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     return ok(ErrorCode.Success, {
       releasedIssueNumbers,
       advancedParentCount: new CountVo(advancedParentCount),
-      parentIssueNumbers,
       skippedStaleIssueNumbers,
       discoveredIssueNumber: created.issueNumber,
     });

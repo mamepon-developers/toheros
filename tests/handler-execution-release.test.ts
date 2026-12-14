@@ -392,7 +392,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       depRes.success &&
-        depRes.data?.parentIssueNumbers?.[0]?.getValue() === 152 &&
+        depRes.data !== undefined &&
+        depRes.data.parentIssueNumbers === undefined &&
         depRes.data.discoveredIssueNumber?.getValue() === 301,
       true,
     );

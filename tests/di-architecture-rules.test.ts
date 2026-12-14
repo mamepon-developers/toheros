@@ -103,7 +103,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
     container
       .rebind<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
       .toConstantValue({
-        rejectUntrustedReviewTrigger: () => null,
         rejectUntrustedLabelTrigger: async () => null,
         resolveAcceptance: async () => {
           dispatched.push("resolve-lock");
@@ -197,10 +196,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       [DI_TYPES.PromoteReleaseHandler, "promote-release"],
     ] as const) {
       container.rebind(token).toConstantValue({
-        handle: async (ctx: { tag: string }) => {
-          dispatched.push(ctx.tag);
-          return ok(ErrorCode.Success, ctx.tag);
-        },
         prepare: async () => {
           const tag = `${baseName}-prepare`;
           dispatched.push(tag);
@@ -396,13 +391,13 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       });
     const okLogs: string[] = [];
     const okExits: number[] = [];
-    const okRes = await runWorkflowStage("implement", {
+    const okRes = await runWorkflowStage("implement-prepare", {
       container: okContainer,
       logError: (msg) => okLogs.push(msg),
       exitFn: (code) => okExits.push(code),
     });
     assert.equal(okRes.success, true);
-    assert.deepEqual(okRes.data, { stage: "implement" });
+    assert.deepEqual(okRes.data, { stage: "implement-prepare" });
     assert.deepEqual(okLogs, []);
     assert.deepEqual(okExits, []);
 
@@ -633,17 +628,18 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       ).toConstantValue({
-        rejectUntrustedReviewTrigger: () => untrustedReason,
         loadImplementDecideInput: async () =>
           ({
             context: { id: "impl-ctx" },
             prepared: { id: "impl-prep" },
           }) as never,
-        loadReviseDecideInput: async () =>
-          ({
+        loadReviseDecideInput: async () => {
+          if (untrustedReason) throw new Error(untrustedReason);
+          return {
             context: { id: "rev-ctx" },
             prepared: { id: "rev-prep" },
-          }) as never,
+          } as never;
+        },
       } as unknown as IWorkflowContextLoader);
 
       let implOutcome: "proceed" | "wait" = "proceed";

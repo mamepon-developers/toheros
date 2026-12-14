@@ -15,7 +15,7 @@ import {
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
-import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import type { IRouterConfigSource } from "../src/router/interfaces/shared/IRouterConfigSource.ts";
 import {
   DEFAULT_CONFIG,
   formatLimitForPrompt,
@@ -1125,18 +1125,10 @@ describe("設定ファイル既定パスのフォールバック", () => {
           JSON.stringify({ aiLabel: label }),
         );
       process.chdir(dir);
-      const loader = createContainer({}).get<IWorkflowContextLoader>(
-        DI_TYPES.WorkflowContextLoader,
+      const configSource = createContainer({}).get<IRouterConfigSource>(
+        DI_TYPES.RouterConfigSource,
       );
-      fn(() =>
-        (
-          loader as unknown as {
-            loadConfig(): { aiLabel: { getValue(): string } };
-          }
-        )
-          .loadConfig()
-          .aiLabel.getValue(),
-      );
+      fn(() => configSource.loadConfig().aiLabel.getValue());
     } finally {
       process.chdir(prev);
       rmSync(dir, { recursive: true, force: true });

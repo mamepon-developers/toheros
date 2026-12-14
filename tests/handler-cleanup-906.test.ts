@@ -19,4 +19,8 @@ describe("Handler 冗長コード整理 (#906)", () => {
     assert.equal(src.includes("resolvedStatus"), false);
     assert.equal(src.includes("status: intent.status,"), true);
   });
+  it("DeployAndDiscoverHandler は未使用の parentIssueNumbers を収集しない", () => {
+    const src = read("DeployAndDiscoverHandler.ts");
+    assert.equal(src.includes("parentIssueNumbers"), false);
+  });
 });
