@@ -395,7 +395,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     });
     const ctx = await c
       .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-      .loadEvaluateGateContext();
+      .loadEvaluateGateThinkInput();
     assert.ok(
       captured.some(
         (cmd) =>
@@ -424,7 +424,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     });
     const ctx = await c
       .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-      .loadEvaluateGateContext();
+      .loadEvaluateGateThinkInput();
     assert.equal(ctx.config.commands.test.getValue(), "echo legacy");
     const shows = captured.filter((cmd) => cmd.includes("git show"));
     assert.ok(shows[0].includes("FETCH_HEAD:.github/toheros.json"));
@@ -440,7 +440,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     });
     await c
       .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-      .loadEvaluateGateContext();
+      .loadEvaluateGateThinkInput();
     assert.equal(captured.filter((cmd) => cmd.includes("git show")).length, 1);
   });
 
@@ -454,7 +454,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     });
     const ctx = await c
       .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-      .loadEvaluateGateContext();
+      .loadEvaluateGateThinkInput();
     assert.ok(
       ctx.config.guardrails.protectedGlobs
         .map((g) => g.getValue())

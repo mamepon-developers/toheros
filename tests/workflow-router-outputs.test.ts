@@ -850,9 +850,9 @@ describe("WorkflowRouter evaluate-gate-think / evaluate-gate-apply 3-stage pipel
   const HEAD_SHA = "c".repeat(40);
   const STALE_SHA = "d".repeat(40);
 
-  it("WORKFLOW_STAGES に evaluate-gate-think / evaluate-gate-apply を含み、互換の evaluate-gate も維持する", () => {
+  it("WORKFLOW_STAGES に evaluate-gate-think / evaluate-gate-apply を含み、廃止済みの evaluate-gate は含まない", () => {
     const stages = WORKFLOW_STAGES as readonly string[];
-    assert.ok(stages.includes("evaluate-gate"));
+    assert.equal(stages.includes("evaluate-gate"), false);
     assert.ok(stages.includes("evaluate-gate-think"));
     assert.ok(stages.includes("evaluate-gate-apply"));
   });
