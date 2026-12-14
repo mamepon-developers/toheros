@@ -164,6 +164,8 @@ export const zhTWMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "發布候選 PR（feature/tag-*）不會自動合併，必須由人工決定。",
   gate3ReasonParentProjectPr: "這是父 Project 的整合 PR。",
+  gate3ReasonProjectChildPr:
+    "針對整合分支的 Project 子 PR 已被排除在自動合併之外。",
   gate3MergedComment: (pr): string => `✅ **Gate 3：PR #${pr} 已自動合併。**`,
   gate3NotAllowedComment: (pr, reason): string =>
     `⏸️ **Gate 3：PR #${pr} 未自動合併**（${reason}）\n\n正在等待人工 Approve 並合併。`,

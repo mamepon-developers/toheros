@@ -166,6 +166,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
       ciSucceeded: true,
       unresolvedReviewComments: 0,
       isParentProjectPr: false,
+      isProjectChildPr: false,
       ...over,
     });
   return {
@@ -226,6 +227,24 @@ describe("AutoMergeGate3Handler", () => {
     assert.equal(r.data?.reasonCode.getValue(), "ci_not_success");
     assert.equal(t.merges.length, 0);
     assert.equal(t.closedIssues.length, 0);
+    assert.equal(t.prComments.length, 1);
+  });
+  it("excludeProjectChildPr=true の子 PR は理由付きコメントで held になる", async () => {
+    const t = setup(true),
+      r = await t.handler.handle(
+        t.ctx({
+          isProjectChildPr: true,
+          config: t.configLogic.normalizeConfig({
+            guardrails: {
+              gate3: { enabled: true, excludeProjectChildPr: true },
+            },
+          }),
+        }),
+      );
+    assert.ok(r.success);
+    assert.equal(r.data?.outcome.getValue(), "held");
+    assert.equal(r.data?.reasonCode.getValue(), "project_child_pr");
+    assert.equal(t.merges.length, 0);
     assert.equal(t.prComments.length, 1);
   });
   it("holds when risk labels are not allowed by the matrix", async () => {

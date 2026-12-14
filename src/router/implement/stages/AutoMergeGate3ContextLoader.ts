@@ -74,6 +74,10 @@ export class AutoMergeGate3ContextLoader
         config.branches.projectBase.getValue(),
         b.pr.headBranch.getValue(),
       ),
+      isProjectChildPr: this.branchLogic.isProjectIntegrationBranch(
+        config.branches.projectBase.getValue(),
+        b.pr.baseBranch.getValue(),
+      ),
       loadParentAdvanceContext: () =>
         b.linkedIssue
           ? this.parentLoader.buildParentAdvanceContext(

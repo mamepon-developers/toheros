@@ -38,6 +38,7 @@ export const GATE3_REASON_CODE_VALUES = [
   "dirty",
   "unresolved_review_comments",
   "parent_project_pr",
+  "project_child_pr",
   "release_candidate_pr",
 ] as const;
 export type Gate3ReasonCodeValue = (typeof GATE3_REASON_CODE_VALUES)[number];
@@ -68,6 +69,7 @@ export class Gate3ReasonCodeVo extends WorkflowEnumVo<Gate3ReasonCodeValue> {
     "unresolved_review_comments",
   );
   static readonly ParentProjectPr = new Gate3ReasonCodeVo("parent_project_pr");
+  static readonly ProjectChildPr = new Gate3ReasonCodeVo("project_child_pr");
   static readonly ReleaseCandidatePr = new Gate3ReasonCodeVo(
     "release_candidate_pr",
   );

@@ -171,6 +171,8 @@ export const enMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "Release candidate PRs (feature/tag-* to the default branch) are never auto-merged; a human must decide.",
   gate3ReasonParentProjectPr: "This is a parent Project integration PR.",
+  gate3ReasonProjectChildPr:
+    "Project child PRs (targeting the integration branch) are excluded from auto-merge.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} was auto-merged.**`,
   gate3NotAllowedComment: (pr, reason): string =>

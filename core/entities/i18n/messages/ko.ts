@@ -168,6 +168,8 @@ export const koMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "릴리스 후보 PR(feature/tag-*)은 자동 병합되지 않으며 사람이 판단합니다.",
   gate3ReasonParentProjectPr: "상위 Project 통합 PR 입니다.",
+  gate3ReasonProjectChildPr:
+    "Project 하위 PR(통합 브랜치 대상)은 자동 병합에서 제외되어 있습니다.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} 을(를) 자동 머지했습니다.**`,
   gate3NotAllowedComment: (pr, reason): string =>

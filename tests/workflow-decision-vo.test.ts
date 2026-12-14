@@ -15,8 +15,8 @@ import {
 } from "../core/entities/vo/index.ts";
 
 describe("Gate3ReasonCodeVo", () => {
-  it("全 17 種を受理し、未知値を拒否する", () => {
-    assert.equal(GATE3_REASON_CODE_VALUES.length, 17);
+  it("全 18 種を受理し、未知値を拒否する", () => {
+    assert.equal(GATE3_REASON_CODE_VALUES.length, 18);
     for (const v of GATE3_REASON_CODE_VALUES)
       assert.equal(new Gate3ReasonCodeVo(v).isValid(), true, v);
     assert.equal(

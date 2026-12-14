@@ -13,6 +13,7 @@ export type AutoMergeGate3ContextDto = PromoteReleaseContextDto & {
   readonly ciSucceeded: boolean;
   readonly unresolvedReviewComments: number;
   readonly isParentProjectPr: boolean;
+  readonly isProjectChildPr: boolean;
 };
 export interface IAutoMergeGate3Handler {
   handle(

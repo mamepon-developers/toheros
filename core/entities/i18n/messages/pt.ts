@@ -177,6 +177,8 @@ export const ptMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "PRs candidatos a release (feature/tag-*) nunca são mesclados automaticamente.",
   gate3ReasonParentProjectPr: "É um PR de integração de um Project pai.",
+  gate3ReasonProjectChildPr:
+    "PRs filhos de um Project (para o branch de integração) estão excluídos do merge automático.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: o PR #${pr} foi mesclado automaticamente.**`,
   gate3NotAllowedComment: (pr, reason): string =>

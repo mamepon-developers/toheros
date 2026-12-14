@@ -177,6 +177,8 @@ export const esMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "Los PR candidatos a release (feature/tag-*) nunca se fusionan automáticamente.",
   gate3ReasonParentProjectPr: "Es un PR de integración de un Project padre.",
+  gate3ReasonProjectChildPr:
+    "Los PR hijos de un Project (hacia la rama de integración) están excluidos de la fusión automática.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: el PR #${pr} se fusionó automáticamente.**`,
   gate3NotAllowedComment: (pr, reason): string =>
