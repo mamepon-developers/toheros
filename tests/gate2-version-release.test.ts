@@ -23,6 +23,7 @@ import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const repo = new RepositorySlug("o/r"),
   kanban = new KanbanLogic(),
@@ -227,7 +228,7 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
       mergeable: true,
       mergeableState: "clean",
     };
-    await handler.handle(ctx as never);
+    await runPromoteFlow(handler, ctx as never);
     return calls;
   };
   it("feature/issue-* が feature/tag-* にマージされるとリリース候補 PR を作成/更新する", async () => {

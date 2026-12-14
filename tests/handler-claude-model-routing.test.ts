@@ -46,6 +46,7 @@ import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthPr
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 describe("Handler Claude model and effort routing (#381)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -278,9 +279,9 @@ describe("Handler Claude model and effort routing (#381)", () => {
     });
 
     h.setConflict(true);
-    await h.c
-      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .handle({
+    await runPromoteFlow(
+      h.c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
+      {
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
         linkedIssue: ready,
@@ -289,7 +290,8 @@ describe("Handler Claude model and effort routing (#381)", () => {
         mergeable: false,
         mergeableState: "dirty",
         readWorkspaceFile: () => "resolved",
-      });
+      },
+    );
 
     h.setJson({ title: "chore: next improvement" });
     await h.c
