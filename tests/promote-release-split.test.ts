@@ -25,6 +25,7 @@ import {
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 
 const dataOf = <T>(r: { success: boolean; data?: T }) => r.data;
 const A = "a".repeat(40);
@@ -154,7 +155,7 @@ function build(
     workspace as never,
     publisher as never,
     undefined,
-    undefined,
+    new VersionLogic(),
     new StateTransitionLogic(),
     new BranchLogic(),
   );
