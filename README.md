@@ -616,8 +616,10 @@ flowchart LR
     end
 
     subgraph Single["単一ロック系"]
+        direction LR
         Spec["spec-writer / project-decomposer / kanban-sync<br/>ロック: issue-N"]
         Gate["review-gate / auto-merge-gate3<br/>ロック: resolve-lock の lock-key<br/>(issue-N または pr-M)"]
+        Spec ~~~ Gate
     end
 
     Deploy["deploy-and-loop<br/>ロック: deploy"]
@@ -947,8 +949,8 @@ block-beta
     HANDLER --> PRESENTER
     HANDLER --> WORKSPACE
     HANDLER --> REPOSITORY
-    ROUTER -- "現在状態の取得 (IClient*)" --> CLIENT
-    PRESENTER -- "外部状態の更新 (IClient*)" --> CLIENT
+    ROUTER -- "read: 現在状態の取得 (IClient*)" --> CLIENT
+    PRESENTER -- "write: 外部状態の更新 (IClient*)" --> CLIENT
     CLIENT -- "REST / GraphQL / GITHUB_*" --> GH
     REPOSITORY --> CLAUDE
 ```
