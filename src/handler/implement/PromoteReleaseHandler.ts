@@ -31,7 +31,6 @@ import {
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
 import {
-  AdvanceParentProjectActionVo,
   CommitSha,
   FlagVo,
   GitAuthorVo,
@@ -62,7 +61,6 @@ import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepos
 import type { IOidcAuthProvider } from "../../repository/interfaces/IOidcAuthProvider.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
-import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   IPromoteReleaseHandler,
   PromoteReleaseContextDto,
@@ -93,8 +91,6 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
-    @inject(DI_TYPES.AdvanceParentProjectHandler)
-    private readonly advanceParentHandler: IAdvanceParentProjectHandler,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly workspace: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
@@ -259,13 +255,8 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     rebased: boolean,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, linkedIssue } = ctx,
-      repo = pr.repository,
-      parentLoader =
-        "loadParentAdvanceContext" in ctx
-          ? ctx.loadParentAdvanceContext
-          : undefined;
-    let explicitlyClosedIssue = false,
-      advancedParent = false;
+      repo = pr.repository;
+    let explicitlyClosedIssue = false;
     await this.upsertReleaseCandidatePr(ctx);
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
@@ -285,24 +276,12 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         await this.issuePresenter.closeIssue(repo, linkedIssue.issueNumber);
         explicitlyClosedIssue = true;
       }
-      const advCtx =
-        ctx.parentAdvanceContext ??
-        (parentLoader ? await parentLoader() : null);
-      if (advCtx) {
-        const adv = await this.advanceParentHandler.handle(advCtx);
-        advancedParent = Boolean(
-          adv.success &&
-            adv.data?.action.equals(
-              AdvanceParentProjectActionVo.OpenedIntegrationPr,
-            ),
-        );
-      }
     }
     return ok(ErrorCode.Success, {
       outcome: PromoteReleaseOutcomeVo.Merged,
       rebased: new FlagVo(rebased),
       explicitlyClosedIssue: new FlagVo(explicitlyClosedIssue),
-      advancedParent: new FlagVo(advancedParent),
+      advancedParent: new FlagVo(false),
       parentIssueNumber: linkedIssue?.issueNumber ?? null,
     });
   }
@@ -1049,6 +1028,12 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       cwd = optStr(ctx.cwd),
       artifactDir = optStr(ctx.artifactDir),
       rebaseClean = prepared.rebaseClean.getValue();
+    // Apply は書き込みトークンを持つため、リポジトリコードを実行しうる非 artifact 経路は非破壊で拒否する。
+    if (!artifactDir)
+      return fail(
+        ErrorCode.ValidationError,
+        "apply requires a verified patch artifact; non-artifact apply is rejected.",
+      );
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
       const latest = await this.reloadLatest(ctx);
@@ -1066,74 +1051,39 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
         { cwd },
       );
-      if (artifactDir) {
-        if (!patch || !prepared.baseSha)
-          throw new Error("Rebased patch artifact is missing.");
-        if (this.patchVerifier && ctx.thinkResult) {
-          const verified = this.patchVerifier.verify({
-            expectedBaseSha: prepared.baseSha,
-            artifact: patch,
-            thinkResult: ctx.thinkResult,
-            guardrails: config.guardrails,
-          });
-          if (!verified.success)
-            throw new Error(verified.message ?? "Patch verification failed.");
-          if (
-            !verified.data?.thinkResult.status.equals(
-              ThinkResultStatusVo.Success,
-            )
-          )
-            throw new Error(
-              "Think stage did not complete with success status.",
-            );
-        }
-        this.workspace.fetchBase(pr.baseBranch, { cwd });
-        if (this.workspace.checkoutCommit) {
-          this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
-            cwd,
-          });
-        } else {
-          this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "base", {
-            cwd,
-          });
-        }
-        this.publisher.applyVerified(patch, prepared.baseSha, {
+      if (!patch || !prepared.baseSha)
+        throw new Error("Rebased patch artifact is missing.");
+      if (this.patchVerifier && ctx.thinkResult) {
+        const verified = this.patchVerifier.verify({
+          expectedBaseSha: prepared.baseSha,
+          artifact: patch,
+          thinkResult: ctx.thinkResult,
+          guardrails: config.guardrails,
+        });
+        if (!verified.success)
+          throw new Error(verified.message ?? "Patch verification failed.");
+        if (
+          !verified.data?.thinkResult.status.equals(ThinkResultStatusVo.Success)
+        )
+          throw new Error("Think stage did not complete with success status.");
+      }
+      this.workspace.fetchBase(pr.baseBranch, { cwd });
+      if (this.workspace.checkoutCommit) {
+        this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
           cwd,
-          author,
-          message: rebaseClean
-            ? `chore: rebase #${pr.pullRequestNumber.getValue()} onto ${baseRef}`
-            : `fix: resolve merge conflicts with ${baseRef} on #${pr.pullRequestNumber.getValue()}`,
         });
       } else {
-        if (rebaseClean) {
-          this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
-            cwd,
-          });
-          const r = this.publisher.rebaseOnto(pr.baseBranch, pr.headBranch, {
-            cwd,
-          });
-          if (!r.rebased.getValue())
-            throw new Error("Rebase conflicted unexpectedly during apply.");
-        } else {
-          if (!patch) throw new Error("Conflict resolution patch is missing.");
-          this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "base", {
-            cwd,
-          });
-          this.publisher.applyVerified(patch, patch.baseSha, {
-            cwd,
-            author,
-            message: `fix: resolve merge conflicts with ${baseRef} on #${pr.pullRequestNumber.getValue()}`,
-          });
-        }
-        this.shell.setupPackageManager(
-          {
-            packageManager: config.packageManager.getValue(),
-            commands: config.commands,
-          },
-          { cwd },
-        );
-        this.shell.runQualityGates(config.commands, { cwd });
+        this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "base", {
+          cwd,
+        });
       }
+      this.publisher.applyVerified(patch, prepared.baseSha, {
+        cwd,
+        author,
+        message: rebaseClean
+          ? `chore: rebase #${pr.pullRequestNumber.getValue()} onto ${baseRef}`
+          : `fix: resolve merge conflicts with ${baseRef} on #${pr.pullRequestNumber.getValue()}`,
+      });
       const gr = this.diffGuardrailLogic.evaluate({
         numstatOutput: this.workspace.numstatAgainst(pr.baseBranch, {
           cwd,

@@ -1,6 +1,7 @@
 import type {
   AdvanceParentProjectContextDto,
   EvaluateGateContextDto,
+  EvaluateGateThinkResultDto,
   ImplementApplyStageInputDto,
   ImplementPrepareDto,
   ImplementThinkStageInputDto,
@@ -18,10 +19,12 @@ import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
+import type { EvaluateGateReloadableContext } from "../../handler/interfaces/IEvaluateGateHandler.ts";
 import type { ImplementContextDto } from "../../handler/interfaces/IImplementHandler.ts";
 import type { PromoteReleaseContextDto } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
+import type { EvaluateGateApplyStageInput } from "./IEvaluateGateBundleLoader.ts";
 
 export interface IWorkflowContextLoader {
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto>;
@@ -36,6 +39,10 @@ export interface IWorkflowContextLoader {
   /** implement-decide ステージ入力（Think 入力と同形の `context` + `prepared`）。 */
   loadImplementDecideInput(): Promise<ImplementThinkStageInputDto>;
   loadEvaluateGateContext(): Promise<EvaluateGateContextDto>;
+  loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext>;
+  loadEvaluateGateApplyInput(): Promise<EvaluateGateApplyStageInput>;
+  persistEvaluateGateContextBundle?(): Promise<void>;
+  persistEvaluateGateThinkResult?(result: EvaluateGateThinkResultDto): void;
   loadRevisePrContext(): Promise<RevisePrContextDto>;
   loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto>;
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto>;
@@ -48,8 +55,6 @@ export interface IWorkflowContextLoader {
   loadAutoMergeGate3Context(): Promise<AutoMergeGate3ContextDto>;
   /** `labeled` 起動イベントのラベル名・付与者が信頼できなければ拒否理由を返す（許可なら null）。 */
   rejectUntrustedLabelTrigger(): Promise<string | null>;
-  /** レビュー起動イベントの投稿者が信頼済みでなければ拒否理由を返す（それ以外は null）。 */
-  rejectUntrustedReviewTrigger(): string | null;
   /**
    * lockKey（`toheros-<owner>/<repo>-issue-<N>`、Issue 未紐付け PR は `-pr-<M>`）を解決し、
    * 状態遷移表による事前受付判定を返す。Read-Only（外部書き込みなし）。

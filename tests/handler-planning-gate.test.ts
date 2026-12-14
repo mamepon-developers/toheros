@@ -1012,12 +1012,12 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     );
     logic.assertValidTransition(
       "project-decomposer",
-      KanbanStatus.Backlog,
+      KanbanStatus.Project,
       KanbanStatus.Project,
     );
     logic.assertValidTransition(
       "project-decomposer",
-      KanbanStatus.Backlog,
+      KanbanStatus.Project,
       KanbanStatus.Wait,
     );
     logic.assertValidTransition(

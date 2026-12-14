@@ -47,29 +47,18 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
 
     const parentTriggerStatus =
       this.stateTransition.resolveTargetStatus("approve-release");
-    const projectClosedStatus =
-      this.stateTransition.resolveTargetStatus("kanban-sync");
-    const closedAction =
-      String(ctx.eventAction ?? "")
-        .trim()
-        .toLowerCase() === "closed";
-    const resolvedStatus =
-      closedAction && intent.status?.equals(projectClosedStatus)
-        ? projectClosedStatus
-        : intent.status;
-
     await this.kanbanPresenter.syncIssueKanban({
       repository: ctx.issue.repository,
       issueNumber: ctx.issue.issueNumber,
       board: ctx.config.board,
-      status: resolvedStatus,
+      status: intent.status,
       impact: intent.impact,
       severity: intent.severity,
     });
 
     // 親統合はインプロセスで行わず、親 Issue 番号のみを返す（advance-parent ステージが担う）。
     let parentIssueNumber: IssueNumber | null = null;
-    if (resolvedStatus?.equals(parentTriggerStatus)) {
+    if (intent.status?.equals(parentTriggerStatus)) {
       const parentCtx =
         ctx.parentAdvanceContext ??
         (ctx.loadParentAdvanceContext

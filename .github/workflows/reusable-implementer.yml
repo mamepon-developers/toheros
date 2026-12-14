@@ -217,7 +217,7 @@ jobs:
           artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
 
       - name: Upload Prepare Context Artifact
-        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
@@ -226,7 +226,7 @@ jobs:
           if-no-files-found: error
 
       - name: Archive Prepared Engine Modules
-        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
         env:
           ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
           ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
@@ -237,7 +237,7 @@ jobs:
           printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
 
       - name: Upload Prepared Engine Modules Artifact
-        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' || steps.run-prepare.outputs.outcome == 'escalate_wait' }}
+        if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: implement-engine-${{ github.run_id }}-${{ github.run_attempt }}
@@ -426,7 +426,7 @@ jobs:
   apply:
     name: "Apply (Verify Patch, Push & Open PR)"
     needs: [prepare, decide, think]
-    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.lock-key != '' && needs.decide.result != 'cancelled' && needs.think.result != 'cancelled' && (needs.prepare.outputs.outcome == 'ready' || needs.prepare.outputs.outcome == 'escalated_wait' || needs.prepare.outputs.outcome == 'escalate_wait') }}
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.lock-key != '' && needs.decide.result != 'cancelled' && needs.think.result != 'cancelled' && (needs.prepare.outputs.outcome == 'ready' || needs.prepare.outputs.outcome == 'escalated_wait') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:

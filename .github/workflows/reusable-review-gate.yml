@@ -49,7 +49,7 @@ on:
         default: "https://api.anthropic.com"
     secrets:
       ANTHROPIC_API_KEY:
-        description: "Optional static Anthropic API key fallback when OIDC is not used"
+        description: "Optional static Anthropic API key (retained for caller signature compatibility; never passed to Think or Apply)"
         required: false
       GH_APP_PRIVATE_KEY:
         description: "GitHub App Private Key (.pem) for short-lived installation token generation"
@@ -59,6 +59,10 @@ on:
         required: false
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Resolve Lock: 専用 OIDC (toheros-engine-ref) によるエンジン解決・単一ロック解決・PR コンテキスト固定（完全 Read-Only）
+  #    - Claude および呼び出し元リポジトリの品質ゲートは一切実行しない。
+  # ---------------------------------------------------------------------------
   resolve-lock:
     name: "Resolve Concurrency Lock"
     runs-on: ubuntu-latest
@@ -217,121 +221,72 @@ jobs:
           github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
 
-  review-gate:
-    name: "CI & Review Risk Gate"
+      - name: Upload Review Gate Context Artifact
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: review-gate-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/prepare/evaluate-gate-context.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Archive Prepared Engine Modules
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
+        env:
+          ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
+          ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
+          ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/toheros-artifacts/engine"
+          git -C "${RUNNER_TEMP}/toheros-engine" archive --format=tar HEAD -o "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar"
+          printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
+
+      - name: Upload Prepared Engine Modules Artifact
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: review-gate-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.tar
+            ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.rev
+          retention-days: 1
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 2. Think: 隔離された品質ゲート実行・Claude リスク再評価（書き込みトークン・secrets 無し）
+  #    - resolve-lock がアップロードしたエンジン tarball artifact を展開して使用する。
+  #    - キャッシュは actions/cache/restore（読み取り専用）のみを使用し、save しない。
+  # ---------------------------------------------------------------------------
+  think:
+    name: "Think (Quality Gates & Risk Re-evaluation)"
     needs: [resolve-lock]
-    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
-      group: ${{ needs.resolve-lock.outputs.lock-key }}
+      group: ${{ needs.resolve-lock.outputs.lock-key }}-think
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Resolve Engine Origin from OIDC
-        id: engine-repo
-        env:
-          CALLER_OWNER: ${{ github.repository_owner }}
-        run: |
-          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-            echo "::error::OIDC token request environment variables are missing (id-token: write is required)."
-            exit 1
-          fi
-          case "${ACTIONS_ID_TOKEN_REQUEST_URL}" in
-            *\?*) OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=toheros-engine-ref" ;;
-            *)    OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}?audience=toheros-engine-ref" ;;
-          esac
-          curl -fsSL --retry 3 --retry-all-errors \
-            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${OIDC_URL}" | node --input-type=commonjs -e '
-              const fs = require("node:fs");
-              const body = JSON.parse(fs.readFileSync(0, "utf8"));
-              const jwt = typeof body.value === "string" ? body.value : "";
-              const parts = jwt.split(".");
-              if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) {
-                console.error("::error::Invalid OIDC JWT format.");
-                process.exit(1);
-              }
-              const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-              const aud = Array.isArray(claims.aud) && claims.aud.length === 1 ? claims.aud[0] : claims.aud;
-              if (aud !== "toheros-engine-ref") {
-                console.error("::error::Unexpected OIDC aud claim.");
-                process.exit(1);
-              }
-              const sha = claims.job_workflow_sha;
-              if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
-                console.error("::error::Invalid OIDC job_workflow_sha claim.");
-                process.exit(1);
-              }
-              const refClaim = claims.job_workflow_ref;
-              const m = typeof refClaim === "string"
-                ? /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/\.github\/workflows\/[^@\s]+@([^\s@]+)$/.exec(refClaim)
-                : null;
-              if (!m) {
-                console.error("::error::Invalid OIDC job_workflow_ref claim.");
-                process.exit(1);
-              }
-              const [, engineRepo, engineRef] = m;
-              if (engineRef.startsWith("refs/heads/")) {
-                console.log(`::warning::job_workflow_ref "${engineRef}" is a mutable branch ref; resolved to commit ${sha}.`);
-              }
-              const [owner, repo] = engineRepo.split("/");
-              const callerOwner = (process.env.CALLER_OWNER || "").toLowerCase();
-              const out = [
-                `engine_repo=${engineRepo}`,
-                `engine_ref=${engineRef}`,
-                `engine_sha=${sha}`,
-              ];
-              if (owner && repo && owner.toLowerCase() === callerOwner) {
-                out.push(`repo=${repo}`);
-              }
-              fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
-            '
-
-      - name: Generate Engine GitHub App Installation Token
-        id: engine-app-token
-        if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
-        continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - name: Download Prepared Engine Modules Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          app-id: ${{ inputs.gh-app-id }}
-          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          # セキュリティ: 同一 owner のエンジンのみ対象とし、読み取り最小権限（contents: read のみ）に限定する。
-          repositories: ${{ steps.engine-repo.outputs.repo }}
-          permission-contents: read
+          name: review-gate-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/engine
 
-      - name: Checkout AI Loop Engine Modules
-        env:
-          ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
-          ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
-          ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
-          ENGINE_APP_TOKEN: ${{ steps.engine-app-token.outputs.token }}
-          FALLBACK_PAT: ${{ secrets.PROJECT_PAT }}
+      - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
           ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
-          fetch_engine() {
-            rm -rf "${DEST}"
-            git init -q "${DEST}"
-            git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} \
-              fetch -q --depth 1 "https://github.com/${ENGINE_REPO}.git" "${ENGINE_SHA}" &&
-              git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
-          }
-          helper() { printf '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${%s}"; }; f' "$1"; }
-          if { [ -z "${ENGINE_APP_TOKEN}" ] || ! fetch_engine "$(helper ENGINE_APP_TOKEN)"; } && ! fetch_engine ""; then
-            if [ -z "${FALLBACK_PAT}" ]; then exit 1; fi
-            fetch_engine "$(helper FALLBACK_PAT)"
-          fi
-          unset ENGINE_APP_TOKEN FALLBACK_PAT
-          RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
-          if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ]; then
-            echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})."
-            exit 1
-          fi
+          ENGINE_REV="$(cat "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev")"
+          rm -rf "${DEST}"
+          mkdir -p "${DEST}"
+          tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
+          rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
             chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
             rm -rf "${GITHUB_WORKSPACE}/.toheros"
@@ -339,7 +294,95 @@ jobs:
           mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
           cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
-          echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
+          echo "AI Loop Engine: ${ENGINE_REV}"
+
+      - name: Checkout PR Branch (Read-Only)
+        uses: ./.toheros/.github/actions/checkout-target
+        with:
+          path: caller
+          fetch-depth: "0"
+          configure-credential-helper: "false"
+
+      - name: Setup AI Loop Engine
+        id: setup-engine
+        uses: ./.toheros/.github/actions/setup-engine
+        with:
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: restore-only
+
+      - name: Download Review Gate Context Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: review-gate-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
+
+      - name: Run Review Gate Think Stage
+        id: run-think
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: evaluate-gate-think
+          target-dir: caller
+          pr-number: ${{ inputs.pr-number }}
+          config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
+          anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
+          anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
+          anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
+          anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
+          anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
+
+      - name: Upload Review Gate Think Result Artifact
+        if: ${{ steps.run-think.outputs.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: review-gate-think-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/evaluate-gate-think-result.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3. Apply: resolve-lock と同一のエンジン tarball を使用し、PR 番号・head SHA 束縛検証後にラベル・コメント・カンバンのみ更新
+  #    - id-token 権限を付与せず、Claude および呼び出し元の品質ゲート（リポジトリコード）は一切実行しない。
+  # ---------------------------------------------------------------------------
+  apply:
+    name: "Apply (Verify Think Verdict & Update Labels)"
+    needs: [resolve-lock, think]
+    if: ${{ always() && !cancelled() && needs.resolve-lock.result == 'success' && needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' && needs.think.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ${{ needs.resolve-lock.outputs.lock-key }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      outcome: ${{ steps.run-apply.outputs.outcome }}
+    steps:
+      - name: Download Prepared Engine Modules Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: review-gate-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/engine
+
+      - name: Extract Prepared AI Loop Engine Modules
+        run: |
+          DEST="${RUNNER_TEMP}/toheros-engine"
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          ENGINE_REV="$(cat "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev")"
+          rm -rf "${DEST}"
+          mkdir -p "${DEST}"
+          tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
+          rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REV}"
 
       - name: Generate GitHub App Installation Token
         id: app-token
@@ -349,38 +392,45 @@ jobs:
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
 
-      - name: Checkout PR Branch with Full History
+      - name: Checkout Caller Repository Config
         uses: ./.toheros/.github/actions/checkout-target
         with:
           path: caller
           token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
-          fetch-depth: "0"
+          fetch-depth: "1"
+          sparse-checkout: .github
           configure-credential-helper: "true"
 
       - name: Setup AI Loop Engine
-        id: setup-engine
         uses: ./.toheros/.github/actions/setup-engine
         with:
           target-dir: caller
           config-path: ${{ inputs.config-path }}
-          cache-mode: read-write
-          cache-pm: "true"
-          cache-claude: "true"
+          cache-mode: none
 
-      - name: Run Review Gate UseCase
-        uses: ./.toheros/.github/actions/run-stage
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Download Review Gate Context Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          stage: evaluate-gate
+          name: review-gate-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
+
+      - name: Download Review Gate Think Result Artifact
+        if: ${{ needs.think.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: review-gate-think-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
+
+      - name: Run Review Gate Apply Stage
+        id: run-apply
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: evaluate-gate-apply
           target-dir: caller
           github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
           app-slug: ${{ steps.app-token.outputs.app-slug || '' }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
-          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
-          anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
-          anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
-          anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
-          anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
-          anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          think-job-result: ${{ needs.think.result }}

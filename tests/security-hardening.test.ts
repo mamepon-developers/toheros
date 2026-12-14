@@ -184,12 +184,15 @@ describe("Security: untrusted input filtering (author_association)", () => {
     );
   });
 
-  it("rejectUntrustedReviewTrigger は同期互換のため常に null を返し、判定はコンテキスト読み込み側で行う", async () => {
+  it("rejectUntrustedReviewTrigger は削除され、判定はコンテキスト読み込み側（TrustPolicy）に一本化されている", async () => {
     const loader = (ev: ClientEventPayloadDto | null, permissions = {}) =>
       buildContainer({ ev, permissions }).c.get<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       );
-    assert.equal(loader(prEvent("NONE")).rejectUntrustedReviewTrigger(), null);
+    assert.equal(
+      "rejectUntrustedReviewTrigger" in loader(prEvent("NONE")),
+      false,
+    );
     for (const perm of ["read", "triage", "none"])
       await assert.rejects(
         loader(prEvent("OWNER"), { someone: perm }).loadRevisePrContext(),
@@ -200,37 +203,34 @@ describe("Security: untrusted input filtering (author_association)", () => {
       await loader(prEvent("NONE"), { someone: perm }).loadRevisePrContext();
   });
 
-  it("router skips revise-pr / promote-release for untrusted reviews without loading contexts", async () => {
-    for (const [stage, state] of [
-      ["revise-pr", "changes_requested"],
-      ["promote-release", "approved"],
+  it("router skips revise-pr-prepare / promote-release-prepare for untrusted reviews and rejects removed legacy 1-job stages", async () => {
+    for (const [stage, legacyStage, state] of [
+      ["revise-pr-prepare", "revise-pr", "changes_requested"],
+      ["promote-release-prepare", "promote-release", "approved"],
     ] as const) {
       const { c } = buildContainer({
         ev: prEvent("OWNER", state),
         permissions: { someone: "read" },
       });
-      let handled = false;
       const real = c.get<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       );
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       ).toConstantValue({
-        rejectUntrustedReviewTrigger: () => real.rejectUntrustedReviewTrigger(),
         loadRevisePrContext: () => real.loadRevisePrContext(),
         loadPromoteReleaseContext: () => real.loadPromoteReleaseContext(),
       } as unknown as IWorkflowContextLoader);
       const router = c.get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
-      const res = await router.run(stage).then(
-        (r) => r,
-        (e: unknown) => {
-          handled = true;
-          return e;
-        },
+      const res = await router.run(stage);
+      assert.equal(res.success, true, stage);
+      assert.equal(
+        (res.data as { outcome?: string } | undefined)?.outcome,
+        "skipped_untrusted",
+        stage,
       );
-      const failed =
-        handled || (res as { success?: boolean }).success === false;
-      assert.equal(failed, true, stage);
+      const legacyRes = await router.run(legacyStage);
+      assert.equal(legacyRes.success, false, legacyStage);
     }
   });
 

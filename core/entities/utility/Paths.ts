@@ -25,6 +25,17 @@ export const PROMOTE_RELEASE_CONTEXT_FILENAME = "promote-release-context.json";
 export const PROMOTE_RELEASE_PATCH_FILENAME = "promote-release-patch.json";
 export const PROMOTE_RELEASE_THINK_RESULT_FILENAME =
   "promote-release-think-result.json";
+export const EVALUATE_GATE_CONTEXT_FILENAME = "evaluate-gate-context.json";
+export const EVALUATE_GATE_THINK_RESULT_FILENAME =
+  "evaluate-gate-think-result.json";
+
+export const resolveEvaluateGateArtifactPaths = (artifactDir: string) => {
+  const base = resolve(artifactDir);
+  return {
+    contextPath: resolve(base, EVALUATE_GATE_CONTEXT_FILENAME),
+    thinkResultPath: resolve(base, EVALUATE_GATE_THINK_RESULT_FILENAME),
+  };
+};
 
 export const resolveImplementArtifactPaths = (artifactDir: string) => {
   const base = resolve(artifactDir);

@@ -270,25 +270,20 @@ flowchart LR
     DN["Done"]
     W["Wait"]
     B -->|"spec-writer"| B
-    B -->|"project-decomposer"| PRJ
-    B -->|"kanban-sync"| DN
-    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
-    PRJ -->|"advance-parent<br/>kanban-sync"| DN
+    B -->|"kanban-sync"| REL
+    PRJ -->|"advance-parent<br/>approve-release<br/>project-decomposer"| PRJ
+    PRJ -->|"kanban-sync"| DN
     RD -->|"implementer"| IR
-    RD -->|"kanban-sync"| DN
-    IP -->|"kanban-sync"| DN
+    RD -->|"kanban-sync"| REL
+    IP -->|"kanban-sync"| REL
     IR -->|"review-gate<br/>revise-pr"| IR
-    IR -->|"approve-release<br/>auto-merge-gate3"| REL
-    IR -->|"kanban-sync"| DN
-    REL -->|"deploy-and-loop"| B
-    REL -->|"kanban-sync"| DN
-    W -->|"kanban-sync"| DN
-    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
-    RD -.->|"implementer<br/>kanban-sync"| W
-    IP -.->|"kanban-sync"| W
-    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
-    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
+    IR -->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync"| REL
+    REL -->|"deploy-and-loop<br/>kanban-sync"| REL
+    W -->|"kanban-sync"| REL
+    PRJ -.->|"approve-release<br/>project-decomposer"| W
+    RD -.->|"implementer"| W
+    IR -.->|"approve-release<br/>auto-merge-gate3<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"deploy-and-loop"| W
 ```
 <!-- toheros:state-diagram:end -->
 
@@ -820,7 +815,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 ## 5. ディレクトリ構成
 
 - **ビルド不要の直接実行**: TypeScript は `tsx`（InversifyJS デコレータ対応）で直接実行するため、事前トランスパイルは不要です。
-- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 24 本）で構成されています。
+- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 23 本）で構成されています。
 - **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 22 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（3本）が共存しています。
 
 ### ディレクトリツリー
@@ -879,9 +874,9 @@ toheros/
 │   ├── workspace/                     # Git 作業領域・公開層（3 ジョブ分離の Think / Apply で読み取りと push 権限を分離）
 │   │   ├── interfaces/                # IGitWorkspace, IGitPublisher
 │   │   └── implement/                 # GitWorkspace（読み取り・パッチ出力）, GitPublisher（検証済みパッチ適用・Push・Rebase。Think コンテナ非バインド）
-│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 24 本）
-│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
-│       └── {implement,implement-prepare,implement-decide,implement-think,implement-apply,revise-pr,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release,promote-release-prepare,promote-release-think,promote-release-apply}.ts
+│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 23 本）
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│       └── {implement-prepare,implement-decide,implement-think,implement-apply,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Claude Code へのプロンプト（13本）
 │   ├── project-decomposer.md          # Project をガードレール適合粒度の複数子Issueに分割する
@@ -937,7 +932,7 @@ block-beta
 
     WF["reusable-*.yml"] space GH[("GitHub API / Actions Env")]
     space:3
-    STAGES["src/stages/*.ts<br/>(薄い起動シム・24本)"] space CLIENT["client<br/>IClient* / GitHub*"]
+    STAGES["src/stages/*.ts<br/>(薄い起動シム・23本)"] space CLIENT["client<br/>IClient* / GitHub*"]
     space:3
     DI["src/di.config.ts<br/>(Composition Root)"] space:2
     space:3
@@ -965,7 +960,7 @@ block-beta
 
 ### 実行シーケンス（例: `write-spec`）
 
-全 24 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 23 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
+全 23 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 22 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
 
 ```mermaid
 sequenceDiagram

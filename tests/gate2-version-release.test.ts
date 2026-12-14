@@ -204,7 +204,6 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
       { syncIssueLabels: async () => {} } as never,
       {} as never,
       {} as never,
-      {} as never,
       undefined,
       undefined,
       new VersionLogic(),

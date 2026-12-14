@@ -3,4 +3,4 @@ import { ensureEngineTsconfig } from "../../core/entities/utility/Paths.ts";
 
 ensureEngineTsconfig(import.meta.filename);
 const { runWorkflowStage } = await import("../di.config.ts");
-await runWorkflowStage("implement");
+await runWorkflowStage("evaluate-gate-think");

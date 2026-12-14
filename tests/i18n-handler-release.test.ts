@@ -232,10 +232,14 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
       defaultBranch: dev,
       config: enCfg,
     });
-    assert.equal(merged.success && merged.data?.outcome.getValue(), "merged");
-    assert.match(
-      hRebased.comments[0].body,
-      /PR #413 was automatically rebased onto the latest `develop`/i,
+    // 非 artifact 経路の Apply は拒否されるため、自動 rebase マージはせず Wait 退避する。
+    assert.equal(
+      merged.success && merged.data?.outcome.getValue(),
+      "escalated_wait",
+    );
+    assert.doesNotMatch(
+      hRebased.comments.map((c) => c.body).join("\n"),
+      /was automatically rebased onto the latest/i,
     );
   });
 

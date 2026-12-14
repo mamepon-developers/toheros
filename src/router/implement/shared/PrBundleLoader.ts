@@ -67,6 +67,7 @@ export class PrBundleLoader implements IPrBundleLoader {
             title: evPr.title ?? new TextVo(""),
             body: evPr.body ?? new BodyVo(""),
             headBranch: evHead,
+            headSha: evPr.headSha ?? null,
             baseBranch: evBase,
             labels: evPr.labels,
             mergeable: evPr.mergeable,

@@ -212,8 +212,6 @@ describe("reusable workflow のエンジン取得認証", () => {
     for (const [file, jobId] of [
       ["reusable-spec-writer.yml", "write-spec"],
       ["reusable-project-decomposer.yml", "decompose-project"],
-      ["reusable-review-gate.yml", "review-gate"],
-      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3"],
       ["reusable-deploy-and-loop.yml", "deploy-verify-and-loop"],
     ] as const) {
       const doc = parseWorkflowYaml(
@@ -229,6 +227,21 @@ describe("reusable workflow のエンジン取得認証", () => {
       const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
       assert.ok(JSON.stringify(expanded).includes("ANTHROPIC_API_KEY"));
     }
+
+    const gate3Doc = parseWorkflowYaml(
+      readFileSync(
+        join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+        "utf8",
+      ),
+    );
+    const gate3Job = gate3Doc.jobs?.["auto-merge-gate3"];
+    assert.ok(gate3Job);
+    assert.equal(
+      JSON.stringify(expandLocalCompositeSteps(gate3Job, REPO_ROOT)).includes(
+        "ANTHROPIC_API_KEY",
+      ),
+      false,
+    );
 
     const deployDoc = parseWorkflowYaml(
       readFileSync(join(WORKFLOWS_DIR, "reusable-deploy-and-loop.yml"), "utf8"),
