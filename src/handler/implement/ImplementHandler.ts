@@ -439,30 +439,29 @@ export class ImplementHandler implements IImplementHandler {
       m = getMessages(locale),
       repo = issue.repository,
       num = issue.issueNumber;
-    const gate1 = this.riskLogic.evaluateGate1({
-      labels: issue.labels,
-      aiLabel: config.aiLabel,
-      guardrails: config.guardrails,
-      locale,
-    });
-    if (!gate1.eligible && gate1.skipWithoutEscalation)
+    const prep = await this.prepare(ctx);
+    if (!prep.success) return this.retreatPrepareFailure(ctx, prep);
+    const prepared = prep.data;
+    if (!prepared)
+      return fail(ErrorCode.InternalError, "Prepare stage returned empty.");
+    if (prepared.outcome.equals(ImplementPrepareOutcomeVo.Skipped))
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Skipped,
         pullRequestNumber: null,
         workingBranch: null,
         baseBranch: null,
       });
-    if (!gate1.eligible) {
+    if (prepared.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait)) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
-        status: gate1.nextStatusOnReject ?? this.failureStatus(),
+        status: prepared.escalationStatus ?? this.failureStatus(),
       });
       await this.issuePresenter.postWaitComment(
         repo,
         num,
-        gate1.reason,
+        prepared.escalationReason?.getValue() ?? "",
         locale,
         WaitReasonCategory.GateRejected,
         config.aiLabel,
@@ -474,19 +473,11 @@ export class ImplementHandler implements IImplementHandler {
         baseBranch: null,
       });
     }
-    const baseDec = this.projectLogic.resolveImplementationBaseBranch({
-      defaultBranch: ctx.defaultBranch,
-      parentIssueNumber: ctx.parentIssueNumber,
-      parentLabels: ctx.parentLabels,
-      parentEvents: ctx.parentEvents,
-      projectBranchExists: ctx.projectBranchExists,
-      projectBranchPattern: config.branches.projectBase,
-    });
-    const workingBranch = this.projectLogic.buildIssueWorkingBranch({
-      issueNumber: num,
-      hasParentProject: baseDec.isProjectBranch,
-      branches: config.branches,
-    });
+    const workingBranch = prepared.workingBranch as BranchName,
+      baseBranch = prepared.baseBranch as BranchName,
+      resume = prepared.resume,
+      resumeDiff = prepared.resumeDiff.getValue(),
+      isProjectBranch = prepared.isProjectBranch.getValue();
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
@@ -494,11 +485,9 @@ export class ImplementHandler implements IImplementHandler {
       status: this.inProgressStatus(),
     });
     let createdPrNumber: number | null = null;
-    let baseBranch = baseDec.baseBranch;
     let resumePrNumber: PullRequestNumber | null = null;
     let failureNotice: string | null = null;
     try {
-      baseBranch = await this.resolveStandaloneBase(ctx, baseDec);
       this.shell.setupPackageManager(
         {
           packageManager: config.packageManager.getValue(),
@@ -506,23 +495,12 @@ export class ImplementHandler implements IImplementHandler {
         },
         { cwd: ctx.cwd },
       );
-      const resume = ctx.detectReviewResume
-        ? await ctx.detectReviewResume(workingBranch).catch(() => null)
-        : null;
-      let resumeDiff = "";
       if (resume) {
         resumePrNumber = resume.pullRequestNumber;
         await this.prPresenter
           .clearAutoReleaseGateLabels(repo, resume.pullRequestNumber)
           .catch(() => {});
-        this.git.checkoutBranch(baseBranch, workingBranch, "work", {
-          cwd: ctx.cwd,
-        });
-        resumeDiff = this.git.diffAgainst(baseBranch, 35_000, { cwd: ctx.cwd });
-      } else
-        this.git.checkoutBranch(baseBranch, workingBranch, "base", {
-          cwd: ctx.cwd,
-        });
+      }
       const humanComments = this.kanbanLogic.formatHumanIssueComments(
         ctx.issueComments ?? [],
         undefined,
@@ -765,7 +743,7 @@ export class ImplementHandler implements IImplementHandler {
         issueTitle: issue.title,
         headBranch: workingBranch,
         baseBranch,
-        parentProjectIssueNumber: baseDec.isProjectBranch
+        parentProjectIssueNumber: isProjectBranch
           ? ctx.parentIssueNumber
           : null,
         template: config.pullRequest.issue,
@@ -848,7 +826,7 @@ export class ImplementHandler implements IImplementHandler {
       );
       if (nextBody !== currentBody)
         await this.issuePresenter.updateIssueBody(repo, num, nextBody);
-      if (baseDec.isProjectBranch && ctx.parentIssueNumber)
+      if (isProjectBranch && ctx.parentIssueNumber)
         await this.issuePresenter
           .linkChildPullRequestToParent(
             repo,
