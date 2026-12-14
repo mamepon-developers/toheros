@@ -31,7 +31,7 @@ import {
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
 import {
-  CommitSha,
+  type CommitSha,
   FlagVo,
   GitAuthorVo,
   IssueNumber,
@@ -67,11 +67,13 @@ import type {
   PromoteReleaseContextDto,
   PromoteReleaseReloadableContext,
 } from "../interfaces/IPromoteReleaseHandler.ts";
+import type { IPromoteReleasePrepareHandler } from "../interfaces/IPromoteReleasePrepareHandler.ts";
 import type {
   AnyPromoteContext,
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
 import { PromoteReleaseEffects } from "./PromoteReleaseEffects.ts";
+import { PromoteReleasePrepareHandler } from "./PromoteReleasePrepareHandler.ts";
 import { PromoteReleaseSupport } from "./PromoteReleaseSupport.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
@@ -85,7 +87,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.OidcAuthProvider)
-    private readonly oidcAuth: IOidcAuthProvider,
+    oidcAuth: IOidcAuthProvider,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -116,6 +118,9 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.PromoteReleaseEffects)
     @optional()
     effects?: IPromoteReleaseEffects,
+    @inject(DI_TYPES.PromoteReleasePrepareHandler)
+    @optional()
+    prepareHandler?: IPromoteReleasePrepareHandler,
   ) {
     // 未注入（直接 new）の場合は自身の依存から共通ヘルパーを組み立てる。
     this.support =
@@ -130,6 +135,25 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         versionLogic,
         this.support,
       );
+    this.prepareHandler =
+      prepareHandler ??
+      new PromoteReleasePrepareHandler(
+        prMergeLogic,
+        oidcAuth,
+        prPresenter,
+        shell,
+        workspace,
+        this.support,
+        this.effects,
+      );
+  }
+
+  private readonly prepareHandler: IPromoteReleasePrepareHandler;
+
+  async prepare(
+    ctx: PromoteReleaseContextDto,
+  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
+    return this.prepareHandler.prepare(ctx);
   }
 
   private readonly support: IPromoteReleaseSupport;
@@ -141,271 +165,6 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   ): Promise<LogicResult<PromoteReleaseResultDto>> =>
     this.effects.escalateWait(ctx, reason);
 
-  private async prepareEligible(
-    ctx: PromoteReleaseContextDto,
-    opts: MergeEligibleOptionsDto = {},
-    readOnly = false,
-  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
-      repo = pr.repository,
-      prNum = pr.pullRequestNumber;
-    const action = this.prMergeLogic.evaluateMergeConflictAction({
-      mergeable: ctx.mergeable,
-      mergeableState: ctx.mergeableState,
-      autoRebaseOnConflict: config.guardrails.autoRebaseOnConflict,
-      locale,
-    });
-    if (action.action.equals(MergeConflictActionVo.EscalateWait))
-      return this.support.hold(
-        ctx,
-        action.reason.getValue(),
-        readOnly,
-        this.escalate,
-      );
-    // rebase / AI 競合解消 / 品質ゲートは PR ヘッドのコードを実行し得るため、禁止時は直接マージのみ許可する。
-    const allowRebase = opts.allowRebase?.getValue() !== false;
-    if (
-      !allowRebase &&
-      !action.action.equals(MergeConflictActionVo.MergeDirect)
-    )
-      return this.support.hold(
-        ctx,
-        action.reason.getValue(),
-        readOnly,
-        this.escalate,
-      );
-    let directMergeError = "";
-    if (readOnly && action.action.equals(MergeConflictActionVo.MergeDirect))
-      return this.support.terminal(
-        {
-          outcome: PromoteReleaseOutcomeVo.Merged,
-          rebased: new FlagVo(false),
-          explicitlyClosedIssue: new FlagVo(false),
-          advancedParent: new FlagVo(false),
-        },
-        {
-          outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
-          result: null,
-          ...this.support.keysOf(ctx),
-        },
-      );
-    if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
-      try {
-        await this.prPresenter.squashMerge(repo, prNum);
-        return this.support.terminal(
-          this.support.unwrap(await this.effects.finalizeMerged(ctx, false)),
-        );
-      } catch (err) {
-        directMergeError = err instanceof Error ? err.message : String(err);
-        if (!allowRebase || !config.guardrails.autoRebaseOnConflict.getValue())
-          return this.support.terminal(
-            this.support.unwrap(
-              await this.effects.escalateWait(
-                ctx,
-                `${m.promoteDirectMergeFailedNoRebaseReason} (${directMergeError})`,
-              ),
-            ),
-          );
-      }
-    }
-    const base: PromoteReleasePrepareDto = {
-      outcome: PromoteReleasePrepareOutcomeVo.Ready,
-      directMergeError: new TextVo(directMergeError),
-      rebaseClean: new FlagVo(true),
-      conflictedFiles: [],
-      baseSha: null,
-      expectedRemote: null,
-      result: null,
-      contextJson: new TextVo("{}"),
-    };
-    const baseRef = pr.baseBranch.getValue(),
-      headRef = pr.headBranch.getValue();
-    try {
-      const author = this.support.commitAuthorOf(ctx);
-      this.shell.run(
-        `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
-        { cwd: ctx.cwd },
-      );
-      this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
-        cwd: ctx.cwd,
-      });
-      const expectedRemote = this.workspace.headSha({ cwd: ctx.cwd });
-      const baseSha = CommitSha.of(
-        this.shell
-          .capture(`git rev-parse ${shellQuote(`origin/${baseRef}`)}`, {
-            cwd: ctx.cwd,
-          })
-          .trim(),
-      );
-      let rebaseClean = true;
-      try {
-        this.shell.run(`git rebase ${shellQuote(`origin/${baseRef}`)}`, {
-          cwd: ctx.cwd,
-        });
-      } catch {
-        rebaseClean = false;
-      }
-      let conflicted: string[] = [];
-      if (!rebaseClean) {
-        conflicted = this.workspace.conflictedFiles({ cwd: ctx.cwd });
-        const allow = this.prMergeLogic.canAttemptAiConflictResolution({
-          conflictedFiles: conflicted,
-          protectedGlobs: config.guardrails.protectedGlobs,
-          hasAnthropicAuth:
-            ctx.hasAnthropicAuth ??
-            this.oidcAuth.hasConfiguredAuth(undefined, config.anthropic?.oidc),
-          locale,
-        });
-        if (!allow.allowed) {
-          this.support.abortRebase(ctx);
-          return this.support.hold(
-            ctx,
-            this.support.withDirectError(base, allow.reason),
-            readOnly,
-            this.escalate,
-            { directMergeError: new TextVo(directMergeError) },
-          );
-        }
-      }
-      const contextJson = stringifyWithVo({
-        repository: repo.getValue(),
-        prNumber: prNum.getValue(),
-        prState: ctx.prState.getValue(),
-        baseRef,
-        headRef,
-        prTitle: pr.title.getValue(),
-        prBody: pr.body.getValue(),
-        prLabels: pr.labels.map((l) => l.getValue()),
-        linkedIssue: linkedIssue
-          ? {
-              issueNumber: linkedIssue.issueNumber.getValue(),
-              state: linkedIssue.state.getValue(),
-              title: linkedIssue.title.getValue(),
-              body: linkedIssue.body.getValue(),
-              labels: linkedIssue.labels.map((l) => l.getValue()),
-            }
-          : null,
-        config,
-        defaultBranch: ctx.defaultBranch.getValue(),
-        mergeable: ctx.mergeable ?? null,
-        mergeableState: ctx.mergeableState ?? null,
-        prMerged: ctx.prMerged ?? null,
-        commitAuthor: ctx.commitAuthor ?? null,
-        runUrl: ctx.runUrl ?? null,
-        directMergeError,
-        rebaseClean,
-        conflictedFiles: conflicted,
-        baseSha: baseSha.getValue(),
-        headSha: expectedRemote.getValue(),
-      });
-      if (ctx.artifactDir) {
-        if (!rebaseClean) this.support.abortRebase(ctx);
-        mkdirSync(ctx.artifactDir, { recursive: true });
-        writeFileSync(
-          resolvePromoteReleaseArtifactPaths(ctx.artifactDir).contextPath,
-          contextJson,
-          "utf8",
-        );
-      }
-      return ok(ErrorCode.Success, {
-        ...base,
-        rebaseClean: new FlagVo(rebaseClean),
-        conflictedFiles: conflicted.map((f) => new TextVo(f)),
-        baseSha,
-        expectedRemote,
-        contextJson: new TextVo(contextJson),
-        ...(readOnly ? this.support.keysOf(ctx) : {}),
-      });
-    } catch (err) {
-      this.support.abortRebase(ctx);
-      return this.support.hold(
-        ctx,
-        this.support.withDirectError(
-          base,
-          err instanceof Error ? err.message : String(err),
-        ),
-        readOnly,
-        this.escalate,
-        { directMergeError: new TextVo(directMergeError) },
-      );
-    }
-  }
-
-  private async finishPrepared(
-    ctx: PromoteReleaseContextDto,
-    prep: LogicResult<PromoteReleasePrepareDto>,
-  ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    const prepared = prep.success ? prep.data : undefined;
-    if (!prepared) return fail(ErrorCode.InternalError, "prepare failed.");
-    if (
-      !prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.Ready) &&
-      prepared.result
-    )
-      return ok(ErrorCode.Success, prepared.result);
-    const escalated = ok(ErrorCode.Success, {
-      outcome: PromoteReleaseOutcomeVo.EscalatedWait,
-      rebased: new FlagVo(false),
-      explicitlyClosedIssue: new FlagVo(false),
-      advancedParent: new FlagVo(false),
-    });
-    const thought = await this.think(ctx, prepared);
-    if (!thought.success) return escalated;
-    const applied = await this.apply(ctx, prepared, thought.data ?? null);
-    return applied.success ? applied : escalated;
-  }
-
-  async prepare(
-    ctx: PromoteReleaseContextDto,
-  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    if (this.support.isMergedProjectIntegrationOnTag(ctx)) {
-      return this.support.terminal(
-        {
-          outcome: PromoteReleaseOutcomeVo.Merged,
-          rebased: new FlagVo(false),
-          explicitlyClosedIssue: new FlagVo(false),
-          advancedParent: new FlagVo(false),
-        },
-        {
-          outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
-          result: null,
-          ...this.support.keysOf(ctx),
-        },
-      );
-    }
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      locale = config.locale.getValue(),
-      prNum = pr.pullRequestNumber;
-    const promo = this.prMergeLogic.evaluateReleasePromotion({
-      issueNumber:
-        linkedIssue?.issueNumber ?? new IssueNumber(prNum.getValue()),
-      prState: ctx.prState,
-      prLabels: pr.labels,
-      linkedIssueLabels: linkedIssue?.labels,
-      aiLabel: config.aiLabel,
-      locale,
-    });
-    if (!promo.shouldPromote.getValue()) {
-      const escalate = promo.escalateToWait.getValue() && Boolean(linkedIssue);
-      return this.support.terminal(
-        {
-          outcome: promo.escalateToWait.getValue()
-            ? PromoteReleaseOutcomeVo.EscalatedWait
-            : PromoteReleaseOutcomeVo.Skipped,
-          rebased: new FlagVo(false),
-          explicitlyClosedIssue: new FlagVo(false),
-          advancedParent: new FlagVo(false),
-        },
-        {
-          ...this.support.keysOf(ctx),
-          escalationReason: escalate ? promo.reason : null,
-        },
-      );
-    }
-    return this.prepareEligible(ctx, {}, true);
-  }
-
   /**
    * 昇格可否判定済みの PR をマージして Release へ進める（人間 Approve 経路と Gate 3 自動マージで共有）。
    */
@@ -413,7 +172,14 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     ctx: PromoteReleaseContextDto,
     opts: MergeEligibleOptionsDto = {},
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    return this.finishPrepared(ctx, await this.prepareEligible(ctx, opts));
+    return this.prepareHandler.finishPrepared(
+      ctx,
+      await this.prepareHandler.prepareEligible(ctx, opts),
+      {
+        think: (c, prepared) => this.think(c, prepared),
+        apply: (c, prepared, patch) => this.apply(c, prepared, patch),
+      },
+    );
   }
 
   /** 競合ファイルの解消のみ Claude で行いパッチ化する。rebase 完了 / commit / push / GitHub 書き込みは行わない。 */
