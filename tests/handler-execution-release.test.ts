@@ -66,6 +66,7 @@ import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAndDiscover)", () => {
   it("keeps src/handler/ free of concrete implement/* imports across layers", () => {
@@ -370,9 +371,9 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
     );
     failRebase = true;
     phase = "promote";
-    const promoRes = await c
-      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .handle({
+    const promoRes = await runPromoteFlow(
+      c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
+      {
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
         linkedIssue: child,
@@ -382,7 +383,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         mergeableState: "dirty",
         readWorkspaceFile: () => "clean content",
         parentAdvanceContext: advCtx,
-      });
+      },
+    );
     assert.equal(
       promoRes.success &&
         // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。

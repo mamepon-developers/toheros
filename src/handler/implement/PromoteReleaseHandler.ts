@@ -654,66 +654,6 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     return this.prepareEligible(ctx, {}, true);
   }
 
-  /** 従来互換（handle）用: 昇格判定込みで外部書き込みを含む prepare を行う。 */
-  private async prepareLegacy(
-    ctx: PromoteReleaseContextDto,
-  ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    if (this.isMergedProjectIntegrationOnTag(ctx)) {
-      await this.upsertReleaseCandidatePr(ctx, { closesLinkedIssue: true });
-      return this.terminal({
-        outcome: PromoteReleaseOutcomeVo.Merged,
-        rebased: new FlagVo(false),
-        explicitlyClosedIssue: new FlagVo(false),
-        advancedParent: new FlagVo(false),
-      });
-    }
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
-      repo = pr.repository,
-      prNum = pr.pullRequestNumber;
-    const promo = this.prMergeLogic.evaluateReleasePromotion({
-      issueNumber:
-        linkedIssue?.issueNumber ?? new IssueNumber(prNum.getValue()),
-      prState: ctx.prState,
-      prLabels: pr.labels,
-      linkedIssueLabels: linkedIssue?.labels,
-      aiLabel: config.aiLabel,
-      locale,
-    });
-    if (!promo.shouldPromote.getValue()) {
-      if (promo.escalateToWait.getValue() && linkedIssue) {
-        await this.kanbanPresenter.syncIssueLabels({
-          repository: repo,
-          issueNumber: linkedIssue.issueNumber,
-          ...configuredBoardOption(config.board),
-          status: this.failureStatus(),
-        });
-        await this.issuePresenter.postWaitComment(
-          repo,
-          linkedIssue.issueNumber,
-          m.promoteHoldWaitReason(
-            prNum.getValue(),
-            promo.reason.getValue(),
-            m.runLogSuffix(ctx.runUrl),
-          ),
-          locale,
-          WaitReasonCategory.ReleaseHold,
-          config.aiLabel,
-        );
-      }
-      return this.terminal({
-        outcome: promo.escalateToWait.getValue()
-          ? PromoteReleaseOutcomeVo.EscalatedWait
-          : PromoteReleaseOutcomeVo.Skipped,
-        rebased: new FlagVo(false),
-        explicitlyClosedIssue: new FlagVo(false),
-        advancedParent: new FlagVo(false),
-      });
-    }
-    return this.prepareEligible(ctx);
-  }
-
   /**
    * 昇格可否判定済みの PR をマージして Release へ進める（人間 Approve 経路と Gate 3 自動マージで共有）。
    */
@@ -1136,12 +1076,5 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const msg = reason instanceof TextVo ? reason.getValue() : reason;
     return this.failWithWait(ctx, prepared, new Error(msg));
-  }
-
-  /** 互換パス: prepare → think → apply を直列実行し従来と同一の結果を返す。 */
-  async handle(
-    ctx: PromoteReleaseContextDto,
-  ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    return this.finishPrepared(ctx, await this.prepareLegacy(ctx));
   }
 }

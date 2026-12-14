@@ -36,6 +36,7 @@ import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const strOf = (l: vo.LabelName | string): string =>
@@ -410,15 +411,16 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     assert.deepEqual(h6.prLabels, ["ai-task"]);
 
     const h7 = createHarness(["ai-task", "status:inreview"], ["ai-task"]);
-    await h7.c
-      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .handle({
+    await runPromoteFlow(
+      h7.c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
+      {
         pullRequest: mkPr(83, 16, ["ai-task", LABEL_AUTO_RELEASE_BLOCKED]),
         prState: vo.ItemStateVo.Open,
         linkedIssue: mkIssue(16, h7.issueLabels, vo.KanbanStatus.InReview),
         config: cfg1,
         defaultBranch: new vo.BranchName("develop"),
-      });
+      },
+    );
     assert.deepEqual(h7.removedCalls, [{ targetNumber: 16, label: "ai-task" }]);
     assert.deepEqual(h7.prLabels, ["ai-task"]);
 
