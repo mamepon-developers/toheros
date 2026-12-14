@@ -35,9 +35,9 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.PrBundleLoader)
     private readonly prBundleLoader: IPrBundleLoader,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
   private extractIssueFromBranch(

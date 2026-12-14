@@ -37,9 +37,9 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     private readonly issueApi: IClientIssueApi,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   async fetchHierarchy(
     repo: RepositorySlug,
