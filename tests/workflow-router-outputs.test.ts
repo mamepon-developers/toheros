@@ -263,7 +263,6 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       ).toConstantValue({
-        rejectUntrustedReviewTrigger: () => null,
         loadRevisePrContext: async () => ({
           pullRequest: makePr(742, "feature/issue-728", 728),
           prState: ItemStateVo.Open,
@@ -300,7 +299,6 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
       ).toConstantValue({
-        rejectUntrustedReviewTrigger: () => null,
         loadPromoteReleaseContext: async () => ({
           pullRequest: makePr(800, "release/manual-candidate", null),
           prState: ItemStateVo.Open,
@@ -342,7 +340,6 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
         c.rebind<IWorkflowContextLoader>(
           DI_TYPES.WorkflowContextLoader,
         ).toConstantValue({
-          rejectUntrustedReviewTrigger: () => null,
           loadRevisePrContext: async () => {
             throw new Error(
               'Ignored review by untrusted author "outsider" (permission is below write).',
@@ -545,10 +542,11 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
       });
     });
 
-    // 5. implement-apply / revise-pr-apply も parentIssueNumber を含む結果を中継できる
-    for (const [stage, setup] of [
+    // 5. implement-apply / revise-pr-apply / deploy-and-discover は未使用の parent-issue-number を出力しない (#904)
+    for (const [stage, expectedOutcome, setup] of [
       [
         "implement-apply",
+        "implemented",
         (c: ReturnType<typeof createContainer>) => {
           c.rebind<IWorkflowContextLoader>(
             DI_TYPES.WorkflowContextLoader,
@@ -572,6 +570,7 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
       ],
       [
         "revise-pr-apply",
+        "revised",
         (c: ReturnType<typeof createContainer>) => {
           c.rebind<IWorkflowContextLoader>(
             DI_TYPES.WorkflowContextLoader,
@@ -593,6 +592,26 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
           } as unknown as IRevisePrHandler);
         },
       ],
+      [
+        "deploy-and-discover",
+        undefined,
+        (c: ReturnType<typeof createContainer>) => {
+          c.rebind<IWorkflowContextLoader>(
+            DI_TYPES.WorkflowContextLoader,
+          ).toConstantValue({
+            loadDeployAndDiscoverContext: async () => ({}) as never,
+          } as unknown as IWorkflowContextLoader);
+          c.rebind(DI_TYPES.DeployAndDiscoverHandler).toConstantValue({
+            handle: async () =>
+              ok(ErrorCode.Success, {
+                releasedIssueNumbers: [],
+                advancedParentCount: new CountVo(0),
+                skippedStaleIssueNumbers: [],
+                discoveredIssueNumber: null,
+              }),
+          });
+        },
+      ],
     ] as const) {
       await withOutputFile(async (outputPath, readOutputs) => {
         const c = createContainer({ GITHUB_OUTPUT: outputPath });
@@ -601,7 +620,8 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
           .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
           .run(stage);
         assert.equal(res.success, true);
-        assert.equal(readOutputs()["parent-issue-number"], "459");
+        assert.equal(readOutputs().outcome, expectedOutcome);
+        assert.equal(readOutputs()["parent-issue-number"], undefined);
       });
     }
   });

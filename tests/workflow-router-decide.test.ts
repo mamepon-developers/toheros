@@ -206,7 +206,6 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
         c.rebind<IWorkflowContextLoader>(
           DI_TYPES.WorkflowContextLoader,
         ).toConstantValue({
-          rejectUntrustedReviewTrigger: () => null,
           loadReviseDecideInput: async () => ({
             context: expectedContext,
             prepared: expectedPrepared,
@@ -236,15 +235,9 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
   });
 
   it('外部ユーザーのレビュー起動時は run("revise-pr-decide") が Handler を呼ばず skipped_untrusted を出力する', async () => {
-    for (const [mode, reason] of [
-      [
-        "payload",
-        'Ignored review by untrusted author "outsider" (author_association=NONE).',
-      ],
-      [
-        "permission",
-        'Ignored review by untrusted author "outsider" (permission is below write).',
-      ],
+    for (const reason of [
+      'Ignored review by untrusted author "outsider" (author_association=NONE).',
+      'Ignored review by untrusted author "outsider" (permission is below write).',
     ] as const) {
       await withOutputFile(async (outputPath, readOutputs) => {
         const c = buildDecideContainer({ GITHUB_OUTPUT: outputPath });
@@ -254,8 +247,6 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
         c.rebind<IWorkflowContextLoader>(
           DI_TYPES.WorkflowContextLoader,
         ).toConstantValue({
-          rejectUntrustedReviewTrigger: () =>
-            mode === "payload" ? reason : null,
           loadReviseDecideInput: async () => {
             loaderCalled = true;
             throw new Error(reason);
@@ -274,7 +265,7 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
           .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
           .run("revise-pr-decide");
         assert.equal(res.success, true);
-        assert.equal(loaderCalled, mode === "permission");
+        assert.equal(loaderCalled, true);
         assert.equal(decideCalled, false);
         assert.deepEqual(res.data, { outcome: "skipped_untrusted", reason });
         assert.deepEqual(readOutputs(), { outcome: "skipped_untrusted" });
@@ -287,9 +278,7 @@ describe("WorkflowRouter decide stages dispatch & outputs (#887)", () => {
       const base = buildBaseContainer({ GITHUB_OUTPUT: outputPath });
       base
         .rebind<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-        .toConstantValue({
-          rejectUntrustedReviewTrigger: () => null,
-        } as unknown as IWorkflowContextLoader);
+        .toConstantValue({} as unknown as IWorkflowContextLoader);
       const baseRouter = base.get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
 
       for (const stage of DECIDE_STAGES) {

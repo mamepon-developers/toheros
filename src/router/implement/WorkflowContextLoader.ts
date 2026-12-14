@@ -1,7 +1,6 @@
 import { inject, injectable } from "inversify";
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   ImplementApplyStageInputDto,
   ImplementPrepareDto,
   ImplementThinkStageInputDto,
@@ -94,12 +93,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
   ) {}
-  rejectUntrustedReviewTrigger(): string | null {
-    return null;
-  }
-  private loadConfig(): AiLoopConfigDto {
-    return this.configSource.loadConfig();
-  }
   loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
   }
