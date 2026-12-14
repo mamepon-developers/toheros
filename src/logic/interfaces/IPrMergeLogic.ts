@@ -2,6 +2,7 @@ import type { WaitReasonCategory } from "../../../core/entities/constants/WaitRe
 import type {
   ClientAppIdentityDto,
   ClientCheckRunDto,
+  ClientFailedCheckRunDto,
   ClientIssueCommentDto,
   ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
@@ -125,8 +126,13 @@ export interface IPrMergeLogic {
       readonly summary?: string | null;
       readonly changedFiles?: readonly string[];
       readonly resumedFromWait?: boolean;
+      readonly isCiFailure?: boolean;
       readonly locale?: SupportedLocale;
     },
+    locale?: SupportedLocale,
+  ): string;
+  formatCiFailureFeedback(
+    failedCheckRuns: readonly ClientFailedCheckRunDto[],
     locale?: SupportedLocale,
   ): string;
   formatReviewFeedback(
@@ -146,6 +152,9 @@ export interface IPrMergeLogic {
       readonly reviews?: readonly ClientPullRequestReviewDto[];
       readonly inlineComments?: readonly ClientReviewCommentDto[];
       readonly targetReviewId?: CountVo | number | null;
+      readonly failedCheckRuns?: readonly ClientFailedCheckRunDto[];
+      readonly isCiFailureTrigger?: FlagVo | boolean;
+      readonly priorRevisionCount?: CountVo | number;
       readonly maxReviewIterations?: PositiveIntVo | number;
       readonly aiLabel?: LabelName | string;
       readonly locale?: SupportedLocale;

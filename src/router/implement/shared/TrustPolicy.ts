@@ -108,6 +108,34 @@ export class TrustPolicy implements ITrustPolicy {
         `Ignored review by untrusted author "${login}" (permission is below write).`,
       );
     }
+    if (ev?.workflowRun) {
+      const wr = ev.workflowRun;
+      if (
+        wr.isFork.getValue() ||
+        !wr.headRepositoryFullName ||
+        wr.headRepositoryFullName.getValue().toLowerCase() !==
+          repo.getValue().toLowerCase()
+      ) {
+        throw new Error(
+          'Ignored review by untrusted author "fork" (workflow_run from fork or mismatched repository).',
+        );
+      }
+      const actors = [wr.actor, ev.sender].filter((a): a is ClientActorVo =>
+        Boolean(a && (a.login?.getValue() ?? "").trim().length > 0),
+      );
+      if (actors.length === 0) {
+        throw new Error(
+          'Ignored review by untrusted author "unknown" (workflow_run actor is unknown).',
+        );
+      }
+      for (const actor of actors) {
+        if (await this.isTrustedActor(repo, actor, api)) continue;
+        const login = actor.login?.getValue() ?? "unknown";
+        throw new Error(
+          `Ignored review by untrusted author "${login}" (permission is below write).`,
+        );
+      }
+    }
   }
   /**
    * `auto-merge-gate3` ステージの信頼境界検査。許可する場合は null、拒否する場合は理由を返す。
