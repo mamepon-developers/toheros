@@ -16,6 +16,7 @@ export {
   isTransientGraphQLError,
 } from "./GitHubHttpClient.ts";
 export {
+  DECISION_RESULT_FILENAME,
   ENGINE_ROOT,
   EVALUATE_GATE_CONTEXT_FILENAME,
   EVALUATE_GATE_THINK_RESULT_FILENAME,

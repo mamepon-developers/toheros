@@ -504,6 +504,7 @@ export type ThreeJobIsolationOptions = {
   /** Prepare の `id-token: write` を専用 audience `toheros-engine-ref` のみで許容する。 */
   readonly allowPrepareEngineOidc?: boolean;
   readonly prepareJobId?: string;
+  readonly decideJobId?: string;
   readonly thinkJobId?: string;
   readonly applyJobId?: string;
   readonly allowOidcInThink?: boolean;
@@ -532,6 +533,7 @@ export function validateThreeJobWorkflowIsolation(
 ): string[] {
   const violations: string[] = [];
   const prepareId = options.prepareJobId ?? "prepare";
+  const decideId = options.decideJobId ?? "decide";
   const thinkId = options.thinkJobId ?? "think";
   const applyId = options.applyJobId ?? "apply";
   const allowOidc = options.allowOidcInThink ?? true;
@@ -549,80 +551,91 @@ export function validateThreeJobWorkflowIsolation(
   const apply = jobs[applyId];
   if (!think || !apply) return violations;
 
-  // 1. Think job permissions & secret / token / cache-save isolation
-  const thinkPerms = think.permissions;
-  if (!thinkPerms || typeof thinkPerms !== "object") {
-    violations.push(
-      `Job "${thinkId}" must declare an explicit permissions map.`,
-    );
-  } else {
-    const allowedPermKeys = allowOidc
-      ? new Set(["contents", "id-token"])
-      : new Set(["contents"]);
-    for (const [scope, level] of Object.entries(thinkPerms)) {
-      if (!allowedPermKeys.has(scope)) {
-        violations.push(
-          `Job "${thinkId}" grants unexpected permission "${scope}: ${level}".`,
-        );
-      }
-      if (scope === "contents" && level !== "read") {
-        violations.push(
-          `Job "${thinkId}" must set contents: read (got "${level}").`,
-        );
-      }
-      if (scope === "id-token" && level !== "write") {
-        violations.push(
-          `Job "${thinkId}" id-token permission must be "write" when enabled (got "${level}").`,
-        );
-      }
-    }
-    if (thinkPerms.contents !== "read") {
-      violations.push(`Job "${thinkId}" must explicitly set contents: read.`);
-    }
-  }
-
-  const thinkSerialized = stringifyJobNode(think);
-  if (/\bsecrets\./.test(thinkSerialized)) {
-    violations.push(`Job "${thinkId}" must not reference secrets.*.`);
-  }
-  if (
-    /\b(?:GH_TOKEN|GITHUB_TOKEN|PROJECT_PAT|GH_APP_PRIVATE_KEY|ANTHROPIC_API_KEY)\b/.test(
-      thinkSerialized,
-    )
-  ) {
-    violations.push(
-      `Job "${thinkId}" must not receive GitHub tokens or static API keys.`,
-    );
-  }
-  for (const step of think.steps ?? []) {
-    const uses = step.uses ?? "";
-    if (/^actions\/create-github-app-token@/.test(uses)) {
-      violations.push(`Job "${thinkId}" must not mint a GitHub App token.`);
-    }
-    if (/^actions\/cache@/.test(uses) || /^actions\/cache\/save@/.test(uses)) {
+  // 1. Isolated LLM jobs (Decide & Think) permissions & secret / token / cache-save isolation
+  const isolatedEntries: Array<[string, WorkflowJobSpec]> = [
+    ...(jobs[decideId]
+      ? [[decideId, jobs[decideId]] as [string, WorkflowJobSpec]]
+      : []),
+    [thinkId, think],
+  ];
+  for (const [isoId, isoJob] of isolatedEntries) {
+    const isoPerms = isoJob.permissions;
+    if (!isoPerms || typeof isoPerms !== "object") {
       violations.push(
-        `Job "${thinkId}" must not save cache (found "${uses}"); use actions/cache/restore only.`,
+        `Job "${isoId}" must declare an explicit permissions map.`,
       );
+    } else {
+      const allowedPermKeys = allowOidc
+        ? new Set(["contents", "id-token"])
+        : new Set(["contents"]);
+      for (const [scope, level] of Object.entries(isoPerms)) {
+        if (!allowedPermKeys.has(scope)) {
+          violations.push(
+            `Job "${isoId}" grants unexpected permission "${scope}: ${level}".`,
+          );
+        }
+        if (scope === "contents" && level !== "read") {
+          violations.push(
+            `Job "${isoId}" must set contents: read (got "${level}").`,
+          );
+        }
+        if (scope === "id-token" && level !== "write") {
+          violations.push(
+            `Job "${isoId}" id-token permission must be "write" when enabled (got "${level}").`,
+          );
+        }
+      }
+      if (isoPerms.contents !== "read") {
+        violations.push(`Job "${isoId}" must explicitly set contents: read.`);
+      }
     }
-    if (/^actions\/checkout@/.test(uses)) {
-      if (step.with?.["persist-credentials"] !== false) {
-        violations.push(
-          `Job "${thinkId}" checkout must set persist-credentials: false.`,
-        );
-      }
-      if (step.with?.token !== undefined) {
-        violations.push(
-          `Job "${thinkId}" checkout must not pass a custom token.`,
-        );
-      }
+
+    const isoSerialized = stringifyJobNode(isoJob);
+    if (/\bsecrets\./.test(isoSerialized)) {
+      violations.push(`Job "${isoId}" must not reference secrets.*.`);
     }
     if (
-      typeof step.run === "string" &&
-      /credential\.helper\s+'!f\(\)/.test(step.run)
+      /\b(?:GH_TOKEN|GITHUB_TOKEN|PROJECT_PAT|GH_APP_PRIVATE_KEY|ANTHROPIC_API_KEY)\b/.test(
+        isoSerialized,
+      )
     ) {
       violations.push(
-        `Job "${thinkId}" must not configure a token-Injecting git credential.helper.`,
+        `Job "${isoId}" must not receive GitHub tokens or static API keys.`,
       );
+    }
+    for (const step of isoJob.steps ?? []) {
+      const uses = step.uses ?? "";
+      if (/^actions\/create-github-app-token@/.test(uses)) {
+        violations.push(`Job "${isoId}" must not mint a GitHub App token.`);
+      }
+      if (
+        /^actions\/cache@/.test(uses) ||
+        /^actions\/cache\/save@/.test(uses)
+      ) {
+        violations.push(
+          `Job "${isoId}" must not save cache (found "${uses}"); use actions/cache/restore only.`,
+        );
+      }
+      if (/^actions\/checkout@/.test(uses)) {
+        if (step.with?.["persist-credentials"] !== false) {
+          violations.push(
+            `Job "${isoId}" checkout must set persist-credentials: false.`,
+          );
+        }
+        if (step.with?.token !== undefined) {
+          violations.push(
+            `Job "${isoId}" checkout must not pass a custom token.`,
+          );
+        }
+      }
+      if (
+        typeof step.run === "string" &&
+        /credential\.helper\s+'!f\(\)/.test(step.run)
+      ) {
+        violations.push(
+          `Job "${isoId}" must not configure a token-Injecting git credential.helper.`,
+        );
+      }
     }
   }
 
@@ -681,7 +694,7 @@ export function validateThreeJobWorkflowIsolation(
       }
       if (
         /(?:^|\s|\/)claude(?:\s|$)/.test(run) ||
-        /src\/stages\/(?:implement|revise-pr|promote-release|evaluate-gate|implement-think|revise-pr-think|promote-release-think|evaluate-gate-think)\.ts/.test(
+        /src\/stages\/(?:implement|revise-pr|promote-release|evaluate-gate|implement-decide|revise-pr-decide|implement-think|revise-pr-think|promote-release-think|evaluate-gate-think)\.ts/.test(
           run,
         )
       ) {

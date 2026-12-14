@@ -149,14 +149,22 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
         `toheros-${gha("github.repository")}-issue-${gha("needs.auto-merge-gate3.outputs.parent-issue-number")}`,
       ],
       "deploy-and-loop.yml": [deployKey, deployKey],
-      "implementer.yml": [`${prepareKey}-think`, prepareKey],
+      "implementer.yml": [
+        `${prepareKey}-decide`,
+        `${prepareKey}-think`,
+        prepareKey,
+      ],
       "kanban-sync.yml": [
         issueKey,
         `toheros-${gha("github.repository")}-issue-${gha("needs.sync-kanban.outputs.parent-issue-number")}`,
       ],
       "project-decomposer.yml": [issueKey],
       "review-gate.yml": [`${resolveKey}-think`, resolveKey],
-      "revise-pr.yml": [`${prepareKey}-think`, prepareKey],
+      "revise-pr.yml": [
+        `${prepareKey}-decide`,
+        `${prepareKey}-think`,
+        prepareKey,
+      ],
       "spec-writer.yml": [issueKey],
     };
 

@@ -13,8 +13,10 @@ import type { IStageBundleLoader } from "../../interfaces/IStageBundleLoader.ts"
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
+import { resolveRevisePrApplyDecision } from "./DecisionArtifactHelper.ts";
 import {
   parseRevisePrPrepared,
+  resolveTargetReviewId,
   serializeRevisePrBundle,
 } from "./RevisePrBundleSerializer.ts";
 
@@ -88,6 +90,9 @@ export class RevisePrBundleLoader
         typeof v === "number" && Number.isSafeInteger(v) && v >= 0
           ? new vo.CountVo(v)
           : null,
+      prLabels = arr(raw.prLabels)
+        .filter((l): l is string => typeof l === "string")
+        .map((l) => new vo.LabelName(l)),
       context: Ctx = {
         pullRequest: {
           repository: repo,
@@ -97,9 +102,7 @@ export class RevisePrBundleLoader
           baseBranch: new vo.BranchName(String(raw.baseRef ?? "main")),
           title: new vo.TextVo(str(raw.prTitle)),
           body: new vo.BodyVo(prBody),
-          labels: arr(raw.prLabels)
-            .filter((l): l is string => typeof l === "string")
-            .map((l) => new vo.LabelName(l)),
+          labels: prLabels,
         },
         prState: vo.ItemStateVo.from(str(raw.prState, "open")),
         linkedIssue,
@@ -129,35 +132,31 @@ export class RevisePrBundleLoader
       { context, prepared } = this.readBundle(dir);
     if (prepared.outcome.equals(vo.RevisePrPrepareOutcomeVo.EscalatedWait))
       return { context, prepared, patch: null };
+    const pth = resolveRevisePrArtifactPaths(dir),
+      dec = resolveRevisePrApplyDecision(
+        context,
+        prepared,
+        pth.decisionResultPath,
+        this.env,
+      );
+    if (dec) return dec;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
-      fail = (reason: string) => ({
+      fail = (r: string) => ({
         context,
         prepared,
         patch: null,
-        thinkFailedReason: new vo.TextVo(reason),
+        thinkFailedReason: new vo.TextVo(r),
       });
     if (job && job !== "success")
       return fail(`Think job completed with status "${job}".`);
-    const paths = resolveRevisePrArtifactPaths(dir),
-      parsed = this.ar.read(paths.patchPath, paths.thinkResultPath);
+    const parsed = this.ar.read(pth.patchPath, pth.thinkResultPath);
     if (!parsed.ok) return fail(parsed.reason);
     const p = parsed.rawPatchRecord,
-      targetRev =
-        (context.targetReviewId
-          ? context.reviews.find((r) => r.id.equals(context.targetReviewId))
-          : undefined) ??
-        context.reviews
-          .filter(
-            (r) =>
-              r.state?.equals(vo.PullRequestReviewStateVo.ChangesRequested) &&
-              !this.kanban.isBotLogin(r.user?.login, r.user?.type),
-          )
-          .at(-1),
+      targetId = resolveTargetReviewId(context, (l, t) =>
+        this.kanban.isBotLogin(l, t),
+      ),
       allowedReplyIds = this.pm
-        .selectRevisionReplyTargetComments(
-          context.inlineComments,
-          targetRev?.id ?? context.targetReviewId,
-        )
+        .selectRevisionReplyTargetComments(context.inlineComments, targetId)
         .map((c) => c.id.getValue()),
       revisionSummary = this.ar.parseRevisionSummaryOrNull(
         p.revisionSummary,

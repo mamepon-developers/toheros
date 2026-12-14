@@ -125,6 +125,16 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
             context: { tag: "implement-think" },
             prepared: { baseSha: null, workingBranch: null },
           }) as never,
+        loadImplementDecideInput: async () =>
+          ({
+            context: { tag: "implement-decide" },
+            prepared: {},
+          }) as never,
+        loadReviseDecideInput: async () =>
+          ({
+            context: { tag: "revise-pr-decide" },
+            prepared: {},
+          }) as never,
         loadImplementApplyInput: async () =>
           ({
             context: { tag: "implement-apply" },
@@ -225,6 +235,17 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
           const tag = `${baseName}-apply`;
           dispatched.push(tag);
           return ok(ErrorCode.Success, tag);
+        },
+      });
+    }
+    for (const [token, stageName] of [
+      [DI_TYPES.ImplementDecideHandler, "implement-decide"],
+      [DI_TYPES.ReviseDecideHandler, "revise-pr-decide"],
+    ] as const) {
+      container.rebind(token).toConstantValue({
+        decide: async () => {
+          dispatched.push(stageName);
+          return ok(ErrorCode.Success, stageName);
         },
       });
     }
@@ -463,7 +484,7 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       .sort();
     assert.deepEqual(
       files,
-      [...WORKFLOW_STAGES, ...DECIDE_STAGES, "translate-readme"]
+      [...new Set([...WORKFLOW_STAGES, ...DECIDE_STAGES, "translate-readme"])]
         .map((s) => `${s}.ts`)
         .sort(),
     );
@@ -605,6 +626,7 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
     assert.throws(() => c.get(DI_TYPES.GitWorkspace));
     assert.ok(c.get(DI_TYPES.ImplementDecideHandler));
     assert.ok(c.get(DI_TYPES.ReviseDecideHandler));
+    assert.ok(c.get<IWorkflowRouter>(DI_TYPES.WorkflowRouter));
     for (const rel of [
       "src/handler/implement/ImplementDecideHandler.ts",
       "src/handler/implement/ReviseDecideHandler.ts",
@@ -614,6 +636,91 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
         src,
         /\b(?:GitPublisher|GitWorkspace|IssuePresenter|PullRequestPresenter|KanbanPresenter)\b/,
       );
+    }
+  });
+
+  it("buildDecideContainer の WorkflowRouter で implement-decide / revise-pr-decide の outcome 出力・外部レビュー拒否・未知ステージ失敗が動作する", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "decide-router-"));
+    try {
+      const outputPath = join(dir, "github-output.txt");
+      writeFileSync(outputPath, "", "utf8");
+      const c = buildDecideContainer({ GITHUB_OUTPUT: outputPath });
+      assert.equal(c.isBound(DI_TYPES.GitPublisher), false);
+      assert.equal(c.isBound(DI_TYPES.GitWorkspace), false);
+
+      let untrustedReason: string | null = null;
+      const calls: string[] = [];
+      c.rebind<IWorkflowContextLoader>(
+        DI_TYPES.WorkflowContextLoader,
+      ).toConstantValue({
+        rejectUntrustedReviewTrigger: () => untrustedReason,
+        loadImplementDecideInput: async () =>
+          ({
+            context: { id: "impl-ctx" },
+            prepared: { id: "impl-prep" },
+          }) as never,
+        loadReviseDecideInput: async () =>
+          ({
+            context: { id: "rev-ctx" },
+            prepared: { id: "rev-prep" },
+          }) as never,
+      } as unknown as IWorkflowContextLoader);
+
+      let implOutcome: "proceed" | "wait" = "proceed";
+      c.rebind(DI_TYPES.ImplementDecideHandler).toConstantValue({
+        decide: async (ctx: { id: string }, prep: { id: string }) => {
+          calls.push(`impl:${ctx.id}:${prep.id}`);
+          return ok(ErrorCode.Success, { outcome: implOutcome });
+        },
+      });
+      c.rebind(DI_TYPES.ReviseDecideHandler).toConstantValue({
+        decide: async (ctx: { id: string }, prep: { id: string }) => {
+          calls.push(`rev:${ctx.id}:${prep.id}`);
+          return ok(ErrorCode.Success, { outcome: "wait" as const });
+        },
+      });
+
+      const router = c.get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
+
+      const r1 = await router.run("implement-decide");
+      assert.equal(r1.success, true);
+      assert.match(readFileSync(outputPath, "utf8"), /outcome=proceed\n$/);
+
+      writeFileSync(outputPath, "", "utf8");
+      implOutcome = "wait";
+      const r2 = await router.run("implement-decide");
+      assert.equal(r2.success, true);
+      assert.match(readFileSync(outputPath, "utf8"), /outcome=wait\n$/);
+
+      writeFileSync(outputPath, "", "utf8");
+      const r3 = await router.run("revise-pr-decide");
+      assert.equal(r3.success, true);
+      assert.match(readFileSync(outputPath, "utf8"), /outcome=wait\n$/);
+
+      writeFileSync(outputPath, "", "utf8");
+      untrustedReason = 'Ignored review by untrusted author "outsider"';
+      const r4 = await router.run("revise-pr-decide");
+      assert.equal(r4.success, true);
+      assert.deepEqual(r4.data, {
+        outcome: "skipped_untrusted",
+        reason: untrustedReason,
+      });
+      assert.match(
+        readFileSync(outputPath, "utf8"),
+        /outcome=skipped_untrusted\n$/,
+      );
+      assert.deepEqual(calls, [
+        "impl:impl-ctx:impl-prep",
+        "impl:impl-ctx:impl-prep",
+        "rev:rev-ctx:rev-prep",
+      ]);
+
+      const r5 = await router.run("unknown-stage");
+      assert.equal(r5.success, false);
+      assert.equal(r5.code, ErrorCode.ValidationError);
+      assert.match(r5.message ?? "", /Unknown workflow stage: "unknown-stage"/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

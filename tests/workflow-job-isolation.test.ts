@@ -42,6 +42,7 @@ import type { IClientRunContext } from "../src/client/interfaces/IClientRunConte
 import { DI_TYPES } from "../src/DITypes.ts";
 import {
   buildApplyContainer,
+  buildDecideContainer,
   buildThinkContainer,
   runWorkflowStage,
 } from "../src/di.config.ts";
@@ -84,14 +85,28 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
   );
   const doc = parseWorkflowYaml(reusableYaml);
 
-  it("defines prepare / think / apply jobs with zero isolation violations", () => {
+  it("defines prepare / decide / think / apply jobs with zero isolation violations", () => {
     assert.deepEqual(Object.keys(doc.jobs ?? {}), [
       "prepare",
+      "decide",
       "think",
       "apply",
     ]);
-    assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
-    assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
+    assert.deepEqual(doc.jobs?.decide?.needs, ["prepare"]);
+    assert.match(
+      doc.jobs?.decide?.if ?? "",
+      /needs\.prepare\.outputs\.outcome == 'ready'/,
+    );
+    assert.deepEqual(doc.jobs?.think?.needs, ["prepare", "decide"]);
+    assert.match(
+      doc.jobs?.think?.if ?? "",
+      /needs\.decide\.outputs\.outcome == 'proceed'/,
+    );
+    assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "decide", "think"]);
+    assert.match(
+      doc.jobs?.apply?.if ?? "",
+      /needs\.decide\.result != 'cancelled'/,
+    );
     assert.deepEqual(
       validateThreeJobWorkflowIsolation(doc, {
         repoRoot: REPO_ROOT,
@@ -152,9 +167,13 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     assert.match(readme, /OIDC 専用方式/);
   });
 
-  it("restricts Apply to explicit named artifact downloads and invokes phase-specific stages across all 3 jobs", () => {
+  it("restricts Apply to explicit named artifact downloads and invokes phase-specific stages across all 4 jobs", () => {
     const expandedPrepare = expandLocalCompositeSteps(
       doc.jobs?.prepare ?? {},
+      REPO_ROOT,
+    );
+    const expandedDecide = expandLocalCompositeSteps(
+      doc.jobs?.decide ?? {},
       REPO_ROOT,
     );
     const expandedThink = expandLocalCompositeSteps(
@@ -165,8 +184,32 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
       doc.jobs?.apply ?? {},
       REPO_ROOT,
     );
+    assert.deepEqual(doc.jobs?.decide?.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+    assert.equal(
+      (expandedDecide.steps ?? []).some((s) =>
+        (s.uses ?? "").startsWith("actions/checkout@"),
+      ),
+      false,
+      "decide must not checkout caller repository",
+    );
+    const decideCacheSteps = (expandedDecide.steps ?? []).filter((s) =>
+      (s.uses ?? "").startsWith("actions/cache"),
+    );
+    assert.equal(decideCacheSteps.length, 1);
+    assert.match(
+      decideCacheSteps[0]?.uses ?? "",
+      /^actions\/cache\/restore@[0-9a-f]{40}$/,
+    );
+
     const prepRun =
       (expandedPrepare.steps ?? []).find((s) =>
+        (s.run ?? "").includes("src/stages/implement-"),
+      )?.run ?? "";
+    const decideRun =
+      (expandedDecide.steps ?? []).find((s) =>
         (s.run ?? "").includes("src/stages/implement-"),
       )?.run ?? "";
     const thinkRun =
@@ -179,19 +222,21 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
       )?.run ?? "";
 
     assert.match(prepRun, /src\/stages\/implement-prepare\.ts/);
+    assert.match(decideRun, /src\/stages\/implement-decide\.ts/);
     assert.match(thinkRun, /src\/stages\/implement-think\.ts/);
     assert.match(applyRun, /src\/stages\/implement-apply\.ts/);
 
     const downloads = (expandedApply.steps ?? []).filter((s) =>
       (s.uses ?? "").startsWith("actions/download-artifact@"),
     );
-    assert.equal(downloads.length, 3);
+    assert.equal(downloads.length, 4);
     const ghaExpr = (inner: string) => `${"$"}{{ ${inner} }}`;
     assert.deepEqual(
       downloads.map((d) => d.with?.name),
       [
         `implement-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
         `implement-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+        `implement-decide-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
         `implement-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
       ],
     );
@@ -576,7 +621,8 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
       artifactPrefix: "revise-pr",
-      expectedJobs: ["prepare", "think", "apply"],
+      hasDecide: true,
+      expectedJobs: ["prepare", "decide", "think", "apply"],
     },
     {
       reusable: "reusable-approve-release.yml",
@@ -584,6 +630,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
       artifactPrefix: "promote-release",
+      hasDecide: false,
       expectedJobs: ["prepare", "think", "apply", "advance-parent"],
     },
   ] as const;
@@ -612,8 +659,30 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       const doc = parseWorkflowYaml(reusableSrc);
 
       assert.deepEqual(Object.keys(doc.jobs ?? {}), [...t.expectedJobs]);
-      assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
-      assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
+      if (t.hasDecide) {
+        assert.deepEqual(doc.jobs?.decide?.needs, ["prepare"]);
+        assert.match(
+          doc.jobs?.decide?.if ?? "",
+          /needs\.prepare\.outputs\.outcome == 'ready'/,
+        );
+        assert.deepEqual(doc.jobs?.think?.needs, ["prepare", "decide"]);
+        assert.match(
+          doc.jobs?.think?.if ?? "",
+          /needs\.decide\.outputs\.outcome == 'proceed'/,
+        );
+        assert.deepEqual(doc.jobs?.apply?.needs, [
+          "prepare",
+          "decide",
+          "think",
+        ]);
+        assert.deepEqual(doc.jobs?.decide?.permissions, {
+          contents: "read",
+          "id-token": "write",
+        });
+      } else {
+        assert.deepEqual(doc.jobs?.think?.needs, ["prepare"]);
+        assert.deepEqual(doc.jobs?.apply?.needs, ["prepare", "think"]);
+      }
       assert.deepEqual(
         validateThreeJobWorkflowIsolation(doc, {
           repoRoot: REPO_ROOT,
@@ -695,17 +764,47 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
         new RegExp(`src/stages/${t.stagePrefix}-apply\\.ts`),
       );
 
+      if (t.hasDecide) {
+        const expandedDecide = expandLocalCompositeSteps(
+          doc.jobs?.decide ?? {},
+          REPO_ROOT,
+        );
+        const decideRun =
+          (expandedDecide.steps ?? []).find((s) =>
+            (s.run ?? "").includes(`src/stages/${t.stagePrefix}-`),
+          )?.run ?? "";
+        assert.match(
+          decideRun,
+          new RegExp(`src/stages/${t.stagePrefix}-decide\\.ts`),
+        );
+        assert.equal(
+          (expandedDecide.steps ?? []).some((s) =>
+            (s.uses ?? "").startsWith("actions/checkout@"),
+          ),
+          false,
+          `${t.reusable} decide must not checkout caller repository`,
+        );
+      }
+
       const downloads = (expandedApply.steps ?? []).filter((s) =>
         (s.uses ?? "").startsWith("actions/download-artifact@"),
       );
-      assert.equal(downloads.length, 3);
+      const expectedDownloads = t.hasDecide
+        ? [
+            `${t.artifactPrefix}-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+            `${t.artifactPrefix}-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+            `${t.artifactPrefix}-decide-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+            `${t.artifactPrefix}-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+          ]
+        : [
+            `${t.artifactPrefix}-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+            `${t.artifactPrefix}-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+            `${t.artifactPrefix}-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
+          ];
+      assert.equal(downloads.length, expectedDownloads.length);
       assert.deepEqual(
         downloads.map((d) => d.with?.name),
-        [
-          `${t.artifactPrefix}-engine-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
-          `${t.artifactPrefix}-prepare-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
-          `${t.artifactPrefix}-think-${ghaExpr("github.run_id")}-${ghaExpr("github.run_attempt")}`,
-        ],
+        expectedDownloads,
       );
     });
   }
@@ -1317,6 +1416,188 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
       assert.ok(logs.published.includes(`push:feature/issue-476:${BASE_SHA}`));
       assert.ok(logs.published.includes("squashMerge"));
       assert.ok(logs.statuses.includes(KanbanStatus.Release));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("4-stage runtime pipelines with decide stage (#886)", () => {
+  it("implement: decide が outcome=wait のとき think を起動せず apply が decision-result.json から Wait 退避し、push を行わない", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wf-impl-4job-wait-"));
+    try {
+      const outFile = join(dir, "out.txt");
+      writeFileSync(outFile, "", "utf8");
+      const env: NodeJS.ProcessEnv = {
+        STAGE_ISSUE_NUMBER: "886",
+        STAGE_ARTIFACT_DIR: dir,
+        GITHUB_OUTPUT: outFile,
+      };
+      const repo = new RepositorySlug("mamepon-developers/toheros");
+      const statuses: KanbanStatus[] = [];
+      const waitComments: string[] = [];
+      const published: string[] = [];
+
+      const bindCommon = (
+        c:
+          | ReturnType<typeof buildApplyContainer>
+          | ReturnType<typeof buildDecideContainer>,
+      ) => {
+        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
+          repository: () => repo,
+          runUrl: () => new TextVo("https://github.com/o/r/actions/runs/1"),
+          outputFilePath: () => new TextVo(outFile),
+          readEventPayload: () => null,
+          resolveDefaultBranch: async () => new BranchName("develop"),
+        });
+        c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
+          getIssue: async (_r: RepositorySlug, num: IssueNumber) => ({
+            issueNumber: num,
+            nodeId: new TextVo(`I_${num.getValue()}`),
+            state: ItemStateVo.Open,
+            title: new TextVo("Protected change"),
+            body: new BodyVo("- [ ] Modify workflow"),
+            labels: [
+              new LabelName("AI"),
+              new LabelName("impact:low"),
+              new LabelName("severity:low"),
+              new LabelName("status:ready"),
+            ],
+            hasParent: new FlagVo(false),
+            subIssueCount: new CountVo(0),
+          }),
+          listComments: async () => [],
+          listEvents: async () => [],
+          getHierarchy: async () => ({
+            parent: null,
+            subIssues: [],
+            parentSubIssues: [],
+          }),
+        } as unknown as IClientIssueApi);
+        c.rebind<IClientPullRequestApi>(
+          DI_TYPES.ClientPullRequestApi,
+        ).toConstantValue({
+          findOpenByHead: async () => null,
+          branchExists: async () => new FlagVo(false),
+          listTags: async () => [],
+        } as unknown as IClientPullRequestApi);
+        return c;
+      };
+
+      const prepContainer = bindCommon(buildApplyContainer(env));
+      prepContainer
+        .rebind<IGitWorkspace>(DI_TYPES.GitWorkspace)
+        .toConstantValue({
+          checkoutBranch: () => {},
+          remoteBranchSha: () => null,
+          diffAgainst: () => "",
+          changedFiles: () => [],
+          fetchBase: () => {},
+          diffLastCommit: () => "",
+          changedFilesInLastCommit: () => [],
+          conflictedFiles: () => [],
+          numstatAgainst: () => "",
+          hasUncommittedChanges: () => false,
+          headSha: () => CommitSha.of(BASE_SHA),
+          exportPatch: () => {
+            throw new Error("unused");
+          },
+        });
+      const prepRes = await runWorkflowStage("implement-prepare", {
+        env,
+        container: prepContainer,
+      });
+      assert.equal(prepRes.success, true);
+
+      writeFileSync(outFile, "", "utf8");
+      const decideContainer = bindCommon(buildDecideContainer(env));
+      assert.equal(decideContainer.isBound(DI_TYPES.GitPublisher), false);
+      assert.equal(decideContainer.isBound(DI_TYPES.GitWorkspace), false);
+      decideContainer
+        .rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository)
+        .toConstantValue({
+          extractJson: <T>(raw: string) => JSON.parse(raw) as T,
+          runAgent: async () => {
+            throw new Error("decide must not call runAgent");
+          },
+          runJson: async <T>() =>
+            ({
+              can_implement: false,
+              should_wait: true,
+              touches_protected_paths: false,
+              estimated_impact: "Low",
+              estimated_severity: "Low",
+              candidate_paths: [],
+              reason: "仕様の不明点があるため人間判断が必要です。",
+            }) as unknown as T,
+        });
+      const decideRes = await runWorkflowStage("implement-decide", {
+        env,
+        container: decideContainer,
+      });
+      assert.equal(decideRes.success, true);
+      assert.match(readFileSync(outFile, "utf8"), /outcome=wait/);
+
+      // Think is skipped because outcome == 'wait'; Apply runs with STAGE_THINK_JOB_RESULT=skipped
+      const applyEnv: NodeJS.ProcessEnv = {
+        ...env,
+        STAGE_DECIDE_JOB_RESULT: "success",
+        STAGE_THINK_JOB_RESULT: "skipped",
+      };
+      const applyContainer = bindCommon(buildApplyContainer(applyEnv));
+      applyContainer
+        .rebind<IGitPublisher>(DI_TYPES.GitPublisher)
+        .toConstantValue({
+          applyVerified: () => {
+            published.push("applyVerified");
+            return CommitSha.of(NEW_SHA);
+          },
+          push: () => {
+            published.push("push");
+          },
+          rebaseOnto: () => {
+            throw new Error("unused");
+          },
+        });
+      applyContainer
+        .rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter)
+        .toConstantValue({
+          ensureLabel: async () => {},
+          syncIssueLabels: async ({ status }: { status: KanbanStatus }) => {
+            statuses.push(status);
+          },
+        } as unknown as IKanbanPresenter);
+      applyContainer
+        .rebind<IIssuePresenter>(DI_TYPES.IssuePresenter)
+        .toConstantValue({
+          postWaitComment: async (
+            _r: RepositorySlug,
+            _n: IssueNumber,
+            reason: string,
+          ) => {
+            waitComments.push(reason);
+          },
+        } as unknown as IIssuePresenter);
+      applyContainer
+        .rebind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter)
+        .toConstantValue({
+          setAutoReleaseGateLabel: async () => {},
+        } as unknown as IPullRequestPresenter);
+
+      writeFileSync(outFile, "", "utf8");
+      const applyRes = await runWorkflowStage("implement-apply", {
+        env: applyEnv,
+        container: applyContainer,
+      });
+      assert.equal(applyRes.success, true);
+      assert.match(readFileSync(outFile, "utf8"), /outcome=escalated_wait/);
+      assert.deepEqual(published, []);
+      assert.deepEqual(statuses, [KanbanStatus.Wait]);
+      assert.equal(waitComments.length, 1);
+      assert.match(
+        waitComments[0] ?? "",
+        /仕様の不明点があるため人間判断が必要です。/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

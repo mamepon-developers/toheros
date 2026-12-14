@@ -144,8 +144,24 @@ describe("reusable workflow のエンジン取得認証", () => {
           const coStep = (job.steps ?? []).find(
             (s) => s.uses === "./.toheros/.github/actions/checkout-target",
           );
-          assert.ok(coStep, `${file} job "${jobId}" must use checkout-target`);
-          assert.equal(coStep.with?.path, "caller");
+          if (jobId === "decide") {
+            assert.equal(
+              coStep,
+              undefined,
+              `${file} job "decide" must not checkout caller repository`,
+            );
+            assert.match(
+              JSON.stringify(job),
+              /\$\{GITHUB_WORKSPACE\}\/caller/,
+              `${file} job "decide" must prepare empty ./caller directory`,
+            );
+          } else {
+            assert.ok(
+              coStep,
+              `${file} job "${jobId}" must use checkout-target`,
+            );
+            assert.equal(coStep.with?.path, "caller");
+          }
         }
       });
     });

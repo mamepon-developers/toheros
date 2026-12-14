@@ -22,9 +22,11 @@ import type { IAutoMergeGate3Handler } from "../../handler/interfaces/IAutoMerge
 import type { IDecomposeProjectHandler } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { IDeployAndDiscoverHandler } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type { IEvaluateGateHandler } from "../../handler/interfaces/IEvaluateGateHandler.ts";
+import type { IImplementDecideHandler } from "../../handler/interfaces/IImplementDecideHandler.ts";
 import type { IImplementHandler } from "../../handler/interfaces/IImplementHandler.ts";
 import type { IPromoteReleaseHandler } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IResolveCacheHandler } from "../../handler/interfaces/IResolveCacheHandler.ts";
+import type { IReviseDecideHandler } from "../../handler/interfaces/IReviseDecideHandler.ts";
 import type { IRevisePrHandler } from "../../handler/interfaces/IRevisePrHandler.ts";
 import type { ISyncKanbanHandler } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { IWriteSpecHandler } from "../../handler/interfaces/IWriteSpecHandler.ts";
@@ -181,17 +183,23 @@ export class WorkflowRouter implements IWorkflowRouter {
     @inject(DI_TYPES.WriteSpecHandler)
     private readonly writeSpec: IWriteSpecHandler,
     @inject(DI_TYPES.ImplementHandler)
-    private readonly implement: IImplementHandler,
+    @optional()
+    private readonly implement?: IImplementHandler,
     @inject(DI_TYPES.EvaluateGateHandler)
-    private readonly evaluateGate: IEvaluateGateHandler,
+    @optional()
+    private readonly evaluateGate?: IEvaluateGateHandler,
     @inject(DI_TYPES.RevisePrHandler)
-    private readonly revisePr: IRevisePrHandler,
+    @optional()
+    private readonly revisePr?: IRevisePrHandler,
     @inject(DI_TYPES.PromoteReleaseHandler)
-    private readonly promoteRelease: IPromoteReleaseHandler,
+    @optional()
+    private readonly promoteRelease?: IPromoteReleaseHandler,
     @inject(DI_TYPES.AutoMergeGate3Handler)
-    private readonly autoMergeGate3: IAutoMergeGate3Handler,
+    @optional()
+    private readonly autoMergeGate3?: IAutoMergeGate3Handler,
     @inject(DI_TYPES.DeployAndDiscoverHandler)
-    private readonly deployAndDiscover: IDeployAndDiscoverHandler,
+    @optional()
+    private readonly deployAndDiscover?: IDeployAndDiscoverHandler,
     @inject(DI_TYPES.ActionOutputPresenter)
     @optional()
     private readonly actionOutputs?: IActionOutputPresenter,
@@ -204,6 +212,12 @@ export class WorkflowRouter implements IWorkflowRouter {
     @inject(DI_TYPES.ProcessEnv)
     @optional()
     private readonly env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ImplementDecideHandler)
+    @optional()
+    private readonly implementDecide?: IImplementDecideHandler,
+    @inject(DI_TYPES.ReviseDecideHandler)
+    @optional()
+    private readonly reviseDecide?: IReviseDecideHandler,
   ) {}
   /** 外部ユーザーのレビューで起動された場合は何もせず正常終了する（多層防御: ワークフローの if: 条件と併用）。 */
   private skipUntrusted(
@@ -306,8 +320,20 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "write-spec":
         return this.writeSpec.handle(await this.loader.loadWriteSpecContext());
       case "implement":
+        if (!this.implement) {
+          return fail(
+            ErrorCode.InternalError,
+            "IImplementHandler is not bound in this container.",
+          );
+        }
         return this.implement.handle(await this.loader.loadImplementContext());
       case "implement-prepare": {
+        if (!this.implement) {
+          return fail(
+            ErrorCode.InternalError,
+            "IImplementHandler is not bound in this container.",
+          );
+        }
         const ctx = await this.loader.loadImplementContext();
         const res = await this.implement.prepare(ctx);
         if (res.success && isObj(res.data)) {
@@ -326,7 +352,30 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
+      case "implement-decide": {
+        if (!this.implementDecide) {
+          return fail(
+            ErrorCode.InternalError,
+            "IImplementDecideHandler is not bound in this container.",
+          );
+        }
+        const { context, prepared } =
+          await this.loader.loadImplementDecideInput();
+        const res = await this.implementDecide.decide(context, prepared);
+        if (res.success && isObj(res.data)) {
+          this.writeNonEmptyOutputs({
+            outcome: toOutputStr(res.data.outcome),
+          });
+        }
+        return res;
+      }
       case "implement-think": {
+        if (!this.implement) {
+          return fail(
+            ErrorCode.InternalError,
+            "IImplementHandler is not bound in this container.",
+          );
+        }
         const { context, prepared } =
           await this.loader.loadImplementThinkInput();
         if (prepared.baseSha?.isValid() && this.git?.checkoutCommit) {
@@ -339,6 +388,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         return this.implement.think(context, prepared);
       }
       case "implement-apply": {
+        if (!this.implement) {
+          return fail(
+            ErrorCode.InternalError,
+            "IImplementHandler is not bound in this container.",
+          );
+        }
         const input = await this.loader.loadImplementApplyInput();
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         if (!input.thought && prepOutcome !== "escalated_wait") {
@@ -368,10 +423,22 @@ export class WorkflowRouter implements IWorkflowRouter {
       }
       // 後方互換維持: 単一ジョブ版 evaluate-gate は廃止せず残す。標準の 3 ジョブ経路は resolve-lock -> evaluate-gate-think -> evaluate-gate-apply を使用する。
       case "evaluate-gate":
+        if (!this.evaluateGate) {
+          return fail(
+            ErrorCode.InternalError,
+            "IEvaluateGateHandler is not bound in this container.",
+          );
+        }
         return this.evaluateGate.handle(
           await this.loader.loadEvaluateGateContext(),
         );
       case "evaluate-gate-think": {
+        if (!this.evaluateGate) {
+          return fail(
+            ErrorCode.InternalError,
+            "IEvaluateGateHandler is not bound in this container.",
+          );
+        }
         const context = await this.loader.loadEvaluateGateThinkInput();
         const pr = context?.pullRequest;
         if (pr?.headSha?.isValid() && this.git?.checkoutCommit) {
@@ -423,6 +490,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         return res;
       }
       case "evaluate-gate-apply": {
+        if (!this.evaluateGate) {
+          return fail(
+            ErrorCode.InternalError,
+            "IEvaluateGateHandler is not bound in this container.",
+          );
+        }
         const { context, artifact } =
           await this.loader.loadEvaluateGateApplyInput();
         const res = await this.evaluateGate.apply(context, artifact);
@@ -436,6 +509,12 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "revise-pr": {
         const rejected = this.loader.rejectUntrustedReviewTrigger();
         if (rejected) return this.skipUntrusted(stage, rejected);
+        if (!this.revisePr) {
+          return fail(
+            ErrorCode.InternalError,
+            "IRevisePrHandler is not bound in this container.",
+          );
+        }
         return this.revisePr.handle(await this.loader.loadRevisePrContext());
       }
       case "revise-pr-prepare": {
@@ -443,6 +522,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (rejected) {
           this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
           return this.skipUntrusted(stage, rejected);
+        }
+        if (!this.revisePr) {
+          return fail(
+            ErrorCode.InternalError,
+            "IRevisePrHandler is not bound in this container.",
+          );
         }
         let ctx: Awaited<
           ReturnType<IWorkflowContextLoader["loadRevisePrContext"]>
@@ -474,7 +559,49 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
+      case "revise-pr-decide": {
+        const rejected = this.loader.rejectUntrustedReviewTrigger();
+        if (rejected) {
+          this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
+          return this.skipUntrusted(stage, rejected);
+        }
+        if (!this.reviseDecide) {
+          return fail(
+            ErrorCode.InternalError,
+            "IReviseDecideHandler is not bound in this container.",
+          );
+        }
+        let input: Awaited<
+          ReturnType<IWorkflowContextLoader["loadReviseDecideInput"]>
+        >;
+        try {
+          input = await this.loader.loadReviseDecideInput();
+        } catch (err) {
+          const untrusted = isUntrustedReviewError(err);
+          if (untrusted) {
+            this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
+            return this.skipUntrusted(stage, untrusted);
+          }
+          throw err;
+        }
+        const res = await this.reviseDecide.decide(
+          input.context,
+          input.prepared,
+        );
+        if (res.success && isObj(res.data)) {
+          this.writeNonEmptyOutputs({
+            outcome: toOutputStr(res.data.outcome),
+          });
+        }
+        return res;
+      }
       case "revise-pr-think": {
+        if (!this.revisePr) {
+          return fail(
+            ErrorCode.InternalError,
+            "IRevisePrHandler is not bound in this container.",
+          );
+        }
         const { context, prepared } =
           await this.loader.loadRevisePrThinkInput();
         if (prepared.expectedRemote?.isValid() && this.git?.checkoutCommit) {
@@ -487,6 +614,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         return this.revisePr.think(context, prepared);
       }
       case "revise-pr-apply": {
+        if (!this.revisePr) {
+          return fail(
+            ErrorCode.InternalError,
+            "IRevisePrHandler is not bound in this container.",
+          );
+        }
         const input = await this.loader.loadRevisePrApplyInput();
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         if (!input.patch && prepOutcome !== "escalated_wait") {
@@ -513,6 +646,12 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "promote-release": {
         const rejected = this.loader.rejectUntrustedReviewTrigger();
         if (rejected) return this.skipUntrusted(stage, rejected);
+        if (!this.promoteRelease) {
+          return fail(
+            ErrorCode.InternalError,
+            "IPromoteReleaseHandler is not bound in this container.",
+          );
+        }
         return this.promoteRelease.handle(
           await this.loader.loadPromoteReleaseContext(),
         );
@@ -522,6 +661,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (rejected) {
           this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
           return this.skipUntrusted(stage, rejected);
+        }
+        if (!this.promoteRelease) {
+          return fail(
+            ErrorCode.InternalError,
+            "IPromoteReleaseHandler is not bound in this container.",
+          );
         }
         let ctx: Awaited<
           ReturnType<IWorkflowContextLoader["loadPromoteReleaseContext"]>
@@ -554,11 +699,23 @@ export class WorkflowRouter implements IWorkflowRouter {
         return res;
       }
       case "promote-release-think": {
+        if (!this.promoteRelease) {
+          return fail(
+            ErrorCode.InternalError,
+            "IPromoteReleaseHandler is not bound in this container.",
+          );
+        }
         const { context, prepared } =
           await this.loader.loadPromoteReleaseThinkInput();
         return this.promoteRelease.think(context, prepared);
       }
       case "promote-release-apply": {
+        if (!this.promoteRelease) {
+          return fail(
+            ErrorCode.InternalError,
+            "IPromoteReleaseHandler is not bound in this container.",
+          );
+        }
         const input = await this.loader.loadPromoteReleaseApplyInput();
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         const directBypass =
@@ -600,6 +757,12 @@ export class WorkflowRouter implements IWorkflowRouter {
           this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
           return this.skipUntrusted(stage, rejected);
         }
+        if (!this.autoMergeGate3) {
+          return fail(
+            ErrorCode.InternalError,
+            "IAutoMergeGate3Handler is not bound in this container.",
+          );
+        }
         const rawCtx = await this.loader.loadAutoMergeGate3Context();
         const { context, hasParentResolver, resolveParentIssueNumber } =
           detachInProcessParentAdvance(rawCtx);
@@ -626,6 +789,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         return res;
       }
       case "deploy-and-discover": {
+        if (!this.deployAndDiscover) {
+          return fail(
+            ErrorCode.InternalError,
+            "IDeployAndDiscoverHandler is not bound in this container.",
+          );
+        }
         const res = await this.deployAndDiscover.handle(
           await this.loader.loadDeployAndDiscoverContext(),
         );
