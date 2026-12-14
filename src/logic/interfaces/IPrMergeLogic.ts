@@ -20,6 +20,8 @@ import type {
   CommitSha,
   CountVo,
   FlagVo,
+  HeadCiStateValue,
+  HeadCiStateVo,
   IssueNumber,
   ItemStateVo,
   LabelName,
@@ -176,6 +178,8 @@ export interface IPrMergeLogic {
     readonly prLabels: readonly (LabelName | string)[];
     readonly linkedIssueLabels?: readonly (LabelName | string)[];
     readonly aiLabel?: LabelName | string;
+    /** 信頼済み APPROVED トリガー時に検証した PR head の純粋 CI 状態（Toheros 自前 WF 除外済み）。 */
+    readonly headCiState?: HeadCiStateVo | HeadCiStateValue | null;
     readonly locale?: SupportedLocale;
   }): ReleasePromotionDecisionDto;
   evaluateMergeConflictAction(

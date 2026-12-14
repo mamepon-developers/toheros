@@ -152,6 +152,10 @@ export const enMessages: MessageCatalog = {
     "Skipped AI judgment due to deterministic verdict (hard guardrail violation confirmed `Wait`).",
   gate2SkipAiChecksDisabledReason:
     "Skipped AI judgment due to deterministic verdict (both `gate2.checkRiskMatrix` and `gate2.checkSpecAlignment` are disabled).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `\`${impact} × ${severity}\` is not allowed by gate2.riskMatrix (allowed: ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "Marked as not aligned with specification (`spec_aligned: false`) by gate2.checkSpecAlignment.",
   gate3ReasonOk: "All Gate 3 conditions are satisfied.",
   gate3ReasonDisabled: "Gate 3 auto-merge is disabled.",
   gate3ReasonMissingAiLabel: "The `AI` label is missing.",

@@ -3,6 +3,7 @@ import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/inde
 import {
   EventActionVo,
   HeadCiStateVo,
+  ItemStateVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -38,15 +39,18 @@ export class AutoMergeGate3ContextLoader
       [b, defaultBranch] = await Promise.all([
         this.prBundleLoader.resolvePrBundle(repo, ev, config.issueKeyPrefix, {
           requireMergeable: true,
+          forceLivePr: true,
           includeLinkedComments: false,
         }),
         this.configSource.resolveDefaultBranch(repo, ev),
       ]),
       prNum = b.pr.pullRequestNumber,
+      isOpen = b.prState.equals(ItemStateVo.Open),
       resolveCi = async (): Promise<{
         readonly ciSucceeded: boolean;
         readonly ciPending: boolean;
       }> => {
+        if (!isOpen) return { ciSucceeded: false, ciPending: false };
         if (this.prApi.waitForHeadCiState) {
           const state = await this.prApi.waitForHeadCiState(repo, prNum);
           return {
@@ -65,11 +69,13 @@ export class AutoMergeGate3ContextLoader
           ciPending: false,
         };
       },
-      [files, ci, unresolvedReviewComments] = await Promise.all([
-        this.prApi.listChangedFiles(repo, prNum),
-        resolveCi(),
-        this.prApi.countUnresolvedReviewThreads(repo, prNum),
-      ]),
+      [files, ci, unresolvedReviewComments] = isOpen
+        ? await Promise.all([
+            this.prApi.listChangedFiles(repo, prNum),
+            resolveCi(),
+            this.prApi.countUnresolvedReviewThreads(repo, prNum),
+          ])
+        : [[], { ciSucceeded: false, ciPending: false }, 0],
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
       protectedChanged = this.prMergeLogic.findProtectedPathChanges(
         files.map((f) => f.filename.getValue()).join("\n"),

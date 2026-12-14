@@ -16,6 +16,7 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   BranchName,
   GitAuthorVo,
+  HeadCiStateVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 export type PromoteReleaseContextDto = {
@@ -27,6 +28,7 @@ export type PromoteReleaseContextDto = {
   readonly mergeable?: boolean | null;
   readonly mergeableState?: string | null;
   readonly prMerged?: boolean | null;
+  readonly headCiState?: HeadCiStateVo | null;
   readonly hasAnthropicAuth?: boolean;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;

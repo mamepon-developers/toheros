@@ -156,6 +156,10 @@ export const ptMessages: MessageCatalog = {
     "Julgamento por IA ignorado devido a veredito determinístico (violação rígida de guardrail confirmou `Wait`).",
   gate2SkipAiChecksDisabledReason:
     "Julgamento por IA ignorado devido a veredito determinístico (`gate2.checkRiskMatrix` e `gate2.checkSpecAlignment` estão ambos desativados).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `\`${impact} × ${severity}\` não é permitido por gate2.riskMatrix (permitido: ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "Marcado como não alinhado à especificação (`spec_aligned: false`) por gate2.checkSpecAlignment.",
   gate3ReasonOk: "Todas as condições do Gate 3 foram atendidas.",
   gate3ReasonDisabled: "O merge automático do Gate 3 está desativado.",
   gate3ReasonMissingAiLabel: "O label `AI` está ausente.",

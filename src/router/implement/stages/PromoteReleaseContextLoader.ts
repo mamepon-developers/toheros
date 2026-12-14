@@ -1,9 +1,16 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
+import {
+  LABEL_AUTO_RELEASE_BLOCKED,
+  LABEL_AUTO_RELEASE_ELIGIBLE,
+} from "../../../../core/entities/constants/index.ts";
 import type { PromoteReleaseLatestStateDto } from "../../../../core/entities/dto/index.ts";
-import type {
-  IssueNumber,
-  PullRequestNumber,
-  RepositorySlug,
+import {
+  HeadCiStateVo,
+  type IssueNumber,
+  ItemStateVo,
+  type LabelName,
+  type PullRequestNumber,
+  type RepositorySlug,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -56,6 +63,13 @@ export class PromoteReleaseContextLoader
         }),
         this.configSource.resolveDefaultBranch(repo, ev),
       ]),
+      headCiState = await this.resolveHeadCiStateIfNeeded(
+        repo,
+        b.pr.pullRequestNumber,
+        b.prState,
+        b.pr.labels,
+        b.pr.headSha,
+      ),
       rawAuthFlag = (
         this.env.STAGE_CONFLICT_AI_ENABLED ??
         this.env.STAGE_HAS_ANTHROPIC_AUTH ??
@@ -70,6 +84,7 @@ export class PromoteReleaseContextLoader
       mergeable: b.mergeable,
       mergeableState: b.mergeableState,
       prMerged: b.prMerged,
+      headCiState,
       hasAnthropicAuth:
         rawAuthFlag === "true"
           ? true
@@ -110,7 +125,14 @@ export class PromoteReleaseContextLoader
           : null,
       ]);
       // 最新の有効な（write+ による）APPROVED レビュー。後続の CHANGES_REQUESTED / DISMISSED で失効する。
-      const approved = this.prMergeLogic.resolveLatestApprovedCommitId(reviews);
+      const approved = this.prMergeLogic.resolveLatestApprovedCommitId(reviews),
+        headCiState = await this.resolveHeadCiStateIfNeeded(
+          repo,
+          prNum,
+          pr.state,
+          pr.labels,
+          pr.headSha,
+        );
       return {
         prState: pr.state,
         headSha: pr.headSha ?? null,
@@ -118,8 +140,49 @@ export class PromoteReleaseContextLoader
         linkedIssue: linked?.dto ?? null,
         prLabels: pr.labels,
         prMerged: pr.merged ?? null,
+        headCiState,
       };
     };
+  }
+  private needsCiOverrideCheck(
+    prState: ItemStateVo | unknown,
+    labels: readonly LabelName[] | undefined,
+    headSha: unknown,
+  ): boolean {
+    if (!headSha) return false;
+    if (prState instanceof ItemStateVo && !prState.equals(ItemStateVo.Open))
+      return false;
+    if (typeof prState === "string" && prState.toLowerCase() !== "open")
+      return false;
+    const list = Array.isArray(labels) ? labels : [],
+      has = (n: string) =>
+        list.some(
+          (l) =>
+            (typeof l === "string" ? l : l.getValue()).trim().toLowerCase() ===
+            n.toLowerCase(),
+        );
+    return has(LABEL_AUTO_RELEASE_BLOCKED) || !has(LABEL_AUTO_RELEASE_ELIGIBLE);
+  }
+  private async resolveHeadCiStateIfNeeded(
+    repo: RepositorySlug,
+    prNum: PullRequestNumber,
+    prState: ItemStateVo | unknown,
+    labels: readonly LabelName[] | undefined,
+    headSha: unknown,
+  ): Promise<HeadCiStateVo | null> {
+    if (!this.needsCiOverrideCheck(prState, labels, headSha)) return null;
+    if (typeof this.prApi.waitForHeadCiState === "function")
+      return this.prApi.waitForHeadCiState(repo, prNum);
+    const fn =
+      this.prApi.waitForHeadCiSucceeded?.bind(this.prApi) ??
+      this.prApi.isHeadCiSucceeded?.bind(this.prApi);
+    if (!fn) return null;
+    const raw: unknown = await fn(repo, prNum),
+      ok =
+        typeof raw === "object" && raw !== null && "getValue" in raw
+          ? Boolean((raw as { getValue(): unknown }).getValue())
+          : Boolean(raw);
+    return ok ? HeadCiStateVo.Succeeded : HeadCiStateVo.Failed;
   }
   private async listTrustedReviews(
     repo: RepositorySlug,

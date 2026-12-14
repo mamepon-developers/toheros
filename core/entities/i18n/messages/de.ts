@@ -154,6 +154,10 @@ export const deMessages: MessageCatalog = {
     "KI-Bewertung aufgrund eines deterministischen Urteils übersprungen (harter Guardrail-Verstoß bestätigt `Wait`).",
   gate2SkipAiChecksDisabledReason:
     "KI-Bewertung aufgrund eines deterministischen Urteils übersprungen (`gate2.checkRiskMatrix` und `gate2.checkSpecAlignment` sind beide deaktiviert).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `\`${impact} × ${severity}\` ist laut gate2.riskMatrix nicht zulässig (zulässig: ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "Durch gate2.checkSpecAlignment als nicht spezifikationskonform (`spec_aligned: false`) eingestuft.",
   gate3ReasonOk: "Alle Gate-3-Bedingungen sind erfüllt.",
   gate3ReasonDisabled: "Das automatische Gate-3-Merging ist deaktiviert.",
   gate3ReasonMissingAiLabel: "Das Label `AI` fehlt.",

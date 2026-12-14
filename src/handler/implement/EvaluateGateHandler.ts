@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -10,10 +10,13 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
+  type EvaluateGateAuditSummaryDto,
   type EvaluateGateContextDto,
   type EvaluateGateResultDto,
   type EvaluateGateThinkResultDto,
   parseReviewJudgeOutput,
+  type ReviewGateCommentInputDto,
+  type ReviewGateVerdictDto,
   unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
@@ -187,6 +190,15 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         })
       )
         return true;
+      if (issue.status?.equals(this.failureStatus())) {
+        const startedInWait =
+          ctx.linkedIssue?.status?.equals(this.failureStatus()) === true;
+        if (
+          !startedInWait ||
+          this.riskLogic.hasHumanDecisionRequiredLabel(issue.labels)
+        )
+          return true;
+      }
     }
     return false;
   }
@@ -297,12 +309,37 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       guardrails: config.guardrails,
       locale,
     });
+    const skipAiJudge = hardViolation || aiChecksDisabled,
+      keepRiskLabels = aiChecksDisabled && !hardViolation,
+      aiReason = skipAiJudge
+        ? hardViolation
+          ? m.gate2SkipAiHardViolationReason
+          : m.gate2SkipAiChecksDisabledReason
+        : (aiJudge?.reason?.getValue() ?? ""),
+      rawVersionBump = aiJudge?.versionBump?.getValue()?.trim().toLowerCase(),
+      versionBump =
+        rawVersionBump && ["patch", "minor", "major"].includes(rawVersionBump)
+          ? VersionBumpVo.fromValue(rawVersionBump)
+          : null;
     return ok(ErrorCode.Success, {
       ...base,
       qualityGate: passedGate,
       verdict: new EvaluateGateVerdictVo(
         verdict.eligible.getValue() ? "approve" : "wait",
       ),
+      audit: {
+        impact: verdict.impact,
+        severity: verdict.severity,
+        specAligned: verdict.specAligned,
+        hardPassed: verdict.hardPassed,
+        changedFilesCount: guardrailResult.changedFilesCount,
+        totalLinesChanged: guardrailResult.totalLinesChanged,
+        changedFiles: guardrailResult.changedFiles,
+        violations: guardrailResult.violations,
+        aiReason: new TextVo(aiReason),
+        keepRiskLabels: new FlagVo(keepRiskLabels),
+        versionBump,
+      },
     });
   }
 
@@ -362,16 +399,47 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return fail(ErrorCode.ExternalServiceError, detailText);
     }
 
-    const approved = think.verdict.getValue() === "approve",
-      waitStatus = this.failureStatus();
+    const locale = config.locale.getValue(),
+      waitStatus = this.failureStatus(),
+      audit = think.audit ?? null,
+      promotion = audit?.versionBump
+        ? await this.promoteVersion(ctx, audit.versionBump.getValue())
+        : {},
+      promoteFailed = promotion.failure !== undefined,
+      verdictApproved = think.verdict.getValue() === "approve",
+      approved = verdictApproved && !promoteFailed;
+    if (audit && pr.headSha) {
+      await Promise.resolve(
+        this.prPresenter.recordCheckRun?.(repo, {
+          name: new TextVo(GATE2_CHECK_RUN_NAME),
+          headSha: pr.headSha,
+          externalId: new TextVo(String(prNum.getValue())),
+          conclusion: new TextVo(approved ? "success" : "neutral"),
+          title: new TextVo(verdictApproved ? "Gate 2 passed" : "Gate 2 held"),
+          summary: new TextVo(audit.aiReason.getValue() || "-"),
+        }),
+      ).catch(() => {});
+    }
+    const auditComment = this.buildApplyAuditComment(
+      ctx,
+      audit,
+      verdictApproved,
+      m,
+    );
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
         status: approved ? this.targetStatus() : waitStatus,
+        ...(audit
+          ? {
+              impact: audit.keepRiskLabels.getValue() ? null : audit.impact,
+              severity: audit.keepRiskLabels.getValue() ? null : audit.severity,
+            }
+          : {}),
       });
-      if (!approved)
+      if (!approved) {
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
             repo,
@@ -379,18 +447,150 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
             config.aiLabel,
           ),
         ).catch(() => {});
-      if (approved && config.guardrails.gate2.enabled.getValue() === false)
+      } else if (!this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
+        await Promise.resolve(
+          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+            config.aiLabel,
+          ]),
+        ).catch(() => {});
+      }
+      if (approved && config.guardrails.gate2.enabled.getValue() === false) {
         await this.issuePresenter.postComment(
           repo,
           linkedIssue.issueNumber,
           m.gate2DisabledEligibleComment(prNum.getValue()),
         );
+      } else if (auditComment) {
+        await this.issuePresenter.postComment(
+          repo,
+          linkedIssue.issueNumber,
+          auditComment,
+        );
+      }
+      if (promoteFailed) {
+        await this.issuePresenter.postWaitComment?.(
+          repo,
+          linkedIssue.issueNumber,
+          m.promoteHoldWaitReason(
+            prNum.getValue(),
+            promotion.failure ?? "",
+            m.runLogSuffix(ctx.runUrl?.getValue()),
+          ),
+          locale,
+          WaitReasonCategory.ReleaseHold,
+          config.aiLabel,
+        );
+      }
+    } else if (!approved && auditComment) {
+      await this.prPresenter.postComment?.(repo, prNum, auditComment);
     }
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
     return ok(ErrorCode.Success, {
       outcome: EvaluateGateOutcomeVo.Evaluated,
       verdict: null,
+      promotedVersionBump: promotion.promoted,
     });
+  }
+
+  private buildApplyAuditComment(
+    ctx: EvaluateGateContextDto,
+    audit: EvaluateGateAuditSummaryDto | null,
+    verdictApproved: boolean,
+    m: ReturnType<typeof getMessages>,
+  ): string | null {
+    const { pullRequest: pr, config } = ctx,
+      locale = config.locale.getValue(),
+      prNum = pr.pullRequestNumber;
+    if (!audit) {
+      if (verdictApproved) return null;
+      return `${m.gate2VerdictWaitHeader("Medium", "Medium")}\n\n${m.gate2NextStepWait}`;
+    }
+    const g2 = config.guardrails.gate2,
+      riskDisallowed =
+        !verdictApproved &&
+        g2.checkRiskMatrix.getValue() !== false &&
+        !this.riskLogic.isAllowedInMatrix(
+          audit.impact,
+          audit.severity,
+          g2.riskMatrix,
+        ),
+      specDisallowed =
+        !verdictApproved &&
+        g2.checkSpecAlignment.getValue() !== false &&
+        !audit.specAligned.getValue(),
+      reasonParts: string[] = [];
+    if (audit.aiReason.getValue().trim())
+      reasonParts.push(audit.aiReason.getValue().trim());
+    if (riskDisallowed) {
+      const allowedCells = this.riskLogic.formatAllowedRiskCells(
+        g2.riskMatrix,
+        locale,
+      );
+      reasonParts.push(
+        m.gate2RiskMatrixDisallowedReason(
+          audit.impact.getValue(),
+          audit.severity.getValue(),
+          allowedCells,
+        ),
+      );
+    }
+    if (specDisallowed) {
+      reasonParts.push(m.gate2SpecAlignmentDisallowedReason);
+    }
+    const effectiveAiReason = new TextVo(reasonParts.join("\n") || "-"),
+      guardrail: ReviewGateCommentInputDto["guardrail"] = {
+        passed: audit.hardPassed,
+        changedFilesCount: audit.changedFilesCount,
+        totalLinesChanged: audit.totalLinesChanged,
+        changedFiles: audit.changedFiles,
+        violations: audit.violations,
+      },
+      verdictDto: ReviewGateVerdictDto = {
+        eligible: new FlagVo(verdictApproved),
+        nextStatus: verdictApproved
+          ? this.targetStatus()
+          : this.failureStatus(),
+        impact: audit.impact,
+        severity: audit.severity,
+        specAligned: audit.specAligned,
+        hardPassed: audit.hardPassed,
+        verdictHeader: new TextVo(
+          verdictApproved
+            ? m.gate2VerdictEligibleHeader(
+                audit.impact.getValue(),
+                audit.severity.getValue(),
+              )
+            : m.gate2VerdictWaitHeader(
+                audit.impact.getValue(),
+                audit.severity.getValue(),
+              ),
+        ),
+        nextStepGuide: new TextVo(
+          verdictApproved ? m.gate2NextStepEligible : m.gate2NextStepWait,
+        ),
+      };
+    if (typeof this.issuePresenter.renderReviewGateComment === "function") {
+      return this.issuePresenter.renderReviewGateComment({
+        pullRequestNumber: prNum,
+        guardrail,
+        verdict: verdictDto,
+        aiReason: effectiveAiReason,
+        locale: config.locale,
+      });
+    }
+    const violationsBlock =
+      audit.violations.length > 0
+        ? `\n${m.detectedHardViolationsHeader}\n${audit.violations.map((v) => `- ${v.getValue()}`).join("\n")}`
+        : "";
+    return [
+      verdictDto.verdictHeader.getValue(),
+      `PR #${prNum.getValue()} | Impact: ${audit.impact.getValue()} / Severity: ${audit.severity.getValue()} | spec_aligned: ${String(audit.specAligned.getValue())}`,
+      effectiveAiReason.getValue(),
+      violationsBlock,
+      verdictDto.nextStepGuide.getValue(),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   }
 
   private async runJudge(

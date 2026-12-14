@@ -82,7 +82,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.opened",
       actor: "any",
       guard: "none",
@@ -92,7 +92,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.synchronize",
       actor: "any",
       guard: "none",
@@ -102,7 +102,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.labeled",
       actor: "trusted_collaborator",
       guard: "none",
@@ -132,7 +132,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "approve-release",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "review_gate_passed",

@@ -472,6 +472,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   private async inspectHeadCi(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
+    runOwnCache: Map<string, Promise<boolean>> = new Map(),
   ): Promise<"succeeded" | "pending" | "failed"> {
     const slug = repository.getValue(),
       pr = await this.http.rest<{ head?: { sha?: string } }>(
@@ -482,9 +483,12 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     const runs = await this.http.rest<{
         total_count?: number;
         check_runs?: Array<{
+          name?: string | null;
           status?: string;
           conclusion?: string | null;
           details_url?: string | null;
+          html_url?: string | null;
+          app?: RawPerformedViaApp;
         }>;
       }>(
         `/repos/${slug}/commits/${sha}/check-runs?per_page=${GITHUB_MAX_PER_PAGE}`,
@@ -497,17 +501,49 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     // ページングで取り切れない場合は成功と断定しない（安全側）。
     if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
       return "failed";
-    // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
+    // 実行中の自身および Toheros 自前ワークフロー（review-gate / approve-release / revise-pr 等）の check-run は判定対象から除外する。
     const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
       selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
-      checkRuns = selfRunId
-        ? allCheckRuns.filter(
-            (c) =>
-              !new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`).test(
-                String(c.details_url ?? ""),
-              ),
-          )
-        : allCheckRuns;
+      selfRunRe = selfRunId
+        ? new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`)
+        : null,
+      selfApp = this.getSelfAppIdentity(),
+      isOwnActionsRun = (runId: string): Promise<boolean> => {
+        let cached = runOwnCache.get(runId);
+        if (!cached) {
+          cached = this.http
+            .rest<{
+              name?: string | null;
+              path?: string | null;
+              referenced_workflows?: ReadonlyArray<{
+                readonly path?: string | null;
+              }> | null;
+            }>(`/repos/${slug}/actions/runs/${runId}`)
+            .then((run) =>
+              isToherosOwnWorkflow({
+                name: run?.name,
+                path: run?.path,
+                referencedWorkflowPaths: (run?.referenced_workflows ?? [])
+                  .map((rw) => rw?.path ?? "")
+                  .filter(Boolean),
+              }),
+            )
+            .catch(() => false);
+          runOwnCache.set(runId, cached);
+        }
+        return cached;
+      };
+    const checkRuns: typeof allCheckRuns = [];
+    for (const c of allCheckRuns) {
+      const name = String(c.name ?? "").trim(),
+        url = String(c.details_url ?? c.html_url ?? "").trim();
+      if (selfRunRe?.test(url)) continue;
+      if (this.matchesSelfApp(c.app, selfApp)) continue;
+      if (name && isToherosOwnWorkflow({ name })) continue;
+      const runMatch = /\/actions\/runs\/(\d+)(?:\/|$|\?)/.exec(url);
+      if (runMatch?.[1] && (await isOwnActionsRun(runMatch[1]))) continue;
+      checkRuns.push(c);
+    }
     const totalSignals = checkRuns.length + (status?.total_count ?? 0);
     if (totalSignals === 0) return "failed";
     const hasFailedRun = checkRuns.some(
@@ -541,11 +577,16 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   ): Promise<HeadCiStateVo> {
     const inActions =
         (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
-      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
+      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1),
+      runOwnCache = new Map<string, Promise<boolean>>();
     let lastState: "succeeded" | "pending" | "failed" = "failed";
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
-      lastState = await this.inspectHeadCi(repository, pullRequestNumber);
+      lastState = await this.inspectHeadCi(
+        repository,
+        pullRequestNumber,
+        runOwnCache,
+      );
       if (lastState === "succeeded") return HeadCiStateVo.Succeeded;
       if (lastState === "failed") return HeadCiStateVo.Failed;
     }

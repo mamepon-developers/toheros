@@ -131,6 +131,12 @@ export interface MessageCatalog {
   readonly gate2DisabledEligibleComment: (p: NumStr) => string;
   readonly gate2SkipAiHardViolationReason: string;
   readonly gate2SkipAiChecksDisabledReason: string;
+  readonly gate2RiskMatrixDisallowedReason: (
+    impact: string,
+    severity: string,
+    allowedCells: string,
+  ) => string;
+  readonly gate2SpecAlignmentDisallowedReason: string;
   readonly gate3ReasonOk: string;
   readonly gate3ReasonDisabled: string;
   readonly gate3ReasonMissingAiLabel: string;
