@@ -9,7 +9,12 @@ import { ShellExecutor } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
+import type {
+  EvaluateGateReloadableContext,
+  IEvaluateGateHandler,
+} from "../src/handler/interfaces/IEvaluateGateHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros"),
   noop = async () => {};
@@ -20,11 +25,13 @@ function buildHarness(failGate = false, cleanStatus = false) {
     comments: string[] = [],
     prBodies: string[] = [],
     gateLabels: boolean[] = [],
+    statuses: string[] = [],
     promptVars: Record<string, unknown>[] = [],
     bind = (t: symbol, v: unknown) => c.rebind(t).toConstantValue(v);
   bind(DI_TYPES.KanbanPresenter, {
     ensureLabel: noop,
-    syncIssueLabels: noop,
+    syncIssueLabels: async (req: { status?: vo.KanbanStatus | null }) =>
+      void (req.status && statuses.push(req.status.getValue())),
     syncIssueKanban: noop,
   });
   bind(DI_TYPES.ClientLabelApi, {
@@ -91,11 +98,18 @@ function buildHarness(failGate = false, cleanStatus = false) {
         !cleanStatus && cmd.includes("status") ? "M src/a.ts" : "",
     }),
   );
-  const run = (t: symbol, ctx: unknown) => c.get<AnyH>(t).handle(ctx);
+  const run = (t: symbol, ctx: unknown) =>
+    t === DI_TYPES.EvaluateGateHandler
+      ? runEvaluateGate(
+          c.get<IEvaluateGateHandler>(t),
+          ctx as EvaluateGateReloadableContext,
+        )
+      : c.get<AnyH>(t).handle(ctx);
   return {
     comments,
     prBodies,
     gateLabels,
+    statuses,
     promptVars,
     cfg: c.get<IConfigLogic>(DI_TYPES.ConfigLogic),
     run,
@@ -149,7 +163,10 @@ describe("Execution handlers i18n", () => {
       rawDiffOutput: new vo.TextVo("+ok"),
     });
     assert.deepEqual(h.gateLabels, [true]);
-    assert.match(h.comments.at(-1) ?? "", /\| Check \| Result \|/);
+    assert.equal(
+      h.promptVars.at(-1)?.HUMAN_COMMENTS,
+      "(no supplemental comments)",
+    );
 
     const rev = {
       id: new vo.CountVo(1),
@@ -297,7 +314,8 @@ describe("Execution handlers i18n", () => {
       numstatOutput: new vo.TextVo("1\t0\t.github/workflows/ci.yml"),
       rawDiffOutput: new vo.TextVo("+bad"),
     });
-    assert.match(hGate.comments[1], /Wait/);
-    assert.match(hGate.comments[1], /Skipped AI judgment/);
+    assert.equal(hGate.statuses.at(-1), vo.KanbanStatus.Wait.getValue());
+    assert.deepEqual(hGate.gateLabels, [true, false]);
+    assert.equal(hGate.promptVars.length, 0);
   });
 });

@@ -5,10 +5,8 @@ import {
   CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
-  GATE2_CHECK_RUN_NAME,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
-import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
   type EvaluateGateContextDto,
   type EvaluateGateResultDto,
@@ -27,7 +25,6 @@ import {
   EvaluateGateVerdictVo,
   FlagVo,
   ItemStateVo,
-  type LabelName,
   PositiveIntVo,
   TemplateVariablesVo,
   TextVo,
@@ -37,10 +34,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IEvaluateGateThinkResultLogic } from "../../logic/interfaces/IEvaluateGateThinkResultLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type {
-  AiJudgeResultInputDto,
-  IRiskLogic,
-} from "../../logic/interfaces/IRiskLogic.ts";
+import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -53,7 +47,6 @@ import type {
   IEvaluateGateHandler,
 } from "../interfaces/IEvaluateGateHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
-import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
 export class EvaluateGateHandler implements IEvaluateGateHandler {
