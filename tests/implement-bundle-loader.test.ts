@@ -176,4 +176,69 @@ describe("ImplementBundleLoader", () => {
         [101],
       );
     }));
+
+  it("loadImplementApplyInput: decision-result.json が outcome=wait のとき Think を要求せず EscalatedWait へ変換し、decide 失敗時は thinkFailedReason を返す", () =>
+    withTmp(async (dir) => {
+      const p = resolveImplementArtifactPaths(dir);
+      writeJson(p.contextPath, {
+        outcome: "ready",
+        lockKey: "k",
+        repository: "owner/repo",
+        issueNumber: 886,
+        issue: { state: "open", title: "t", body: "b", labels: ["AI"] },
+      });
+
+      // 1. decide ジョブ自体が異常終了して decision-result.json が欠落した場合
+      const failedDecide = await mk({
+        STAGE_ARTIFACT_DIR: dir,
+        STAGE_DECIDE_JOB_RESULT: "failure",
+        STAGE_THINK_JOB_RESULT: "skipped",
+      })
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadImplementApplyInput();
+      assert.equal(failedDecide.thought, null);
+      assert.match(
+        failedDecide.thinkFailedReason?.getValue() ?? "",
+        /Decide job completed with status "failure"/,
+      );
+
+      // 2. decision-result.json が outcome=wait の場合、Think が skipped でも EscalatedWait として扱う
+      writeJson(p.decisionResultPath, {
+        outcome: "wait",
+        decision: {
+          proceed: false,
+          needsHumanDecision: true,
+          reason: "保護パスの変更が必要です。",
+        },
+        waitReason: "human_decision_required",
+        estimatedImpact: "High",
+        estimatedSeverity: "Medium",
+        candidatePaths: [".github/workflows/reusable-implementer.yml"],
+        protectedCandidatePaths: [".github/workflows/reusable-implementer.yml"],
+        bypassed: false,
+      });
+      const waited = await mk({
+        STAGE_ARTIFACT_DIR: dir,
+        STAGE_DECIDE_JOB_RESULT: "success",
+        STAGE_THINK_JOB_RESULT: "skipped",
+      })
+        .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
+        .loadImplementApplyInput();
+      assert.equal(waited.thought, null);
+      assert.equal(waited.thinkFailedReason, undefined);
+      assert.equal(
+        waited.prepared.outcome.equals(
+          vo.ImplementPrepareOutcomeVo.EscalatedWait,
+        ),
+        true,
+      );
+      assert.equal(
+        waited.prepared.escalationReason?.getValue(),
+        "保護パスの変更が必要です。",
+      );
+      assert.equal(
+        waited.prepared.escalationWaitReason?.getValue(),
+        "human_decision_required",
+      );
+    }));
 });
