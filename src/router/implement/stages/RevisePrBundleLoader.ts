@@ -47,7 +47,6 @@ export class RevisePrBundleLoader
     @inject(DI_TYPES.ThinkPatchArtifactReader)
     private readonly ar: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ProcessEnv)
-    @optional()
     private env: NodeJS.ProcessEnv = {},
   ) {}
   load(): Promise<Ctx> {
