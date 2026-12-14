@@ -148,6 +148,38 @@ describe("branch naming / PR template documentation", () => {
     }
   });
 
+  it("README splits Claude prompts into Haiku and Sonnet tables", () => {
+    const readme = readRepoFile(REPO_ROOT, "README.md");
+    const haikuAt = readme.indexOf("#### 3-1. Haiku");
+    const sonnetAt = readme.indexOf("#### 3-2. Sonnet");
+    const endAt = readme.indexOf("## 5. ディレクトリ構成");
+    assert.ok(haikuAt >= 0 && sonnetAt > haikuAt && endAt > sonnetAt);
+    const haiku = readme.slice(haikuAt, sonnetAt);
+    const sonnet = readme.slice(sonnetAt, endAt);
+    for (const name of [
+      "spec-decider",
+      "implement-decider",
+      "acceptance-checker",
+      "review-judge",
+      "revise-decider",
+      "revision-summarizer",
+      "issue-discoverer",
+    ]) {
+      assert.ok(haiku.includes(`**\`${name}.md\`**`), `${name} は Haiku 側`);
+      assert.ok(!sonnet.includes(`**\`${name}.md\`**`));
+    }
+    for (const name of [
+      "project-decomposer",
+      "spec-writer",
+      "implementer",
+      "pr-reviser",
+      "conflict-resolver",
+    ]) {
+      assert.ok(sonnet.includes(`**\`${name}.md\`**`), `${name} は Sonnet 側`);
+      assert.ok(!haiku.includes(`**\`${name}.md\`**`));
+    }
+  });
+
   it("README documents scriptable vs non-scriptable Projects v2 settings and API limits", () => {
     const readme = readRepoFile(REPO_ROOT, "README.md");
     for (const expected of [
