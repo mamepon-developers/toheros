@@ -22,35 +22,7 @@ on:
         required: false
         type: string
         default: "write"
-      anthropic-federation-rule-id:
-        description: "Optional Anthropic OIDC Federation Rule ID (fdrl_...) for AI conflict resolution"
-        required: false
-        type: string
-        default: ""
-      anthropic-organization-id:
-        description: "Optional Anthropic Organization UUID for OIDC Workload Identity"
-        required: false
-        type: string
-        default: ""
-      anthropic-service-account-id:
-        description: "Optional Anthropic Service Account ID (svac_...)"
-        required: false
-        type: string
-        default: ""
-      anthropic-workspace-id:
-        description: "Optional Anthropic Workspace ID (wrkspc_...)"
-        required: false
-        type: string
-        default: ""
-      anthropic-oidc-audience:
-        description: "OIDC audience requested from GitHub Actions"
-        required: false
-        type: string
-        default: "https://api.anthropic.com"
     secrets:
-      ANTHROPIC_API_KEY:
-        description: "Optional static Anthropic API key fallback when OIDC is not used"
-        required: false
       GH_APP_PRIVATE_KEY:
         description: "GitHub App Private Key (.pem) for short-lived installation token generation"
         required: false
@@ -221,7 +193,7 @@ jobs:
   auto-merge-gate3:
     name: "Gate 3 Auto-Merge"
     needs: [resolve-lock]
-    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -377,8 +349,6 @@ jobs:
       - name: Run Gate 3 Auto-Merge UseCase
         id: run-gate3
         uses: ./.toheros/.github/actions/run-stage
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
           stage: auto-merge-gate3
           target-dir: caller
@@ -386,12 +356,6 @@ jobs:
           app-slug: ${{ steps.app-token.outputs.app-slug || '' }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
-          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
-          anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
-          anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
-          anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
-          anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
-          anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
 
   advance-parent:
     name: "Advance Parent Project Integration"

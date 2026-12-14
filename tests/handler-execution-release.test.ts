@@ -372,6 +372,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。
         promoRes.data?.outcome.getValue() === "escalated_wait" &&
         !promoRes.data.rebased.getValue() &&
+        !promoRes.data.advancedParent.getValue() &&
         agentPrompts.includes("conflict-resolver.md") &&
         !closedIssues.includes(163),
       true,
@@ -391,11 +392,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       depRes.success &&
-        depRes.data?.parentIssueNumbers?.[0]?.getValue() === 152 &&
+        depRes.data !== undefined &&
+        depRes.data.parentIssueNumbers === undefined &&
         depRes.data.discoveredIssueNumber?.getValue() === 301,
       true,
     );
-    // DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
+    // PromoteRelease / DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
     assert.deepEqual(integrationPrTitles, []);
     const expectedRepoConfigJson = c
       .get<IConfigLogic>(DI_TYPES.ConfigLogic)

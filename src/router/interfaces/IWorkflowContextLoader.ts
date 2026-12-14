@@ -55,8 +55,6 @@ export interface IWorkflowContextLoader {
   loadAutoMergeGate3Context(): Promise<AutoMergeGate3ContextDto>;
   /** `labeled` 起動イベントのラベル名・付与者が信頼できなければ拒否理由を返す（許可なら null）。 */
   rejectUntrustedLabelTrigger(): Promise<string | null>;
-  /** レビュー起動イベントの投稿者が信頼済みでなければ拒否理由を返す（それ以外は null）。 */
-  rejectUntrustedReviewTrigger(): string | null;
   /**
    * lockKey（`toheros-<owner>/<repo>-issue-<N>`、Issue 未紐付け PR は `-pr-<M>`）を解決し、
    * 状態遷移表による事前受付判定を返す。Read-Only（外部書き込みなし）。

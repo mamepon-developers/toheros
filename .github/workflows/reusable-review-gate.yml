@@ -224,7 +224,7 @@ jobs:
           artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
 
       - name: Upload Review Gate Context Artifact
-        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: review-gate-context-${{ github.run_id }}-${{ github.run_attempt }}
@@ -233,7 +233,7 @@ jobs:
           if-no-files-found: error
 
       - name: Archive Prepared Engine Modules
-        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
         env:
           ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
           ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
@@ -244,7 +244,7 @@ jobs:
           printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
 
       - name: Upload Prepared Engine Modules Artifact
-        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+        if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: review-gate-engine-${{ github.run_id }}-${{ github.run_attempt }}
@@ -262,7 +262,7 @@ jobs:
   think:
     name: "Think (Quality Gates & Risk Re-evaluation)"
     needs: [resolve-lock]
-    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -349,7 +349,7 @@ jobs:
   apply:
     name: "Apply (Verify Think Verdict & Update Labels)"
     needs: [resolve-lock, think]
-    if: ${{ always() && !cancelled() && needs.resolve-lock.result == 'success' && needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.think.result != 'cancelled' }}
+    if: ${{ always() && !cancelled() && needs.resolve-lock.result == 'success' && needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' && needs.think.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:

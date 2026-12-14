@@ -85,12 +85,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
   ) {}
-  rejectUntrustedReviewTrigger(): string | null {
-    return null;
-  }
-  private loadConfig(): dto.AiLoopConfigDto {
-    return this.configSource.loadConfig();
-  }
   loadAdvanceParentContext(): Promise<dto.AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
   }

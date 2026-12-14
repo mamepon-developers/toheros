@@ -98,34 +98,29 @@ The Kanban board manages progress with 8 statuses, and the completion status dif
 <!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"]
     B["Backlog"]
+    PRJ["Project"]
     RD["Ready"]
     IP["InProgress"]
     IR["InReview"]
     REL["Release"]
     DN["Done"]
     W["Wait"]
-    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
-    PRJ -->|"advance-parent<br/>kanban-sync"| DN
-    B -->|"project-decomposer"| PRJ
     B -->|"spec-writer"| B
-    B -->|"kanban-sync"| DN
+    B -->|"kanban-sync"| REL
+    PRJ -->|"advance-parent<br/>approve-release<br/>project-decomposer"| PRJ
+    PRJ -->|"kanban-sync"| DN
     RD -->|"implementer"| IR
-    RD -->|"kanban-sync"| DN
-    IP -->|"kanban-sync"| DN
+    RD -->|"kanban-sync"| REL
+    IP -->|"kanban-sync"| REL
     IR -->|"review-gate<br/>revise-pr"| IR
-    IR -->|"approve-release<br/>auto-merge-gate3"| REL
-    IR -->|"kanban-sync"| DN
-    REL -->|"deploy-and-loop"| B
-    REL -->|"kanban-sync"| DN
-    W -->|"kanban-sync"| DN
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
-    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
-    RD -.->|"implementer<br/>kanban-sync"| W
-    IP -.->|"kanban-sync"| W
-    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
-    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
+    IR -->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync"| REL
+    REL -->|"deploy-and-loop<br/>kanban-sync"| REL
+    W -->|"kanban-sync"| REL
+    PRJ -.->|"approve-release<br/>project-decomposer"| W
+    RD -.->|"implementer"| W
+    IR -.->|"approve-release<br/>auto-merge-gate3<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"deploy-and-loop"| W
 ```
 <!-- toheros:state-diagram:end -->
 
@@ -871,9 +866,9 @@ toheros/
 │   ├── logic/                         # Pure domain-decision layer (no external I/O)
 │   │   ├── interfaces/                # IConfigLogic, IBranchLogic, ICacheLogic, IDiffGuardrailLogic, IRiskLogic, IKanbanLogic, IProjectLogic, IPrMergeLogic
 │   │   └── implement/                 # Config normalization, branch naming, cache planning, diff guardrails, risk gate, Kanban, Project, and PR-merge decisions
-│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 24 in total)
-│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
-│       └── {implement,implement-prepare,implement-decide,implement-think,implement-apply,revise-pr,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release,promote-release-prepare,promote-release-think,promote-release-apply}.ts
+│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 23 in total)
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│       └── {implement-prepare,implement-decide,implement-think,implement-apply,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Prompts for Claude Code (13)
 │   ├── project-decomposer.md          # Split a Project into multiple child Issues at a granularity that fits the guardrails

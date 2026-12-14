@@ -7,7 +7,6 @@ import type {
   PromoteReleasePrepareDto,
 } from "../core/entities/dto/index.ts";
 import {
-  AdvanceParentProjectActionVo,
   BodyVo,
   BranchName,
   CommitSha,
@@ -151,15 +150,6 @@ function build(
       },
     } as never,
     { syncIssueLabels: async () => {} } as never,
-    {
-      handle: async () => ({
-        success: true,
-        data: {
-          action: AdvanceParentProjectActionVo.NoParent,
-          integrationPrNumber: null,
-        },
-      }),
-    } as never,
     shell as never,
     workspace as never,
     publisher as never,

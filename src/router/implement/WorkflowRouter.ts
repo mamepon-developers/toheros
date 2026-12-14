@@ -121,6 +121,7 @@ type ParentAdvanceBearer = {
   readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
 };
 
+/** Handler コンテキストから親統合リゾルバを切り離し、ジョブ出力 `parent-issue-number` 解決用関数を返す。 */
 const detachInProcessParentAdvance = <T>(
   ctx: T,
 ): {
@@ -319,14 +320,6 @@ export class WorkflowRouter implements IWorkflowRouter {
         );
       case "write-spec":
         return this.writeSpec.handle(await this.loader.loadWriteSpecContext());
-      case "implement":
-        if (!this.implement) {
-          return fail(
-            ErrorCode.InternalError,
-            "IImplementHandler is not bound in this container.",
-          );
-        }
-        return this.implement.handle(await this.loader.loadImplementContext());
       case "implement-prepare": {
         if (!this.implement) {
           return fail(
@@ -414,9 +407,6 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (res.success && isObj(res.data)) {
           this.writeNonEmptyOutputs({
             outcome: toOutputStr(res.data.outcome),
-            "parent-issue-number": toOutputStr(
-              (res.data as Record<string, unknown>).parentIssueNumber,
-            ),
           });
         }
         return res;
@@ -506,23 +496,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
-      case "revise-pr": {
-        const rejected = this.loader.rejectUntrustedReviewTrigger();
-        if (rejected) return this.skipUntrusted(stage, rejected);
-        if (!this.revisePr) {
-          return fail(
-            ErrorCode.InternalError,
-            "IRevisePrHandler is not bound in this container.",
-          );
-        }
-        return this.revisePr.handle(await this.loader.loadRevisePrContext());
-      }
       case "revise-pr-prepare": {
-        const rejected = this.loader.rejectUntrustedReviewTrigger();
-        if (rejected) {
-          this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
-          return this.skipUntrusted(stage, rejected);
-        }
         if (!this.revisePr) {
           return fail(
             ErrorCode.InternalError,
@@ -560,11 +534,6 @@ export class WorkflowRouter implements IWorkflowRouter {
         return res;
       }
       case "revise-pr-decide": {
-        const rejected = this.loader.rejectUntrustedReviewTrigger();
-        if (rejected) {
-          this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
-          return this.skipUntrusted(stage, rejected);
-        }
         if (!this.reviseDecide) {
           return fail(
             ErrorCode.InternalError,
@@ -636,32 +605,11 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (res.success && isObj(res.data)) {
           this.writeNonEmptyOutputs({
             outcome: toOutputStr(res.data.outcome),
-            "parent-issue-number": toOutputStr(
-              (res.data as Record<string, unknown>).parentIssueNumber,
-            ),
           });
         }
         return res;
       }
-      case "promote-release": {
-        const rejected = this.loader.rejectUntrustedReviewTrigger();
-        if (rejected) return this.skipUntrusted(stage, rejected);
-        if (!this.promoteRelease) {
-          return fail(
-            ErrorCode.InternalError,
-            "IPromoteReleaseHandler is not bound in this container.",
-          );
-        }
-        return this.promoteRelease.handle(
-          await this.loader.loadPromoteReleaseContext(),
-        );
-      }
       case "promote-release-prepare": {
-        const rejected = this.loader.rejectUntrustedReviewTrigger();
-        if (rejected) {
-          this.writeNonEmptyOutputs({ outcome: "skipped_untrusted" });
-          return this.skipUntrusted(stage, rejected);
-        }
         if (!this.promoteRelease) {
           return fail(
             ErrorCode.InternalError,
@@ -795,20 +743,9 @@ export class WorkflowRouter implements IWorkflowRouter {
             "IDeployAndDiscoverHandler is not bound in this container.",
           );
         }
-        const res = await this.deployAndDiscover.handle(
+        return this.deployAndDiscover.handle(
           await this.loader.loadDeployAndDiscoverContext(),
         );
-        if (res.success && isObj(res.data)) {
-          const rawParents = (res.data as Record<string, unknown>)
-            .parentIssueNumbers;
-          const firstParent = Array.isArray(rawParents)
-            ? toOutputStr(rawParents[0])
-            : null;
-          this.writeNonEmptyOutputs({
-            "parent-issue-number": firstParent,
-          });
-        }
-        return res;
       }
       default:
         return fail(
