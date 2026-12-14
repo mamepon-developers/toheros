@@ -43,6 +43,8 @@ export {
   formatQualityGateFailure,
   QUALITY_GATE_DETAIL_MAX_CHARS,
 } from "./QualityGateFailure.ts";
+export type { IRunContext, RunEnv } from "./RunContext.ts";
+export { RunContext } from "./RunContext.ts";
 export type {
   IShellExecutor,
   PackageManagerSetupInput,
