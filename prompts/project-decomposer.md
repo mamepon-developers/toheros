@@ -2,15 +2,6 @@
 カンバンの `Project` レーンにある親 Issue（複数タスクを束ねるプロジェクト単位の要件）とコードベースを事前調査し、**AI がガードレール・規約に一切引っかからず自律実装して `InReview`（`auto-release:eligible`）まで移動できる粒度**の複数の子 Issue 仕様へ分割してください。
 ※ファイルの編集・書き込みは一切行わず、読み取り調査のみを行ってください。
 
-## 親 Project Issue タイトル
-{{ISSUE_TITLE}}
-
-## 親 Project Issue 本文
-{{ISSUE_BODY}}
-
-## Issue コメント欄での人間の補足・指示（時系列）
-{{HUMAN_COMMENTS}}
-
 ## リポジトリのリスクガードレール設定 (`toheros.config.json`)
 ```json
 {{REPO_CONFIG_JSON}}
@@ -89,3 +80,12 @@
     }
   ]
 }
+
+## 親 Project Issue タイトル
+{{ISSUE_TITLE}}
+
+## 親 Project Issue 本文
+{{ISSUE_BODY}}
+
+## Issue コメント欄での人間の補足・指示（時系列）
+{{HUMAN_COMMENTS}}
