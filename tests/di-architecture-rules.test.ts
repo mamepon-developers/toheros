@@ -125,6 +125,8 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
             context: { tag: "implement-think" },
             prepared: { baseSha: null, workingBranch: null },
           }) as never,
+        loadImplementDecideInput: async () => ({}) as never,
+        loadReviseDecideInput: async () => ({}) as never,
         loadImplementApplyInput: async () =>
           ({
             context: { tag: "implement-apply" },

@@ -94,7 +94,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
   ) {}
-  /** `WorkflowRouter` 互換の同期シグネチャ。判定本体は各 Context Loader 内（TrustPolicy 経由）。 */
   rejectUntrustedReviewTrigger(): string | null {
     return null;
   }
@@ -125,6 +124,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadImplementApplyInput(): Promise<ImplementApplyStageInputDto> {
     return this.implementBundleLoader.loadApplyInput();
   }
+  loadImplementDecideInput(): Promise<ImplementThinkStageInputDto> {
+    return this.implementBundleLoader.loadThinkInput();
+  }
   loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     return this.evaluateGateLoader.load();
   }
@@ -139,6 +141,9 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto> {
     return this.revisePrBundleLoader.loadApplyInput();
   }
+  loadReviseDecideInput(): Promise<RevisePrThinkStageInputDto> {
+    return this.revisePrBundleLoader.loadThinkInput();
+  }
   loadPromoteReleaseContext(): Promise<
     PromoteReleaseContextDto & PromoteReleaseReloadableContext
   > {
@@ -150,7 +155,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadPromoteReleaseApplyInput(): Promise<PromoteReleaseApplyStageInputDto> {
     return this.promoteReleaseBundleLoader.loadApplyInput();
   }
-  /** `auto-merge-gate3` ステージの信頼境界検査（判定は TrustPolicy へ委譲）。 */
   rejectUntrustedLabelTrigger(): Promise<string | null> {
     return this.trustPolicy.rejectUntrustedLabelTrigger(
       this.configSource.repo(),
@@ -173,23 +177,14 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     >[0],
   ): void {
     if (input.kind === "implement") {
-      this.implementBundleLoader.persistDirectApplyBundle?.({
-        context: input.context,
-        prepared: input.prepared,
-      });
+      this.implementBundleLoader.persistDirectApplyBundle?.(input);
       return;
     }
     if (input.kind === "revise-pr") {
-      this.revisePrBundleLoader.persistDirectApplyBundle?.({
-        context: input.context,
-        prepared: input.prepared,
-      });
+      this.revisePrBundleLoader.persistDirectApplyBundle?.(input);
       return;
     }
-    this.promoteReleaseBundleLoader.persistDirectApplyBundle?.({
-      context: input.context,
-      prepared: input.prepared,
-    });
+    this.promoteReleaseBundleLoader.persistDirectApplyBundle?.(input);
   }
   loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
     return this.deployAndDiscoverLoader.load();
