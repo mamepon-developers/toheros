@@ -317,8 +317,16 @@ export const ADVANCE_PARENT_STAGE = "advance-parent";
 /** lockKey と受付判定 outcome を Read-Only で返すステージ名。 */
 export const RESOLVE_LOCK_STAGE = "resolve-lock";
 
+/** review-gate の think / apply 分割ステージ名（router 配線は別途）。 */
+export const EVALUATE_GATE_STAGES = [
+  "evaluate-gate-think",
+  "evaluate-gate-apply",
+] as const;
+export type EvaluateGateStageName = (typeof EVALUATE_GATE_STAGES)[number];
+
 export type ComposedStageName =
   | WorkflowStageName
+  | EvaluateGateStageName
   | typeof TRANSLATE_README_STAGE
   | DecideStageName;
 
@@ -363,14 +371,21 @@ export async function runWorkflowStage(
   const isThinkStage =
     stage === "implement-think" ||
     stage === "revise-pr-think" ||
-    stage === "promote-release-think";
+    stage === "promote-release-think" ||
+    stage === "evaluate-gate-think";
+  const isApplyStage =
+    stage === "implement-apply" ||
+    stage === "revise-pr-apply" ||
+    stage === "evaluate-gate-apply";
   const container =
     options.container ??
     (isDecideStage
       ? buildDecideContainer(env)
       : isThinkStage
         ? buildThinkContainer(env)
-        : createContainer(env));
+        : isApplyStage
+          ? buildApplyContainer(env)
+          : createContainer(env));
   if (
     options.container &&
     options.env &&
