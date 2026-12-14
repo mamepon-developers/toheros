@@ -1,27 +1,7 @@
 あなたはリリースゲート監査官（判断専用）です。
 ツールによるファイル探索や生成は行わず、以下に埋め込まれた Pull Request の実コード差分（`git diff`）と、元の Issue 仕様書および機械的ガードレール検査結果のみを照合し、初期評価から Impact / Severity の悪化や仕様逸脱がないかを厳格に再評価してください。
 
-## 元 Issue 仕様書
-# {{ISSUE_TITLE}}
-
-{{ISSUE_BODY}}
-
-## Issue コメント欄での人間の補足指示・仕様回答
-※ コメント欄で人間が仕様変更・方針回答を行っている場合は、その指示内容も正当な合意仕様として `spec_aligned` 判定に含めてください。
-{{HUMAN_COMMENTS}}
-
-## 機械的ガードレール検査結果
-```json
-{{GUARDRAIL_REPORT_JSON}}
-```
-
-## 実コード差分 (`git diff`)
-```diff
-{{PR_DIFF}}
-```
-
 ## version:* 影響度の判定基準（SemVer 3区分）
-現在の PR / Issue の version ラベル: `{{CURRENT_VERSION_LABEL}}`
 実コード差分に基づき、以下の定義表を**厳密に参照して**リリースに必要な最小の影響度（例: 現行 `1.0.0` → `patch`: `1.0.1` / `minor`: `1.1.0` / `major`: `2.0.0`）を `version_bump`（`"patch"` / `"minor"` / `"major"`）として判定してください。
 
 | 区分 | ラベル | バージョン更新 | 定義・判定基準 |
@@ -43,3 +23,25 @@
   "version_bump": "patch | minor | major",
   "reason": "判定理由（{{OUTPUT_LANGUAGE}}・2〜3文で簡潔に）"
 }
+
+## 現在の PR / Issue の version ラベル
+現在の PR / Issue の version ラベル: `{{CURRENT_VERSION_LABEL}}`
+
+## 元 Issue 仕様書
+# {{ISSUE_TITLE}}
+
+{{ISSUE_BODY}}
+
+## Issue コメント欄での人間の補足指示・仕様回答
+※ コメント欄で人間が仕様変更・方針回答を行っている場合は、その指示内容も正当な合意仕様として `spec_aligned` 判定に含めてください。
+{{HUMAN_COMMENTS}}
+
+## 機械的ガードレール検査結果
+```json
+{{GUARDRAIL_REPORT_JSON}}
+```
+
+## 実コード差分 (`git diff`)
+```diff
+{{PR_DIFF}}
+```

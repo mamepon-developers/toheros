@@ -9,11 +9,11 @@
 {{REPO_CONFIG_JSON}}
 ```
 
-## 既存 Issue タイトル一覧（重複・類似テーマ禁止）
-{{RECENT_ISSUES_LIST}}
-
 ## 出力フォーマット（厳守）
 詳細な仕様書は後続の Spec Writer ステージが自動生成するため、具体的で分かりやすい「Issue タイトル（{{OUTPUT_LANGUAGE}}・60文字以内）」のみを以下の JSON 形式で出力してください：
 {
   "title": "..."
 }
+
+## 既存 Issue タイトル一覧（重複・類似テーマ禁止）
+{{RECENT_ISSUES_LIST}}

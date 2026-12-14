@@ -2,15 +2,6 @@
 新規作成された GitHub Issue のタイトル（および作成者メモ）をもとにコードベースを事前調査し、人間がレビュー・修正しやすい実装仕様書を作成してください。
 ※ファイルの編集・書き込みは一切行わず、読み取り調査のみを行ってください。
 
-## Issue タイトル
-{{ISSUE_TITLE}}
-
-## 作成者メモ（あれば）
-{{ISSUE_NOTES}}
-
-## Issue コメント欄での人間の補足・指示（時系列）
-{{HUMAN_COMMENTS}}
-
 ## リポジトリのリスクガードレール設定 (`toheros.config.json`)
 ```json
 {{REPO_CONFIG_JSON}}
@@ -59,3 +50,12 @@
   "test_plan": "- ...",
   "risk_rationale": "- ..."
 }
+
+## Issue タイトル
+{{ISSUE_TITLE}}
+
+## 作成者メモ（あれば）
+{{ISSUE_NOTES}}
+
+## Issue コメント欄での人間の補足・指示（時系列）
+{{HUMAN_COMMENTS}}
