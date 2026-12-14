@@ -43,6 +43,7 @@ import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresen
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 
 describe("Handler Claude model and effort routing (#381)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -240,13 +241,16 @@ describe("Handler Claude model and effort routing (#381)", () => {
     });
 
     h.setJson({ impact: "Low", severity: "Low", spec_aligned: true });
-    await h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler).handle({
-      pullRequest: prCtx,
-      linkedIssue: ready,
-      config,
-      numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    await runEvaluateGate(
+      h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
+      {
+        pullRequest: prCtx,
+        linkedIssue: ready,
+        config,
+        numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      },
+    );
 
     h.setJson({ summary: "Revised" });
     await h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler).handle({

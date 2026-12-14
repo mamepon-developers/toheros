@@ -34,6 +34,7 @@ import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresen
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const strOf = (l: vo.LabelName | string): string =>
@@ -302,7 +303,7 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     const gate = h3.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
       pr12 = mkPr(81, 12),
       iss12 = mkIssue(12, h3.issueLabels, vo.KanbanStatus.InReview);
-    await gate.handle({
+    await runEvaluateGate(gate, {
       pullRequest: pr12,
       linkedIssue: iss12,
       config: cfg1,
@@ -310,7 +311,7 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
       rawDiffOutput: new vo.TextVo(""),
     });
     assert.deepEqual(h3.removedCalls, []);
-    await gate.handle({
+    await runEvaluateGate(gate, {
       pullRequest: pr12,
       linkedIssue: iss12,
       config: cfg1,
@@ -329,9 +330,10 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
         captureFn: () => "",
       }),
     );
-    await h3Ci.c
-      .get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler)
-      .handle({ pullRequest: pr12, linkedIssue: iss12, config: cfg1 });
+    await runEvaluateGate(
+      h3Ci.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
+      { pullRequest: pr12, linkedIssue: iss12, config: cfg1 },
+    );
     assert.deepEqual(h3Ci.removedCalls, [
       { targetNumber: 12, label: "ai-task" },
     ]);
