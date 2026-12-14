@@ -14,6 +14,7 @@ import {
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
+  ItemStateVo,
   PromoteReleaseOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -90,6 +91,11 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
         outcome: AutoMergeGate3OutcomeVo.Skipped,
         reasonCode: Gate3ReasonCodeVo.Disabled,
       });
+    if (!ctx.prState.equals(ItemStateVo.Open))
+      return ok(ErrorCode.Success, {
+        outcome: AutoMergeGate3OutcomeVo.Skipped,
+        reasonCode: Gate3ReasonCodeVo.Ok,
+      });
     const decision = this.prMergeLogic.evaluateGate3AutoMerge({
       gate3: {
         enabled: gate3.enabled,
@@ -117,14 +123,29 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
     });
     const prNum = pr.pullRequestNumber;
     if (!decision.shouldMerge.getValue()) {
-      await this.prPresenter.postComment(
-        pr.repository,
-        prNum,
-        m.gate3NotAllowedComment(
-          prNum.getValue(),
-          reasonText(m, decision.reasonCode.getValue()),
-        ),
-      );
+      if (
+        ctx.isCiCompletionTrigger === true &&
+        (decision.reasonCode.equals(Gate3ReasonCodeVo.MissingEligibleLabel) ||
+          decision.reasonCode.equals(Gate3ReasonCodeVo.MissingAiLabel))
+      ) {
+        return ok(ErrorCode.Success, {
+          outcome: AutoMergeGate3OutcomeVo.Skipped,
+          reasonCode: decision.reasonCode,
+        });
+      }
+      const suppressPendingCiComment =
+        ctx.ciPending === true &&
+        decision.reasonCode.equals(Gate3ReasonCodeVo.CiNotSuccess);
+      if (!suppressPendingCiComment) {
+        await this.prPresenter.postComment(
+          pr.repository,
+          prNum,
+          m.gate3NotAllowedComment(
+            prNum.getValue(),
+            reasonText(m, decision.reasonCode.getValue()),
+          ),
+        );
+      }
       return ok(ErrorCode.Success, {
         outcome: AutoMergeGate3OutcomeVo.Held,
         reasonCode: decision.reasonCode,

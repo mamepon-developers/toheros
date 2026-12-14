@@ -111,15 +111,42 @@ export class TrustPolicy implements ITrustPolicy {
   }
   /**
    * `auto-merge-gate3` ステージの信頼境界検査。許可する場合は null、拒否する場合は理由を返す。
-   * - `labeled` イベントで `auto-release:eligible` が付与された場合のみ許可（それ以外・イベント情報なしは拒否）
-   * - ラベル付与者が Bot、またはリポジトリ書き込み権限を持つ場合のみ許可
-   * 判定できない場合は常に拒否する（fail closed）。
+   * - `labeled` イベントで `auto-release:eligible` が付与された場合、または同一リポジトリの `workflow_run.completed` イベントのみ許可
+   * - fork PR・自身（Gate 3 Auto Merge）の完了・書き込み権限を持たない実行者は拒否（fail closed）
    */
   async rejectUntrustedLabelTrigger(
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
     api?: TrustPermissionApi,
   ): Promise<string | null> {
+    if (ev?.action?.equals(EventActionVo.Completed) && ev.workflowRun) {
+      const wr = ev.workflowRun,
+        wfName = (wr.name?.getValue() ?? "").trim();
+      if (wfName === "Gate 3 Auto Merge")
+        return "Ignored: workflow_run from Gate 3 Auto Merge itself.";
+      if (
+        wr.isFork.getValue() ||
+        !wr.headRepositoryFullName ||
+        wr.headRepositoryFullName.getValue().toLowerCase() !==
+          repo.getValue().toLowerCase()
+      ) {
+        return "Ignored workflow_run from fork or mismatched repository.";
+      }
+      const actors = [wr.actor, ev.sender].filter((a): a is ClientActorVo =>
+        Boolean(a && (a.login?.getValue() ?? "").trim().length > 0),
+      );
+      if (actors.length === 0) return "Ignored: workflow_run actor is unknown.";
+      for (const actor of actors) {
+        const login = (actor.login?.getValue() ?? "").trim();
+        if (this.kanbanLogic.isBotLogin(login, actor.type?.getValue()))
+          continue;
+        const permission = await this.lookupPermission(repo, login, api);
+        if (!permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS)) {
+          return `Ignored workflow_run by untrusted user "${login}" (permission=${permission.getValue()}).`;
+        }
+      }
+      return null;
+    }
     if (!ev?.action?.equals(EventActionVo.Labeled) || !ev.label)
       return "Ignored: not a `labeled` event.";
     const labelName = ev.label.getValue();

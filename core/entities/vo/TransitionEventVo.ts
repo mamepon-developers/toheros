@@ -9,6 +9,7 @@ export const TRANSITION_EVENT_VALUES = [
   "pull_request.labeled",
   "pull_request.closed",
   "pull_request_review.submitted",
+  "workflow_run.completed",
   "push",
   "workflow_dispatch",
   "internal.advance_parent",

@@ -366,6 +366,7 @@ export const EVENT_ACTION_VALUES = [
   "converted_to_draft",
   "created",
   "deleted",
+  "completed",
   "unknown",
 ] as const;
 export type EventActionValue = (typeof EVENT_ACTION_VALUES)[number];
@@ -378,6 +379,7 @@ export class EventActionVo extends StringEnumVo<EventActionValue> {
   static readonly Unlabeled = new EventActionVo("unlabeled");
   static readonly Submitted = new EventActionVo("submitted");
   static readonly Synchronize = new EventActionVo("synchronize");
+  static readonly Completed = new EventActionVo("completed");
   static readonly Unknown = new EventActionVo("unknown");
   static readonly from = enumFrom(
     EventActionVo,
@@ -392,6 +394,30 @@ export class EventActionVo extends StringEnumVo<EventActionValue> {
   );
   protected allowedValues(): readonly string[] {
     return EVENT_ACTION_VALUES;
+  }
+}
+
+export const HEAD_CI_STATE_VALUES = ["succeeded", "pending", "failed"] as const;
+export type HeadCiStateValue = (typeof HEAD_CI_STATE_VALUES)[number];
+
+/** PR ヘッドコミットの CI 集約状態 VO（`succeeded` / `pending` / `failed`）。 */
+export class HeadCiStateVo extends StringEnumVo<HeadCiStateValue> {
+  static readonly Succeeded = new HeadCiStateVo("succeeded");
+  static readonly Pending = new HeadCiStateVo("pending");
+  static readonly Failed = new HeadCiStateVo("failed");
+  static readonly from = enumFrom(
+    HeadCiStateVo,
+    HEAD_CI_STATE_VALUES,
+    "failed",
+    "lower",
+  );
+  static readonly fromNullable = enumFromNullable(
+    HeadCiStateVo,
+    HeadCiStateVo.from,
+    true,
+  );
+  protected allowedValues(): readonly string[] {
+    return HEAD_CI_STATE_VALUES;
   }
 }
 

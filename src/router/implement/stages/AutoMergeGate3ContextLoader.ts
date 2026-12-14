@@ -1,5 +1,9 @@
 import { inject, injectable } from "inversify";
 import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import {
+  EventActionVo,
+  HeadCiStateVo,
+} from "../../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../../handler/interfaces/IAutoMergeGate3Handler.ts";
@@ -39,11 +43,31 @@ export class AutoMergeGate3ContextLoader
         this.configSource.resolveDefaultBranch(repo, ev),
       ]),
       prNum = b.pr.pullRequestNumber,
-      [files, ciSucceeded, unresolvedReviewComments] = await Promise.all([
+      resolveCi = async (): Promise<{
+        readonly ciSucceeded: boolean;
+        readonly ciPending: boolean;
+      }> => {
+        if (this.prApi.waitForHeadCiState) {
+          const state = await this.prApi.waitForHeadCiState(repo, prNum);
+          return {
+            ciSucceeded: state.equals(HeadCiStateVo.Succeeded),
+            ciPending: state.equals(HeadCiStateVo.Pending),
+          };
+        }
+        const raw: unknown = this.prApi.waitForHeadCiSucceeded
+          ? await this.prApi.waitForHeadCiSucceeded(repo, prNum)
+          : await this.prApi.isHeadCiSucceeded(repo, prNum);
+        return {
+          ciSucceeded:
+            typeof raw === "object" && raw !== null && "getValue" in raw
+              ? Boolean((raw as { getValue(): unknown }).getValue())
+              : Boolean(raw),
+          ciPending: false,
+        };
+      },
+      [files, ci, unresolvedReviewComments] = await Promise.all([
         this.prApi.listChangedFiles(repo, prNum),
-        this.prApi.waitForHeadCiSucceeded
-          ? this.prApi.waitForHeadCiSucceeded(repo, prNum)
-          : this.prApi.isHeadCiSucceeded(repo, prNum),
+        resolveCi(),
         this.prApi.countUnresolvedReviewThreads(repo, prNum),
       ]),
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
@@ -68,7 +92,11 @@ export class AutoMergeGate3ContextLoader
       ),
       changedFileStats: files,
       protectedPathChanged: protectedChanged.length > 0,
-      ciSucceeded,
+      ciSucceeded: ci.ciSucceeded,
+      ciPending: ci.ciPending,
+      isCiCompletionTrigger: Boolean(
+        ev?.workflowRun && ev.action?.equals(EventActionVo.Completed),
+      ),
       unresolvedReviewComments,
       isParentProjectPr: this.branchLogic.isProjectIntegrationBranch(
         config.branches.projectBase.getValue(),

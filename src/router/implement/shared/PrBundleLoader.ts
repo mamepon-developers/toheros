@@ -41,12 +41,23 @@ export class PrBundleLoader implements IPrBundleLoader {
     issueKeyPrefix: TextVo,
     opts: PrBundleOptions = {},
   ): Promise<PrBundle> {
-    const prNum = new PullRequestNumber(
-        Number(
-          this.env.STAGE_PR_NUMBER ||
-            ev?.pullRequest?.pullRequestNumber.getValue(),
-        ),
-      ),
+    let prNumScalar = Number(
+      this.env.STAGE_PR_NUMBER ||
+        ev?.pullRequest?.pullRequestNumber.getValue() ||
+        ev?.workflowRun?.pullRequestNumbers[0]?.getValue() ||
+        0,
+    );
+    if (
+      (!Number.isSafeInteger(prNumScalar) || prNumScalar <= 0) &&
+      ev?.workflowRun?.headBranch
+    ) {
+      const found = await this.prApi.findOpenByHead(
+        repo,
+        ev.workflowRun.headBranch,
+      );
+      prNumScalar = found?.pullRequestNumber.getValue() ?? 0;
+    }
+    const prNum = new PullRequestNumber(prNumScalar),
       evPr = ev?.pullRequest?.pullRequestNumber.equals(prNum)
         ? ev.pullRequest
         : null,
