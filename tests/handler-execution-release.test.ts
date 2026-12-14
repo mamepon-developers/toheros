@@ -372,7 +372,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         promoRes.data?.outcome.getValue() === "merged" &&
         promoRes.data.rebased.getValue() &&
         promoRes.data.explicitlyClosedIssue.getValue() &&
-        promoRes.data.advancedParent.getValue() &&
+        !promoRes.data.advancedParent.getValue() &&
         agentPrompts.includes("conflict-resolver.md") &&
         closedIssues.includes(163),
       true,
@@ -396,10 +396,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         depRes.data.discoveredIssueNumber?.getValue() === 301,
       true,
     );
-    // DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
-    assert.deepEqual(integrationPrTitles, [
-      "CustomIntegrate {{ISSUE_NUMBER}}:#152",
-    ]);
+    // PromoteRelease / DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
+    assert.deepEqual(integrationPrTitles, []);
     const expectedRepoConfigJson = c
       .get<IConfigLogic>(DI_TYPES.ConfigLogic)
       .buildPromptRepoConfigJson(config);

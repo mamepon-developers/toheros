@@ -31,7 +31,6 @@ import {
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
 import {
-  AdvanceParentProjectActionVo,
   CommitSha,
   FlagVo,
   GitAuthorVo,
@@ -62,7 +61,6 @@ import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepos
 import type { IOidcAuthProvider } from "../../repository/interfaces/IOidcAuthProvider.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
-import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   IPromoteReleaseHandler,
   PromoteReleaseContextDto,
@@ -93,8 +91,6 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
-    @inject(DI_TYPES.AdvanceParentProjectHandler)
-    private readonly advanceParentHandler: IAdvanceParentProjectHandler,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly workspace: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
@@ -259,13 +255,8 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     rebased: boolean,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, linkedIssue } = ctx,
-      repo = pr.repository,
-      parentLoader =
-        "loadParentAdvanceContext" in ctx
-          ? ctx.loadParentAdvanceContext
-          : undefined;
-    let explicitlyClosedIssue = false,
-      advancedParent = false;
+      repo = pr.repository;
+    let explicitlyClosedIssue = false;
     await this.upsertReleaseCandidatePr(ctx);
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
@@ -285,24 +276,12 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         await this.issuePresenter.closeIssue(repo, linkedIssue.issueNumber);
         explicitlyClosedIssue = true;
       }
-      const advCtx =
-        ctx.parentAdvanceContext ??
-        (parentLoader ? await parentLoader() : null);
-      if (advCtx) {
-        const adv = await this.advanceParentHandler.handle(advCtx);
-        advancedParent = Boolean(
-          adv.success &&
-            adv.data?.action.equals(
-              AdvanceParentProjectActionVo.OpenedIntegrationPr,
-            ),
-        );
-      }
     }
     return ok(ErrorCode.Success, {
       outcome: PromoteReleaseOutcomeVo.Merged,
       rebased: new FlagVo(rebased),
       explicitlyClosedIssue: new FlagVo(explicitlyClosedIssue),
-      advancedParent: new FlagVo(advancedParent),
+      advancedParent: new FlagVo(false),
       parentIssueNumber: linkedIssue?.issueNumber ?? null,
     });
   }

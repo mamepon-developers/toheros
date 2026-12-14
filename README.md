@@ -810,8 +810,8 @@ Decide / Think を持つ Reusable Workflow は `Prepare → Decide → Think →
 ## 5. ディレクトリ構成
 
 - **ビルド不要の直接実行**: TypeScript は `tsx`（InversifyJS デコレータ対応）で直接実行するため、事前トランスパイルは不要です。
-- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 22 本）で構成されています。
-- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 22 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（3本）が共存しています。
+- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 24 本）で構成されています。
+- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 24 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（3本）が共存しています。
 
 ### ディレクトリツリー
 
@@ -822,7 +822,7 @@ toheros/
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・スモークテスト
 │   ├── ISSUE_TEMPLATE/                # このリポジトリ自身の Issueテンプレート
-│   └── workflows/                     # 全 22 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（3本）
+│   └── workflows/                     # 全 24 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（3本）
 │       ├── reusable-kanban-sync.yml       # ラベル変更・Close → カンバンに反映
 │       ├── reusable-project-decomposer.yml # Project + AI: 複数子Issueへ自動分割
 │       ├── reusable-spec-writer.yml       # Backlog: 仕様を書く
@@ -869,9 +869,9 @@ toheros/
 │   ├── workspace/                     # Git 作業領域・公開層（3 ジョブ分離の Think / Apply で読み取りと push 権限を分離）
 │   │   ├── interfaces/                # IGitWorkspace, IGitPublisher
 │   │   └── implement/                 # GitWorkspace（読み取り・パッチ出力）, GitPublisher（検証済みパッチ適用・Push・Rebase。Think コンテナ非バインド）
-│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 22 本）
+│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 24 本）
 │       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
-│       └── {implement,implement-prepare,implement-think,implement-apply,revise-pr,revise-pr-prepare,revise-pr-think,revise-pr-apply,promote-release,promote-release-prepare,promote-release-think,promote-release-apply}.ts
+│       └── {implement,implement-prepare,implement-think,implement-decide,implement-apply,revise-pr,revise-pr-prepare,revise-pr-think,revise-pr-decide,revise-pr-apply,promote-release,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Claude Code へのプロンプト（10本）
 │   ├── project-decomposer.md          # Project をガードレール適合粒度の複数子Issueに分割する
@@ -924,7 +924,7 @@ block-beta
 
     WF["reusable-*.yml"] space GH[("GitHub API / Actions Env")]
     space:3
-    STAGES["src/stages/*.ts<br/>(薄い起動シム・22本)"] space CLIENT["client<br/>IClient* / GitHub*"]
+    STAGES["src/stages/*.ts<br/>(薄い起動シム・24本)"] space CLIENT["client<br/>IClient* / GitHub*"]
     space:3
     DI["src/di.config.ts<br/>(Composition Root)"] space:2
     space:3
@@ -952,7 +952,7 @@ block-beta
 
 ### 実行シーケンス（例: `write-spec`）
 
-全 22 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 21 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
+全 24 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 21 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
 
 ```mermaid
 sequenceDiagram
