@@ -20,6 +20,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const DEV = new vo.BranchName("develop");
@@ -311,7 +312,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
       body: new vo.BodyVo("Refs #419"),
       labels: [new vo.LabelName("AI")],
     };
-    const res = await h.revise.handle({
+    const res = await runRevisePrFlow(h.revise, {
       pullRequest: pr,
       prState: vo.ItemStateVo.Open,
       linkedIssue: readyIssue,

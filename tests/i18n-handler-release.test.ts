@@ -15,6 +15,8 @@ import { createContainer } from "../src/di.config.ts";
 import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { makeTestPatch } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
@@ -88,6 +90,8 @@ function buildReleaseHarness(
           return opts.failRebaseConflict ?? "";
         if (cmd.includes("status --porcelain"))
           return opts.cleanStatus ? "" : "M src/a.ts";
+        if (cmd.includes("diff --binary"))
+          return opts.cleanStatus ? "" : makeTestPatch("src/a.ts");
         if (cmd.includes("--numstat")) return "2\t1\tsrc/a.ts";
         if (cmd.includes("rev-parse")) return "a".repeat(40);
         return "";
@@ -141,7 +145,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
       user: vo.ClientActorVo.fromPlain({ login: "alice" }),
     });
 
-    await h.revise.handle({
+    await runRevisePrFlow(h.revise, {
       pullRequest: pr,
       linkedIssue: issue,
       prState: vo.ItemStateVo.Open,
@@ -156,7 +160,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
     );
 
     const hOk = buildReleaseHarness();
-    const okRes = await hOk.revise.handle({
+    const okRes = await runRevisePrFlow(hOk.revise, {
       pullRequest: pr,
       linkedIssue: issue,
       prState: vo.ItemStateVo.Open,
@@ -170,7 +174,7 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
     assert.match(hOk.comments[1].body, /PR #413 pushed with review fixes/);
 
     const hErr = buildReleaseHarness({ cleanStatus: true });
-    const errRes = await hErr.revise.handle({
+    const errRes = await runRevisePrFlow(hErr.revise, {
       pullRequest: pr,
       linkedIssue: issue,
       prState: vo.ItemStateVo.Open,
