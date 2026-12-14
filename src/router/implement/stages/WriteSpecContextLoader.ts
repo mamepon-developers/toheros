@@ -27,9 +27,9 @@ export class WriteSpecContextLoader
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   async load(): Promise<WriteSpecContextDto> {
     const repo = this.configSource.repo(),

@@ -17,6 +17,8 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
   PositiveIntVo,
+  RiskImpact,
+  RiskSeverity,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
@@ -92,9 +94,13 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     // 本文未記載の段階で labeled イベント（spec-writer / kanban-sync）を誘発しない。
     try {
       const authorNotes = stripHtmlComments(issue.body.getValue()).trim(),
-        g = config.guardrails;
+        g = config.guardrails,
+        isValidRiskStr = (v: unknown): v is string =>
+          typeof v === "string" && /^(low|medium|high)$/i.test(v.trim());
+      let deciderImpact: RiskImpact | null = null,
+        deciderSeverity: RiskSeverity | null = null;
       if (g.decision.enabled.getValue()) {
-        // レイヤー 3（Decision）: 起草前に人間判断の要否のみを軽量モデルで判定する。
+        // レイヤー 3（Decision）: 起草前に人間判断の要否と初期リスク見積もりを軽量モデルで判定する。
         const deciderRaw = await this.claudeRepo.runJson<unknown>({
           promptFileName: new TextVo("spec-decider.md"),
           tools: new TextVo(CLAUDE_TOOLS_NONE),
@@ -120,12 +126,28 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             OUTPUT_LANGUAGE: config.language.getValue(),
           }),
         });
-        const d = (deciderRaw ?? {}) as Record<string, unknown>;
+        if (
+          !deciderRaw ||
+          typeof deciderRaw !== "object" ||
+          Array.isArray(deciderRaw)
+        ) {
+          throw new Error("spec-decider output must be a JSON object.");
+        }
+        const d = deciderRaw as Record<string, unknown>,
+          needsHuman =
+            d.needs_human_decision === true || d.can_proceed === false;
+        if (
+          !needsHuman &&
+          (!isValidRiskStr(d.impact) || !isValidRiskStr(d.severity))
+        ) {
+          throw new Error(
+            "spec-decider output requires valid impact / severity.",
+          );
+        }
         const evaluation = this.riskLogic.evaluateSpecDecision({
           impact: typeof d.impact === "string" ? d.impact : null,
           severity: typeof d.severity === "string" ? d.severity : null,
-          needs_human_decision:
-            d.needs_human_decision === true || d.can_proceed === false,
+          needs_human_decision: needsHuman,
           reason: typeof d.reason === "string" ? d.reason : null,
         });
         if (!evaluation.canDraft) {
@@ -162,6 +184,8 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             status,
           });
         }
+        deciderImpact = evaluation.decision.impact;
+        deciderSeverity = evaluation.decision.severity;
       }
       const specRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("spec-writer.md"),
@@ -215,8 +239,30 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           test_plan: out.testPlan?.getValue(),
           risk_rationale: out.riskRationale?.getValue(),
         };
-      const impact = this.riskLogic.normalizeImpact(spec.impact, "Medium"),
-        severity = this.riskLogic.normalizeSeverity(spec.severity, "Medium"),
+      const writerImpact = this.riskLogic.normalizeImpact(
+          spec.impact,
+          "Medium",
+        ),
+        writerSeverity = this.riskLogic.normalizeSeverity(
+          spec.severity,
+          "Medium",
+        ),
+        impact = deciderImpact
+          ? new RiskImpact(
+              this.riskLogic.mergeRiskLevels(
+                writerImpact.getValue(),
+                deciderImpact.getValue(),
+              ),
+            )
+          : writerImpact,
+        severity = deciderSeverity
+          ? new RiskSeverity(
+              this.riskLogic.mergeRiskLevels(
+                writerSeverity.getValue(),
+                deciderSeverity.getValue(),
+              ),
+            )
+          : writerSeverity,
         versionBump = VersionBumpVo.fromValue(spec.version_bump),
         targetStatus = this.stateTransition.resolveTargetStatus("spec-writer"),
         needsDecision = out.needsHumanDecision.getValue();

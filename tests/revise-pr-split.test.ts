@@ -28,6 +28,8 @@ import {
 } from "../core/entities/vo/index.ts";
 import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
+import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const A = "a".repeat(40);
@@ -170,6 +172,7 @@ function build(
     undefined,
     new StateTransitionLogic(),
     new BranchLogic(),
+    new RiskLogic(new KanbanLogic()),
   );
   return { h, calls, waits, prComments, statuses };
 }

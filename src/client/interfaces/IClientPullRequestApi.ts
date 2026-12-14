@@ -15,6 +15,7 @@ import type {
   BranchName,
   CollaboratorPermissionVo,
   CommitSha,
+  HeadCiStateVo,
   PullRequestNumber,
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
@@ -94,6 +95,11 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean>;
+  /** 実行中の CI check-run が完了するまで待機したうえで CI 状態（succeeded / pending / failed）を返す。 */
+  waitForHeadCiState?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<HeadCiStateVo>;
   /** 未解決（resolved=false かつ outdated でない）のレビュースレッド数。 */
   countUnresolvedReviewThreads(
     repository: RepositorySlug,

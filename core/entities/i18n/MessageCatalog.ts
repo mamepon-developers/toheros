@@ -148,6 +148,7 @@ export interface MessageCatalog {
   readonly gate3ReasonUnresolvedReviewComments: string;
   readonly gate3ReasonReleaseCandidatePr: string;
   readonly gate3ReasonParentProjectPr: string;
+  readonly gate3ReasonProjectChildPr: string;
   readonly gate3MergedComment: (p: NumStr) => string;
   readonly gate3NotAllowedComment: (p: NumStr, reason: string) => string;
   readonly reviseHoldWaitReason: (p: NumStr, r: string) => string;
@@ -161,5 +162,9 @@ export interface MessageCatalog {
     r: string,
     h: string,
     b: string,
+  ) => string;
+  readonly decisionRiskElevatedComment: (
+    changes: string,
+    detail: string,
   ) => string;
 }

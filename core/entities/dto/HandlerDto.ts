@@ -24,6 +24,8 @@ import type {
   RepositorySlug,
   RevisePrOutcomeVo,
   RevisePrPrepareOutcomeVo,
+  RiskImpact,
+  RiskSeverity,
   TextVo,
   TranslateReadmeOutcomeVo,
   VersionBumpVo,
@@ -248,6 +250,11 @@ export interface ImplementPrepareDto {
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationStatus?: Nullable<KanbanStatus>;
   readonly escalationWaitReason?: Nullable<TextVo>;
+  /** Decide ステージ（proceed）で統合された実質リスクと根拠（上方向反映用）。 */
+  readonly decidedImpact?: Nullable<RiskImpact>;
+  readonly decidedSeverity?: Nullable<RiskSeverity>;
+  readonly decidedRiskReason?: Nullable<TextVo>;
+  readonly decidedCandidatePaths?: readonly TextVo[];
 }
 
 /** ImplementHandler.think の出力成果物。 */
@@ -316,6 +323,11 @@ export interface RevisePrPrepareDto {
   /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationWaitReason?: Nullable<TextVo>;
+  /** Decide ステージ（proceed）で統合された実質リスクと根拠（上方向反映用）。 */
+  readonly decidedImpact?: Nullable<RiskImpact>;
+  readonly decidedSeverity?: Nullable<RiskSeverity>;
+  readonly decidedRiskReason?: Nullable<TextVo>;
+  readonly decidedCandidatePaths?: readonly TextVo[];
 }
 
 /** RevisePrHandler.apply の結果。 */

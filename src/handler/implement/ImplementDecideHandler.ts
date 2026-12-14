@@ -104,8 +104,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ActionOutputPresenter)
-    @optional()
-    private readonly actionOutputs?: IActionOutputPresenter,
+    private readonly actionOutputs: IActionOutputPresenter,
   ) {}
 
   async decide(
@@ -219,6 +218,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         parsed.candidatePaths,
         protectedMatches,
         false,
+        parsed.reason,
       );
     } catch (err) {
       const labelRisk = this.riskLogic.extractRiskFromLabels(issue.labels),
@@ -240,6 +240,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
     candidatePaths: readonly string[],
     protectedCandidatePaths: readonly string[],
     bypassed: boolean,
+    deciderReason = "",
   ): LogicResult<ImplementDecideOutput> {
     const proceed = evaluation.action === "proceed",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
@@ -263,6 +264,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         estimatedSeverity:
           (evaluation.severity?.getValue() as RiskLevelValue | undefined) ??
           null,
+        ...(deciderReason ? { deciderReason } : {}),
         candidatePaths,
         protectedCandidatePaths,
         bypassed,

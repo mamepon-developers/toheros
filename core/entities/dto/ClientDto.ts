@@ -282,6 +282,19 @@ export interface ClientEventReviewDto {
   readonly commitId?: CommitSha | null;
 }
 
+export interface ClientEventWorkflowRunDto {
+  readonly id: Nullable<CountVo>;
+  readonly name: Nullable<TextVo>;
+  readonly event: Nullable<TextVo>;
+  readonly conclusion: Nullable<TextVo>;
+  readonly headBranch: Nullable<BranchName>;
+  readonly headSha: Nullable<CommitSha>;
+  readonly headRepositoryFullName: Nullable<RepositorySlug>;
+  readonly isFork: FlagVo;
+  readonly actor: Nullable<ClientActorVo>;
+  readonly pullRequestNumbers: readonly PullRequestNumber[];
+}
+
 export interface ClientEventPayloadDto {
   readonly action: Nullable<EventActionVo>;
   readonly label: Nullable<LabelName>;
@@ -293,6 +306,8 @@ export interface ClientEventPayloadDto {
   readonly headCommitMessage: Nullable<TextVo>;
   /** `pull_request_review` イベント時のレビュー情報。 */
   readonly review: Nullable<ClientEventReviewDto>;
+  /** `workflow_run` イベント時の完了ワークフロー情報。 */
+  readonly workflowRun?: Nullable<ClientEventWorkflowRunDto>;
 }
 
 /** CI 実行基盤から読み取った実行環境・イベント情報のスナップショット DTO。 */

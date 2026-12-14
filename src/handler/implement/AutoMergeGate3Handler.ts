@@ -14,6 +14,7 @@ import {
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
+  ItemStateVo,
   PromoteReleaseOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -62,6 +63,8 @@ const reasonText = (m: MessageCatalog, code: Gate3ReasonCodeValue): string => {
       return m.gate3ReasonReleaseCandidatePr;
     case "parent_project_pr":
       return m.gate3ReasonParentProjectPr;
+    case "project_child_pr":
+      return m.gate3ReasonProjectChildPr;
   }
 };
 
@@ -88,12 +91,18 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
         outcome: AutoMergeGate3OutcomeVo.Skipped,
         reasonCode: Gate3ReasonCodeVo.Disabled,
       });
+    if (!ctx.prState.equals(ItemStateVo.Open))
+      return ok(ErrorCode.Success, {
+        outcome: AutoMergeGate3OutcomeVo.Skipped,
+        reasonCode: Gate3ReasonCodeVo.Ok,
+      });
     const decision = this.prMergeLogic.evaluateGate3AutoMerge({
       gate3: {
         enabled: gate3.enabled,
         riskMatrix: gate3.riskMatrix,
         maxChangedFiles: gate3.maxChangedFiles?.getValue() ?? 0,
         maxChangedLines: gate3.maxChangedLines?.getValue() ?? 0,
+        excludeProjectChildPr: gate3.excludeProjectChildPr,
       },
       prLabels: pr.labels,
       linkedIssueLabels: ctx.linkedIssue?.labels ?? [],
@@ -107,20 +116,36 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       ciSucceeded: ctx.ciSucceeded,
       unresolvedReviewComments: ctx.unresolvedReviewComments,
       isParentProjectPr: ctx.isParentProjectPr,
+      isProjectChildPr: ctx.isProjectChildPr,
       headBranch: pr.headBranch.getValue(),
       tagPattern: config.branches.tag,
       aiLabel: config.aiLabel.getValue(),
     });
     const prNum = pr.pullRequestNumber;
     if (!decision.shouldMerge.getValue()) {
-      await this.prPresenter.postComment(
-        pr.repository,
-        prNum,
-        m.gate3NotAllowedComment(
-          prNum.getValue(),
-          reasonText(m, decision.reasonCode.getValue()),
-        ),
-      );
+      if (
+        ctx.isCiCompletionTrigger === true &&
+        (decision.reasonCode.equals(Gate3ReasonCodeVo.MissingEligibleLabel) ||
+          decision.reasonCode.equals(Gate3ReasonCodeVo.MissingAiLabel))
+      ) {
+        return ok(ErrorCode.Success, {
+          outcome: AutoMergeGate3OutcomeVo.Skipped,
+          reasonCode: decision.reasonCode,
+        });
+      }
+      const suppressPendingCiComment =
+        ctx.ciPending === true &&
+        decision.reasonCode.equals(Gate3ReasonCodeVo.CiNotSuccess);
+      if (!suppressPendingCiComment) {
+        await this.prPresenter.postComment(
+          pr.repository,
+          prNum,
+          m.gate3NotAllowedComment(
+            prNum.getValue(),
+            reasonText(m, decision.reasonCode.getValue()),
+          ),
+        );
+      }
       return ok(ErrorCode.Success, {
         outcome: AutoMergeGate3OutcomeVo.Held,
         reasonCode: decision.reasonCode,

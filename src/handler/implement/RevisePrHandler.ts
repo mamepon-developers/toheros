@@ -48,6 +48,7 @@ import {
   GitAuthorVo,
   ItemStateVo,
   type KanbanStatus,
+  type LabelName,
   PositiveIntVo,
   PullRequestReviewStateVo,
   RevisePrOutcomeVo,
@@ -63,6 +64,7 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -74,7 +76,10 @@ import type {
   IRevisePrHandler,
   RevisePrReloadableContext,
 } from "../interfaces/IRevisePrHandler.ts";
-import { configuredBoardOption } from "./configuredBoardOption.ts";
+import {
+  configuredBoardOption,
+  resolveUpwardRiskUpdate,
+} from "./configuredBoardOption.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
@@ -93,17 +98,19 @@ export class RevisePrHandler implements IRevisePrHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
+    // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
     @optional()
-    private readonly publisher?: IGitPublisher,
+    private readonly publisher: IGitPublisher | undefined,
     @inject(DI_TYPES.PatchVerificationLogic)
+    // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
     @optional()
-    private readonly patchVerifier?: IPatchVerificationLogic,
+    private readonly patchVerifier: IPatchVerificationLogic | undefined,
     @inject(DI_TYPES.StateTransitionLogic)
-    @optional()
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.BranchLogic)
-    @optional()
-    private readonly branchLogic?: IBranchLogic,
+    private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.RiskLogic)
+    private readonly riskLogic: IRiskLogic,
   ) {}
 
   private targetStatus(): KanbanStatus {
@@ -458,23 +465,38 @@ export class RevisePrHandler implements IRevisePrHandler {
    * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR Open・head SHA 不変・
    * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
    */
-  private async isStaleState(
+  private async inspectLatestState(
     ctx: RevisePrContextDto,
     expectedRemote: CommitSha | null,
-  ): Promise<boolean> {
+  ): Promise<{
+    readonly stale: boolean;
+    readonly latestIssueLabels: readonly LabelName[] | null;
+  }> {
     const reload = (ctx as RevisePrContextDto & RevisePrReloadableContext)
       .reloadLatestState;
-    if (!reload) return false;
-    const latest = await reload();
-    if (!latest.prState.equals(ItemStateVo.Open)) return true;
+    if (!reload) {
+      return {
+        stale: false,
+        latestIssueLabels: ctx.linkedIssue?.labels ?? null,
+      };
+    }
+    const latest = await reload(),
+      latestIssueLabels =
+        latest.linkedIssue?.labels ?? ctx.linkedIssue?.labels ?? null;
+    if (!latest.prState.equals(ItemStateVo.Open)) {
+      return { stale: true, latestIssueLabels };
+    }
     if (
       expectedRemote &&
       latest.headSha &&
       !latest.headSha.equals(expectedRemote)
-    )
-      return true;
+    ) {
+      return { stale: true, latestIssueLabels };
+    }
     if (latest.linkedIssue) {
-      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
+      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) {
+        return { stale: true, latestIssueLabels };
+      }
       if (!this.stateTransition) {
         throw new Error("IStateTransitionLogic is required.");
       }
@@ -484,10 +506,11 @@ export class RevisePrHandler implements IRevisePrHandler {
           latest.linkedIssue.status,
           { allowInProgress: true },
         )
-      )
-        return true;
+      ) {
+        return { stale: true, latestIssueLabels };
+      }
     }
-    return false;
+    return { stale: false, latestIssueLabels };
   }
 
   private staleResult(iteration: CountVo): LogicResult<RevisePrApplyResultDto> {
@@ -514,7 +537,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         )
           ? (waitReasonVal as WaitReasonCategory)
           : WaitReasonCategory.ReviewLimitExceeded;
-    if (await this.isStaleState(ctx, null))
+    if ((await this.inspectLatestState(ctx, null)).stale)
       return this.staleResult(prepared.iteration);
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
     if (linkedIssue) {
@@ -765,8 +788,11 @@ export class RevisePrHandler implements IRevisePrHandler {
       return this.escalateWait(ctx, prepared);
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
-      if (await this.isStaleState(ctx, prepared.expectedRemote))
-        return this.staleResult(prepared.iteration);
+      const latestCheck = await this.inspectLatestState(
+        ctx,
+        prepared.expectedRemote,
+      );
+      if (latestCheck.stale) return this.staleResult(prepared.iteration);
       if (patch.changedFiles.length === 0 && patch.patch.getValue() === "")
         return this.staleResult(prepared.iteration);
       if (this.patchVerifier && ctx.thinkResult && prepared.expectedRemote) {
@@ -839,6 +865,8 @@ export class RevisePrHandler implements IRevisePrHandler {
         iterVal,
         maxIterVal,
         prepared.feedbackMarkdown.getValue(),
+        prepared,
+        latestCheck.latestIssueLabels,
       );
       return ok(ErrorCode.Success, {
         outcome: RevisePrOutcomeVo.Revised,
@@ -863,6 +891,8 @@ export class RevisePrHandler implements IRevisePrHandler {
     iteration: number,
     maxIterations: number,
     feedbackMarkdown: string,
+    prepared?: RevisePrPrepareDto,
+    latestIssueLabels?: readonly LabelName[] | null,
   ): Promise<void> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
@@ -942,12 +972,30 @@ export class RevisePrHandler implements IRevisePrHandler {
           dec.maxIterations,
         ),
       );
+      const elevation = resolveUpwardRiskUpdate({
+        riskLogic: this.riskLogic,
+        currentLabels: latestIssueLabels ?? linkedIssue.labels,
+        decidedImpact: prepared?.decidedImpact,
+        decidedSeverity: prepared?.decidedSeverity,
+        reason: prepared?.decidedRiskReason,
+        candidatePaths: prepared?.decidedCandidatePaths,
+        locale,
+      });
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
         status: this.targetStatus(),
+        ...(elevation.impact ? { impact: elevation.impact } : {}),
+        ...(elevation.severity ? { severity: elevation.severity } : {}),
       });
+      if (elevation.elevated && elevation.comment) {
+        await this.issuePresenter.postComment(
+          repo,
+          linkedIssue.issueNumber,
+          elevation.comment,
+        );
+      }
     }
   }
 

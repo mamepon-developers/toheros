@@ -24,6 +24,7 @@ export interface ImplementDecisionResultPayload {
   readonly waitReason: WaitReasonCategory | null;
   readonly estimatedImpact: RiskLevelValue | null;
   readonly estimatedSeverity: RiskLevelValue | null;
+  readonly deciderReason?: string;
   readonly candidatePaths: readonly string[];
   readonly protectedCandidatePaths: readonly string[];
   readonly bypassed: boolean;

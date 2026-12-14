@@ -94,16 +94,17 @@ export class ImplementHandler implements IImplementHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.ImplementThinkHandler)
+    // 任意: 隔離コンテナ側で解決されるデリゲートで、未指定時は自身で処理するため
     @optional()
-    private readonly thinkDelegate?: IImplementThinkHandler,
+    private readonly thinkDelegate: IImplementThinkHandler | undefined,
     @inject(DI_TYPES.ImplementApplyHandler)
+    // 任意: 隔離コンテナ側で解決されるデリゲートで、未指定時は自身で処理するため
     @optional()
-    private readonly applyDelegate?: IImplementApplyHandler,
+    private readonly applyDelegate: IImplementApplyHandler | undefined,
     @inject(DI_TYPES.VersionLogic)
-    @optional()
-    private readonly versionLogic?: IVersionLogic,
+    private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   private targetStatus(): KanbanStatus {

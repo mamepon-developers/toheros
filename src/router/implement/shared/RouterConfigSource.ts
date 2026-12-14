@@ -31,9 +31,9 @@ export class RouterConfigSource implements IRouterConfigSource {
     private readonly runContext: IClientRunContext,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   normalizeRawConfig(raw: unknown): AiLoopConfigDto {
     return this.configLogic.normalizeConfig(raw as never);
@@ -84,9 +84,22 @@ export class RouterConfigSource implements IRouterConfigSource {
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
   ): Promise<string> {
-    const prNum = Number(
-      this.env.STAGE_PR_NUMBER || ev?.pullRequest?.pullRequestNumber.getValue(),
+    let prNum = Number(
+      this.env.STAGE_PR_NUMBER ||
+        ev?.pullRequest?.pullRequestNumber.getValue() ||
+        ev?.workflowRun?.pullRequestNumbers[0]?.getValue() ||
+        0,
     );
+    if (
+      (!Number.isSafeInteger(prNum) || prNum <= 0) &&
+      ev?.workflowRun?.headBranch
+    ) {
+      const found = await this.prApi.findOpenByHead(
+        repo,
+        ev.workflowRun.headBranch,
+      );
+      prNum = found?.pullRequestNumber.getValue() ?? 0;
+    }
     if (
       ev?.pullRequest &&
       ev.pullRequest.pullRequestNumber.getValue() === prNum &&

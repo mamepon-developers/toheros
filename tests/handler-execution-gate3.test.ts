@@ -39,11 +39,13 @@ import type {
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
@@ -66,6 +68,8 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+    [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+    [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
     [DI_TYPES.GitWorkspace, GitWorkspace],
@@ -166,6 +170,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
       ciSucceeded: true,
       unresolvedReviewComments: 0,
       isParentProjectPr: false,
+      isProjectChildPr: false,
       ...over,
     });
   return {
@@ -226,6 +231,24 @@ describe("AutoMergeGate3Handler", () => {
     assert.equal(r.data?.reasonCode.getValue(), "ci_not_success");
     assert.equal(t.merges.length, 0);
     assert.equal(t.closedIssues.length, 0);
+    assert.equal(t.prComments.length, 1);
+  });
+  it("excludeProjectChildPr=true の子 PR は理由付きコメントで held になる", async () => {
+    const t = setup(true),
+      r = await t.handler.handle(
+        t.ctx({
+          isProjectChildPr: true,
+          config: t.configLogic.normalizeConfig({
+            guardrails: {
+              gate3: { enabled: true, excludeProjectChildPr: true },
+            },
+          }),
+        }),
+      );
+    assert.ok(r.success);
+    assert.equal(r.data?.outcome.getValue(), "held");
+    assert.equal(r.data?.reasonCode.getValue(), "project_child_pr");
+    assert.equal(t.merges.length, 0);
     assert.equal(t.prComments.length, 1);
   });
   it("holds when risk labels are not allowed by the matrix", async () => {

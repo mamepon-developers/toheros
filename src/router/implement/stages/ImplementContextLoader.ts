@@ -43,12 +43,13 @@ export class ImplementContextLoader
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    // 任意: CheckRun API 未提供の環境でも動作させるため
     @inject(DI_TYPES.ClientCheckRunApi)
     @optional()
     private readonly checkRunApi?: IClientCheckRunApi,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   async load(): Promise<ImplementContextDto> {
     const repo = this.configSource.repo(),

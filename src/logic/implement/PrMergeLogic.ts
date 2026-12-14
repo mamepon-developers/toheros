@@ -565,6 +565,11 @@ export class PrMergeLogic implements IPrMergeLogic {
     if (input.unresolvedReviewComments > 0)
       return no("unresolved_review_comments");
     if (input.isParentProjectPr) return no("parent_project_pr");
+    const exclChild = input.gate3.excludeProjectChildPr;
+    const excludeChild =
+      exclChild instanceof FlagVo ? exclChild.getValue() : exclChild === true;
+    if (excludeChild && input.isProjectChildPr === true)
+      return no("project_child_pr");
     return { shouldMerge: new FlagVo(true), reasonCode: Gate3ReasonCodeVo.Ok };
   }
   evaluateMergeConflictAction(

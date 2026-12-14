@@ -495,7 +495,9 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       riskMatrix: sampleMatrixPlain,
       maxChangedFiles: null,
       maxChangedLines: null,
+      excludeProjectChildPr: true,
     });
+    assert.equal(g3.equals(Gate3ConfigVo.fromPlain(g3.toPlain())), true);
     assert.equal(g2.isValid(), true);
     assert.equal(g3.isValid(), true);
 
