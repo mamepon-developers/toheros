@@ -87,7 +87,7 @@ describe("stage 配線整合性", () => {
     }
   });
 
-  it("WorkflowRouter の case 集合が WORKFLOW_STAGES と一致し DECIDE_STAGES を含まない", () => {
+  it("WorkflowRouter の case 集合が WORKFLOW_STAGES と一致し DECIDE_STAGES を含む", () => {
     const src = readFileSync(join(repoRoot, routerPath), "utf8");
     const cases = sorted(
       [...src.matchAll(/case\s+"([^"]+)"\s*:/g)].map((m) => m[1] as string),
@@ -100,8 +100,8 @@ describe("stage 配線整合性", () => {
     for (const d of DECIDE_STAGES)
       assert.equal(
         cases.includes(d),
-        false,
-        `${routerPath} に ${d} の case がある`,
+        true,
+        `${routerPath} に ${d} の case がない`,
       );
   });
 
@@ -156,7 +156,7 @@ describe("stage 配線整合性", () => {
     const router = createContainer(
       {} as NodeJS.ProcessEnv,
     ).get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
-    for (const stage of ["non-existent-stage", ...DECIDE_STAGES]) {
+    for (const stage of ["non-existent-stage", TRANSLATE_README_STAGE]) {
       const res = await router.run(stage);
       assert.equal(
         !res.success && res.code === ErrorCode.ValidationError,

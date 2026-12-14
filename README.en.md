@@ -98,34 +98,29 @@ The Kanban board manages progress with 8 statuses, and the completion status dif
 <!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"]
     B["Backlog"]
+    PRJ["Project"]
     RD["Ready"]
     IP["InProgress"]
     IR["InReview"]
     REL["Release"]
     DN["Done"]
     W["Wait"]
-    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
-    PRJ -->|"advance-parent<br/>kanban-sync"| DN
-    B -->|"project-decomposer"| PRJ
     B -->|"spec-writer"| B
-    B -->|"kanban-sync"| DN
+    B -->|"kanban-sync"| REL
+    PRJ -->|"advance-parent<br/>approve-release<br/>project-decomposer"| PRJ
+    PRJ -->|"kanban-sync"| DN
     RD -->|"implementer"| IR
-    RD -->|"kanban-sync"| DN
-    IP -->|"kanban-sync"| DN
+    RD -->|"kanban-sync"| REL
+    IP -->|"kanban-sync"| REL
     IR -->|"review-gate<br/>revise-pr"| IR
-    IR -->|"approve-release<br/>auto-merge-gate3"| REL
-    IR -->|"kanban-sync"| DN
-    REL -->|"deploy-and-loop"| B
-    REL -->|"kanban-sync"| DN
-    W -->|"kanban-sync"| DN
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
-    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
-    RD -.->|"implementer<br/>kanban-sync"| W
-    IP -.->|"kanban-sync"| W
-    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
-    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
+    IR -->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync"| REL
+    REL -->|"deploy-and-loop<br/>kanban-sync"| REL
+    W -->|"kanban-sync"| REL
+    PRJ -.->|"approve-release<br/>project-decomposer"| W
+    RD -.->|"implementer"| W
+    IR -.->|"approve-release<br/>auto-merge-gate3<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"deploy-and-loop"| W
 ```
 <!-- toheros:state-diagram:end -->
 
@@ -588,8 +583,55 @@ Mechanisms that keep processing stable and converging on the same result even in
 | Item | Description |
 | :--- | :--- |
 | **Excluding unrelated diffs caused by formatters** | To prevent Biome / Prettier and the like from rewriting files the AI did not edit and tripping Check 2, `commands.lint` is run on the base branch before work to record the existing diff, and diffs in files the AI did not edit are reverted before committing. |
-| **Single lock per Issue and `think` / `apply` separation** | State updates for the same Issue (and its linked PR) are consolidated into a per-job `concurrency` on the `reusable-*.yml` side (`toheros-<owner>/<repo>-issue-<N>`; `-pr-<M>` for a PR with no link; `-deploy` for deployments; all with `cancel-in-progress: false`), and no `concurrency` is placed in the calling workflows (to prevent unnecessary cancellation before `jobs.*.if` is evaluated). In 3-job setups, reasoning is separated into `<lock-key>-think` and state writing into `<lock-key>`, and parent `Project` advancement (`advance-parent`) is serialized as an independent follow-up job under the parent Issue lock. |
+| **Single lock per Issue and `decide` / `think` / `apply` separation** | State updates for the same Issue (and its linked PR) are consolidated into a per-job `concurrency` on the `reusable-*.yml` side (`toheros-<owner>/<repo>-issue-<N>`; `-pr-<M>` for a PR with no link; `-deploy` for deployments; all with `cancel-in-progress: false`), and no `concurrency` is placed in the calling workflows (to prevent unnecessary cancellation before `jobs.*.if` is evaluated). In multi-job setups, decision gating is separated into `<lock-key>-decide`, reasoning into `<lock-key>-think`, and state writing into `<lock-key>`, and parent `Project` advancement (`advance-parent`) is serialized as an independent follow-up job under the parent Issue lock. |
 | **Automatic retry on transient GitHub API errors** | Transient failures such as rate limits (`403` / `429`), server errors (`5xx`), and network disconnections are retried automatically with exponential backoff that gradually lengthens the wait. |
+
+#### Overview of concurrency control (`concurrency`)
+
+Concurrency control is consolidated into per-job `concurrency` on the `reusable-*.yml` side. The lock-key types are as follows.
+
+| Lock key | Purpose |
+| :--- | :--- |
+| `toheros-<owner>/<repo>-issue-<N>` | Base per-Issue lock. Used by spec generation, Project decomposition, Kanban sync, and state writes (`apply`) for implementation / revision / release approval. |
+| `toheros-<owner>/<repo>-pr-<M>` | Lock for a PR with no linked Issue. Used by the review gate, auto-merge evaluation (gate3), and similar jobs as the `lock-key` resolved by `resolve-lock` / `prepare`. |
+| `<lock-key>-decide` | Dedicated decision-gating (`decide`) lock for the 4-job workflows (implementation and PR revision). Does not occupy the reasoning or state-write locks. |
+| `<lock-key>-think` | Dedicated reasoning (`think`) lock for the multi-job workflows (implementation, PR revision, and release approval). Does not occupy the state-write lock. |
+| `toheros-<owner>/<repo>-issue-<parentIssueNumber>` | Parent Issue lock for parent `Project` advancement (`advance-parent`), acquired by an independent follow-up job. |
+| `toheros-<owner>/<repo>-deploy` | Lock for the deploy loop (`reusable-deploy-and-loop.yml`). |
+
+```mermaid
+flowchart TB
+    Caller["Caller workflow<br/>(no concurrency)"]
+
+    subgraph Multi["Multi-job workflows: implementer / revise-pr / approve-release"]
+        direction LR
+        Decide["decide job<br/>lock: lock-key-decide<br/>(implementer / revise-pr)"]
+        Think["think job<br/>lock: lock-key-think"]
+        Apply["apply job<br/>lock: lock-key"]
+        Parent["advance-parent job<br/>lock: parent Issue lock"]
+        Decide --> Think --> Apply --> Parent
+    end
+
+    subgraph Single["Single-lock workflows"]
+        Spec["spec-writer / project-decomposer / kanban-sync<br/>lock: issue-N"]
+        Gate["review-gate / auto-merge-gate3<br/>lock: lock-key from resolve-lock<br/>(issue-N or pr-M)"]
+    end
+
+    Deploy["deploy-and-loop<br/>lock: deploy"]
+
+    Caller --> Multi
+    Caller --> Single
+    Caller --> Deploy
+    Queue["Subsequent jobs on the same key wait in queue<br/>cancel-in-progress: false"]
+    Apply -.-> Queue
+    Spec -.-> Queue
+    Deploy -.-> Queue
+```
+
+- **Queued waiting**: Subsequent jobs with the same lock key wait in the queue, and in-progress jobs are never cancelled because `cancel-in-progress: false`. Different keys (for example `-decide` / `-think` vs. the base lock, or an Issue lock vs. `-deploy`) do not block one another.
+- **Why caller workflows have no `concurrency`**: Placing `concurrency` at the workflow level could cancel an in-progress run on unrelated events before `jobs.*.if` is evaluated.
+- **`decide` / `think` / `apply` separation**: In multi-job workflows, decision gating uses `<lock-key>-decide` (`implementer` / `revise-pr`), long-running reasoning uses `<lock-key>-think`, and state writes use `<lock-key>`, so other state updates on the same Issue are not blocked while decision gating or reasoning is running.
+- **Serializing parent Project advancement**: `advance-parent` runs as an independent follow-up job that acquires the parent Issue lock, serializing completion handling across sibling child Issues under the same parent.
 
 ### Safety
 
@@ -623,7 +665,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | Item | Description |
 | :--- | :--- |
 | **Not starting Claude on paths settled by deterministic code** | Cases such as a Gate 1 failure, a hard violation, exceeding `maxReviewIterations`, or a protected-path conflict fall back to `Wait` without starting Claude. |
-| **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 9 reasoning and editing tasks. |
+| **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 12 judgment, reasoning, and editing tasks. |
 | **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` use `sonnet`, and the lightweight `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
 | **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
 | **Truncating input diffs and logs** | The diff passed to Claude is limited to 35,000 characters. Quality-gate failure logs are truncated to the last 3,000 characters, and human comments to 4,000 characters each. |
@@ -634,21 +676,21 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 
 ### The four workflow stages (prepare → decide → think → apply)
 
-`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single per-Issue lock and `think` / `apply` separation" under "Reliability").
+`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single lock per Issue and `decide` / `think` / `apply` separation" under "Reliability").
 
 ```mermaid
 flowchart LR
-  P["prepare<br/>intake / resolve lock key"] --> D["decide<br/>deterministic decisions<br/>(implement / revise-pr only)"]
+  P["prepare<br/>intake / resolve lock key"] --> D["decide<br/>decision-model gate<br/>(implement / revise-pr only)"]
   D --> T["think<br/>Claude reasoning only<br/>(no state writes)"]
   T --> A["apply<br/>verify / update state"]
 ```
 
 | Stage | Job | Role | Main inputs | Main outputs / side effects | Stage file | Lock |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| prepare | `prepare` | Intake, engine-ref verification, resolving `outcome` and `lock-key` | Event, `toheros.config.json` | `outcome` / `lock-key` (used in later jobs' conditions) | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | None |
-| decide | No job in the current `reusable-*.yml` (defined in `DECIDE_STAGES` in `src/di.config.ts`; not yet wired to the WorkflowRouter) | Deterministic decisions before Claude runs (isolated container with no external writes) | Result of prepare | Decision result | `implement-decide.ts` / `revise-pr-decide.ts` (does not exist for `promote-release`) | None |
-| think | `think` (`needs: [prepare]`) | Claude reasoning / edit proposals only; writes no state | prepare outputs, repository (read-only) | Artifact | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
-| apply | `apply` (`needs: [prepare, think]`, receives `think-job-result`) | Verifies and applies the think artifact; updates Issue / PR / labels / kanban | think artifact, `think` job result | push, Issue / PR / kanban state updates | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
+| prepare | `prepare` | Intake, engine-ref verification, resolving `outcome` and `lock-key` | Event, `toheros.config.json` | `outcome` / `lock-key` (used in later jobs' conditions), prepare artifact | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | None |
+| decide | `decide` (`needs: [prepare]`, `implement` / `revise-pr` only) | Layer-3 decision-model judgment before Claude runs (write-isolated `buildDecideContainer`, caller repository not checked out) | prepare artifact | `decision-result.json`, `outcome` (`proceed` / `wait` / `skipped_untrusted`) | `implement-decide.ts` / `revise-pr-decide.ts` (does not exist for `promote-release`) | `<lock-key>-decide` |
+| think | `think` (`needs: [prepare, decide]` for `implement` / `revise-pr`; `needs: [prepare]` for `approve-release`) | Claude reasoning / edit proposals only; writes no state | prepare outputs, repository (read-only) | Artifact | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply` (`needs: [prepare, decide, think]` for `implement` / `revise-pr`; `needs: [prepare, think]` for `approve-release`) | Verifies and applies decide / think artifacts (or performs `Wait` fallback); updates Issue / PR / labels / kanban | prepare / decide / think artifacts, upstream job results | push, Issue / PR / kanban state updates | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
 
 ### Security assumptions of the 3-job configuration (Think / Apply / Publish)
 
@@ -696,16 +738,16 @@ Layer 3 (decision model) is "judgment only", and layer 4 (Claude) is "generation
 
 ### Job structure and fail-safe principles
 
-Reusable Workflows that have Decide / Think separate their jobs in the order `Prepare → Decide → Think → Apply`.
+Reusable Workflows that have Decide / Think (`implement-decide` in `reusable-implementer.yml` and `revise-pr-decide` in `reusable-revise-pr.yml`) separate their jobs into 4 stages in the order `Prepare → Decide → Think → Apply` (`reusable-approve-release.yml` has no Decide stage and uses the 3-job `Prepare → Think → Apply` structure).
 
 | Job | Layer | Role |
 | :--- | :--- | :--- |
 | `Prepare` | 2 | Eligibility check, branch preparation, and input collection (deterministic code) |
-| `Decide` | 3 | Judgment by the decision model (no tools, single turn, isolated container). If `guardrails.decision.enabled` is `false`, the model is not called and whether to proceed is decided solely by the deterministic risk-table check |
-| `Think` | 4 | Generation / editing by Claude (started only when `Decide` has decided to proceed) |
-| `Apply` | 2 | Output validation, push, PR creation, and label / Kanban updates (deterministic code) |
+| `Decide` | 3 | Decision-model judgment executed between `Prepare` and `Think` (no tools, single turn, write-isolated `buildDecideContainer`, caller repository not checked out). Outputs `decision-result.json` and `outcome` (`proceed` / `wait`, or `skipped_untrusted` on external review triggers in `revise-pr-decide`). When `guardrails.decision.enabled` is `false`, the LLM is bypassed (`bypassed: true`) and `proceed` (or `wait` if ineligible) is returned solely from the deterministic risk-table / pre-check result, continuing along the traditional flow |
+| `Think` | 4 | Generation / editing by Claude (started only when `Decide` returns `outcome=proceed`) |
+| `Apply` | 2 | Output validation, push, PR creation, and label / Kanban updates, or `Wait` fallback when `Prepare` / `Decide` decides to hold (deterministic code) |
 
-- **Fail-safe first**: When a judgment is ambiguous or inconsistent, it leans toward `Wait` (waiting for human judgment) rather than proceeding.
+- **Fail-safe first and `wait` fallback**: When a judgment is ambiguous or inconsistent, or when protected-path contact or a risk-limit violation is detected, it resolves to `outcome=wait`. When `outcome=wait`, `Think` is not started, and `Apply` reads `decision-result.json` to post the Wait reason comment and move the Issue to `status:wait` (removing `AI`) without editing or pushing code.
 - **Fallback on error**: A Decide execution failure, invalid JSON output, or timeout does not proceed automatically; it posts a comment and falls back to `Wait`.
 - On paths where the result is decided by deterministic conditions alone, neither Decide nor Think is started.
 
@@ -739,10 +781,10 @@ Control, inspection, and external I/O that must always return the same result fo
 | **`issues: [closed]`**<br/>When an Issue is closed | **`kanban-sync.yml`**<br/>(`reusable-kanban-sync.yml` / `SyncKanbanHandler`, `AdvanceParentProjectHandler`) | ・Routing and syncing the completion status (standalone / child Issues → `status:release`, parent `Project` Issue → `status:done`)<br/>・When closing a child Issue brings all child Issues to `Release`, automatically creating the parent `Project`'s integration PR |
 | **`issues: [opened, labeled]`**<br/>When both `status:project` and `AI` labels are present | **`project-decomposer.yml`**<br/>(`reusable-project-decomposer.yml` / `DecomposeProjectHandler`) | ・Checking that it is not yet split and is eligible to start, and creating / pushing the integration branch (default: `ai/project-<N>`, changeable via `branches.projectBase`)<br/>・*(After Claude splits the work)* bulk-creating child Issues, linking parent and children through the Sub-issues API, and appending the split list and the "Integration PR: not created" line to the parent Issue body (when a decision is needed, falling back with `status:wait` + `human-decision-required`) |
 | **`issues: [labeled]`**<br/>When `AI` is added to an Issue without a generated spec, or `status:backlog` is added to an Issue that has `AI` | **`spec-writer.yml`**<br/>(`reusable-spec-writer.yml` / `WriteSpecHandler`) | ・Eligibility check (verifying that the body is empty / only an HTML comment and that the status is unset / `status:backlog`; if already filled in, it ends without overwriting)<br/>・*(After Claude drafts)* re-fetching the latest Issue to prevent conflicts, updating the body, and adding `status:backlog` and `impact:*` / `severity:*` (even when a decision is needed, it stays in `Backlog` without adding a label and flags it via a notice banner in the body) |
-| **`issues: [labeled]`**<br/>When both `AI` and `status:ready` labels are present | **`implementer.yml`**<br/>(`reusable-implementer.yml` / `ImplementHandler`) | ・**Check 1 (Gate 1 / `RiskLogic`)**: a remaining `human-decision-required`, required risk labels, and matching against the risk table (if it fails, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, preparing the working branch (default: `ai/issue-<N>`; child Issues start from the integration branch, and a resume from `Wait` takes over the existing PR), recording existing formatter diffs<br/>・*(After Claude implements and verifies)* reverting diffs in unedited files, running the quality gates, and, if there are changes, pushing and creating the PR (adding `AI`; when everything is met, assigning `reviewers` and updating `status:inreview`; when work is incomplete, a quality gate fails, or required items are unmet, commenting the reason on the PR and falling back to `Wait`) |
+| **`issues: [labeled]`**<br/>When both `AI` and `status:ready` labels are present | **`implementer.yml`**<br/>(`reusable-implementer.yml` / `ImplementHandler`, `ImplementDecideHandler`, `ImplementThinkHandler`, `ImplementApplyHandler`) | ・**Check 1 (Gate 1 / `RiskLogic`)**: a remaining `human-decision-required`, required risk labels, and matching against the risk table (if it fails, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, preparing the working branch (default: `ai/issue-<N>`; child Issues start from the integration branch, and a resume from `Wait` takes over the existing PR), recording existing formatter diffs<br/>・**`implement-decide` (between `Prepare` and `Think`)**: evaluates in an isolated container whether implementation may proceed, estimated risk (merged with Issue labels via `mergeRiskLevels`, adopting the higher side), and protected-path contact. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait` from `decision-result.json`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude implements and verifies)* reverting diffs in unedited files, running the quality gates, and, if there are changes, pushing and creating the PR (adding `AI`; when everything is met, assigning `reviewers` and updating `status:inreview`; when work is incomplete, a quality gate fails, or required items are unmet, commenting the reason on the PR and falling back to `Wait`) |
 | **`pull_request: [opened, synchronize]`**<br/>When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated | **`review-gate.yml`**<br/>(`reusable-review-gate.yml` / `EvaluateGateHandler`) | ・**Check 2 hard-constraint inspection (Gate 2 / `DiffGuardrailLogic`)**: inspects `protectedGlobs`, `maxChangedFiles`, `maxChangedLines`, and `forbidTestDeletion` (on a hard violation, or when the AI semantic audit is disabled, it short-circuits without starting Claude)<br/>・Posting the audit result on the Issue, adding `auto-release:eligible` to the PR on a pass, or `auto-release:blocked` plus a fall back to `status:wait` on a failure |
 | **`pull_request: [labeled]`**<br/>When `auto-release:eligible` is added to a PR (with the `AI` label) | **`auto-merge-gate3.yml`**<br/>(`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`) | ・**Check 3 (Gate 3 / `PrMergeLogic`)**: evaluates `gate3.enabled`, the risk matrix (`Impact` / `Severity` are taken from the labels of the linked Issue), change-size limits, protected paths, CI, conflicts, etc., and squash-merges only when all are satisfied (disabled by default; when not permitted, it waits for a human Approve) |
-| **`pull_request_review: [submitted]`**<br/>When a human (non-Bot) sends `changes_requested` on an AI PR | **`revise-pr.yml`**<br/>(`reusable-revise-pr.yml` / `RevisePrHandler`) | ・Checking the revision iteration limit (`maxReviewIterations`) (if exceeded, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, fetching the PR branch, recording existing formatter diffs<br/>・*(After Claude fixes and summarizes)* reverting unedited diffs, running the quality gates, pushing, posting the PR revision summary and inline replies, requesting re-review, and updating `status:inreview` |
+| **`pull_request_review: [submitted]`**<br/>When a human (non-Bot) sends `changes_requested` on an AI PR | **`revise-pr.yml`**<br/>(`reusable-revise-pr.yml` / `RevisePrHandler`, `ReviseDecideHandler`) | ・Checking the revision iteration limit (`maxReviewIterations`) (if exceeded, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, fetching the PR branch, recording existing formatter diffs<br/>・**`revise-pr-decide` (between `Prepare` and `Think`)**: rejects external review triggers with `skipped_untrusted` and evaluates in an isolated container whether revision may proceed and whether protected paths are touched. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude fixes and summarizes)* reverting unedited diffs, running the quality gates, pushing, posting the PR revision summary and inline replies, requesting re-review, and updating `status:inreview` |
 | **`pull_request_review: [submitted]`**<br/>When an AI PR is `approved` | **`approve-release.yml`**<br/>(`reusable-approve-release.yml` / `PromoteReleaseHandler`, `AdvanceParentProjectHandler`) | ・Merge eligibility (`auto-release:eligible`, etc.) and conflict detection. With no conflict, it squash-merges directly<br/>・When the base has advanced, it tries an automatic `git rebase`; on success it re-verifies the quality gates and Check 2 hard constraints without Claude and then squash-merges (on a protected-path conflict, it falls back to `Wait` without starting Claude)<br/>・Updating `status:release`, explicitly closing child Issues, and automatically creating the parent `Project`'s integration PR when all child Issues reach `Release` |
 | **`push` (default branch)**<br/>or **`workflow_dispatch`** (`discover_only` can be specified) | **`deploy-and-loop.yml`**<br/>(`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`, `AdvanceParentProjectHandler`) | ・(On a normal run) running `commands.smokeTest` and an optional SSH deployment. On a pass, it closes the target `Release` Issue as completed and decides how the parent `Project` progresses; on a failure, it falls back to `Wait`<br/>・Deciding the start conditions for filing the next improvement Issue (`loop.enabled`, the open-backlog cap `maxOpenAiBacklogIssues`), and *(after Claude proposes)* filing a new Issue with an empty body plus the `AI` and `ai-discovered` labels |
 
@@ -751,16 +793,19 @@ Control, inspection, and external I/O that must always return the same result fo
 
 ### 3. Features that should be handled by Claude (an LLM)
 
-Only the **9 reasoning and editing tasks (`prompts/*.md`)** that deterministic code cannot express are handled here, such as understanding the context of the whole codebase, interpreting natural-language requirements and review feedback, design and code editing, and judging semantic validity (`ClaudeRepositoryImpl` starts the CLI lazily, only when needed).
+Only the **12 judgment, reasoning, and editing tasks (`prompts/*.md`)** that deterministic code cannot express are handled here, such as understanding the context of the whole codebase, interpreting natural-language requirements and review feedback, semantic proceed / wait gating, design and code editing, and judging semantic validity (`ClaudeRepositoryImpl` starts the CLI lazily, only when needed).
 
 | Trigger (calling workflow and start condition) | Prompt definition (`prompts/*.md`) | Permissions / output format | Reasoning and editing Claude performs |
 | :--- | :--- | :--- | :--- |
 | **`project-decomposer.yml`**<br/>When `status:project` + `AI` is added (after passing the eligibility check) | **`project-decomposer.md`** | Read-only tools<br/>+ structured JSON | Investigates the parent `Project`'s code, splits and designs it into self-contained child Issues within the guardrail line limit, and separates what the AI handles from what needs human judgment. |
+| **`spec-writer.yml`**<br/>When `AI` is added to an empty-body Backlog Issue (when `decision.enabled` is true) | **`spec-decider.md`** | No tools, single turn<br/>+ structured JSON | Pre-evaluates the initial `Impact / Severity` and whether the granularity is fit to proceed to spec drafting from the Issue title and comments. |
 | **`spec-writer.yml`**<br/>When `AI` is added to an empty-body Backlog Issue (after passing the eligibility check) | **`spec-writer.md`** | Read-only tools<br/>+ structured JSON | Drafts the spec, the acceptance-criteria checklist, and the initial `Impact / Severity` from the Issue title, human comments, and an investigation of the related code. |
-| **`implementer.yml`**<br/>After `AI` + `status:ready` is added and Check 1 (Gate 1) passes | **`implementer.md`** | Workspace-editing agent | Implements code and adds unit tests based on the spec, `CLAUDE.md`, and human comments (including unaddressed review feedback when resuming from `Wait`). |
+| **`implementer.yml`**<br/>During `implement-decide` after `implement-prepare` and before `Think` (when `decision.enabled` is true) | **`implement-decider.md`** | No tools, single turn<br/>+ structured JSON | Evaluates from the spec and human reply comments whether implementation may proceed, whether protected paths are touched, and the estimated `Impact / Severity` (falls back to `Wait` when blocked). |
+| **`implementer.yml`**<br/>After `AI` + `status:ready` is added and Gate 1 / `implement-decide` pass | **`implementer.md`** | Workspace-editing agent | Implements code and adds unit tests based on the spec, `CLAUDE.md`, and human comments (including unaddressed review feedback when resuming from `Wait`). |
 | **`implementer.yml`**<br/>After implementation and the quality gates pass, when unchecked acceptance criteria remain | **`acceptance-checker.md`** | Read-only tools<br/>+ structured JSON | Verifies whether the implementation diff (`git diff`) and test results satisfy each acceptance criterion (if a required item is not met, the deterministic code side falls back to `Wait`). |
 | **`review-gate.yml`**<br/>After Check 2 hard constraints pass, when `checkRiskMatrix` / `checkSpecAlignment` is enabled | **`review-judge.md`** | Read-only tools<br/>+ structured JSON | Re-evaluates the semantic risk (`Impact / Severity`) of the actual diff that passed the hard constraints, and audits for deviations from the Issue spec. |
-| **`revise-pr.yml`**<br/>When `Request changes` is submitted on a PR and the revision count is within the limit | **`pr-reviser.md`** | Workspace-editing agent | Fixes the code and updates the tests based on the PR's `Request changes` feedback (overall review and inline comments) and the Issue spec. |
+| **`revise-pr.yml`**<br/>During `revise-pr-decide` after `revise-pr-prepare` and before `Think` (when `decision.enabled` is true) | **`revise-decider.md`** | No tools, single turn<br/>+ structured JSON | Evaluates from the review feedback and spec whether automatic revision may proceed, whether protected paths are touched, and whether human judgment is needed (falls back to `Wait` when blocked). |
+| **`revise-pr.yml`**<br/>When `Request changes` is submitted on a PR within the revision limit and `revise-pr-decide` passes | **`pr-reviser.md`** | Workspace-editing agent | Fixes the code and updates the tests based on the PR's `Request changes` feedback (overall review and inline comments) and the Issue spec. |
 | **`revise-pr.yml`** or **`implementer.yml`**<br/>Right after pushing a review revision (including a resume from `Wait`) | **`revision-summarizer.md`** | Read-only tools<br/>+ structured JSON | Generates an overall revision summary of what was fixed and how in response to the review feedback, plus reply text for each inline thread. |
 | **`approve-release.yml`**<br/>When an automatic `git rebase` hits a conflict outside protected paths | **`conflict-resolver.md`** | Workspace-editing agent | Resolves Git rebase conflicts (outside protected paths) from a base-branch update by reconciling the intent of both changes. |
 | **`deploy-and-loop.yml`**<br/>After release completes (or when `discover_only: true`), when within the filing quota | **`issue-discoverer.md`** | Read-only tools<br/>+ structured JSON | Investigates the code in `focusAreas` and recent Issues, and finds and proposes one non-duplicate candidate (title) for the next autonomous improvement Issue. |
@@ -802,13 +847,13 @@ toheros/
 │
 ├── src/                               # Layered engine implementation using InversifyJS DI
 │   ├── DITypes.ts                     # DI service identifiers (Symbol.for)
-│   ├── di.config.ts                   # Composition Root (createContainer / runWorkflowStage: wires all I* to the concrete implement/* and launches)
+│   ├── di.config.ts                   # Composition Root (buildBaseContainer / buildDecideContainer / buildThinkContainer / buildApplyContainer / createContainer / runWorkflowStage)
 │   ├── router/                        # Launch-intake layer (supplement the event with related info via IClientRunContext / IClient*Api → build VO-based DTOs → dispatch to a Handler)
 │   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
 │   │   └── implement/                 # WorkflowContextLoader (delegates to each loader), WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/* (per-stage *ContextLoader / *BundleLoader / *BundleSerializer)
 │   ├── handler/                       # Workflow progress-control layer (overall orchestration)
-│   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 10 Handler interfaces
-│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / EvaluateGate / RevisePr / PromoteRelease / DeployAndDiscover / ResolveCache, etc.
+│   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 16 Handler interfaces (including IImplementDecideHandler / IReviseDecideHandler)
+│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementDecide / ImplementThink / ImplementApply / EvaluateGate / RevisePr / ReviseDecide / PromoteRelease / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject
 │   ├── presenter/                     # External-change and display-formatting layer (template rendering + Issue / PR / Kanban / output updates via IClient*)
 │   │   ├── interfaces/                # IIssuePresenter, IPullRequestPresenter, IKanbanPresenter, IActionOutputPresenter
 │   │   └── implement/                 # IssuePresenter, PullRequestPresenter, KanbanPresenter, ActionOutputPresenter
@@ -821,15 +866,19 @@ toheros/
 │   ├── logic/                         # Pure domain-decision layer (no external I/O)
 │   │   ├── interfaces/                # IConfigLogic, IBranchLogic, ICacheLogic, IDiffGuardrailLogic, IRiskLogic, IKanbanLogic, IProjectLogic, IPrMergeLogic
 │   │   └── implement/                 # Config normalization, branch naming, cache planning, diff guardrails, risk gate, Kanban, Project, and PR-merge decisions
-│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 9 in total)
-│       └── {sync-kanban,decompose-project,write-spec,implement,evaluate-gate,revise-pr,promote-release,deploy-and-discover,resolve-cache}.ts
+│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 24 in total)
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│       └── {implement,implement-prepare,implement-decide,implement-think,implement-apply,revise-pr,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
-├── prompts/                           # Prompts for Claude Code (9)
+├── prompts/                           # Prompts for Claude Code (13)
 │   ├── project-decomposer.md          # Split a Project into multiple child Issues at a granularity that fits the guardrails
+│   ├── spec-decider.md                # Pre-evaluate initial risk and granularity before spec drafting
 │   ├── spec-writer.md                 # Write the spec
+│   ├── implement-decider.md           # Evaluate proceed / wait, protected-path contact, and estimated risk before implementation
 │   ├── implementer.md                 # Implement
 │   ├── acceptance-checker.md          # Check the acceptance criteria
 │   ├── review-judge.md                # Check the diff's risk and deviation from the spec
+│   ├── revise-decider.md              # Evaluate whether automatic revision may proceed for review feedback
 │   ├── pr-reviser.md                  # Fix review feedback
 │   ├── revision-summarizer.md         # Generate the review-fix summary and inline replies
 │   ├── conflict-resolver.md           # Resolve merge conflicts
@@ -1453,7 +1502,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "forbidTestDeletion": true,
     // object — controls layer 3 (decision model) of Chapter 4
     "decision": {
-      "enabled": true             // boolean (default: true) — whether to use the Decide job (the decision model for spec / implement / revise). If false, the model is not called and the flow proceeds using only the deterministic risk-table check
+      "enabled": true             // boolean (default: true) — whether to use the Decide stage (the decision model for spec / implement / revise). If false, the model is bypassed (bypassed: true) and the flow proceeds using only the deterministic risk-table check
     }
   },
 

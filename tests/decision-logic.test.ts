@@ -72,6 +72,128 @@ describe("RiskLogic レイヤー 3 統合", () => {
     });
     assert.equal(r.action, "wait");
   });
+  it("mergeRiskLevels の境界値（Medium と High、順序非依存、同値）", () => {
+    assert.equal(risk.mergeRiskLevels("Medium", "High"), "High");
+    assert.equal(risk.mergeRiskLevels("High", "Medium"), "High");
+    assert.equal(risk.mergeRiskLevels("Medium", "Low"), "Medium");
+    assert.equal(risk.mergeRiskLevels("Low", "Low"), "Low");
+    assert.equal(risk.mergeRiskLevels("High", "High"), "High");
+  });
+  it("ラベル Low とディシジョン Medium は Medium、Medium と High は High、同値は同値", () => {
+    const run = (labels: string[], impact: string, severity: string) =>
+      risk.evaluateImplementDecision({
+        gate1: ok,
+        labels,
+        decision: { impact, severity },
+      });
+    const a = run(["impact:low", "severity:low"], "Medium", "Medium");
+    assert.equal(a.impact?.getValue(), "Medium");
+    assert.equal(a.severity?.getValue(), "Medium");
+    // 既定 matrix では Medium×Medium は不許可
+    assert.equal(a.action, "wait");
+    const b = run(["impact:medium", "severity:medium"], "High", "High");
+    assert.equal(b.impact?.getValue(), "High");
+    assert.equal(b.severity?.getValue(), "High");
+    assert.equal(b.action, "wait");
+    const c = run(["impact:medium", "severity:low"], "Medium", "Low");
+    assert.equal(c.impact?.getValue(), "Medium");
+    assert.equal(c.severity?.getValue(), "Low");
+    assert.equal(c.action, "proceed");
+  });
+  it("ディシジョンの方が緩くてもラベルが厳しければラベル側が採用される", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: ["impact:medium", "severity:medium"],
+      decision: { impact: "Low", severity: "Low" },
+    });
+    assert.equal(r.impact?.getValue(), "Medium");
+    assert.equal(r.severity?.getValue(), "Medium");
+    // 既定 matrix では Medium×Medium は不許可
+    assert.equal(r.action, "wait");
+  });
+  it("ラベルのみの場合はラベルがそのまま採用される", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: ["impact:medium", "severity:low"],
+      decision: null,
+    });
+    assert.equal(r.impact?.getValue(), "Medium");
+    assert.equal(r.severity?.getValue(), "Low");
+    assert.equal(r.action, "proceed");
+  });
+  it("ディシジョンのみの場合はディシジョンがそのまま採用される", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: [],
+      decision: { impact: "Medium", severity: "Low" },
+    });
+    assert.equal(r.impact?.getValue(), "Medium");
+    assert.equal(r.severity?.getValue(), "Low");
+    assert.equal(r.action, "proceed");
+  });
+  it("ラベルもディシジョンもない場合は null のまま matrix 判定されず proceed", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: [],
+      decision: null,
+    });
+    assert.equal(r.impact, null);
+    assert.equal(r.severity, null);
+    assert.equal(r.action, "proceed");
+  });
+  it("ディシジョンの impact / severity が不正値なら High として統合され Wait", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: ["impact:low", "severity:low"],
+      decision: { impact: "bogus", severity: "???" },
+    });
+    assert.equal(r.impact?.getValue(), "High");
+    assert.equal(r.severity?.getValue(), "High");
+    assert.equal(r.action, "wait");
+    assert.equal(r.waitReason, "gate_rejected");
+  });
+  it("ディシジョンの片側のみ不正値・欠落でもその側は High になる", () => {
+    const r = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: ["impact:low", "severity:low"],
+      decision: { impact: "Low", severity: "bogus" },
+    });
+    assert.equal(r.impact?.getValue(), "Low");
+    assert.equal(r.severity?.getValue(), "High");
+    assert.equal(r.action, "wait");
+    const m = risk.evaluateImplementDecision({
+      gate1: ok,
+      labels: [],
+      decision: { impact: "Low" },
+    });
+    assert.equal(m.severity?.getValue(), "High");
+    assert.equal(m.action, "wait");
+  });
+  it("統合結果が gate1.riskMatrix に反映される（カスタム matrix）", () => {
+    const strict = {
+      gate1: {
+        riskMatrix: {
+          Low: { Low: true, Medium: false, High: false },
+          Medium: { Low: false, Medium: false, High: false },
+          High: { Low: false, Medium: false, High: false },
+        },
+      },
+    };
+    const base = {
+      gate1: ok,
+      labels: ["impact:low", "severity:low"],
+      decision: { impact: "Low", severity: "Medium" },
+    };
+    const def = risk.evaluateImplementDecision(base);
+    assert.equal(def.action, "proceed");
+    const r = risk.evaluateImplementDecision({
+      ...base,
+      guardrails: strict,
+    } as Parameters<typeof risk.evaluateImplementDecision>[0]);
+    assert.equal(r.action, "wait");
+    assert.equal(r.waitReason, "gate_rejected");
+    assert.equal(r.severity?.getValue(), "Medium");
+  });
   it("protected パス・should_wait・can_implement:false は Wait", () => {
     const base = { gate1: ok, labels: ["impact:low", "severity:low"] };
     for (const decision of [
