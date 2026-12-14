@@ -138,6 +138,7 @@ const parseEventPullRequest = (
       raw.mergeable_state,
     ),
     headBranch: isRecord(raw.head) ? toNullableBranch(raw.head.ref) : null,
+    headSha: isRecord(raw.head) ? toNullableCommitSha(raw.head.sha) : null,
     baseBranch: isRecord(raw.base) ? toNullableBranch(raw.base.ref) : null,
     labels: toLabelList(raw.labels),
     merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,

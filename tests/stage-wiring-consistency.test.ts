@@ -33,6 +33,8 @@ const UNREFERENCED_IN_WORKFLOWS_ALLOWLIST: Readonly<Record<string, string>> = {
     "prepare/think/apply に分割済みの旧一括ステージ（Router 互換のため維持）",
   "promote-release":
     "prepare/think/apply に分割済みの旧一括ステージ（Router 互換のため維持）",
+  "evaluate-gate":
+    "resolve-lock/think/apply に分割済みの旧一括ステージ（Router 互換のため維持）",
 };
 
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();

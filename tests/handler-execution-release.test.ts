@@ -369,12 +369,11 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       promoRes.success &&
-        promoRes.data?.outcome.getValue() === "merged" &&
-        promoRes.data.rebased.getValue() &&
-        promoRes.data.explicitlyClosedIssue.getValue() &&
-        promoRes.data.advancedParent.getValue() &&
+        // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。
+        promoRes.data?.outcome.getValue() === "escalated_wait" &&
+        !promoRes.data.rebased.getValue() &&
         agentPrompts.includes("conflict-resolver.md") &&
-        closedIssues.includes(163),
+        !closedIssues.includes(163),
       true,
     );
     nextJson = { title: "refactor: next loop task" };
@@ -397,9 +396,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       true,
     );
     // DeployAndDiscover は親統合をインプロセスで行わない（advance-parent ステージが担う）。
-    assert.deepEqual(integrationPrTitles, [
-      "CustomIntegrate {{ISSUE_NUMBER}}:#152",
-    ]);
+    assert.deepEqual(integrationPrTitles, []);
     const expectedRepoConfigJson = c
       .get<IConfigLogic>(DI_TYPES.ConfigLogic)
       .buildPromptRepoConfigJson(config);
@@ -424,7 +421,6 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       "implement:#163:inreview",
       "revise:#163:inprogress",
       "revise:#163:inreview",
-      "promote:#163:release",
       "deploy:#163:release",
     ]);
   });

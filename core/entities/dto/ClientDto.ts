@@ -268,6 +268,7 @@ export interface ClientEventPullRequestDto {
   readonly mergeable: Nullable<FlagVo>;
   readonly mergeableState: Nullable<PullRequestMergeableStateVo>;
   readonly headBranch: Nullable<BranchName>;
+  readonly headSha?: CommitSha | null;
   readonly baseBranch: Nullable<BranchName>;
   readonly labels: readonly LabelName[];
   readonly merged?: Nullable<FlagVo>;

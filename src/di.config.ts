@@ -49,6 +49,7 @@ import { CacheLogic } from "./logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "./logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
+import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "./logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "./logic/implement/PrMergeLogic.ts";
@@ -76,6 +77,7 @@ import { AcceptanceContextLoader } from "./router/implement/stages/AcceptanceCon
 import { AutoMergeGate3ContextLoader } from "./router/implement/stages/AutoMergeGate3ContextLoader.ts";
 import { DecomposeProjectContextLoader } from "./router/implement/stages/DecomposeProjectContextLoader.ts";
 import { DeployAndDiscoverContextLoader } from "./router/implement/stages/DeployAndDiscoverContextLoader.ts";
+import { EvaluateGateBundleLoader } from "./router/implement/stages/EvaluateGateBundleLoader.ts";
 import { EvaluateGateContextLoader } from "./router/implement/stages/EvaluateGateContextLoader.ts";
 import { ImplementBundleLoader } from "./router/implement/stages/ImplementBundleLoader.ts";
 import { ImplementContextLoader } from "./router/implement/stages/ImplementContextLoader.ts";
@@ -180,6 +182,7 @@ export function buildBaseContainer(
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
+    [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
@@ -212,6 +215,7 @@ export function buildBaseContainer(
     [DI_TYPES.ResolveCacheContextLoader, ResolveCacheContextLoader],
     [DI_TYPES.SyncKanbanContextLoader, SyncKanbanContextLoader],
     [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
+    [DI_TYPES.EvaluateGateBundleLoader, EvaluateGateBundleLoader],
     [DI_TYPES.WriteSpecContextLoader, WriteSpecContextLoader],
     [DI_TYPES.ImplementContextLoader, ImplementContextLoader],
     [DI_TYPES.RevisePrBundleLoader, RevisePrBundleLoader],
@@ -315,8 +319,16 @@ export const ADVANCE_PARENT_STAGE = "advance-parent";
 /** lockKey と受付判定 outcome を Read-Only で返すステージ名。 */
 export const RESOLVE_LOCK_STAGE = "resolve-lock";
 
+/** review-gate の think / apply 分割ステージ名（router 配線は別途）。 */
+export const EVALUATE_GATE_STAGES = [
+  "evaluate-gate-think",
+  "evaluate-gate-apply",
+] as const;
+export type EvaluateGateStageName = (typeof EVALUATE_GATE_STAGES)[number];
+
 export type ComposedStageName =
   | WorkflowStageName
+  | EvaluateGateStageName
   | typeof TRANSLATE_README_STAGE
   | DecideStageName;
 
@@ -361,14 +373,21 @@ export async function runWorkflowStage(
   const isThinkStage =
     stage === "implement-think" ||
     stage === "revise-pr-think" ||
-    stage === "promote-release-think";
+    stage === "promote-release-think" ||
+    stage === "evaluate-gate-think";
+  const isApplyStage =
+    stage === "implement-apply" ||
+    stage === "revise-pr-apply" ||
+    stage === "evaluate-gate-apply";
   const container =
     options.container ??
     (isDecideStage
       ? buildDecideContainer(env)
       : isThinkStage
         ? buildThinkContainer(env)
-        : createContainer(env));
+        : isApplyStage
+          ? buildApplyContainer(env)
+          : createContainer(env));
   if (
     options.container &&
     options.env &&
