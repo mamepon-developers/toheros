@@ -7,6 +7,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const ROUTER_DIR = join(ROOT, "src/router");
 const IMPLEMENT_DIR = join(ROUTER_DIR, "implement");
 const MAX_IMPLEMENT_LINES = 200;
+const MAX_HANDLER_LINES = 500;
 
 const collectTsFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -159,6 +160,22 @@ describe("router アーキテクチャ規約: 実ソース検査", () => {
     const v = implementFiles.flatMap((p) =>
       findLineLimitViolations(rel(p), read(p)),
     );
+    assert.deepEqual(v, []);
+  });
+
+  it("src/handler/implement/*Handler.ts は 500 行以下", () => {
+    const handlerDir = join(ROOT, "src/handler/implement");
+    const v = readdirSync(handlerDir)
+      .filter((f) => f.endsWith("Handler.ts"))
+      .map((f) => {
+        const lines = read(join(handlerDir, f)).trimEnd().split("\n").length;
+        return { f, lines };
+      })
+      .filter(({ lines }) => lines > MAX_HANDLER_LINES)
+      .map(
+        ({ f, lines }) =>
+          `src/handler/implement/${f}: ${lines} 行 (上限 ${MAX_HANDLER_LINES} 行)`,
+      );
     assert.deepEqual(v, []);
   });
 });
