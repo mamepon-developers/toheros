@@ -17,6 +17,7 @@ import { AppError, ErrorCode } from "../errors/index.ts";
 
 export interface IGitHubHttpClient {
   rest<T = unknown>(path: string, init?: RequestInit): Promise<T>;
+  restText?(path: string, init?: RequestInit): Promise<string>;
   graphql<T = Record<string, unknown>>(
     query: string,
     variables?: Record<string, unknown>,
@@ -159,6 +160,53 @@ export class GitHubHttpClient implements IGitHubHttpClient {
         ? null
         : JSON.parse(bodyText)
     ) as T;
+  }
+
+  /**
+   * Fetches a plain-text GitHub REST endpoint (e.g. job logs). Follows 3xx redirects manually
+   * without forwarding the GitHub `Authorization` header to external blob storage origins.
+   */
+  async restText(path: string, init: RequestInit = {}): Promise<string> {
+    const url = path.startsWith("/") ? `${GITHUB_API_BASE_URL}${path}` : path;
+    if (!url.startsWith(`${GITHUB_API_BASE_URL}/`))
+      throw new AppError(
+        ErrorCode.ValidationError,
+        `Refusing to send GitHub token to non-GitHub API URL: ${path}`,
+      );
+    const { res, bodyText } = await this.request(url, {
+      ...init,
+      redirect: "manual",
+      headers: {
+        ...this.headers,
+        Accept: "*/*",
+        ...((init.headers as Record<string, string> | undefined) ?? {}),
+      },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location")?.trim() ?? "";
+      if (!location.startsWith("https://"))
+        throw new GitHubHttpError(
+          `GitHub REST ${init.method ?? "GET"} ${path} redirect missing valid https Location`,
+          res.status,
+        );
+      const redirected = await this.opts.fetchFn(location, {
+        method: "GET",
+        headers: { "User-Agent": GITHUB_USER_AGENT },
+      });
+      const redirectedText = await redirected.text();
+      if (!redirected.ok)
+        throw new GitHubHttpError(
+          `GitHub log redirect GET failed (${redirected.status})`,
+          redirected.status,
+        );
+      return redirectedText;
+    }
+    if (!res.ok)
+      throw new GitHubHttpError(
+        `GitHub REST ${init.method ?? "GET"} ${path} failed (${res.status}): ${bodyText}`,
+        res.status,
+      );
+    return res.status === HTTP_STATUS_NO_CONTENT ? "" : bodyText;
   }
 
   /** Also retries HTTP 200 responses whose `errors` are all transient (see `isTransientGraphQLError`). */

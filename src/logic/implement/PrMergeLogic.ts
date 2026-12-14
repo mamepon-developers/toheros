@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_REVIEW_ITERATIONS,
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
+  LABEL_HUMAN_DECISION_REQUIRED,
   LABEL_STATUS_WAIT,
   LINKED_ISSUE_REFERENCE_PATTERN,
   REVISION_CHECK_RUN_NAME,
@@ -15,6 +16,7 @@ import {
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   ClientAppIdentityDto,
+  ClientFailedCheckRunDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
@@ -27,6 +29,12 @@ import {
   DEFAULT_LOCALE,
   getMessages,
 } from "../../../core/entities/i18n/index.ts";
+import {
+  CI_FAILURE_PER_RUN_MAX_CHARS,
+  CI_FAILURE_TOTAL_MAX_CHARS,
+  sanitizeCiFailureText,
+  wrapCiFailureCodeFence,
+} from "../../../core/entities/utility/index.ts";
 import {
   BranchName,
   type CommitSha,
@@ -228,6 +236,7 @@ export class PrMergeLogic implements IPrMergeLogic {
       summary,
       changedFiles = [],
       resumedFromWait = false,
+      isCiFailure = false,
       locale = DEFAULT_LOCALE,
     }: Parameters<IPrMergeLogic["buildRevisionSummaryComment"]>[0],
     localeOverride?: Parameters<
@@ -236,9 +245,12 @@ export class PrMergeLogic implements IPrMergeLogic {
   ): string {
     const msg = getMessages(localeOverride ?? locale),
       mention = reviewerLogin ? `@${reviewerLogin} ` : "",
-      revRef = reviewUrl
-        ? `[${msg.revisionReviewWord}](${reviewUrl})`
-        : msg.revisionReviewWord;
+      revRef =
+        isCiFailure && !reviewerLogin && !reviewUrl
+          ? "CI"
+          : reviewUrl
+            ? `[${msg.revisionReviewWord}](${reviewUrl})`
+            : msg.revisionReviewWord;
     const files = changedFiles.map((f) => f.trim()).filter(Boolean),
       fileList =
         files.length > 0
@@ -261,6 +273,49 @@ export class PrMergeLogic implements IPrMergeLogic {
     return body.length <= MAX_SUMMARY_CHARS
       ? body
       : body.slice(0, MAX_SUMMARY_CHARS - notice.length) + notice;
+  }
+  formatCiFailureFeedback(
+    failedCheckRuns: readonly ClientFailedCheckRunDto[],
+    locale: Parameters<
+      IPrMergeLogic["formatCiFailureFeedback"]
+    >[1] = DEFAULT_LOCALE,
+  ): string {
+    if (!Array.isArray(failedCheckRuns) || failedCheckRuns.length === 0)
+      return "";
+    const isJa = locale === "ja",
+      heading = isJa
+        ? "### 失敗した CI Check Run の要約"
+        : "### Failed CI Check Run Summary",
+      blocks: string[] = [heading];
+    let usedChars = heading.length;
+    for (let i = 0; i < failedCheckRuns.length; i++) {
+      const r = failedCheckRuns[i];
+      if (!r) continue;
+      const name = r.name.getValue().trim() || "check",
+        conclusion = r.conclusion.getValue().trim() || "failure",
+        url = r.detailsUrl?.getValue().trim() ?? "",
+        itemHeader = `#### Check Run ${i + 1}: \`${name}\` (\`${conclusion}\`)${url ? ` — ${url}` : ""}`,
+        omittedCount = failedCheckRuns.length - i,
+        omittedNote = isJa
+          ? `*(残り ${omittedCount} 件の失敗 Check Run は文字数上限のため省略されました)*`
+          : `*(${omittedCount} additional failed Check Run(s) omitted due to size limit)*`,
+        overhead = itemHeader.length + 24,
+        available = CI_FAILURE_TOTAL_MAX_CHARS - usedChars - overhead;
+      if (available < 80) {
+        if (usedChars + 2 + omittedNote.length <= CI_FAILURE_TOTAL_MAX_CHARS) {
+          blocks.push(omittedNote);
+        }
+        break;
+      }
+      const perRunLimit = Math.min(CI_FAILURE_PER_RUN_MAX_CHARS, available),
+        rawSummary = r.summary.getValue().trim() || `${name} (${conclusion})`,
+        sanitized = sanitizeCiFailureText(rawSummary, perRunLimit),
+        fenced = wrapCiFailureCodeFence(sanitized.text),
+        entry = `${itemHeader}\n${fenced}`;
+      blocks.push(entry);
+      usedChars += 2 + entry.length;
+    }
+    return blocks.join("\n\n").trim();
   }
   formatReviewFeedback(
     {
@@ -339,6 +394,9 @@ export class PrMergeLogic implements IPrMergeLogic {
       reviews = [],
       inlineComments = [],
       targetReviewId,
+      failedCheckRuns = [],
+      isCiFailureTrigger = false,
+      priorRevisionCount = 0,
       maxReviewIterations = DEFAULT_MAX_REVIEW_ITERATIONS,
       aiLabel = DEFAULT_AI_LABEL,
       locale = DEFAULT_LOCALE,
@@ -347,6 +405,20 @@ export class PrMergeLogic implements IPrMergeLogic {
   ): ReviewRevisionDecisionDto {
     const effLocale = localeOverride ?? locale,
       msg = getMessages(effLocale),
+      isCiTrigger =
+        isCiFailureTrigger instanceof FlagVo
+          ? isCiFailureTrigger.getValue()
+          : isCiFailureTrigger === true,
+      rawPrior =
+        priorRevisionCount instanceof CountVo
+          ? priorRevisionCount.getValue()
+          : priorRevisionCount,
+      priorCount =
+        typeof rawPrior === "number" &&
+        Number.isInteger(rawPrior) &&
+        rawPrior > 0
+          ? rawPrior
+          : 0,
       rawMax =
         maxReviewIterations instanceof PositiveIntVo
           ? maxReviewIterations.getValue()
@@ -377,6 +449,54 @@ export class PrMergeLogic implements IPrMergeLogic {
         r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
         !this.kanbanLogic.isBotLogin(r.user?.login, r.user?.type),
     );
+    if (isCiTrigger) {
+      const blockedForCi = [
+        LABEL_STATUS_WAIT,
+        LABEL_HUMAN_DECISION_REQUIRED,
+      ].some(
+        (lbl) =>
+          this.riskLogic.hasLabel(prLabels, lbl) ||
+          this.riskLogic.hasLabel(linkedIssueLabels, lbl),
+      );
+      if (blockedForCi || failedCheckRuns.length === 0) {
+        return {
+          shouldRevise: false,
+          escalateToWait: false,
+          iteration: priorCount,
+          maxIterations,
+          feedbackMarkdown: "",
+          reason: "Skipped.",
+        };
+      }
+      const iteration = Math.max(priorCount, humanRevs.length) + 1;
+      if (iteration > maxIterations) {
+        return {
+          shouldRevise: false,
+          escalateToWait: true,
+          iteration,
+          maxIterations,
+          feedbackMarkdown: "",
+          reason: msg.revisionMaxIterationsExceededReason(
+            maxIterations,
+            iteration,
+          ),
+        };
+      }
+      const ciFeedback = this.formatCiFailureFeedback(
+        failedCheckRuns,
+        effLocale,
+      );
+      return {
+        shouldRevise: Boolean(ciFeedback),
+        escalateToWait: false,
+        iteration,
+        maxIterations,
+        feedbackMarkdown: ciFeedback,
+        reason: ciFeedback
+          ? `Round ${iteration}/${maxIterations}.`
+          : "Skipped.",
+      };
+    }
     const matched = revId
       ? reviews.find((r) => r.id.getValue() === revId)
       : undefined;
@@ -392,7 +512,7 @@ export class PrMergeLogic implements IPrMergeLogic {
         feedbackMarkdown: "",
         reason: "Bot review ignored.",
       };
-    const iteration = Math.max(1, humanRevs.length);
+    const iteration = Math.max(1, humanRevs.length, priorCount + 1);
     if (iteration > maxIterations)
       return {
         shouldRevise: false,
@@ -405,12 +525,20 @@ export class PrMergeLogic implements IPrMergeLogic {
           iteration,
         ),
       };
-    const feedbackMarkdown = this.formatReviewFeedback({
-      reviews,
-      inlineComments,
-      targetReviewId,
-      locale: effLocale,
-    });
+    const reviewFeedback = this.formatReviewFeedback({
+        reviews,
+        inlineComments,
+        targetReviewId,
+        locale: effLocale,
+      }),
+      ciFeedback =
+        failedCheckRuns.length > 0
+          ? this.formatCiFailureFeedback(failedCheckRuns, effLocale)
+          : "",
+      feedbackMarkdown = [reviewFeedback, ciFeedback]
+        .filter(Boolean)
+        .join("\n\n")
+        .trim();
     return feedbackMarkdown
       ? {
           shouldRevise: true,

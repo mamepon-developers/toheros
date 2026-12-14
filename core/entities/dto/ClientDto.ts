@@ -166,6 +166,14 @@ export interface ClientCheckRunDto {
   readonly app?: ClientAppIdentityDto | null;
 }
 
+/** 失敗した CI Check Run の要約取得結果（秘密情報マスク・文字数上限切り詰め済み）。 */
+export interface ClientFailedCheckRunDto {
+  readonly name: TextVo;
+  readonly conclusion: TextVo;
+  readonly detailsUrl: Nullable<TextVo>;
+  readonly summary: TextVo;
+}
+
 /** Check Run 作成入力。 */
 export interface ClientCreateCheckRunInputDto {
   readonly name: TextVo;
@@ -285,6 +293,8 @@ export interface ClientEventReviewDto {
 export interface ClientEventWorkflowRunDto {
   readonly id: Nullable<CountVo>;
   readonly name: Nullable<TextVo>;
+  readonly path?: Nullable<TextVo>;
+  readonly referencedWorkflowPaths?: readonly TextVo[];
   readonly event: Nullable<TextVo>;
   readonly conclusion: Nullable<TextVo>;
   readonly headBranch: Nullable<BranchName>;

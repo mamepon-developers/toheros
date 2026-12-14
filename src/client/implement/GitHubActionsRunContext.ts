@@ -210,9 +210,19 @@ const parseEventWorkflowRun = (
     (Boolean(headFullName) &&
       Boolean(baseFullName) &&
       headFullName.toLowerCase() !== baseFullName.toLowerCase());
+  const referencedWorkflowPaths: TextVo[] = [];
+  if (Array.isArray(raw.referenced_workflows)) {
+    for (const rw of raw.referenced_workflows) {
+      if (isRecord(rw) && typeof rw.path === "string" && rw.path.trim()) {
+        referencedWorkflowPaths.push(new TextVo(rw.path.trim()));
+      }
+    }
+  }
   return {
     id: toNullableCount(raw.id),
     name: toNullableText(raw.name),
+    path: toNullableText(raw.path),
+    referencedWorkflowPaths,
     event: toNullableText(raw.event),
     conclusion: toNullableText(raw.conclusion),
     headBranch: toNullableBranch(raw.head_branch),

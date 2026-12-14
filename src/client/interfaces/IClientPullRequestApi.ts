@@ -3,6 +3,7 @@ import type {
   ClientBranchCreateResultDto,
   ClientCreatePullRequestInputDto,
   ClientCreatePullRequestResultDto,
+  ClientFailedCheckRunDto,
   ClientIssueCommentDto,
   ClientPullRequestDto,
   ClientPullRequestFileDto,
@@ -100,6 +101,12 @@ export interface IClientPullRequestApi {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<HeadCiStateVo>;
+  /** PR ヘッドコミットで失敗している外部 CI Check Run の要約一覧を返す（Toheros 自身の実行は除外し、マスク・上限切り詰め済み）。 */
+  listFailedCheckRuns?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    headSha?: CommitSha | null,
+  ): Promise<ClientFailedCheckRunDto[]>;
   /** 未解決（resolved=false かつ outdated でない）のレビュースレッド数。 */
   countUnresolvedReviewThreads(
     repository: RepositorySlug,

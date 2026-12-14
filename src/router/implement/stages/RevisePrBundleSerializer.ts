@@ -1,8 +1,34 @@
+import { REVISION_SUMMARY_COMMENT_MARKER } from "../../../../core/entities/constants/index.ts";
 import type * as dto from "../../../../core/entities/dto/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
 import type { RevisePrReloadableContext } from "../../../handler/interfaces/IRevisePrHandler.ts";
 
-/** 返信対象スレッド解決に使う対象レビュー ID を解決する（純関数）。 */
+/** 自 App または認可 Bot が投稿した修正サマリーコメントの件数を数える（純関数）。 */
+export function countPriorRevisionComments(
+  comments: readonly dto.ClientIssueCommentDto[],
+  selfApp: dto.ClientAppIdentityDto | null,
+): number {
+  const selfId = selfApp?.id?.getValue(),
+    selfSlug = selfApp?.slug?.getValue().toLowerCase() ?? "";
+  return comments.filter((c) => {
+    if (!(c.body?.getValue() ?? "").includes(REVISION_SUMMARY_COMMENT_MARKER))
+      return false;
+    const app = c.performedViaApp,
+      appId = app?.id?.getValue(),
+      appSlug = app?.slug?.getValue().toLowerCase() ?? "";
+    if (
+      (appId !== undefined && selfId !== undefined && appId === selfId) ||
+      (Boolean(appSlug) && Boolean(selfSlug) && appSlug === selfSlug)
+    ) {
+      return true;
+    }
+    const login = (c.user?.login?.getValue() ?? "").trim().toLowerCase(),
+      type = (c.user?.type?.getValue() ?? "").trim().toLowerCase();
+    return type === "bot" || login.endsWith("[bot]");
+  }).length;
+}
+
+/** 返信対象スレッド解決に使う対象レビュー ID を解決する（純関数）。CI 失敗契機かつ対象レビュー指定なしの場合は null。 */
 export function resolveTargetReviewId(
   context: dto.RevisePrContextDto,
   isBotLogin: (
@@ -10,6 +36,8 @@ export function resolveTargetReviewId(
     type?: vo.ClientActorTypeVo | null,
   ) => boolean,
 ): vo.CountVo | null {
+  if (context.isCiFailureTrigger?.getValue() && !context.targetReviewId)
+    return null;
   const targetRev =
     (context.targetReviewId
       ? context.reviews.find((r) => r.id.equals(context.targetReviewId))
@@ -54,6 +82,14 @@ export function serializeRevisePrBundle(
     reviews: c.reviews,
     inlineComments: c.inlineComments,
     targetReviewId: c.targetReviewId?.getValue() ?? null,
+    failedCheckRuns: (c.failedCheckRuns ?? []).map((f) => ({
+      name: f.name.getValue(),
+      conclusion: f.conclusion.getValue(),
+      detailsUrl: f.detailsUrl?.getValue() ?? null,
+      summary: f.summary.getValue(),
+    })),
+    isCiFailureTrigger: c.isCiFailureTrigger?.getValue() ?? false,
+    priorRevisionCount: c.priorRevisionCount?.getValue() ?? 0,
     commitAuthor: c.commitAuthor ?? null,
     runUrl: c.runUrl?.getValue() ?? null,
     iteration: p.iteration.getValue(),
@@ -69,6 +105,64 @@ const cnt = (v: unknown): vo.CountVo => {
   const n = Number(v ?? 0);
   return new vo.CountVo(Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0);
 };
+
+/** コンテキスト成果物 JSON から失敗 Check Run 要約一覧を復元する（純関数）。 */
+export function parseFailedCheckRuns(
+  raw: unknown,
+): readonly dto.ClientFailedCheckRunDto[] {
+  if (!Array.isArray(raw)) return [];
+  const out: dto.ClientFailedCheckRunDto[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>,
+      name = str(rec.name).trim();
+    if (!name) continue;
+    const detailsUrl = str(rec.detailsUrl).trim();
+    out.push({
+      name: new vo.TextVo(name),
+      conclusion: new vo.TextVo(str(rec.conclusion).trim() || "failure"),
+      detailsUrl: detailsUrl ? new vo.TextVo(detailsUrl) : null,
+      summary: new vo.TextVo(str(rec.summary)),
+    });
+  }
+  return out;
+}
+
+/** CI 失敗契機でスキップ確定時（自身実行・PR 未存在等）の空コンテキストを構築する（純関数）。 */
+export function buildSkippedCiRevisePrContext(
+  repo: vo.RepositorySlug,
+  config: dto.AiLoopConfigDto,
+  commitAuthor: vo.GitAuthorVo,
+  runUrl: string,
+  artifactDir?: string,
+): dto.RevisePrContextDto {
+  const main = new vo.BranchName("main");
+  return {
+    pullRequest: {
+      repository: repo,
+      pullRequestNumber: new vo.PullRequestNumber(0),
+      linkedIssueNumber: null,
+      headBranch: main,
+      baseBranch: main,
+      title: new vo.TextVo(""),
+      body: new vo.BodyVo(""),
+      labels: [],
+    },
+    prState: vo.ItemStateVo.Closed,
+    linkedIssue: null,
+    linkedIssueComments: [],
+    config,
+    reviews: [],
+    inlineComments: [],
+    targetReviewId: null,
+    failedCheckRuns: [],
+    isCiFailureTrigger: new vo.FlagVo(true),
+    priorRevisionCount: new vo.CountVo(0),
+    commitAuthor,
+    runUrl: new vo.TextVo(runUrl),
+    artifactDir: artifactDir ? new vo.TextVo(artifactDir) : undefined,
+  };
+}
 
 /** コンテキスト成果物 JSON から revise-pr の prepare 結果を復元する（純関数）。 */
 export function parseRevisePrPrepared(
