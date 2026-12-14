@@ -1,6 +1,7 @@
 import type {
   AdvanceParentProjectContextDto,
   EvaluateGateContextDto,
+  EvaluateGateThinkResultDto,
   ImplementApplyStageInputDto,
   ImplementPrepareDto,
   ImplementThinkStageInputDto,
@@ -18,10 +19,12 @@ import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
 import type { AutoMergeGate3ContextDto } from "../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { DecomposeProjectContextDto } from "../../handler/interfaces/IDecomposeProjectHandler.ts";
 import type { DeployAndDiscoverContextDto } from "../../handler/interfaces/IDeployAndDiscoverHandler.ts";
+import type { EvaluateGateReloadableContext } from "../../handler/interfaces/IEvaluateGateHandler.ts";
 import type { ImplementContextDto } from "../../handler/interfaces/IImplementHandler.ts";
 import type { PromoteReleaseContextDto } from "../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
+import type { EvaluateGateApplyStageInput } from "./IEvaluateGateBundleLoader.ts";
 
 export interface IWorkflowContextLoader {
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto>;
@@ -34,6 +37,10 @@ export interface IWorkflowContextLoader {
   loadImplementThinkInput(): Promise<ImplementThinkStageInputDto>;
   loadImplementApplyInput(): Promise<ImplementApplyStageInputDto>;
   loadEvaluateGateContext(): Promise<EvaluateGateContextDto>;
+  loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext>;
+  loadEvaluateGateApplyInput(): Promise<EvaluateGateApplyStageInput>;
+  persistEvaluateGateContextBundle?(): Promise<void>;
+  persistEvaluateGateThinkResult?(result: EvaluateGateThinkResultDto): void;
   loadRevisePrContext(): Promise<RevisePrContextDto>;
   loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto>;
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto>;

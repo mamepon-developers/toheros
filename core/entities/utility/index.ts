@@ -17,6 +17,8 @@ export {
 } from "./GitHubHttpClient.ts";
 export {
   ENGINE_ROOT,
+  EVALUATE_GATE_CONTEXT_FILENAME,
+  EVALUATE_GATE_THINK_RESULT_FILENAME,
   IMPLEMENT_CONTEXT_FILENAME,
   IMPLEMENT_PATCH_FILENAME,
   IMPLEMENT_THINK_RESULT_FILENAME,
@@ -27,6 +29,7 @@ export {
   REVISE_PR_CONTEXT_FILENAME,
   REVISE_PR_PATCH_FILENAME,
   REVISE_PR_THINK_RESULT_FILENAME,
+  resolveEvaluateGateArtifactPaths,
   resolveImplementArtifactPaths,
   resolvePromoteReleaseArtifactPaths,
   resolveRevisePrArtifactPaths,

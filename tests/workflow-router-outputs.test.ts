@@ -7,10 +7,14 @@ import { describe, it } from "node:test";
 import type {
   AdvanceParentProjectContextDto,
   IssueContextDto,
+  KanbanLabelSyncRequestDto,
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import { ErrorCode, ok } from "../core/entities/errors/index.ts";
-import { ShellExecutor } from "../core/entities/utility/index.ts";
+import {
+  resolveEvaluateGateArtifactPaths,
+  ShellExecutor,
+} from "../core/entities/utility/index.ts";
 import {
   AdvanceParentProjectActionVo,
   AutoMergeGate3OutcomeVo,
@@ -46,7 +50,12 @@ import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.t
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
 import type { IClientRunContext } from "../src/client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
-import { createContainer, runWorkflowStage } from "../src/di.config.ts";
+import {
+  buildApplyContainer,
+  buildThinkContainer,
+  createContainer,
+  runWorkflowStage,
+} from "../src/di.config.ts";
 import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
 import type { IAutoMergeGate3Handler } from "../src/handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { IImplementHandler } from "../src/handler/interfaces/IImplementHandler.ts";
@@ -57,6 +66,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
+import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import {
   type IWorkflowRouter,
@@ -812,6 +822,282 @@ describe(".github/actions/run-stage/action.yml outputs & deterministic stages (#
         JSON.stringify(step?.env ?? {}),
         /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/,
       );
+    }
+  });
+});
+
+describe("WorkflowRouter evaluate-gate-think / evaluate-gate-apply 3-stage pipeline (#892)", () => {
+  const HEAD_SHA = "c".repeat(40);
+  const STALE_SHA = "d".repeat(40);
+
+  it("WORKFLOW_STAGES に evaluate-gate-think / evaluate-gate-apply を含み、互換の evaluate-gate も維持する", () => {
+    const stages = WORKFLOW_STAGES as readonly string[];
+    assert.ok(stages.includes("evaluate-gate"));
+    assert.ok(stages.includes("evaluate-gate-think"));
+    assert.ok(stages.includes("evaluate-gate-apply"));
+  });
+
+  it("resolve-lock -> evaluate-gate-think -> evaluate-gate-apply で PR 番号・head SHA 束縛付き artifact を受け渡し、SHA 不一致や Think 失敗時は Apply で書き込まない", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "eval-gate-3job-"));
+    try {
+      let liveHeadSha = HEAD_SHA;
+      let failQualityGate = false;
+      const writes: string[] = [];
+      const gateLabels: boolean[] = [];
+      let applyShellCalls = 0;
+
+      const buildGateContainer = (
+        kind: "resolve-lock" | "think" | "apply",
+        outputFile: string,
+        extraEnv: NodeJS.ProcessEnv = {},
+      ) => {
+        const env: NodeJS.ProcessEnv = {
+          STAGE_PR_NUMBER: "910",
+          STAGE_ARTIFACT_DIR: dir,
+          STAGE_TARGET_STAGE: "review-gate",
+          STAGE_EVENT_NAME: "pull_request",
+          STAGE_EVENT_ACTION: "opened",
+          GITHUB_OUTPUT: outputFile,
+          ...extraEnv,
+        };
+        const c =
+          kind === "think"
+            ? buildThinkContainer(env)
+            : kind === "apply"
+              ? buildApplyContainer(env)
+              : createContainer(env);
+        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
+          repository: () => REPO,
+          runUrl: () => new TextVo("https://e.test/runs/892"),
+          outputFilePath: () => new TextVo(outputFile),
+          readEventPayload: () => ({
+            action: null,
+            label: null,
+            sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
+            issue: null,
+            pullRequest: null,
+            defaultBranch: DEV,
+            headCommitMessage: null,
+            review: null,
+          }),
+          resolveDefaultBranch: async () => DEV,
+        });
+        c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
+          new ShellExecutor({
+            runFn: (cmd) => {
+              if (kind === "apply") applyShellCalls += 1;
+              if (
+                kind === "think" &&
+                failQualityGate &&
+                !cmd.startsWith("git ")
+              ) {
+                throw new Error("lint check failed");
+              }
+            },
+            captureFn: (cmd) => {
+              if (kind === "apply") applyShellCalls += 1;
+              if (cmd.includes("git show")) {
+                return JSON.stringify({
+                  commands: { lint: "pnpm lint:check" },
+                });
+              }
+              if (cmd.includes("refs/remotes/origin/")) return HEAD_SHA;
+              if (cmd.includes("--numstat")) return "3\t1\tsrc/sample.ts";
+              return "";
+            },
+          }),
+        );
+        if (kind === "think") {
+          c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue(
+            {} as unknown as IClientIssueApi,
+          );
+          c.rebind<IClientPullRequestApi>(
+            DI_TYPES.ClientPullRequestApi,
+          ).toConstantValue({} as unknown as IClientPullRequestApi);
+        } else {
+          c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
+            getIssue: async (_r: unknown, num: IssueNumber) => ({
+              issueNumber: num,
+              nodeId: new TextVo("I_892"),
+              state: ItemStateVo.Open,
+              title: new TextVo("Issue #892"),
+              body: new BodyVo("- [ ] AC"),
+              labels: [
+                new LabelName("AI"),
+                new LabelName("status:inreview"),
+                new LabelName("impact:low"),
+                new LabelName("severity:low"),
+              ],
+            }),
+            listComments: async () => [],
+            getCollaboratorPermission: async () =>
+              CollaboratorPermissionVo.Write,
+          } as unknown as IClientIssueApi);
+          c.rebind<IClientPullRequestApi>(
+            DI_TYPES.ClientPullRequestApi,
+          ).toConstantValue({
+            get: async (_r: unknown, prNumber: PullRequestNumber) => ({
+              pullRequestNumber: prNumber,
+              state: ItemStateVo.Open,
+              title: new TextVo("feat: #892"),
+              body: new BodyVo("Closes #892"),
+              headBranch: new BranchName("feature/issue-892"),
+              headSha: CommitSha.of(liveHeadSha),
+              baseBranch: DEV,
+              labels: [new LabelName("AI")],
+              mergeable: new FlagVo(true),
+              mergeableState: PullRequestMergeableStateVo.Clean,
+            }),
+          } as unknown as IClientPullRequestApi);
+        }
+        c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
+          extractJson: <T>(s: string) => JSON.parse(s) as T,
+          runJson: async <T>() => {
+            if (kind === "apply") {
+              throw new Error("Apply must never invoke Claude");
+            }
+            return {
+              impact: "Low",
+              severity: "Low",
+              spec_aligned: true,
+              reason: "ok",
+            } as T;
+          },
+          runAgent: async () => {},
+        });
+        c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
+          syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
+            writes.push(`kanban:${req.status?.getValue() ?? ""}`);
+          },
+        } as unknown as IKanbanPresenter);
+        c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
+          postComment: async () => {
+            writes.push("comment");
+          },
+          removeAiLabel: async () => {
+            writes.push("removeAi");
+          },
+        } as unknown as IIssuePresenter);
+        c.rebind<IPullRequestPresenter>(
+          DI_TYPES.PullRequestPresenter,
+        ).toConstantValue({
+          setAutoReleaseGateLabel: async (
+            _r: unknown,
+            _p: unknown,
+            eligible: boolean,
+          ) => {
+            writes.push(`gateLabel:${String(eligible)}`);
+            gateLabels.push(eligible);
+          },
+        } as unknown as IPullRequestPresenter);
+        return { c, env };
+      };
+
+      const lockOut = join(dir, "lock-out.txt");
+      const thinkOut = join(dir, "think-out.txt");
+      const applyOut = join(dir, "apply-out.txt");
+      writeFileSync(lockOut, "", "utf8");
+      writeFileSync(thinkOut, "", "utf8");
+      writeFileSync(applyOut, "", "utf8");
+
+      const lock = buildGateContainer("resolve-lock", lockOut);
+      const lockRes = await runWorkflowStage("resolve-lock", {
+        container: lock.c,
+        env: lock.env,
+      });
+      assert.equal(lockRes.success, true);
+      assert.equal(
+        parseGithubOutput(readFileSync(lockOut, "utf8"))["lock-key"],
+        "toheros-mamepon-developers/toheros-issue-892",
+      );
+
+      const emptyWrites: string[] = [];
+      const think = buildGateContainer("think", thinkOut);
+      const thinkRes = await runWorkflowStage("evaluate-gate-think", {
+        container: think.c,
+        env: think.env,
+      });
+      assert.equal(thinkRes.success, true);
+      assert.deepEqual(writes, emptyWrites);
+      const paths = resolveEvaluateGateArtifactPaths(dir);
+      const thinkJson = JSON.parse(
+        readFileSync(paths.thinkResultPath, "utf8"),
+      ) as Record<string, unknown>;
+      assert.equal(thinkJson.prNumber, 910);
+      assert.equal(thinkJson.headSha, HEAD_SHA);
+      assert.equal(thinkJson.verdict, "approve");
+
+      const apply = buildGateContainer("apply", applyOut, {
+        STAGE_THINK_JOB_RESULT: "success",
+      });
+      const applyRes = await runWorkflowStage("evaluate-gate-apply", {
+        container: apply.c,
+        env: apply.env,
+      });
+      assert.equal(applyRes.success, true);
+      assert.equal(applyShellCalls, 0);
+      assert.deepEqual(gateLabels, [true]);
+      assert.deepEqual(parseGithubOutput(readFileSync(applyOut, "utf8")), {
+        outcome: "evaluated",
+      });
+
+      writes.length = 0;
+      liveHeadSha = STALE_SHA;
+      writeFileSync(applyOut, "", "utf8");
+      const staleApply = buildGateContainer("apply", applyOut, {
+        STAGE_THINK_JOB_RESULT: "success",
+      });
+      const staleRes = await runWorkflowStage("evaluate-gate-apply", {
+        container: staleApply.c,
+        env: staleApply.env,
+      });
+      assert.equal(staleRes.success, true);
+      assert.deepEqual(writes, emptyWrites);
+      assert.deepEqual(parseGithubOutput(readFileSync(applyOut, "utf8")), {
+        outcome: "skipped_stale_state",
+      });
+
+      liveHeadSha = HEAD_SHA;
+      writeFileSync(applyOut, "", "utf8");
+      const failedJobApply = buildGateContainer("apply", applyOut, {
+        STAGE_THINK_JOB_RESULT: "failure",
+      });
+      const failedJobRes = await runWorkflowStage("evaluate-gate-apply", {
+        container: failedJobApply.c,
+        env: failedJobApply.env,
+      });
+      assert.equal(failedJobRes.success, true);
+      assert.deepEqual(writes, emptyWrites);
+      assert.deepEqual(parseGithubOutput(readFileSync(applyOut, "utf8")), {
+        outcome: "skipped_stale_state",
+      });
+
+      failQualityGate = true;
+      const failThink = buildGateContainer("think", thinkOut);
+      const failThinkRes = await runWorkflowStage("evaluate-gate-think", {
+        container: failThink.c,
+        env: failThink.env,
+      });
+      assert.equal(failThinkRes.success, true);
+      assert.deepEqual(writes, emptyWrites);
+
+      const failApply = buildGateContainer("apply", applyOut, {
+        STAGE_THINK_JOB_RESULT: "success",
+      });
+      const failApplyRes = await runWorkflowStage("evaluate-gate-apply", {
+        container: failApply.c,
+        env: failApply.env,
+        exitFn: () => {},
+        logError: () => {},
+      });
+      assert.equal(failApplyRes.success, false);
+      assert.equal(applyShellCalls, 0);
+      assert.ok(writes.includes(`kanban:${KanbanStatus.Wait.getValue()}`));
+      assert.ok(writes.includes("removeAi"));
+      assert.ok(writes.includes("comment"));
+      assert.ok(writes.includes("gateLabel:false"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
