@@ -106,26 +106,21 @@ flowchart LR
     REL["Release"]
     DN["Done"]
     W["Wait"]
-    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
-    PRJ -->|"advance-parent<br/>kanban-sync"| DN
-    B -->|"project-decomposer"| PRJ
+    PRJ -->|"advance-parent<br/>approve-release<br/>project-decomposer"| PRJ
+    PRJ -->|"kanban-sync"| DN
     B -->|"spec-writer"| B
-    B -->|"kanban-sync"| DN
+    B -->|"kanban-sync"| REL
     RD -->|"implementer"| IR
-    RD -->|"kanban-sync"| DN
-    IP -->|"kanban-sync"| DN
+    RD -->|"kanban-sync"| REL
+    IP -->|"kanban-sync"| REL
     IR -->|"review-gate<br/>revise-pr"| IR
-    IR -->|"approve-release<br/>auto-merge-gate3"| REL
-    IR -->|"kanban-sync"| DN
-    REL -->|"deploy-and-loop"| B
-    REL -->|"kanban-sync"| DN
-    W -->|"kanban-sync"| DN
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
-    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
-    RD -.->|"implementer<br/>kanban-sync"| W
-    IP -.->|"kanban-sync"| W
-    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
-    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
+    IR -->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync"| REL
+    REL -->|"deploy-and-loop<br/>kanban-sync"| REL
+    W -->|"kanban-sync"| REL
+    PRJ -.->|"approve-release<br/>project-decomposer"| W
+    RD -.->|"implementer"| W
+    IR -.->|"approve-release<br/>auto-merge-gate3<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"deploy-and-loop"| W
 ```
 <!-- toheros:state-diagram:end -->
 
