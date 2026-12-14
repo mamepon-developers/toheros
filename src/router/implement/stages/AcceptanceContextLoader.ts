@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import { LABEL_AUTO_RELEASE_ELIGIBLE } from "../../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
@@ -40,12 +40,11 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.PrBundleLoader)
     private readonly prBundleLoader: IPrBundleLoader,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
     @inject(DI_TYPES.ClientPullRequestApi)
-    @optional()
-    private readonly prApi?: IClientPullRequestApi,
+    private readonly prApi: IClientPullRequestApi,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
   private extractIssueFromBranch(

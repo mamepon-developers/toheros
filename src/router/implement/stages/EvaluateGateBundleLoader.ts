@@ -42,9 +42,9 @@ export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
     private readonly artifactReader: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
 
   private artifactDir(): string {

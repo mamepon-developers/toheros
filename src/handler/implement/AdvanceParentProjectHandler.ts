@@ -33,11 +33,9 @@ export class AdvanceParentProjectHandler
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.VersionLogic)
-    @optional()
-    private readonly versionLogic?: IVersionLogic,
+    private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    @optional()
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
   ) {}
 
   async handle(

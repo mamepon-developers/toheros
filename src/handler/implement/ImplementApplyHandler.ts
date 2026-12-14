@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   formatAgentExecutionFailureComment,
   formatUnmetAcceptanceComment,
@@ -86,14 +86,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher) private readonly publisher: IGitPublisher,
     @inject(DI_TYPES.VersionLogic)
-    @optional()
-    private readonly versionLogic?: IVersionLogic,
+    private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    @optional()
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.RiskLogic)
-    @optional()
-    private readonly riskLogic?: IRiskLogic,
+    private readonly riskLogic: IRiskLogic,
   ) {}
 
   private targetStatus(): KanbanStatus {

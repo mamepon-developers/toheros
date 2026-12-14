@@ -94,20 +94,19 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly workspace: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
+    // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
     @optional()
-    private readonly publisher?: IGitPublisher,
+    private readonly publisher: IGitPublisher | undefined,
     @inject(DI_TYPES.PatchVerificationLogic)
+    // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
     @optional()
-    private readonly patchVerifier?: IPatchVerificationLogic,
+    private readonly patchVerifier: IPatchVerificationLogic | undefined,
     @inject(DI_TYPES.VersionLogic)
-    @optional()
-    private readonly versionLogic?: IVersionLogic,
+    private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    @optional()
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.BranchLogic)
-    @optional()
-    private readonly branchLogic?: IBranchLogic,
+    private readonly branchLogic: IBranchLogic,
   ) {}
 
   private targetStatus(): ReturnType<

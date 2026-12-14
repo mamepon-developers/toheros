@@ -52,6 +52,7 @@ export const DI_TYPES = {
   GitWorkspace: Symbol.for("DI.GitWorkspace"),
   GitPublisher: Symbol.for("DI.GitPublisher"),
   ProcessEnv: Symbol.for("DI.ProcessEnv"),
+  RunContext: Symbol.for("DI.RunContext"),
   TrustPolicy: Symbol.for("DI.TrustPolicy"),
   ThinkPatchArtifactReader: Symbol.for("DI.ThinkPatchArtifactReader"),
   RouterConfigSource: Symbol.for("DI.RouterConfigSource"),
@@ -76,5 +77,6 @@ export const DI_TYPES = {
   AcceptanceContextLoader: Symbol.for("DI.AcceptanceContextLoader"),
   PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
+  RouterRequiredStages: Symbol.for("DI.RouterRequiredStages"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),
 } as const;

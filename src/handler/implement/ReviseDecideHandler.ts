@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS_TOOLLESS,
@@ -115,11 +115,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ActionOutputPresenter)
-    @optional()
-    private readonly actionOutputs?: IActionOutputPresenter,
+    private readonly actionOutputs: IActionOutputPresenter,
     @inject(DI_TYPES.RiskLogic)
-    @optional()
-    private readonly riskLogic?: IRiskLogic,
+    private readonly riskLogic: IRiskLogic,
   ) {}
 
   async decide(

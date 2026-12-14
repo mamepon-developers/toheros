@@ -35,10 +35,12 @@ import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHa
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IActionOutputPresenter } from "../src/presenter/interfaces/IActionOutputPresenter.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -155,6 +157,8 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       [DI_TYPES.KanbanLogic, KanbanLogic],
       [DI_TYPES.RiskLogic, RiskLogic],
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+      [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+      [DI_TYPES.VersionLogic, VersionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
       [DI_TYPES.SyncKanbanHandler, SyncKanbanHandler],

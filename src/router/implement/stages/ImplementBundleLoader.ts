@@ -50,7 +50,6 @@ export class ImplementBundleLoader
     @inject(DI_TYPES.IssueContextResolver) private iss: IIssueContextResolver,
     @inject(DI_TYPES.ThinkPatchArtifactReader) private readonly ar: Ar,
     @inject(DI_TYPES.ProcessEnv)
-    @optional()
     private env: NodeJS.ProcessEnv = {},
   ) {}
   load(): Promise<ImplementContextDto> {

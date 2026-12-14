@@ -31,9 +31,9 @@ export class PrBundleLoader implements IPrBundleLoader {
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.IssueContextResolver)
     private readonly issueResolver: IIssueContextResolver,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   async resolvePrBundle(
     repo: RepositorySlug,
