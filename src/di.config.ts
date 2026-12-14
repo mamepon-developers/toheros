@@ -35,6 +35,7 @@ import { DecomposeProjectHandler } from "./handler/implement/DecomposeProjectHan
 import { DeployAndDiscoverHandler } from "./handler/implement/DeployAndDiscoverHandler.ts";
 import { EvaluateGateHandler } from "./handler/implement/EvaluateGateHandler.ts";
 import { ImplementApplyHandler } from "./handler/implement/ImplementApplyHandler.ts";
+import { ImplementApplySupport } from "./handler/implement/ImplementApplySupport.ts";
 import { ImplementDecideHandler } from "./handler/implement/ImplementDecideHandler.ts";
 import { ImplementHandler } from "./handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler.ts";
@@ -344,6 +345,7 @@ export function buildApplyContainer(
   return bindSingletons(buildThinkContainer(env), [
     [DI_TYPES.GitPublisher, GitPublisher],
     [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
+    [DI_TYPES.ImplementApplySupport, ImplementApplySupport],
     [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
   ]);
 }

@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   formatAgentExecutionFailureComment,
   formatUnmetAcceptanceComment,
@@ -44,15 +44,16 @@ import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresent
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
+import type { IImplementApplySupport } from "../interfaces/IImplementApplySupport.ts";
 import type {
   IImplementApplyHandler,
   ImplementContextDto,
-  ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
 import {
   configuredBoardOption,
   resolveUpwardRiskUpdate,
 } from "./configuredBoardOption.ts";
+import { ImplementApplySupport } from "./ImplementApplySupport.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -73,6 +74,8 @@ const resolveWaitReason = (
 
 @injectable()
 export class ImplementApplyHandler implements IImplementApplyHandler {
+  private readonly support: IImplementApplySupport;
+
   constructor(
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.PatchVerificationLogic)
@@ -91,7 +94,20 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.RiskLogic)
     private readonly riskLogic: IRiskLogic,
-  ) {}
+    @inject(DI_TYPES.ImplementApplySupport)
+    @optional()
+    support?: IImplementApplySupport,
+  ) {
+    // 個別バインドのみのコンテナ（手動構成）でも動くよう、未バインド時は既定実装を組み立てる。
+    this.support =
+      support ??
+      new ImplementApplySupport(
+        prMergeLogic,
+        issuePresenter,
+        prPresenter,
+        stateTransition,
+      );
+  }
 
   private targetStatus(): KanbanStatus {
     if (!this.stateTransition) {
@@ -114,46 +130,6 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     return this.stateTransition.resolveInProgressStatus("implementer");
   }
 
-  /**
-   * 書き込み直前に Issue を再読込し、想定 from(Ready)・Open・AI ラベルを検証する。
-   * 前提が崩れていれば true(stale)。再読込手段が無い場合は検証を行わない。
-   */
-  private async inspectLatestState(
-    ctx: ImplementContextDto | ImplementStageContextDto,
-    guardSatisfied: boolean,
-  ): Promise<{
-    readonly stale: boolean;
-    readonly latestLabels: readonly (typeof ctx.issue.labels)[number][];
-  }> {
-    const reload = (ctx as ImplementReloadableContext).reloadLatestIssue;
-    if (!reload || !this.stateTransition) {
-      return { stale: false, latestLabels: ctx.issue.labels };
-    }
-    const latest = await reload();
-    if (!latest.state.equals(ItemStateVo.Open)) {
-      return { stale: true, latestLabels: latest.labels };
-    }
-    const aiLabel = ctx.config.aiLabel.getValue();
-    if (!latest.labels.some((l) => l.getValue() === aiLabel)) {
-      return { stale: true, latestLabels: latest.labels };
-    }
-    const evaluated = this.stateTransition.evaluateTransition({
-      stage: "implementer",
-      event: new TransitionEventVo("issues.labeled"),
-      currentStatus: latest.status,
-      actorTrusted: true,
-      satisfiedGuards: guardSatisfied
-        ? [new TransitionGuardIdVo("risk_matrix_allowed")]
-        : [],
-    });
-    // guard 不成立の escalate_wait も from(Ready) は一致しているため、前提は有効とみなす。
-    const stale = !(
-      evaluated.outcome.getValue() === "accepted" ||
-      evaluated.outcome.getValue() === "escalate_wait"
-    );
-    return { stale, latestLabels: latest.labels };
-  }
-
   private staleResult(): LogicResult<ImplementResultDto> {
     return ok(ErrorCode.Success, {
       outcome: ImplementOutcomeVo.SkippedStaleState,
@@ -170,18 +146,10 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
-      num = issue.issueNumber,
-      prNum =
-        prepared.pullRequestNumber ??
-        prepared.resume?.pullRequestNumber ??
-        null;
-    if ((await this.inspectLatestState(ctx, false)).stale)
+      num = issue.issueNumber;
+    if ((await this.support.inspectLatestState(ctx, false)).stale)
       return this.staleResult();
-    if (prNum) {
-      await this.prPresenter
-        .setAutoReleaseGateLabel(repo, prNum, false)
-        .catch(() => {});
-    }
+    await this.support.releaseAutoGate(ctx, prepared);
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
@@ -245,7 +213,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         .catch(() => {});
     };
     try {
-      const latestCheck = await this.inspectLatestState(ctx, true);
+      const latestCheck = await this.support.inspectLatestState(ctx, true);
       if (latestCheck.stale) return this.staleResult();
       if (
         thought.artifact.changedFiles.length === 0 &&
@@ -261,19 +229,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         guardrails: config.guardrails,
       });
       if (!verified.success) {
-        const reason = verified.message ?? "Patch verification failed.",
-          prNum =
-            prepared.pullRequestNumber ??
-            prepared.resume?.pullRequestNumber ??
-            null;
-        if (prNum) {
-          await this.prPresenter
-            .setAutoReleaseGateLabel(repo, prNum, false)
-            .catch(() => {});
-          await this.prPresenter
-            .postComment(repo, prNum, reason)
-            .catch(() => {});
-        }
+        const reason = verified.message ?? "Patch verification failed.";
+        await this.support.releaseAutoGate(ctx, prepared, reason);
         await retreatWait(`\n\n${reason}`);
         return fail(verified.code, reason);
       }
@@ -356,51 +313,15 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
               ),
             )),
         hasFailure = agentFailed || gateFailed || acceptanceUnmet;
-      if (resume && !hasFailure) {
-        const targets = this.prMergeLogic.selectRevisionReplyTargetComments(
-          resume.inlineComments,
-          resume.targetReview.id,
-        );
-        await this.prPresenter
-          .postComment(
-            repo,
-            resume.pullRequestNumber,
-            this.prMergeLogic.buildRevisionSummaryComment({
-              reviewerLogin: resume.targetReview.user?.login?.getValue(),
-              reviewUrl: resume.targetReview.htmlUrl?.getValue(),
-              iteration: resume.iteration.getValue(),
-              maxIterations: config.guardrails.maxReviewIterations.getValue(),
-              commitSha,
-              summary: thought.revisionSummary?.summary.getValue() ?? "",
-              changedFiles:
-                verified.data?.changedFiles.map((f) => f.getValue()) ?? [],
-              resumedFromWait: true,
-              locale,
-            }),
-          )
-          .catch(() => {});
-        await Promise.resolve(
-          this.prPresenter.recordRevisionCheckRun?.(
-            repo,
-            commitSha,
-            resume.targetReview.id,
-          ),
-        ).catch(() => {});
-        for (const { commentId, reply } of thought.revisionSummary?.replies ??
-          []) {
-          const id = commentId.getValue();
-          await this.prPresenter
-            .replyToReviewComment(
-              repo,
-              resume.pullRequestNumber,
-              targets
-                .find((c) => c.id.getValue() === id)
-                ?.inReplyToId?.getValue() ?? id,
-              reply.getValue(),
-            )
-            .catch(() => {});
-        }
-      }
+      if (resume && !hasFailure)
+        await this.support.postRevisionFeedback({
+          ctx,
+          resume,
+          thought,
+          commitSha,
+          changedFiles:
+            verified.data?.changedFiles.map((f) => f.getValue()) ?? [],
+        });
       const rendered = this.prPresenter.renderIssuePr({
         issueNumber: num,
         issueTitle: issue.title,
@@ -445,52 +366,22 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             .updateIssueBody(repo, num, workingBody)
             .catch(() => {});
         }
-        const notices: string[] = [];
-        let thrownMessage = "";
-        if (agentFailed && agentFailedMsg) {
-          const detail = formatQualityGateFailure(agentFailedMsg);
-          notices.push(
-            formatAgentExecutionFailureComment(
-              detail.block,
-              detail.truncated,
-              locale,
-            ),
-          );
-          thrownMessage = agentFailedMsg;
-        }
-        if (gateFailed) {
-          const errText =
-            gateFailedMsg ?? "Quality gates failed in Think stage.";
-          const detail = formatQualityGateFailure(errText);
-          notices.push(
-            m.qualityGateFailureDetail(detail.block, detail.truncated),
-          );
-          if (!thrownMessage) thrownMessage = errText;
-        }
-        if (acceptanceUnmet) {
-          const unchecked =
-            this.issuePresenter.extractUncheckedChecklist?.(
-              currentIssueBodyStr,
-            ) ?? [];
-          const uSet = new Set(unmet);
-          const unmetItems =
-            unchecked.length > 0 && uSet.size > 0
-              ? unchecked
-                  .filter((i) => uSet.has(i.index.getValue()))
-                  .map((i) => i.text.getValue())
-              : thought.thinkResult.acceptanceCriteria
-                  .filter((c) => !c.satisfied.getValue())
-                  .map((c) => c.criterion.getValue());
-          notices.push(formatUnmetAcceptanceComment(unmet, unmetItems, locale));
-          if (!thrownMessage) {
-            thrownMessage = `Unmet required acceptance criteria indices: [${unmet.join(", ")}]`;
-          }
-        }
-        prFailureNotice = notices.join("\n\n");
+        const failure = this.support.buildFailureNotice({
+          agentFailedMsg,
+          gateFailedMsg,
+          agentFailed,
+          gateFailed,
+          acceptanceUnmet,
+          unmet,
+          currentIssueBody: currentIssueBodyStr,
+          thinkResult: thought.thinkResult,
+          locale: config.locale,
+        });
+        prFailureNotice = failure.notice;
         await this.prPresenter
           .postComment(repo, pr.pullRequestNumber, prFailureNotice)
           .catch(() => {});
-        throw new Error(thrownMessage);
+        throw new Error(failure.thrownMessage);
       }
       const resumeLogin = resume?.targetReview.user?.login?.getValue();
       const reviewers = [
@@ -552,20 +443,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       });
     } catch (err) {
       const protectedReason = extractProtectedPathFailureReason(err);
-      if (protectedReason !== null) {
-        const prNum =
-          prepared.pullRequestNumber ??
-          prepared.resume?.pullRequestNumber ??
-          null;
-        if (prNum) {
-          await this.prPresenter
-            .setAutoReleaseGateLabel(repo, prNum, false)
-            .catch(() => {});
-          await this.prPresenter
-            .postComment(repo, prNum, protectedReason)
-            .catch(() => {});
-        }
-      }
+      if (protectedReason !== null)
+        await this.support.releaseAutoGate(ctx, prepared, protectedReason);
       const suffix =
         createdPrNumber !== null && prFailureNotice !== null
           ? `\n\nPR: #${createdPrNumber}\n\n${prFailureNotice}`
@@ -590,16 +469,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       m = getMessages(locale),
       repo = issue.repository,
       num = issue.issueNumber,
-      runUrl = optStr(ctx.runUrl),
-      prNum =
-        prepared.pullRequestNumber ??
-        prepared.resume?.pullRequestNumber ??
-        null;
-    if (prNum) {
-      await this.prPresenter
-        .setAutoReleaseGateLabel(repo, prNum, false)
-        .catch(() => {});
-    }
+      runUrl = optStr(ctx.runUrl);
+    await this.support.releaseAutoGate(ctx, prepared);
     await this.kanbanPresenter
       .syncIssueLabels({
         repository: repo,
