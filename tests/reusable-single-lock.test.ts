@@ -149,9 +149,19 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
   });
 
   it("PR 起点 1 ジョブ系 (review-gate / auto-merge-gate3) は先頭にロックなし・Read-Only の resolve-lock を持ち、後続が lock-key で排他される", () => {
-    for (const [file, mainJobId, targetStage] of [
-      ["reusable-review-gate.yml", "review-gate", "review-gate"],
-      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3", "auto-merge-gate3"],
+    for (const [file, mainJobId, targetStage, expectedNeeds] of [
+      [
+        "reusable-review-gate.yml",
+        "apply",
+        "review-gate",
+        ["resolve-lock", "think"],
+      ],
+      [
+        "reusable-auto-merge-gate3.yml",
+        "auto-merge-gate3",
+        "auto-merge-gate3",
+        ["resolve-lock"],
+      ],
     ] as const) {
       const { jobs } = readReusable(file);
       const jobKeys = Object.keys(jobs);
@@ -185,7 +195,7 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       assert.equal(runStage?.with?.stage, "resolve-lock");
       assert.equal(runStage?.with?.["target-stage"], targetStage);
 
-      assert.deepEqual(mainJob.needs, ["resolve-lock"]);
+      assert.deepEqual(mainJob.needs, expectedNeeds);
       assert.deepEqual(mainJob.concurrency, {
         group: gha("needs.resolve-lock.outputs.lock-key"),
         "cancel-in-progress": false,
@@ -196,6 +206,42 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       );
       assert.match(mainJob.if ?? "", /skipped_untrusted/);
     }
+  });
+
+  it("reusable-review-gate.yml は resolve-lock / think / apply の 3 ジョブ構成で think が <lock-key>-think、apply が <lock-key> を取得し権限分離を満たす (#892)", () => {
+    const src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-review-gate.yml"),
+      "utf8",
+    );
+    const doc = parseWorkflowYaml(src);
+    assert.deepEqual(Object.keys(doc.jobs ?? {}), [
+      "resolve-lock",
+      "think",
+      "apply",
+    ]);
+    assert.deepEqual(
+      validateThreeJobWorkflowIsolation(doc, {
+        repoRoot: REPO_ROOT,
+        prepareJobId: "resolve-lock",
+        allowOidcInThink: true,
+        allowPrepareEngineOidc: true,
+      }),
+      [],
+    );
+    const { jobs } = readReusable("reusable-review-gate.yml");
+    const { think, apply } = jobs;
+    assert.ok(think && apply);
+    assert.deepEqual(think.needs, ["resolve-lock"]);
+    assert.deepEqual(think.concurrency, {
+      group: `${gha("needs.resolve-lock.outputs.lock-key")}-think`,
+      "cancel-in-progress": false,
+    });
+    assert.deepEqual(apply.needs, ["resolve-lock", "think"]);
+    assert.deepEqual(apply.concurrency, {
+      group: gha("needs.resolve-lock.outputs.lock-key"),
+      "cancel-in-progress": false,
+    });
+    assert.deepEqual(apply.permissions, { contents: "read" });
   });
 
   it("Issue 起点 1 ジョブ系 (spec-writer / project-decomposer / kanban-sync) が toheros-<repo>-issue-<N> と cancel-in-progress: false を使う", () => {

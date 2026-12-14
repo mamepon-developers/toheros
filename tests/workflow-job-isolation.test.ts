@@ -1356,9 +1356,9 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     );
   });
 
-  // 3 ジョブ化（親 Project #876 の子 Issue 4）が未反映の間は skip し、反映後に自動で有効化する。
+  // 3 ジョブ化（親 Project #876 の子 Issue 4: resolve-lock / think / apply）
   const reviewGateDoc = loadDoc("reusable-review-gate.yml");
-  const isThreeJob = ["prepare", "think", "apply"].every(
+  const isThreeJob = ["resolve-lock", "think", "apply"].every(
     (id) => reviewGateDoc.jobs?.[id] !== undefined,
   );
 
@@ -1368,6 +1368,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     assert.deepEqual(
       validateThreeJobWorkflowIsolation(reviewGateDoc, {
         repoRoot: REPO_ROOT,
+        prepareJobId: "resolve-lock",
         allowOidcInThink: true,
         allowPrepareEngineOidc: true,
       }),

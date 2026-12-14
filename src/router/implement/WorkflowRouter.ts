@@ -2,6 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
+  EvaluateGateThinkResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -10,6 +11,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  TextVo,
   TRANSITION_EVENT_VALUES,
   type TransitionEventValue,
   TransitionEventVo,
@@ -262,13 +264,17 @@ export class WorkflowRouter implements IWorkflowRouter {
           await this.loader.loadResolveCacheContext(),
         );
       case "resolve-lock": {
+        const targetStage = (this.env?.STAGE_TARGET_STAGE ?? "").trim();
         const acc = await this.loader.resolveAcceptance({
-          stage: (this.env?.STAGE_TARGET_STAGE ?? "").trim(),
+          stage: targetStage,
           event: this.resolveTransitionEvent(),
         });
         if (isObj(acc)) {
+          const outcome = toOutputStr(acc.outcome);
+          if (targetStage === "review-gate" && outcome !== "skipped_untrusted")
+            await this.loader.persistEvaluateGateContextBundle?.();
           this.writeNonEmptyOutputs({
-            outcome: toOutputStr(acc.outcome),
+            outcome,
             "lock-key": toOutputStr(acc.lockKey),
           });
         }
@@ -360,10 +366,73 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
+      // 後方互換維持: 単一ジョブ版 evaluate-gate は廃止せず残す。標準の 3 ジョブ経路は resolve-lock -> evaluate-gate-think -> evaluate-gate-apply を使用する。
       case "evaluate-gate":
         return this.evaluateGate.handle(
           await this.loader.loadEvaluateGateContext(),
         );
+      case "evaluate-gate-think": {
+        const context = await this.loader.loadEvaluateGateThinkInput();
+        const pr = context?.pullRequest;
+        if (pr?.headSha?.isValid() && this.git?.checkoutCommit) {
+          this.git.checkoutCommit(pr.headSha, pr.headBranch.getValue(), {
+            cwd: context.cwd,
+          });
+        }
+        const canUseLocalBase =
+          Boolean(pr?.baseBranch) &&
+          (context.numstatOutput === undefined ||
+            context.rawDiffOutput === undefined) &&
+          this.git?.remoteBranchSha?.(pr.baseBranch, { cwd: context.cwd }) !==
+            null &&
+          this.git?.remoteBranchSha !== undefined;
+        const thinkContext =
+          canUseLocalBase && pr && this.git
+            ? {
+                ...context,
+                numstatOutput:
+                  context.numstatOutput ??
+                  new TextVo(
+                    this.git.numstatAgainst(pr.baseBranch, {
+                      cwd: context.cwd,
+                    }),
+                  ),
+                rawDiffOutput:
+                  context.rawDiffOutput ??
+                  new TextVo(
+                    this.git.diffAgainst(
+                      pr.baseBranch,
+                      Number.POSITIVE_INFINITY,
+                      { cwd: context.cwd },
+                    ),
+                  ),
+              }
+            : context;
+        const res = await this.evaluateGate.think(thinkContext);
+        if (res.success && isObj(res.data) && "verdict" in res.data) {
+          this.loader.persistEvaluateGateThinkResult?.(
+            res.data as unknown as EvaluateGateThinkResultDto,
+          );
+          this.writeNonEmptyOutputs({
+            outcome: "evaluated",
+            verdict: toOutputStr(res.data.verdict),
+          });
+        } else if (res.success && res.data === null) {
+          this.writeNonEmptyOutputs({ outcome: "skipped" });
+        }
+        return res;
+      }
+      case "evaluate-gate-apply": {
+        const { context, artifact } =
+          await this.loader.loadEvaluateGateApplyInput();
+        const res = await this.evaluateGate.apply(context, artifact);
+        if (res.success && isObj(res.data)) {
+          this.writeNonEmptyOutputs({
+            outcome: toOutputStr(res.data.outcome),
+          });
+        }
+        return res;
+      }
       case "revise-pr": {
         const rejected = this.loader.rejectUntrustedReviewTrigger();
         if (rejected) return this.skipUntrusted(stage, rejected);

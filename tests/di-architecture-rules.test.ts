@@ -133,6 +133,13 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
           }) as never,
         loadEvaluateGateContext: async () =>
           ({ tag: "evaluate-gate" }) as never,
+        loadEvaluateGateThinkInput: async () =>
+          ({ tag: "evaluate-gate-think" }) as never,
+        loadEvaluateGateApplyInput: async () =>
+          ({
+            context: { tag: "evaluate-gate-apply" },
+            artifact: {},
+          }) as never,
         loadRevisePrContext: async () => ({ tag: "revise-pr" }) as never,
         loadRevisePrThinkInput: async () =>
           ({
@@ -170,7 +177,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.AdvanceParentProjectHandler,
       DI_TYPES.DecomposeProjectHandler,
       DI_TYPES.WriteSpecHandler,
-      DI_TYPES.EvaluateGateHandler,
       DI_TYPES.AutoMergeGate3Handler,
       DI_TYPES.DeployAndDiscoverHandler,
     ] as const) {
@@ -181,6 +187,20 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
         },
       });
     }
+    container.rebind(DI_TYPES.EvaluateGateHandler).toConstantValue({
+      handle: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+      think: async () => {
+        dispatched.push("evaluate-gate-think");
+        return ok(ErrorCode.Success, "evaluate-gate-think");
+      },
+      apply: async () => {
+        dispatched.push("evaluate-gate-apply");
+        return ok(ErrorCode.Success, "evaluate-gate-apply");
+      },
+    });
     for (const [token, baseName] of [
       [DI_TYPES.ImplementHandler, "implement"],
       [DI_TYPES.RevisePrHandler, "revise-pr"],
