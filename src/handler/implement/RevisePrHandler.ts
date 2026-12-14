@@ -198,9 +198,12 @@ export class RevisePrHandler implements IRevisePrHandler {
           "No code changes were produced to address the review feedback.",
         );
       }
-      const author = ctx.commitAuthor ?? GitAuthorVo.DEFAULT_BOT;
+      const author = ctx.commitAuthor ?? GitAuthorVo.DEFAULT_BOT,
+        commitSubject = ctx.isCiFailureTrigger?.getValue()
+          ? `fix: address CI failure on #${prNum.getValue()} (round ${dec.iteration}/${dec.maxIterations})`
+          : `fix: address review feedback on #${prNum.getValue()} (round ${dec.iteration}/${dec.maxIterations})`;
       this.shell.run(
-        `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())} && git add -A && git commit -m ${shellQuote(`fix: address review feedback on #${prNum.getValue()} (round ${dec.iteration}/${dec.maxIterations})`)}`,
+        `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())} && git add -A && git commit -m ${shellQuote(commitSubject)}`,
         { cwd },
       );
       // 保護領域（.github/** 等）への変更は push 前に拒否する。push 後に検出しても、
@@ -253,6 +256,9 @@ export class RevisePrHandler implements IRevisePrHandler {
       reviews: ctx.reviews,
       inlineComments: ctx.inlineComments,
       targetReviewId: ctx.targetReviewId,
+      failedCheckRuns: ctx.failedCheckRuns,
+      isCiFailureTrigger: ctx.isCiFailureTrigger,
+      priorRevisionCount: ctx.priorRevisionCount,
       maxReviewIterations: config.guardrails.maxReviewIterations,
       aiLabel: config.aiLabel,
       locale: config.locale.getValue(),
@@ -351,11 +357,25 @@ export class RevisePrHandler implements IRevisePrHandler {
       repo = pr.repository,
       prNum = pr.pullRequestNumber,
       cwd = ctx.cwd?.getValue(),
-      artifactDir = ctx.artifactDir?.getValue(),
-      dec = this.evaluate(ctx);
+      artifactDir = ctx.artifactDir?.getValue();
     if (!this.stateTransition) {
       throw new Error("IStateTransitionLogic is required.");
     }
+    if (!prNum.isValid()) {
+      return ok(ErrorCode.Success, {
+        outcome: RevisePrPrepareOutcomeVo.Skipped,
+        iteration: new CountVo(0),
+        maxIterations: new CountVo(
+          config.guardrails.maxReviewIterations.getValue(),
+        ),
+        feedbackMarkdown: new TextVo(""),
+        expectedRemote: null,
+        contextJson: new TextVo("{}"),
+        parentIssueNumber: null,
+        escalationReason: null,
+      });
+    }
+    const dec = this.evaluate(ctx);
     // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
     const resolvedIssueNumber =
         linkedIssue?.issueNumber ??
@@ -427,6 +447,14 @@ export class RevisePrHandler implements IRevisePrHandler {
           reviews: ctx.reviews,
           inlineComments: ctx.inlineComments,
           targetReviewId: ctx.targetReviewId?.getValue() ?? null,
+          failedCheckRuns: (ctx.failedCheckRuns ?? []).map((f) => ({
+            name: f.name.getValue(),
+            conclusion: f.conclusion.getValue(),
+            detailsUrl: f.detailsUrl?.getValue() ?? null,
+            summary: f.summary.getValue(),
+          })),
+          isCiFailureTrigger: ctx.isCiFailureTrigger?.getValue() ?? false,
+          priorRevisionCount: ctx.priorRevisionCount?.getValue() ?? 0,
           commitAuthor: ctx.commitAuthor ?? null,
           runUrl: ctx.runUrl?.getValue() ?? null,
           iteration: dec.iteration,
@@ -572,10 +600,13 @@ export class RevisePrHandler implements IRevisePrHandler {
       locale = config.locale.getValue(),
       m = getMessages(locale),
       targetRev = this.resolveTargetReview(ctx),
-      replyTargets = this.prMergeLogic.selectRevisionReplyTargetComments(
-        ctx.inlineComments,
-        targetRev?.id ?? ctx.targetReviewId,
-      );
+      replyTargets =
+        ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId
+          ? []
+          : this.prMergeLogic.selectRevisionReplyTargetComments(
+              ctx.inlineComments,
+              targetRev?.id ?? ctx.targetReviewId,
+            );
     const sumOut = await this.claudeRepo
       .runJson<unknown>({
         promptFileName: new TextVo("revision-summarizer.md"),
@@ -617,6 +648,9 @@ export class RevisePrHandler implements IRevisePrHandler {
   }
 
   private resolveTargetReview(ctx: RevisePrContextDto) {
+    if (ctx.isCiFailureTrigger?.getValue() && !ctx.targetReviewId) {
+      return undefined;
+    }
     return (
       (ctx.targetReviewId
         ? ctx.reviews.find((r) => r.id.equals(ctx.targetReviewId))
@@ -817,10 +851,13 @@ export class RevisePrHandler implements IRevisePrHandler {
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
         cwd,
       });
+      const commitMessage = ctx.isCiFailureTrigger?.getValue()
+        ? `fix: address CI failure on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`
+        : `fix: address review feedback on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`;
       const commitSha = this.publisher.applyVerified(patch, patch.baseSha, {
         cwd,
         author: ctx.commitAuthor ?? GitAuthorVo.DEFAULT_BOT,
-        message: `fix: address review feedback on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`,
+        message: commitMessage,
       });
       // expectedRemote（prepare 時の PR ヘッド）と不一致なら --force-with-lease により push は拒否される。
       try {
@@ -904,10 +941,15 @@ export class RevisePrHandler implements IRevisePrHandler {
       targetRev = this.resolveTargetReview(ctx),
       headCommitSha = this.git.headSha({ cwd }),
       changedFiles = this.git.changedFilesInLastCommit({ cwd }),
-      replyTargets = this.prMergeLogic.selectRevisionReplyTargetComments(
-        ctx.inlineComments,
-        targetRev?.id ?? ctx.targetReviewId,
-      );
+      isCiOnly = Boolean(
+        ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId,
+      ),
+      replyTargets = isCiOnly
+        ? []
+        : this.prMergeLogic.selectRevisionReplyTargetComments(
+            ctx.inlineComments,
+            targetRev?.id ?? ctx.targetReviewId,
+          );
     const resolvedSummary: RevisionSummaryDto =
       ctx.revisionSummary ??
       (ctx.artifactDir
@@ -929,6 +971,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           commitSha: headCommitSha,
           summary: resolvedSummary.summary.getValue(),
           changedFiles,
+          isCiFailure: isCiOnly,
           locale,
         }),
       )

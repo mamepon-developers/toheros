@@ -121,6 +121,16 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       lockScope: "issue_or_pr",
     }),
     rule({
+      stage: "revise-pr",
+      from: [S.InReview],
+      on: "workflow_run.completed",
+      actor: "trusted_collaborator",
+      guard: "none",
+      to: S.InReview,
+      onFailure: S.Wait,
+      lockScope: "issue_or_pr",
+    }),
+    rule({
       stage: "approve-release",
       from: [S.InReview],
       on: "pull_request_review.submitted",
