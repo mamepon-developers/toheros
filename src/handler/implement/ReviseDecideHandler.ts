@@ -84,8 +84,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ActionOutputPresenter)
-    @optional()
-    private readonly actionOutputs?: IActionOutputPresenter,
+    private readonly actionOutputs: IActionOutputPresenter,
   ) {}
 
   async decide(

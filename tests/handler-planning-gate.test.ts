@@ -40,10 +40,12 @@ import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHand
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -169,6 +171,8 @@ const createHarness = (startIssueNum: number) => {
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+    [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+    [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
     [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
@@ -340,6 +344,8 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       [DI_TYPES.KanbanLogic, KanbanLogic],
       [DI_TYPES.RiskLogic, RiskLogic],
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+      [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+      [DI_TYPES.VersionLogic, VersionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
       [DI_TYPES.WriteSpecHandler, WriteSpecHandler],

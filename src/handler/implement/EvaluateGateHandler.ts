@@ -73,14 +73,11 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.VersionLogic)
-    @optional()
-    private readonly versionLogic?: IVersionLogic,
+    private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    @optional()
-    private readonly stateTransition?: IStateTransitionLogic,
+    private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.EvaluateGateThinkResultLogic)
-    @optional()
-    private readonly thinkResultLogic?: IEvaluateGateThinkResultLogic,
+    private readonly thinkResultLogic: IEvaluateGateThinkResultLogic,
   ) {}
 
   private targetStatus(): ReturnType<

@@ -35,6 +35,7 @@ import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGat
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
@@ -107,6 +108,7 @@ const harness = (opts: { failGate?: boolean } = {}) => {
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+    [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
   ] as const)

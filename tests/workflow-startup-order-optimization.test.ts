@@ -47,6 +47,7 @@ import type { IImplementApplyHandler } from "../src/handler/interfaces/IImplemen
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -389,7 +390,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       {} as never,
       undefined,
       undefined,
-      undefined,
+      new VersionLogic(),
       new StateTransitionLogic(),
       new BranchLogic(),
     );
@@ -575,8 +576,9 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       } as never,
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       {} as never,
-      undefined,
+      new VersionLogic(),
       new StateTransitionLogic(),
+      new EvaluateGateThinkResultLogic(),
     );
     await gate.handle({
       pullRequest: {
