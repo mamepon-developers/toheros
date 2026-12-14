@@ -619,6 +619,7 @@ flowchart LR
         direction LR
         Spec["spec-writer / project-decomposer / kanban-sync<br/>ロック: issue-N"]
         Gate["review-gate / auto-merge-gate3<br/>ロック: resolve-lock の lock-key<br/>(issue-N または pr-M)"]
+        Spec ~~~ Gate
     end
 
     Deploy["deploy-and-loop<br/>ロック: deploy"]
