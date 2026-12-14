@@ -591,6 +591,53 @@ Mechanisms that keep processing stable and converging on the same result even in
 | **Single lock per Issue and `decide` / `think` / `apply` separation** | State updates for the same Issue (and its linked PR) are consolidated into a per-job `concurrency` on the `reusable-*.yml` side (`toheros-<owner>/<repo>-issue-<N>`; `-pr-<M>` for a PR with no link; `-deploy` for deployments; all with `cancel-in-progress: false`), and no `concurrency` is placed in the calling workflows (to prevent unnecessary cancellation before `jobs.*.if` is evaluated). In multi-job setups, decision gating is separated into `<lock-key>-decide`, reasoning into `<lock-key>-think`, and state writing into `<lock-key>`, and parent `Project` advancement (`advance-parent`) is serialized as an independent follow-up job under the parent Issue lock. |
 | **Automatic retry on transient GitHub API errors** | Transient failures such as rate limits (`403` / `429`), server errors (`5xx`), and network disconnections are retried automatically with exponential backoff that gradually lengthens the wait. |
 
+#### Overview of concurrency control (`concurrency`)
+
+Concurrency control is consolidated into per-job `concurrency` on the `reusable-*.yml` side. The lock-key types are as follows.
+
+| Lock key | Purpose |
+| :--- | :--- |
+| `toheros-<owner>/<repo>-issue-<N>` | Base per-Issue lock. Used by spec generation, Project decomposition, Kanban sync, and state writes (`apply`) for implementation / revision / release approval. |
+| `toheros-<owner>/<repo>-pr-<M>` | Lock for a PR with no linked Issue. Used by the review gate, auto-merge evaluation (gate3), and similar jobs as the `lock-key` resolved by `resolve-lock` / `prepare`. |
+| `<lock-key>-decide` | Dedicated decision-gating (`decide`) lock for the 4-job workflows (implementation and PR revision). Does not occupy the reasoning or state-write locks. |
+| `<lock-key>-think` | Dedicated reasoning (`think`) lock for the multi-job workflows (implementation, PR revision, and release approval). Does not occupy the state-write lock. |
+| `toheros-<owner>/<repo>-issue-<parentIssueNumber>` | Parent Issue lock for parent `Project` advancement (`advance-parent`), acquired by an independent follow-up job. |
+| `toheros-<owner>/<repo>-deploy` | Lock for the deploy loop (`reusable-deploy-and-loop.yml`). |
+
+```mermaid
+flowchart TB
+    Caller["Caller workflow<br/>(no concurrency)"]
+
+    subgraph Multi["Multi-job workflows: implementer / revise-pr / approve-release"]
+        direction LR
+        Decide["decide job<br/>lock: lock-key-decide<br/>(implementer / revise-pr)"]
+        Think["think job<br/>lock: lock-key-think"]
+        Apply["apply job<br/>lock: lock-key"]
+        Parent["advance-parent job<br/>lock: parent Issue lock"]
+        Decide --> Think --> Apply --> Parent
+    end
+
+    subgraph Single["Single-lock workflows"]
+        Spec["spec-writer / project-decomposer / kanban-sync<br/>lock: issue-N"]
+        Gate["review-gate / auto-merge-gate3<br/>lock: lock-key from resolve-lock<br/>(issue-N or pr-M)"]
+    end
+
+    Deploy["deploy-and-loop<br/>lock: deploy"]
+
+    Caller --> Multi
+    Caller --> Single
+    Caller --> Deploy
+    Queue["Subsequent jobs on the same key wait in queue<br/>cancel-in-progress: false"]
+    Apply -.-> Queue
+    Spec -.-> Queue
+    Deploy -.-> Queue
+```
+
+- **Queued waiting**: Subsequent jobs with the same lock key wait in the queue, and in-progress jobs are never cancelled because `cancel-in-progress: false`. Different keys (for example `-decide` / `-think` vs. the base lock, or an Issue lock vs. `-deploy`) do not block one another.
+- **Why caller workflows have no `concurrency`**: Placing `concurrency` at the workflow level could cancel an in-progress run on unrelated events before `jobs.*.if` is evaluated.
+- **`decide` / `think` / `apply` separation**: In multi-job workflows, decision gating uses `<lock-key>-decide` (`implementer` / `revise-pr`), long-running reasoning uses `<lock-key>-think`, and state writes use `<lock-key>`, so other state updates on the same Issue are not blocked while decision gating or reasoning is running.
+- **Serializing parent Project advancement**: `advance-parent` runs as an independent follow-up job that acquires the parent Issue lock, serializing completion handling across sibling child Issues under the same parent.
+
 ### Safety
 
 Mechanisms that keep external input and secrets away from the AI, and narrow the blast radius and tampering paths of the code the AI runs. The "Category" column in the table indicates authentication / permissions, execution environment, or tamper prevention.
@@ -634,21 +681,21 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 
 ### The four workflow stages (prepare → decide → think → apply)
 
-`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single per-Issue lock and `think` / `apply` separation" under "Reliability").
+`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single lock per Issue and `decide` / `think` / `apply` separation" under "Reliability").
 
 ```mermaid
 flowchart LR
-  P["prepare<br/>intake / resolve lock key"] --> D["decide<br/>deterministic decisions<br/>(implement / revise-pr only)"]
+  P["prepare<br/>intake / resolve lock key"] --> D["decide<br/>decision-model gate<br/>(implement / revise-pr only)"]
   D --> T["think<br/>Claude reasoning only<br/>(no state writes)"]
   T --> A["apply<br/>verify / update state"]
 ```
 
 | Stage | Job | Role | Main inputs | Main outputs / side effects | Stage file | Lock |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| prepare | `prepare` | Intake, engine-ref verification, resolving `outcome` and `lock-key` | Event, `toheros.config.json` | `outcome` / `lock-key` (used in later jobs' conditions) | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | None |
-| decide | No job in the current `reusable-*.yml` (defined in `DECIDE_STAGES` in `src/di.config.ts`; not yet wired to the WorkflowRouter) | Deterministic decisions before Claude runs (isolated container with no external writes) | Result of prepare | Decision result | `implement-decide.ts` / `revise-pr-decide.ts` (does not exist for `promote-release`) | None |
-| think | `think` (`needs: [prepare]`) | Claude reasoning / edit proposals only; writes no state | prepare outputs, repository (read-only) | Artifact | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
-| apply | `apply` (`needs: [prepare, think]`, receives `think-job-result`) | Verifies and applies the think artifact; updates Issue / PR / labels / kanban | think artifact, `think` job result | push, Issue / PR / kanban state updates | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
+| prepare | `prepare` | Intake, engine-ref verification, resolving `outcome` and `lock-key` | Event, `toheros.config.json` | `outcome` / `lock-key` (used in later jobs' conditions), prepare artifact | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | None |
+| decide | `decide` (`needs: [prepare]`, `implement` / `revise-pr` only) | Layer-3 decision-model judgment before Claude runs (write-isolated `buildDecideContainer`, caller repository not checked out) | prepare artifact | `decision-result.json`, `outcome` (`proceed` / `wait` / `skipped_untrusted`) | `implement-decide.ts` / `revise-pr-decide.ts` (does not exist for `promote-release`) | `<lock-key>-decide` |
+| think | `think` (`needs: [prepare, decide]` for `implement` / `revise-pr`; `needs: [prepare]` for `approve-release`) | Claude reasoning / edit proposals only; writes no state | prepare outputs, repository (read-only) | Artifact | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply` (`needs: [prepare, decide, think]` for `implement` / `revise-pr`; `needs: [prepare, think]` for `approve-release`) | Verifies and applies decide / think artifacts (or performs `Wait` fallback); updates Issue / PR / labels / kanban | prepare / decide / think artifacts, upstream job results | push, Issue / PR / kanban state updates | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
 
 ### Security assumptions of the 3-job configuration (Think / Apply / Publish)
 
