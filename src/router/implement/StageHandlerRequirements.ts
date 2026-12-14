@@ -3,7 +3,7 @@ import type { WorkflowStageName } from "../interfaces/IWorkflowRouter.ts";
 
 /**
  * ステージ名から、WorkflowRouter が当該ステージの実行に必要とする Handler の DI 識別子への対応表。
- * `WorkflowRouter` の case 分岐（Handler 未解決時に失敗する `if (!this.xxx)` を含む）と一致させる。
+ * `WorkflowRouter` の起動時検証および各 case 分岐で使用する Handler と一致させる。
  * Handler を使わないステージ（`resolve-lock`）は空配列とする。
  */
 export const STAGE_HANDLER_REQUIREMENTS: Readonly<

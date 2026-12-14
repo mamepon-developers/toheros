@@ -77,5 +77,6 @@ export const DI_TYPES = {
   AcceptanceContextLoader: Symbol.for("DI.AcceptanceContextLoader"),
   PrBundleLoader: Symbol.for("DI.PrBundleLoader"),
   WorkflowContextLoader: Symbol.for("DI.WorkflowContextLoader"),
+  RouterRequiredStages: Symbol.for("DI.RouterRequiredStages"),
   WorkflowRouter: Symbol.for("DI.WorkflowRouter"),
 } as const;
