@@ -44,3 +44,45 @@ describe("README 状態遷移図の同期", () => {
     assert.equal(inner, logic.renderReadmeStateDiagramMermaid());
   });
 });
+
+describe("状態遷移表の実態整合", () => {
+  it("project-decomposer の遷移元は Project のみ", () => {
+    const rules = logic.getRulesForStage("project-decomposer");
+    assert.deepEqual(
+      rules.flatMap((r) => r.from.map((f) => f.getValue())),
+      ["project"],
+    );
+  });
+  it("advance-parent と deploy-and-loop はステータスを維持する", () => {
+    const [ap] = logic.getRulesForStage("advance-parent");
+    assert.equal(ap?.to.getValue(), "project");
+    const [dl] = logic.getRulesForStage("deploy-and-loop");
+    assert.equal(dl?.to.getValue(), "release");
+  });
+  it("kanban-sync の issues.closed は親 Project のみ Done、他は Release", () => {
+    const rules = logic.getRulesForStage("kanban-sync");
+    assert.equal(rules.length, 2);
+    for (const r of rules) {
+      const froms = r.from.map((f) => f.getValue());
+      assert.equal(
+        r.to.getValue(),
+        froms.includes("project") ? "done" : "release",
+      );
+    }
+    assert.deepEqual(
+      rules[0]?.from.map((f) => f.getValue()),
+      ["project"],
+    );
+  });
+  it("図に spec-writer / kanban-sync / advance-parent の Wait 点線エッジが無い", () => {
+    const dotted = logic
+      .renderReadmeStateDiagramMermaid()
+      .split("\n")
+      .filter((l) => l.includes("-.->"));
+    for (const l of dotted) {
+      for (const s of ["spec-writer", "kanban-sync", "advance-parent"]) {
+        assert.ok(!l.includes(s), l);
+      }
+    }
+  });
+});

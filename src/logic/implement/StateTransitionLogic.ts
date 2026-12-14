@@ -43,6 +43,13 @@ const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
   ["wait", "W", '"Wait"'],
 ];
 
+/** 実際には Wait 退避が起きないため、図上で Wait 点線エッジを描かないステージ。 */
+const DIAGRAM_NO_WAIT_STAGES: ReadonlySet<string> = new Set([
+  "spec-writer",
+  "kanban-sync",
+  "advance-parent",
+]);
+
 const nodeIndex = (status: KanbanStatus): number =>
   DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
 
@@ -248,7 +255,10 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     for (const r of STATE_TRANSITIONS) {
       for (const f of r.from) {
         add(solid, f, r.to, r.stage.getValue());
-        if (!f.equals(r.onFailure)) {
+        if (
+          !f.equals(r.onFailure) &&
+          !DIAGRAM_NO_WAIT_STAGES.has(r.stage.getValue())
+        ) {
           add(dotted, f, r.onFailure, r.stage.getValue());
         }
       }
