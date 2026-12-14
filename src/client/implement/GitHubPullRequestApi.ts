@@ -27,6 +27,7 @@ import {
   CommitSha,
   CountVo,
   FlagVo,
+  HeadCiStateVo,
   ItemStateVo,
   LabelName,
   type Nullable,
@@ -529,20 +530,30 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     );
   }
 
+  async waitForHeadCiState(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<HeadCiStateVo> {
+    const inActions =
+        (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
+      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
+    let lastState: "succeeded" | "pending" | "failed" = "failed";
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
+      lastState = await this.inspectHeadCi(repository, pullRequestNumber);
+      if (lastState === "succeeded") return HeadCiStateVo.Succeeded;
+      if (lastState === "failed") return HeadCiStateVo.Failed;
+    }
+    return HeadCiStateVo.from(lastState);
+  }
+
   async waitForHeadCiSucceeded(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean> {
-    const inActions =
-        (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
-      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
-      const state = await this.inspectHeadCi(repository, pullRequestNumber);
-      if (state === "succeeded") return true;
-      if (state === "failed") return false;
-    }
-    return false;
+    return (
+      await this.waitForHeadCiState(repository, pullRequestNumber)
+    ).equals(HeadCiStateVo.Succeeded);
   }
 
   async countUnresolvedReviewThreads(

@@ -1,14 +1,19 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
+import { LABEL_AUTO_RELEASE_ELIGIBLE } from "../../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
   WorkflowAcceptanceDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
   IssueNumber,
+  ItemStateVo,
   KanbanStatus,
   type LabelName,
+  TextVo,
+  TransitionEvaluationOutcomeVo,
   type TransitionEventVo,
 } from "../../../../core/entities/vo/index.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
 import type { IKanbanLogic } from "../../../logic/interfaces/IKanbanLogic.ts";
@@ -36,6 +41,8 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
     @inject(DI_TYPES.PrBundleLoader)
     private readonly prBundleLoader: IPrBundleLoader,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi: IClientPullRequestApi,
   ) {
     this.env = env;
   }
@@ -56,15 +63,51 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
   }): Promise<WorkflowAcceptanceDto> {
     const repo = this.configSource.repo(),
       ev = this.configSource.readEventPayload(),
+      isWorkflowRunCompleted =
+        input.event.getValue() === "workflow_run.completed",
       triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
-      prNumRaw = Number(
-        this.env.STAGE_PR_NUMBER ||
-          ev?.pullRequest?.pullRequestNumber.getValue() ||
-          (ev?.issue?.isPullRequest.getValue()
-            ? ev.issue.issueNumber.getValue()
-            : 0),
+        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
+    if (isWorkflowRunCompleted && input.stage === "auto-merge-gate3") {
+      const rejected = await this.trustPolicy.rejectUntrustedLabelTrigger(
+        repo,
+        ev,
+        this.prApi,
       );
+      if (rejected) {
+        return {
+          lockKey: new TextVo(""),
+          outcome: new TransitionEvaluationOutcomeVo("skipped_untrusted"),
+        };
+      }
+    }
+    let prNumRaw = Number(
+      this.env.STAGE_PR_NUMBER ||
+        ev?.pullRequest?.pullRequestNumber.getValue() ||
+        ev?.workflowRun?.pullRequestNumbers[0]?.getValue() ||
+        (ev?.issue?.isPullRequest.getValue()
+          ? ev.issue.issueNumber.getValue()
+          : 0),
+    );
+    if (
+      (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0) &&
+      ev?.workflowRun?.headBranch &&
+      this.prApi
+    ) {
+      const found = await this.prApi.findOpenByHead(
+        repo,
+        ev.workflowRun.headBranch,
+      );
+      prNumRaw = found?.pullRequestNumber.getValue() ?? 0;
+    }
+    if (
+      isWorkflowRunCompleted &&
+      (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0)
+    ) {
+      return {
+        lockKey: new TextVo(""),
+        outcome: new TransitionEvaluationOutcomeVo("skipped_unmatched"),
+      };
+    }
     let issueNum: IssueNumber | null = null,
       prNum: number | null = null,
       labels: readonly (LabelName | string)[] = [];
@@ -77,6 +120,22 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
           config.issueKeyPrefix,
           { includeLinkedComments: false },
         );
+      if (isWorkflowRunCompleted && input.stage === "auto-merge-gate3") {
+        const aiLabelLower = config.aiLabel.getValue().toLowerCase(),
+          hasEligible = b.pr.labels.some(
+            (l) => l.getValue() === LABEL_AUTO_RELEASE_ELIGIBLE,
+          ),
+          isAiPr =
+            b.pr.labels.some(
+              (l) => l.getValue().toLowerCase() === aiLabelLower,
+            ) || b.pr.headBranch.getValue().startsWith("ai/issue-");
+        if (!b.prState.equals(ItemStateVo.Open) || !hasEligible || !isAiPr) {
+          return {
+            lockKey: new TextVo(""),
+            outcome: new TransitionEvaluationOutcomeVo("skipped_unmatched"),
+          };
+        }
+      }
       issueNum =
         b.linkedIssue?.issueNumber ??
         this.extractIssueFromBranch(config, b.pr.headBranch.getValue());
@@ -106,9 +165,15 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
       input.event.getValue() === "workflow_dispatch" ||
       input.event.getValue() === "push" ||
       input.event.getValue().startsWith("internal.");
-    const actorTrusted = ev?.sender
-      ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
-      : internal;
+    const actorTrusted = isWorkflowRunCompleted
+      ? (await this.trustPolicy.rejectUntrustedLabelTrigger(
+          repo,
+          ev,
+          this.prApi,
+        )) === null
+      : ev?.sender
+        ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
+        : internal;
     const resolvedStatus = this.kanbanLogic.resolveLatestStatus(
       labels,
       [],

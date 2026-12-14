@@ -94,6 +94,49 @@ const kanban = new KanbanLogic(),
   ];
 
 describe("PrMergeLogic.evaluateGate3AutoMerge", () => {
+  const withExclude = (patch: Record<string, unknown> = {}) => ({
+    ...base,
+    gate3: { ...base.gate3, excludeProjectChildPr: true },
+    ...patch,
+  });
+  it("excludeProjectChildPr=true かつ子 PR は project_child_pr で拒否", () => {
+    const res = logic.evaluateGate3AutoMerge(
+      withExclude({ isProjectChildPr: true }),
+    );
+    assert.equal(res.shouldMerge.getValue(), false);
+    assert.equal(res.reasonCode.getValue(), "project_child_pr");
+  });
+  it("excludeProjectChildPr 未指定（既定）の子 PR は従来どおりマージ可", () => {
+    const res = logic.evaluateGate3AutoMerge({
+      ...base,
+      isProjectChildPr: true,
+    });
+    assert.equal(res.shouldMerge.getValue(), true);
+    assert.equal(res.reasonCode.getValue(), "ok");
+  });
+  it("excludeProjectChildPr=true でも通常 PR はマージ可", () => {
+    const res = logic.evaluateGate3AutoMerge(
+      withExclude({ isProjectChildPr: false }),
+    );
+    assert.equal(res.shouldMerge.getValue(), true);
+  });
+  it("excludeProjectChildPr の値に依存せず親統合 PR は parent_project_pr", () => {
+    for (const v of [true, false]) {
+      const res = logic.evaluateGate3AutoMerge({
+        ...base,
+        gate3: { ...base.gate3, excludeProjectChildPr: v },
+        isParentProjectPr: true,
+        isProjectChildPr: true,
+      });
+      assert.equal(res.reasonCode.getValue(), "parent_project_pr");
+    }
+  });
+  it("excludeProjectChildPr=true でも先行する判定（CI）が優先される", () => {
+    const res = logic.evaluateGate3AutoMerge(
+      withExclude({ isProjectChildPr: true, ciSucceeded: false }),
+    );
+    assert.equal(res.reasonCode.getValue(), "ci_not_success");
+  });
   for (const [name, patch, code] of rejectCases)
     it(`${name} は shouldMerge=false / ${code}`, () => {
       const res = logic.evaluateGate3AutoMerge({ ...base, ...patch });

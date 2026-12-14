@@ -177,6 +177,8 @@ export const ptMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "PRs candidatos a release (feature/tag-*) nunca são mesclados automaticamente.",
   gate3ReasonParentProjectPr: "É um PR de integração de um Project pai.",
+  gate3ReasonProjectChildPr:
+    "PRs filhos de um Project (para o branch de integração) estão excluídos do merge automático.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: o PR #${pr} foi mesclado automaticamente.**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -197,4 +199,6 @@ export const ptMessages: MessageCatalog = {
     `🔄 **O PR #${pr} foi rebaseado automaticamente sobre o \`${base}\` mais recente, passou nos quality gates e na reverificação de guardrails, e foi mesclado automaticamente**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **PR de integração criado**: Como todas as sub-issues chegaram a \`Release\`, o PR de integração ${prRef} (\`${head}\` → \`${base}\`) foi aberto. Após a revisão e o merge por um humano, esta Issue de Project será fechada automaticamente e movida para \`Done\`.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Labels de risco elevadas com base na estimativa do modelo de decisão** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

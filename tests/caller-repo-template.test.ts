@@ -539,10 +539,20 @@ describe("starter workflows security posture (#444)", () => {
   for (const f of files) {
     const text = readRepoFile(dir, f);
     it(`${f}: does not use privileged triggers (pull_request_target / issue_comment / workflow_run)`, () => {
-      assert.doesNotMatch(
-        text,
-        /^\s*(pull_request_target|issue_comment|workflow_run)\s*:/m,
-      );
+      assert.doesNotMatch(text, /^\s*(pull_request_target|issue_comment)\s*:/m);
+      if (f === "auto-merge-gate3.yml") {
+        // Gate 3 の CI 完了再評価（#937）のみ workflow_run: completed を許可するが、fork 除外と自己再帰防止を必須とする。
+        assert.match(
+          text,
+          /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/,
+        );
+        assert.match(
+          text,
+          /github\.event\.workflow_run\.name != github\.workflow/,
+        );
+      } else {
+        assert.doesNotMatch(text, /^\s*workflow_run\s*:/m);
+      }
     });
     it(`${f}: declares least-privilege top-level permissions (no write except id-token)`, () => {
       const m = /^permissions:\n((?: {2}.+\n)+)/m.exec(text);

@@ -171,6 +171,8 @@ export const enMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "Release candidate PRs (feature/tag-* to the default branch) are never auto-merged; a human must decide.",
   gate3ReasonParentProjectPr: "This is a parent Project integration PR.",
+  gate3ReasonProjectChildPr:
+    "Project child PRs (targeting the integration branch) are excluded from auto-merge.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} was auto-merged.**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -191,4 +193,6 @@ export const enMessages: MessageCatalog = {
     `🔄 **PR #${pr} was automatically rebased onto the latest \`${base}\`, passed quality gates & guardrail re-verification, and was auto-merged**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **Integration PR Created**: Because all sub-issues reached \`Release\`, integration PR ${prRef} (\`${head}\` → \`${base}\`) has been opened. After human review and merge, this Project Issue will automatically close and move to \`Done\`.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Elevated risk labels based on the decision model estimate** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

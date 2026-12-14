@@ -138,11 +138,12 @@ export class RevisePrBundleLoader
         pth.decisionResultPath,
         this.env,
       );
-    if (dec) return dec;
+    if (dec.earlyExit) return dec.earlyExit;
+    const nextPrepared = dec.prepared;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
       fail = (r: string) => ({
         context,
-        prepared,
+        prepared: nextPrepared,
         patch: null,
         thinkFailedReason: new vo.TextVo(r),
       });
@@ -173,7 +174,7 @@ export class RevisePrBundleLoader
         thinkResult: parsed.thinkResult,
         qualityGateErrorMessage,
       },
-      prepared,
+      prepared: nextPrepared,
       patch: parsed.artifact,
     };
   }

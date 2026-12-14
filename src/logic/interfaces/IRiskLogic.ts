@@ -111,9 +111,24 @@ export type ImplementDecisionEvaluationDto = {
   readonly severity: RiskSeverity | null;
   readonly reason: string;
 };
+export type RiskElevationResolution = {
+  readonly elevated: boolean;
+  readonly impact: RiskImpact | null;
+  readonly severity: RiskSeverity | null;
+  readonly comment: string | null;
+};
 export interface IRiskLogic {
   /** `Low < Medium < High` の順で厳しい（高い）方を返す。 */
   mergeRiskLevels(a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue;
+  /** 現在のラベルと Decide の推定リスクを比較し、引き上げが必要な項目と根拠コメントを返す（引き下げはしない）。 */
+  resolveRiskElevation(input: {
+    readonly currentLabels: readonly (LabelName | string)[];
+    readonly decidedImpact?: RiskImpact | null;
+    readonly decidedSeverity?: RiskSeverity | null;
+    readonly reason?: TextVo | string | null;
+    readonly candidatePaths?: readonly (TextVo | string)[];
+    readonly locale?: SupportedLocale;
+  }): RiskElevationResolution;
   evaluateSpecDecision(
     output: SpecDeciderOutputInputDto,
   ): SpecDecisionEvaluationDto;

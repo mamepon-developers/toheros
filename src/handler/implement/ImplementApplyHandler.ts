@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   formatAgentExecutionFailureComment,
   formatUnmetAcceptanceComment,
@@ -36,6 +36,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -48,7 +49,10 @@ import type {
   ImplementContextDto,
   ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
-import { configuredBoardOption } from "./configuredBoardOption.ts";
+import {
+  configuredBoardOption,
+  resolveUpwardRiskUpdate,
+} from "./configuredBoardOption.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -85,6 +89,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.RiskLogic)
+    private readonly riskLogic: IRiskLogic,
   ) {}
 
   private targetStatus(): KanbanStatus {
@@ -112,16 +118,25 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
    * 書き込み直前に Issue を再読込し、想定 from(Ready)・Open・AI ラベルを検証する。
    * 前提が崩れていれば true(stale)。再読込手段が無い場合は検証を行わない。
    */
-  private async isStaleState(
+  private async inspectLatestState(
     ctx: ImplementContextDto | ImplementStageContextDto,
     guardSatisfied: boolean,
-  ): Promise<boolean> {
+  ): Promise<{
+    readonly stale: boolean;
+    readonly latestLabels: readonly (typeof ctx.issue.labels)[number][];
+  }> {
     const reload = (ctx as ImplementReloadableContext).reloadLatestIssue;
-    if (!reload || !this.stateTransition) return false;
+    if (!reload || !this.stateTransition) {
+      return { stale: false, latestLabels: ctx.issue.labels };
+    }
     const latest = await reload();
-    if (!latest.state.equals(ItemStateVo.Open)) return true;
+    if (!latest.state.equals(ItemStateVo.Open)) {
+      return { stale: true, latestLabels: latest.labels };
+    }
     const aiLabel = ctx.config.aiLabel.getValue();
-    if (!latest.labels.some((l) => l.getValue() === aiLabel)) return true;
+    if (!latest.labels.some((l) => l.getValue() === aiLabel)) {
+      return { stale: true, latestLabels: latest.labels };
+    }
     const evaluated = this.stateTransition.evaluateTransition({
       stage: "implementer",
       event: new TransitionEventVo("issues.labeled"),
@@ -132,10 +147,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         : [],
     });
     // guard 不成立の escalate_wait も from(Ready) は一致しているため、前提は有効とみなす。
-    return !(
+    const stale = !(
       evaluated.outcome.getValue() === "accepted" ||
       evaluated.outcome.getValue() === "escalate_wait"
     );
+    return { stale, latestLabels: latest.labels };
   }
 
   private staleResult(): LogicResult<ImplementResultDto> {
@@ -159,7 +175,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         prepared.pullRequestNumber ??
         prepared.resume?.pullRequestNumber ??
         null;
-    if (await this.isStaleState(ctx, false)) return this.staleResult();
+    if ((await this.inspectLatestState(ctx, false)).stale)
+      return this.staleResult();
     if (prNum) {
       await this.prPresenter
         .setAutoReleaseGateLabel(repo, prNum, false)
@@ -228,7 +245,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         .catch(() => {});
     };
     try {
-      if (await this.isStaleState(ctx, true)) return this.staleResult();
+      const latestCheck = await this.inspectLatestState(ctx, true);
+      if (latestCheck.stale) return this.staleResult();
       if (
         thought.artifact.changedFiles.length === 0 &&
         thought.artifact.patch.getValue() === ""
@@ -504,12 +522,26 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             pr.pullRequestNumber.getValue(),
           )
           .catch(() => {});
+      const elevation = resolveUpwardRiskUpdate({
+        riskLogic: this.riskLogic,
+        currentLabels: latestCheck.latestLabels,
+        decidedImpact: prepared.decidedImpact,
+        decidedSeverity: prepared.decidedSeverity,
+        reason: prepared.decidedRiskReason,
+        candidatePaths: prepared.decidedCandidatePaths,
+        locale,
+      });
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: num,
         ...configuredBoardOption(config.board),
         status: this.targetStatus(),
+        ...(elevation.impact ? { impact: elevation.impact } : {}),
+        ...(elevation.severity ? { severity: elevation.severity } : {}),
       });
+      if (elevation.elevated && elevation.comment) {
+        await this.issuePresenter.postComment(repo, num, elevation.comment);
+      }
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Implemented,
         pullRequestNumber: pr.pullRequestNumber,
