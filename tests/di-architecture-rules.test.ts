@@ -770,3 +770,15 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
     assert.ok(buildApplyContainer({}).get(DI_TYPES.ImplementApplyHandler));
   });
 });
+
+describe("Handler / Logic の process.env 直接参照禁止", () => {
+  for (const dir of ["src/handler", "src/logic"]) {
+    it(`${dir} は process.env / ProcessEnv を直接参照しない`, () => {
+      const root = resolve(import.meta.dirname, "..", dir);
+      const offenders = collectTsFiles(root).filter((f) =>
+        /process\.env|ProcessEnv/.test(readFileSync(f, "utf8")),
+      );
+      assert.deepEqual(offenders, []);
+    });
+  }
+});

@@ -14,8 +14,10 @@ import {
   type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
+  type IRunContext,
   type IShellExecutor,
   type ITemplateRenderer,
+  RunContext,
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
@@ -148,6 +150,9 @@ export function buildBaseContainer(
   const getHttp = (): GitHubHttpClient =>
     (http ??= new GitHubHttpClient(env.GH_TOKEN || env.PROJECT_PAT || ""));
   container.bind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv).toConstantValue(env);
+  container
+    .bind<IRunContext>(DI_TYPES.RunContext)
+    .toConstantValue(new RunContext(env));
   container
     .bind<string>(DI_TYPES.ActionOutputPath)
     .toConstantValue(env.GITHUB_OUTPUT ?? "");
@@ -396,6 +401,11 @@ export async function runWorkflowStage(
     container
       .rebind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv)
       .toConstantValue(options.env);
+    if (container.isBound(DI_TYPES.RunContext)) {
+      container
+        .rebind<IRunContext>(DI_TYPES.RunContext)
+        .toConstantValue(new RunContext(options.env));
+    }
   }
   const res =
     stage === TRANSLATE_README_STAGE
