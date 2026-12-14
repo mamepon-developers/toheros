@@ -221,7 +221,7 @@ jobs:
   review-gate:
     name: "CI & Review Risk Gate"
     needs: [resolve-lock]
-    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' }}
+    if: ${{ needs.resolve-lock.outputs.lock-key != '' && needs.resolve-lock.outputs.outcome != 'skipped_untrusted' && needs.resolve-lock.outputs.outcome != 'skipped_unmatched' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:

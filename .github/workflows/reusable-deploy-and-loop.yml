@@ -89,8 +89,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      parent-issue-number: ${{ steps.run-deploy-loop.outputs.parent-issue-number }}
     steps: &deploy-verify-and-loop-steps
       - name: Resolve Engine Origin from OIDC
         id: engine-repo
@@ -264,6 +262,4 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      parent-issue-number: ${{ steps.run-deploy-loop.outputs.parent-issue-number }}
     steps: *deploy-verify-and-loop-steps
