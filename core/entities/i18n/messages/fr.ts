@@ -178,6 +178,8 @@ export const frMessages: MessageCatalog = {
     "Les PR candidates à la release (feature/tag-*) ne sont jamais fusionnées automatiquement.",
   gate3ReasonParentProjectPr:
     "Il s'agit d'une PR d'intégration d'un Project parent.",
+  gate3ReasonProjectChildPr:
+    "Les PR enfants d'un Project (vers la branche d'intégration) sont exclues de la fusion automatique.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3 : la PR #${pr} a été fusionnée automatiquement.**`,
   gate3NotAllowedComment: (pr, reason): string =>

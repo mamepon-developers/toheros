@@ -406,6 +406,7 @@ An **opt-in** mechanism that automatically squash-merges a PR that passed Check 
 | `gate3.riskMatrix` | Only `Low × Low` allowed | The `Impact × Severity` cells allowed for auto-merge. Same shape as `gate1` / `gate2`, but with a stricter default |
 | `gate3.maxChangedFiles` | `12` | Upper limit on changed files (`null` or `0` means unlimited) |
 | `gate3.maxChangedLines` | `400` | Upper limit on changed lines (additions + deletions) (`null` or `0` means unlimited) |
+| `gate3.excludeProjectChildPr` | `false` | When `true`, PRs whose base is a parent `Project` integration branch (`feature/base-issue-<parent>`, i.e. Project child PRs) are excluded from auto-merge and left for human review |
 
 **Trigger**: A separate workflow, `auto-merge-gate3.yml` (`reusable-auto-merge-gate3.yml`), starts when the `auto-release:eligible` label is added (`labeled`) to a PR.
 
@@ -420,6 +421,7 @@ An **opt-in** mechanism that automatically squash-merges a PR that passed Check 
 - No conflicts (mergeable)
 - No unresolved review comments
 - Not a parent `Project` integration PR (parent integration PRs are excluded from auto-merge)
+- When `gate3.excludeProjectChildPr: true`, not a Project child PR (base is a parent integration branch)
 
 **Notes**:
 

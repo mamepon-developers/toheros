@@ -162,6 +162,8 @@ export const zhCNMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "发布候选 PR（feature/tag-*）不会自动合并，必须由人工决定。",
   gate3ReasonParentProjectPr: "这是父 Project 的集成 PR。",
+  gate3ReasonProjectChildPr:
+    "面向集成分支的 Project 子 PR 已被排除在自动合并之外。",
   gate3MergedComment: (pr): string => `✅ **Gate 3：PR #${pr} 已自动合并。**`,
   gate3NotAllowedComment: (pr, reason): string =>
     `⏸️ **Gate 3：PR #${pr} 未自动合并**（${reason}）\n\n正在等待人工 Approve 并合并。`,

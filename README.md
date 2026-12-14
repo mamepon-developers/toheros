@@ -406,6 +406,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `gate3.riskMatrix` | `Low × Low` のみ許可 | 自動マージを許可する `Impact × Severity` のセル。`gate1` / `gate2` と同じ形式ですが、既定はより厳しい表です |
 | `gate3.maxChangedFiles` | `12` | 変更ファイル数の上限（`null` または `0` で無制限） |
 | `gate3.maxChangedLines` | `400` | 変更行数（追加 + 削除）の上限（`null` または `0` で無制限） |
+| `gate3.excludeProjectChildPr` | `false` | `true` にすると、base が親 `Project` 統合ブランチ（`feature/base-issue-<親Issue番号>`）の PR（Project 子 PR）を自動マージ対象から除外し、人間レビューに回します |
 
 **起動方式**: PR に `auto-release:eligible` ラベルが付与された（`labeled`）ことを契機に、別ワークフロー `auto-merge-gate3.yml`（`reusable-auto-merge-gate3.yml`）が起動します。
 
@@ -420,6 +421,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 - 競合がない（マージ可能）
 - 未解決のレビューコメントがない
 - 親 `Project` 統合 PR ではない（親統合 PR は自動マージの対象外）
+- `gate3.excludeProjectChildPr: true` の場合、Project 子 PR（base が親統合ブランチ）ではない
 
 **注意事項**:
 

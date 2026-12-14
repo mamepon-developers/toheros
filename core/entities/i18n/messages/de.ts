@@ -176,6 +176,8 @@ export const deMessages: MessageCatalog = {
     "Release-Kandidaten-PRs (feature/tag-*) werden nie automatisch gemergt.",
   gate3ReasonParentProjectPr:
     "Dies ist ein Integrations-PR eines übergeordneten Projects.",
+  gate3ReasonProjectChildPr:
+    "Project-Kind-PRs (auf den Integrationsbranch) sind vom Auto-Merge ausgeschlossen.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} wurde automatisch gemergt.**`,
   gate3NotAllowedComment: (pr, reason): string =>

@@ -333,6 +333,7 @@ export type Gate3ConfigPlain = {
   readonly riskMatrix: RiskMatrixPlain;
   readonly maxChangedFiles: number | null;
   readonly maxChangedLines: number | null;
+  readonly excludeProjectChildPr: boolean;
 };
 
 export type Gate3ConfigMembers = {
@@ -340,6 +341,7 @@ export type Gate3ConfigMembers = {
   readonly riskMatrix: RiskMatrixVo;
   readonly maxChangedFiles: Nullable<PositiveIntVo>;
   readonly maxChangedLines: Nullable<PositiveIntVo>;
+  readonly excludeProjectChildPr: FlagVo;
 };
 
 /** Gate 3（オプトイン無人自動マージ）の設定を表す不変構造体 VO。 */
@@ -358,13 +360,14 @@ export class Gate3ConfigVo extends ValueObject<Gate3ConfigMembers> {
       riskMatrix: RiskMatrixVo.fromPlain(plain.riskMatrix),
       maxChangedFiles: toNullablePositiveInt(plain.maxChangedFiles),
       maxChangedLines: toNullablePositiveInt(plain.maxChangedLines),
+      excludeProjectChildPr: new FlagVo(plain.excludeProjectChildPr),
     });
   }
 
   protected validator(m: Gate3ConfigMembers): boolean {
     if (typeof m !== "object" || m === null || Array.isArray(m)) return false;
     return (
-      Object.keys(m).length === 4 &&
+      Object.keys(m).length === 5 &&
       m.enabled instanceof FlagVo &&
       m.enabled.isValid() &&
       m.riskMatrix instanceof RiskMatrixVo &&
@@ -372,7 +375,9 @@ export class Gate3ConfigVo extends ValueObject<Gate3ConfigMembers> {
       "maxChangedFiles" in m &&
       isNullablePositiveInt(m.maxChangedFiles) &&
       "maxChangedLines" in m &&
-      isNullablePositiveInt(m.maxChangedLines)
+      isNullablePositiveInt(m.maxChangedLines) &&
+      m.excludeProjectChildPr instanceof FlagVo &&
+      m.excludeProjectChildPr.isValid()
     );
   }
 
@@ -389,7 +394,8 @@ export class Gate3ConfigVo extends ValueObject<Gate3ConfigMembers> {
       a.enabled.equals(b.enabled) &&
       a.riskMatrix.equals(b.riskMatrix) &&
       eqNullableVo(a.maxChangedFiles, b.maxChangedFiles) &&
-      eqNullableVo(a.maxChangedLines, b.maxChangedLines)
+      eqNullableVo(a.maxChangedLines, b.maxChangedLines) &&
+      a.excludeProjectChildPr.equals(b.excludeProjectChildPr)
     );
   }
 
@@ -406,12 +412,17 @@ export class Gate3ConfigVo extends ValueObject<Gate3ConfigMembers> {
     return this.value.maxChangedLines;
   }
 
+  get excludeProjectChildPr(): FlagVo {
+    return this.value.excludeProjectChildPr;
+  }
+
   toPlain(): Gate3ConfigPlain {
     return {
       enabled: this.enabled.getValue(),
       riskMatrix: this.riskMatrix.toPlain(),
       maxChangedFiles: this.maxChangedFiles?.getValue() ?? null,
       maxChangedLines: this.maxChangedLines?.getValue() ?? null,
+      excludeProjectChildPr: this.excludeProjectChildPr.getValue(),
     };
   }
 }

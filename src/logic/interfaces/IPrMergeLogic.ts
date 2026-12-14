@@ -52,6 +52,8 @@ export type Gate3AutoMergeInputDto = {
     readonly maxChangedFiles?: PositiveIntVo | number | null;
     /** 0 または null は無制限 */
     readonly maxChangedLines?: PositiveIntVo | number | null;
+    /** true の場合、base が親 Project 統合ブランチの PR（子 PR）を除外する（既定 false）。 */
+    readonly excludeProjectChildPr?: FlagVo | boolean;
   };
   readonly prLabels: readonly (LabelName | string)[];
   /** リンク先 Issue のラベル（Impact / Severity の判定元。未指定は空配列扱い） */
@@ -74,6 +76,8 @@ export type Gate3AutoMergeInputDto = {
   readonly ciSucceeded: boolean;
   readonly unresolvedReviewComments: number;
   readonly isParentProjectPr: boolean;
+  /** base が親 Project 統合ブランチ（Project 子 PR）か。未指定は false 扱い。 */
+  readonly isProjectChildPr?: boolean;
   readonly aiLabel?: LabelName | string;
   /** リリース候補 PR 判定用（head が feature/tag-<x.y.z> パターンなら拒否）。 */
   readonly headBranch?: BranchName | string;

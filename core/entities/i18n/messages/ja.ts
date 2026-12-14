@@ -171,6 +171,8 @@ export const jaMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "リリース候補 PR（feature/tag-* → develop）は人間が判断するため自動マージできません。",
   gate3ReasonParentProjectPr: "親 Project 統合 PR です。",
+  gate3ReasonProjectChildPr:
+    "Project 子 PR（統合ブランチ向け）は自動マージ対象外に設定されています。",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} を自動マージしました。**`,
   gate3NotAllowedComment: (pr, reason): string =>
