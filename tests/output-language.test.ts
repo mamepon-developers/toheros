@@ -111,7 +111,7 @@ describe("output language ({{OUTPUT_LANGUAGE}}) wiring", () => {
   });
 
   for (const stage of [
-    "src/handler/implement/ImplementHandler.ts",
+    "src/handler/implement/ImplementThinkHandler.ts",
     "src/handler/implement/RevisePrHandler.ts",
     "src/handler/implement/PromoteReleaseHandler.ts",
   ]) {
