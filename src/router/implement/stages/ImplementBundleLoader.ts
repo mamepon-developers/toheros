@@ -126,7 +126,8 @@ export class ImplementBundleLoader
         paths.decisionResultPath,
         this.env,
       );
-    if (dec) return dec;
+    if (dec.earlyExit) return dec.earlyExit;
+    const nextPrepared = dec.prepared;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
       parsed =
         !job || job === "success"
@@ -138,11 +139,12 @@ export class ImplementBundleLoader
     if (!parsed.ok)
       return {
         context,
-        prepared,
+        prepared: nextPrepared,
         thought: null,
         thinkFailedReason: new vo.TextVo(parsed.reason),
       };
-    const { inlineComments: ic = [], targetReview: tr } = prepared.resume ?? {},
+    const { inlineComments: ic = [], targetReview: tr } =
+        nextPrepared.resume ?? {},
       targets = tr ? this.pm.selectRevisionReplyTargetComments(ic, tr.id) : [],
       revisionSummary = this.ar.parseRevisionSummaryOrNull(
         parsed.rawPatchRecord.revisionSummary,
@@ -150,7 +152,7 @@ export class ImplementBundleLoader
       );
     return {
       context,
-      prepared,
+      prepared: nextPrepared,
       thought: {
         artifact: parsed.artifact,
         thinkResult: parsed.thinkResult,

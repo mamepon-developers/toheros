@@ -38,9 +38,29 @@ export function serializeImplementBundle(
 
 type Rec = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const RISK_MAP: Record<string, vo.RiskLevelValue | undefined> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+type ProceedRiskOverlay = Pick<
+  dto.ImplementPrepareDto,
+  | "decidedImpact"
+  | "decidedSeverity"
+  | "decidedRiskReason"
+  | "decidedCandidatePaths"
+>;
+
+const parseRiskOpt = (v: unknown): vo.RiskLevelValue | null | false =>
+  v === undefined || v === null || v === ""
+    ? null
+    : typeof v === "string"
+      ? (RISK_MAP[v.trim().toLowerCase()] ?? false)
+      : false;
 
 type DecisionGateCheck =
-  | { readonly kind: "proceed" }
+  | { readonly kind: "proceed"; readonly risk: ProceedRiskOverlay }
   | {
       readonly kind: "wait";
       readonly reason: string;
@@ -49,101 +69,128 @@ type DecisionGateCheck =
   | { readonly kind: "failed"; readonly reason: string };
 
 function inspectDecisionArtifact(
-  decisionResultPath: string,
+  path: string,
   env: NodeJS.ProcessEnv,
 ): DecisionGateCheck {
-  const decideJob = (env.STAGE_DECIDE_JOB_RESULT ?? "").trim();
-  if (existsSync(decisionResultPath)) {
-    let raw: Rec;
-    try {
-      raw = JSON.parse(readFileSync(decisionResultPath, "utf8")) as Rec;
-    } catch (err) {
-      return {
-        kind: "failed",
-        reason: `Failed to parse decision-result.json: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    if (str(raw.outcome) === "wait") {
-      const dec = (raw.decision ?? {}) as Rec,
-        waitReasonStr = str(raw.waitReason);
-      return {
-        kind: "wait",
-        reason: str(dec.reason) || "Escalated to Wait by decision stage.",
-        waitReason: waitReasonStr ? new vo.TextVo(waitReasonStr) : null,
-      };
-    }
-    return { kind: "proceed" };
+  if (!existsSync(path)) {
+    const job = (env.STAGE_DECIDE_JOB_RESULT ?? "").trim();
+    return job && job !== "success" && job !== "skipped"
+      ? { kind: "failed", reason: `Decide job completed with status "${job}".` }
+      : { kind: "proceed", risk: {} };
   }
-  if (decideJob && decideJob !== "success" && decideJob !== "skipped") {
+  let raw: Rec;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8")) as Rec;
+  } catch (e) {
     return {
       kind: "failed",
-      reason: `Decide job completed with status "${decideJob}".`,
+      reason: `Failed to parse decision-result.json: ${e instanceof Error ? e.message : String(e)}`,
     };
   }
-  return { kind: "proceed" };
-}
-
-/** implement-apply 向けに Decide 成果物（wait 退避 / ジョブ失敗）を判定する。proceed 時は null。 */
-export function resolveImplementApplyDecision(
-  context: dto.ImplementStageContextDto,
-  prepared: dto.ImplementPrepareDto,
-  decisionResultPath: string,
-  env: NodeJS.ProcessEnv,
-): dto.ImplementApplyStageInputDto | null {
-  const res = inspectDecisionArtifact(decisionResultPath, env);
-  if (res.kind === "proceed") return null;
-  if (res.kind === "failed") {
+  const outcome = str(raw.outcome);
+  const dec = (raw.decision ?? {}) as Rec;
+  if (outcome === "wait") {
+    const w = str(raw.waitReason);
     return {
-      context,
-      prepared,
-      thought: null,
-      thinkFailedReason: new vo.TextVo(res.reason),
+      kind: "wait",
+      reason: str(dec.reason) || "Escalated to Wait by decision stage.",
+      waitReason: w ? new vo.TextVo(w) : null,
     };
   }
+  if (outcome !== "proceed")
+    return {
+      kind: "failed",
+      reason: `Invalid outcome "${outcome}" in decision-result.json.`,
+    };
+  if (raw.bypassed === true) return { kind: "proceed", risk: {} };
+  const imp = parseRiskOpt(raw.estimatedImpact);
+  const sev = parseRiskOpt(raw.estimatedSeverity);
+  if (imp === false || sev === false)
+    return {
+      kind: "failed",
+      reason: "Invalid estimatedImpact / estimatedSeverity in artifact.",
+    };
+  if (!imp && !sev) return { kind: "proceed", risk: {} };
+  const reasonText = str(raw.deciderReason).trim() || str(dec.reason).trim();
+  const rawPaths = Array.isArray(raw.candidatePaths) ? raw.candidatePaths : [];
+  const decidedCandidatePaths = rawPaths
+    .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .map((p) => new vo.TextVo(p.trim()));
   return {
-    context,
-    prepared: {
-      ...prepared,
-      outcome: vo.ImplementPrepareOutcomeVo.EscalatedWait,
-      escalationReason: new vo.TextVo(res.reason),
-      escalationStatus: vo.KanbanStatus.Wait,
-      escalationWaitReason: res.waitReason,
+    kind: "proceed",
+    risk: {
+      decidedImpact: imp ? new vo.RiskImpact(imp) : null,
+      decidedSeverity: sev ? new vo.RiskSeverity(sev) : null,
+      decidedRiskReason: reasonText ? new vo.TextVo(reasonText) : null,
+      decidedCandidatePaths,
     },
-    thought: null,
   };
 }
 
-/** revise-pr-apply 向けに Decide 成果物（wait 退避 / ジョブ失敗）を判定する。proceed 時は null。 */
+type ApplyRes<E, P> = { readonly earlyExit: E | null; readonly prepared: P };
+type ImplRes = ApplyRes<
+  dto.ImplementApplyStageInputDto,
+  dto.ImplementPrepareDto
+>;
+type RevRes = ApplyRes<dto.RevisePrApplyStageInputDto, dto.RevisePrPrepareDto>;
+
+export function resolveImplementApplyDecision(
+  context: dto.ImplementStageContextDto,
+  prepared: dto.ImplementPrepareDto,
+  path: string,
+  env: NodeJS.ProcessEnv,
+): ImplRes {
+  const res = inspectDecisionArtifact(path, env);
+  if (res.kind === "proceed")
+    return { earlyExit: null, prepared: { ...prepared, ...res.risk } };
+  if (res.kind === "failed") {
+    const thinkFailedReason = new vo.TextVo(res.reason);
+    return {
+      earlyExit: { context, prepared, thought: null, thinkFailedReason },
+      prepared,
+    };
+  }
+  const escalated: dto.ImplementPrepareDto = {
+    ...prepared,
+    outcome: vo.ImplementPrepareOutcomeVo.EscalatedWait,
+    escalationReason: new vo.TextVo(res.reason),
+    escalationStatus: vo.KanbanStatus.Wait,
+    escalationWaitReason: res.waitReason,
+  };
+  return {
+    earlyExit: { context, prepared: escalated, thought: null },
+    prepared: escalated,
+  };
+}
+
 export function resolveRevisePrApplyDecision(
   context: dto.RevisePrContextDto,
   prepared: dto.RevisePrPrepareDto,
-  decisionResultPath: string,
+  path: string,
   env: NodeJS.ProcessEnv,
-): dto.RevisePrApplyStageInputDto | null {
-  const res = inspectDecisionArtifact(decisionResultPath, env);
-  if (res.kind === "proceed") return null;
+): RevRes {
+  const res = inspectDecisionArtifact(path, env);
+  if (res.kind === "proceed")
+    return { earlyExit: null, prepared: { ...prepared, ...res.risk } };
   if (res.kind === "failed") {
+    const thinkFailedReason = new vo.TextVo(res.reason);
     return {
-      context,
+      earlyExit: { context, prepared, patch: null, thinkFailedReason },
       prepared,
-      patch: null,
-      thinkFailedReason: new vo.TextVo(res.reason),
     };
   }
-  const formatted = getMessages(
+  const prNum = context.pullRequest.pullRequestNumber.getValue();
+  const msg = getMessages(
     context.config.locale.getValue(),
-  ).reviseHoldWaitReason(
-    context.pullRequest.pullRequestNumber.getValue(),
-    res.reason,
-  );
+  ).reviseHoldWaitReason(prNum, res.reason);
+  const escalated: dto.RevisePrPrepareDto = {
+    ...prepared,
+    outcome: vo.RevisePrPrepareOutcomeVo.EscalatedWait,
+    escalationReason: new vo.TextVo(msg),
+    escalationWaitReason: res.waitReason,
+  };
   return {
-    context,
-    prepared: {
-      ...prepared,
-      outcome: vo.RevisePrPrepareOutcomeVo.EscalatedWait,
-      escalationReason: new vo.TextVo(formatted),
-      escalationWaitReason: res.waitReason,
-    },
-    patch: null,
+    earlyExit: { context, prepared: escalated, patch: null },
+    prepared: escalated,
   };
 }

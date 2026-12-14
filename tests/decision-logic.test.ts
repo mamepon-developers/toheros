@@ -296,3 +296,49 @@ describe("PrMergeLogic.evaluateRevisionDecision", () => {
     );
   });
 });
+
+describe("RiskLogic.resolveRiskElevation (#935)", () => {
+  it("ラベルより高い推定のみ引き上げ、同値・低い推定は変更しない", () => {
+    const up = risk.resolveRiskElevation({
+      currentLabels: ["AI", "impact:low", "severity:low"],
+      decidedImpact: risk.normalizeImpact("Medium"),
+      decidedSeverity: risk.normalizeSeverity("Medium"),
+      reason: "変更影響が複数層に跨るため",
+      candidatePaths: ["src/handler/implement/ImplementApplyHandler.ts"],
+      locale: "ja",
+    });
+    assert.equal(up.elevated, true);
+    assert.equal(up.impact?.getValue(), "Medium");
+    assert.equal(up.severity?.getValue(), "Medium");
+    assert.match(up.comment ?? "", /Impact: `Low` → `Medium`/);
+    assert.match(up.comment ?? "", /Severity: `Low` → `Medium`/);
+    assert.match(up.comment ?? "", /変更影響が複数層に跨るため/);
+    assert.match(
+      up.comment ?? "",
+      /`src\/handler\/implement\/ImplementApplyHandler\.ts`/,
+    );
+
+    const noDown = risk.resolveRiskElevation({
+      currentLabels: ["AI", "impact:medium", "severity:medium"],
+      decidedImpact: risk.normalizeImpact("Low"),
+      decidedSeverity: risk.normalizeImpact("Low") as never,
+      locale: "ja",
+    });
+    assert.equal(noDown.elevated, false);
+    assert.equal(noDown.impact, null);
+    assert.equal(noDown.severity, null);
+    assert.equal(noDown.comment, null);
+
+    const partial = risk.resolveRiskElevation({
+      currentLabels: ["AI", "impact:low", "severity:medium"],
+      decidedImpact: risk.normalizeImpact("Medium"),
+      decidedSeverity: risk.normalizeSeverity("Low"),
+      locale: "en",
+    });
+    assert.equal(partial.elevated, true);
+    assert.equal(partial.impact?.getValue(), "Medium");
+    assert.equal(partial.severity, null);
+    assert.match(partial.comment ?? "", /Impact: `Low` → `Medium`/);
+    assert.doesNotMatch(partial.comment ?? "", /Severity:/);
+  });
+});

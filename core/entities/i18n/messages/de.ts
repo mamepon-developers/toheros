@@ -198,4 +198,6 @@ export const deMessages: MessageCatalog = {
     `🔄 **PR #${pr} wurde automatisch auf den neuesten Stand von \`${base}\` rebased, hat die Quality Gates und die erneute Guardrail-Prüfung bestanden und wurde automatisch gemergt**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **Integrations-PR erstellt**: Da alle Sub-Issues \`Release\` erreicht haben, wurde der Integrations-PR ${prRef} (\`${head}\` → \`${base}\`) geöffnet. Nach menschlichem Review und Merge wird dieses Project-Issue automatisch geschlossen und nach \`Done\` verschoben.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Risiko-Labels anhand der Einschätzung des Entscheidungsmodells angehoben** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

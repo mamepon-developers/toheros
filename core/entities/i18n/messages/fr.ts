@@ -200,4 +200,6 @@ export const frMessages: MessageCatalog = {
     `🔄 **La PR #${pr} a été automatiquement rebasée sur la dernière \`${base}\`, a franchi les portes de qualité et la re-vérification des garde-fous, puis a été fusionnée automatiquement**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **PR d'intégration créée** : toutes les sous-issues ayant atteint \`Release\`, la PR d'intégration ${prRef} (\`${head}\` → \`${base}\`) a été ouverte. Après revue et fusion humaines, cette Issue Project sera automatiquement fermée et déplacée vers \`Done\`.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Labels de risque relevés selon l'estimation du modèle de décision** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

@@ -182,4 +182,6 @@ export const zhCNMessages: MessageCatalog = {
     `🔄 **PR #${pr} 已自动 rebase 到最新的 \`${base}\`，通过了质量门禁与护栏复验，并已自动合并**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **已创建集成 PR**：由于所有子 Issue 已到达 \`Release\`，已创建集成 PR ${prRef}（\`${head}\` → \`${base}\`）。人工审查并合并后，此 Project Issue 将自动关闭并移至 \`Done\`。`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **已根据决策模型评估上调风险标签**（${changes}）${detail ? `\n\n${detail}` : ""}`,
 };

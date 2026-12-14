@@ -163,4 +163,8 @@ export interface MessageCatalog {
     h: string,
     b: string,
   ) => string;
+  readonly decisionRiskElevatedComment: (
+    changes: string,
+    detail: string,
+  ) => string;
 }
