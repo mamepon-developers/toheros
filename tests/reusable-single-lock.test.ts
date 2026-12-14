@@ -195,6 +195,7 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
         /needs\.resolve-lock\.outputs\.lock-key != ''/,
       );
       assert.match(mainJob.if ?? "", /skipped_untrusted/);
+      assert.match(mainJob.if ?? "", /skipped_unmatched/);
     }
   });
 
@@ -265,5 +266,57 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
         file,
       );
     }
+  });
+
+  it("reusable-*.yml の未使用入出力・デッド分岐と toheros.config.json の build 二重実行が整理されている (#905)", () => {
+    // 1. reusable-auto-merge-gate3.yml: anthropic-* inputs / ANTHROPIC_API_KEY / claude-prefix を持たない
+    const gate3Src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+      "utf8",
+    );
+    assert.doesNotMatch(gate3Src, /anthropic-|ANTHROPIC_API_KEY|claude-prefix/);
+
+    // 2. reusable-deploy-and-loop.yml: 未使用の parent-issue-number 出力を持たない
+    const deployLoop = readReusable("reusable-deploy-and-loop.yml");
+    assert.equal(
+      deployLoop.jobs["deploy-verify-and-loop"]?.outputs?.[
+        "parent-issue-number"
+      ],
+      undefined,
+    );
+    assert.equal(
+      deployLoop.jobs["deploy-verify-and-loop-protected"]?.outputs?.[
+        "parent-issue-number"
+      ],
+      undefined,
+    );
+
+    // 3. reusable-{implementer,revise-pr,approve-release}.yml: 到達不能な escalate_wait 分岐を持たない
+    for (const file of [
+      "reusable-implementer.yml",
+      "reusable-revise-pr.yml",
+      "reusable-approve-release.yml",
+    ] as const) {
+      const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+      assert.doesNotMatch(src, /'escalate_wait'/, file);
+      assert.match(src, /'escalated_wait'/, file);
+    }
+
+    // 4. reusable-spec-writer.yml: event-action の既定値が labeled である
+    const specWriter = readReusable("reusable-spec-writer.yml");
+    const inputs = (
+      (specWriter.raw.on as YamlObject | undefined)?.workflow_call as
+        | YamlObject
+        | undefined
+    )?.inputs as YamlObject | undefined;
+    const eventAction = inputs?.["event-action"] as YamlObject | undefined;
+    assert.equal(eventAction?.default, "labeled");
+
+    // 5. .github/toheros.config.json: commands.build が空文字で tsc --noEmit を二重実行しない
+    const repoConfig = JSON.parse(
+      readFileSync(join(REPO_ROOT, ".github", "toheros.config.json"), "utf8"),
+    ) as { commands?: { typecheck?: string; build?: string } };
+    assert.equal(repoConfig.commands?.typecheck, "pnpm typecheck");
+    assert.equal(repoConfig.commands?.build, "");
   });
 });

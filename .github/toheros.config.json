@@ -26,7 +26,7 @@
     "install": "pnpm install --frozen-lockfile",
     "lint": "pnpm lint:check",
     "typecheck": "pnpm typecheck",
-    "build": "pnpm build",
+    "build": "",
     "test": "pnpm test",
     "smokeTest": "bash .github/scripts/smoke-test.sh"
   },

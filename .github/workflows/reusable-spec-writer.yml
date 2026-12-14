@@ -8,10 +8,10 @@ on:
         required: true
         type: string
       event-action:
-        description: "GitHub issues event action (opened | labeled)"
+        description: "GitHub issues event action (labeled)"
         required: false
         type: string
-        default: "opened"
+        default: "labeled"
       config-path:
         description: "Path to toheros.config.json (containing board & guardrail config) in caller repo"
         required: false
