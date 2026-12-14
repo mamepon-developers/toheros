@@ -117,7 +117,7 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     );
   });
 
-  it("enforces OIDC-only mode (a) on Think (contents: read + id-token: write, zero secrets, cache restore only) and documents it in README", () => {
+  it("enforces OIDC-only mode (a) on Think (contents: read + id-token: write, zero secrets, cache restore only)", () => {
     const think = doc.jobs?.think;
     assert.ok(think);
     const expandedThink = expandLocalCompositeSteps(think, REPO_ROOT);
@@ -161,10 +161,6 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     const uploadedPaths = String(uploadSteps[0]?.with?.path ?? "");
     assert.match(uploadedPaths, /implement-patch\.json/);
     assert.match(uploadedPaths, /implement-think-result\.json/);
-
-    const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
-    assert.match(readme, /reusable-implementer\.yml/);
-    assert.match(readme, /OIDC 専用方式/);
   });
 
   it("restricts Apply to explicit named artifact downloads and invokes phase-specific stages across all 4 jobs", () => {

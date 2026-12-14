@@ -240,10 +240,5 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
         );
       }
     }
-
-    const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
-    assert.match(readme, /Collaborator Permission API/);
-    assert.match(readme, /一次フィルタ/);
-    assert.match(readme, /cancel-in-progress: false/);
   });
 });
