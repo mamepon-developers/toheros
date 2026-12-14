@@ -42,6 +42,7 @@ import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler
 import { PromoteReleaseHandler } from "./handler/implement/PromoteReleaseHandler.ts";
 import { ResolveCacheHandler } from "./handler/implement/ResolveCacheHandler.ts";
 import { ReviseDecideHandler } from "./handler/implement/ReviseDecideHandler.ts";
+import { RevisePrApplySupport } from "./handler/implement/RevisePrApplySupport.ts";
 import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
 import { RevisePrThinkHandler } from "./handler/implement/RevisePrThinkHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
@@ -327,6 +328,7 @@ export function buildThinkContainer(
     [DI_TYPES.ImplementHandler, ImplementHandler],
     [DI_TYPES.RevisePrHandler, RevisePrHandler],
     [DI_TYPES.RevisePrThinkHandler, RevisePrThinkHandler],
+    [DI_TYPES.RevisePrApplySupport, RevisePrApplySupport],
     [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
   ]);

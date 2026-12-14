@@ -72,6 +72,7 @@ import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequ
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
+import type { IRevisePrApplySupport } from "../interfaces/IRevisePrApplySupport.ts";
 import type {
   IRevisePrHandler,
   RevisePrReloadableContext,
@@ -81,6 +82,7 @@ import {
   configuredBoardOption,
   resolveUpwardRiskUpdate,
 } from "./configuredBoardOption.ts";
+import { RevisePrApplySupport } from "./RevisePrApplySupport.ts";
 import { RevisePrThinkHandler } from "./RevisePrThinkHandler.ts";
 
 @injectable()
@@ -112,10 +114,13 @@ export class RevisePrHandler implements IRevisePrHandler {
     @inject(DI_TYPES.BranchLogic)
     private readonly branchLogic: IBranchLogic,
     @inject(DI_TYPES.RiskLogic)
-    private readonly riskLogic: IRiskLogic,
+    riskLogic: IRiskLogic,
     @inject(DI_TYPES.RevisePrThinkHandler)
     @optional()
     thinkHandler?: IRevisePrThinkHandler,
+    @inject(DI_TYPES.RevisePrApplySupport)
+    @optional()
+    applySupport?: IRevisePrApplySupport,
   ) {
     // 未注入（直接 new）の場合は自身の依存から think 段階を組み立てる。
     this.thinkHandler =
@@ -128,9 +133,22 @@ export class RevisePrHandler implements IRevisePrHandler {
         shell,
         git,
       );
+    this.applySupport =
+      applySupport ??
+      new RevisePrApplySupport(
+        prMergeLogic,
+        issuePresenter,
+        prPresenter,
+        kanbanPresenter,
+        git,
+        stateTransition,
+        riskLogic,
+        this.thinkHandler,
+      );
   }
 
   private readonly thinkHandler: IRevisePrThinkHandler;
+  private readonly applySupport: IRevisePrApplySupport;
 
   async think(
     ctx: RevisePrContextDto,
@@ -139,13 +157,6 @@ export class RevisePrHandler implements IRevisePrHandler {
     return this.thinkHandler.think(ctx, prepared, (c, err, detail) =>
       this.failWithWait(c, err, detail),
     );
-  }
-
-  private targetStatus(): KanbanStatus {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
-    return this.stateTransition.resolveTargetStatus("revise-pr");
   }
 
   private failureStatus(): KanbanStatus {
@@ -308,108 +319,6 @@ export class RevisePrHandler implements IRevisePrHandler {
     }
   }
 
-  /**
-   * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR Open・head SHA 不変・
-   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
-   */
-  private async inspectLatestState(
-    ctx: RevisePrContextDto,
-    expectedRemote: CommitSha | null,
-  ): Promise<{
-    readonly stale: boolean;
-    readonly latestIssueLabels: readonly LabelName[] | null;
-  }> {
-    const reload = (ctx as RevisePrContextDto & RevisePrReloadableContext)
-      .reloadLatestState;
-    if (!reload) {
-      return {
-        stale: false,
-        latestIssueLabels: ctx.linkedIssue?.labels ?? null,
-      };
-    }
-    const latest = await reload(),
-      latestIssueLabels =
-        latest.linkedIssue?.labels ?? ctx.linkedIssue?.labels ?? null;
-    if (!latest.prState.equals(ItemStateVo.Open)) {
-      return { stale: true, latestIssueLabels };
-    }
-    if (
-      expectedRemote &&
-      latest.headSha &&
-      !latest.headSha.equals(expectedRemote)
-    ) {
-      return { stale: true, latestIssueLabels };
-    }
-    if (latest.linkedIssue) {
-      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) {
-        return { stale: true, latestIssueLabels };
-      }
-      if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
-      }
-      if (
-        !this.stateTransition.isAllowedFromStatus(
-          "revise-pr",
-          latest.linkedIssue.status,
-          { allowInProgress: true },
-        )
-      ) {
-        return { stale: true, latestIssueLabels };
-      }
-    }
-    return { stale: false, latestIssueLabels };
-  }
-
-  private staleResult(iteration: CountVo): LogicResult<RevisePrApplyResultDto> {
-    return ok(ErrorCode.Success, {
-      outcome: RevisePrOutcomeVo.SkippedStaleState,
-      iteration,
-      commitSha: null,
-    });
-  }
-
-  /** prepare または decide が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
-  private async escalateWait(
-    ctx: RevisePrContextDto,
-    prepared: RevisePrPrepareDto,
-  ): Promise<LogicResult<RevisePrApplyResultDto>> {
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      repo = pr.repository,
-      prNum = pr.pullRequestNumber,
-      waitReasonVal = prepared.escalationWaitReason?.getValue(),
-      waitReason =
-        waitReasonVal &&
-        (Object.values(WaitReasonCategory) as readonly string[]).includes(
-          waitReasonVal,
-        )
-          ? (waitReasonVal as WaitReasonCategory)
-          : WaitReasonCategory.ReviewLimitExceeded;
-    if ((await this.inspectLatestState(ctx, null)).stale)
-      return this.staleResult(prepared.iteration);
-    await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
-    if (linkedIssue) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: linkedIssue.issueNumber,
-        ...configuredBoardOption(config.board),
-        status: this.failureStatus(),
-      });
-      await this.issuePresenter.postWaitComment(
-        repo,
-        linkedIssue.issueNumber,
-        prepared.escalationReason?.getValue() ?? "",
-        config.locale.getValue(),
-        waitReason,
-        config.aiLabel,
-      );
-    }
-    return ok(ErrorCode.Success, {
-      outcome: RevisePrOutcomeVo.EscalatedWait,
-      iteration: prepared.iteration,
-      commitSha: null,
-    });
-  }
-
   async apply(
     ctx: RevisePrContextDto,
     prepared: RevisePrPrepareDto,
@@ -420,16 +329,17 @@ export class RevisePrHandler implements IRevisePrHandler {
       iterVal = prepared.iteration.getValue(),
       maxIterVal = prepared.maxIterations.getValue();
     if (prepared.outcome.equals(RevisePrPrepareOutcomeVo.EscalatedWait))
-      return this.escalateWait(ctx, prepared);
+      return this.applySupport.escalateWait(ctx, prepared);
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
-      const latestCheck = await this.inspectLatestState(
+      const latestCheck = await this.applySupport.inspectLatestState(
         ctx,
         prepared.expectedRemote,
       );
-      if (latestCheck.stale) return this.staleResult(prepared.iteration);
+      if (latestCheck.stale)
+        return this.applySupport.staleResult(prepared.iteration);
       if (patch.changedFiles.length === 0 && patch.patch.getValue() === "")
-        return this.staleResult(prepared.iteration);
+        return this.applySupport.staleResult(prepared.iteration);
       if (this.patchVerifier && ctx.thinkResult && prepared.expectedRemote) {
         const verified = this.patchVerifier.verify({
           expectedBaseSha: prepared.expectedRemote,
@@ -465,7 +375,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       } catch (pushErr) {
         // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
         if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
-          return this.staleResult(prepared.iteration);
+          return this.applySupport.staleResult(prepared.iteration);
         throw pushErr;
       }
       await this.prPresenter
@@ -495,7 +405,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           .catch(() => {});
         return this.failWithWait(ctx, new Error(errText), detail);
       }
-      await this.publishAfterPush(
+      await this.applySupport.publishAfterPush(
         ctx,
         iterVal,
         maxIterVal,
@@ -519,119 +429,6 @@ export class RevisePrHandler implements IRevisePrHandler {
   ): Promise<LogicResult<RevisePrResultDto>> {
     const msg = reason instanceof TextVo ? reason.getValue() : reason;
     return this.failWithWait(ctx, new Error(msg));
-  }
-
-  private async publishAfterPush(
-    ctx: RevisePrContextDto,
-    iteration: number,
-    maxIterations: number,
-    feedbackMarkdown: string,
-    prepared?: RevisePrPrepareDto,
-    latestIssueLabels?: readonly LabelName[] | null,
-  ): Promise<void> {
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
-      repo = pr.repository,
-      prNum = pr.pullRequestNumber,
-      cwd = ctx.cwd?.getValue(),
-      dec = { iteration, maxIterations, feedbackMarkdown },
-      targetRev = this.thinkHandler.resolveTargetReview(ctx),
-      headCommitSha = this.git.headSha({ cwd }),
-      changedFiles = this.git.changedFilesInLastCommit({ cwd }),
-      replyTargets = this.prMergeLogic.selectRevisionReplyTargetComments(
-        ctx.inlineComments,
-        targetRev?.id ?? ctx.targetReviewId,
-      );
-    const resolvedSummary: RevisionSummaryDto =
-      ctx.revisionSummary ??
-      (ctx.artifactDir
-        ? emptyRevisionSummary()
-        : await this.thinkHandler.summarizeRevision(
-            ctx,
-            dec,
-            this.git.diffLastCommit(35_000, { cwd }),
-          ));
-    await this.prPresenter
-      .postComment(
-        repo,
-        prNum,
-        this.prMergeLogic.buildRevisionSummaryComment({
-          reviewerLogin: targetRev?.user?.login?.getValue(),
-          reviewUrl: targetRev?.htmlUrl?.getValue(),
-          iteration: dec.iteration,
-          maxIterations: dec.maxIterations,
-          commitSha: headCommitSha,
-          summary: resolvedSummary.summary.getValue(),
-          changedFiles,
-          locale,
-        }),
-      )
-      .catch(() => {});
-    const checkRunReviewId = targetRev?.id ?? ctx.targetReviewId;
-    if (checkRunReviewId)
-      await Promise.resolve(
-        this.prPresenter.recordRevisionCheckRun?.(
-          repo,
-          headCommitSha,
-          checkRunReviewId,
-        ),
-      ).catch(() => {});
-    for (const { commentId, reply } of resolvedSummary.replies) {
-      const id = commentId.getValue();
-      await this.prPresenter
-        .replyToReviewComment(
-          repo,
-          prNum,
-          replyTargets
-            .find((c) => c.id.getValue() === id)
-            ?.inReplyToId?.getValue() ?? id,
-          reply.getValue(),
-        )
-        .catch(() => {});
-    }
-    const targetLogin = targetRev?.user?.login?.getValue();
-    const reviewers = [
-      ...(targetLogin ? [targetLogin] : []),
-      ...config.reviewers.map((r) => r.getValue()),
-    ];
-    if (reviewers.length > 0)
-      await this.prPresenter.requestReviewers(repo, prNum, reviewers);
-    if (linkedIssue) {
-      await this.issuePresenter.postComment(
-        repo,
-        linkedIssue.issueNumber,
-        m.revisePushedComment(
-          prNum.getValue(),
-          dec.iteration,
-          dec.maxIterations,
-        ),
-      );
-      const elevation = resolveUpwardRiskUpdate({
-        riskLogic: this.riskLogic,
-        currentLabels: latestIssueLabels ?? linkedIssue.labels,
-        decidedImpact: prepared?.decidedImpact,
-        decidedSeverity: prepared?.decidedSeverity,
-        reason: prepared?.decidedRiskReason,
-        candidatePaths: prepared?.decidedCandidatePaths,
-        locale,
-      });
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: linkedIssue.issueNumber,
-        ...configuredBoardOption(config.board),
-        status: this.targetStatus(),
-        ...(elevation.impact ? { impact: elevation.impact } : {}),
-        ...(elevation.severity ? { severity: elevation.severity } : {}),
-      });
-      if (elevation.elevated && elevation.comment) {
-        await this.issuePresenter.postComment(
-          repo,
-          linkedIssue.issueNumber,
-          elevation.comment,
-        );
-      }
-    }
   }
 
   private async failWithWait(
