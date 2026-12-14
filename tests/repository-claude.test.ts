@@ -11,6 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container, injectable } from "inversify";
+import {
+  CLAUDE_TOOLS_NONE,
+  CLAUDE_TOOLS_READONLY,
+} from "../core/entities/constants/index.ts";
 import type {
   OidcConfigDto,
   ResolvedAnthropicAuthDto,
@@ -531,5 +535,166 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         maxBudgetUsd: new UsdBudgetVo(1),
       }),
     );
+  });
+
+  it("tools が空文字（CLAUDE_TOOLS_NONE）の runJson のみ os.tmpdir() 配下の空ディレクトリを cwd とし、成功・失敗双方で削除する (#979)", async () => {
+    let authCleanups = 0;
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return {
+          env: {},
+          cleanup: () => {
+            authCleanups += 1;
+          },
+        };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const observed: Array<{
+      args: readonly string[];
+      cwd: string;
+      existsDuringRun: boolean;
+      entriesDuringRun: string[];
+      hasClaudeMdDuringRun: boolean;
+    }> = [];
+    let nextBehavior: "ok" | "nonzero" | "reject" = "ok";
+
+    const runner: ClaudeProcessRunnerFn = async (_cmd, args, options) => {
+      const existsDuringRun = existsSync(options.cwd);
+      const entriesDuringRun = existsDuringRun ? readdirSync(options.cwd) : [];
+      const hasClaudeMdDuringRun = existsSync(join(options.cwd, "CLAUDE.md"));
+      observed.push({
+        args,
+        cwd: options.cwd,
+        existsDuringRun,
+        entriesDuringRun,
+        hasClaudeMdDuringRun,
+      });
+      if (nextBehavior === "reject") {
+        throw new Error("spawn failure");
+      }
+      if (nextBehavior === "nonzero") {
+        return {
+          code: new ExitCodeVo(1),
+          stdout: new TextVo(""),
+          stderr: new TextVo("cli error"),
+        };
+      }
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo('{"ok":true}'),
+        stderr: new TextVo(""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const customWorkspaceDir = mkdtempSync(join(tmpdir(), "caller-workspace-"));
+    try {
+      // 1. tools: ""（正常系・req.cwd 指定ありでも無視して空の一時ディレクトリを使う）
+      const res = await repo.runJson<{ ok: boolean }>({
+        prompt: new TextVo("Decide JSON"),
+        tools: new TextVo(CLAUDE_TOOLS_NONE),
+        maxTurns: new PositiveIntVo(1),
+        cwd: new TextVo(customWorkspaceDir),
+      });
+      assert.deepEqual(res, { ok: true });
+      const first = observed[0];
+      assert.ok(first);
+      assert.ok(
+        first.cwd.startsWith(tmpdir()),
+        `expected tmpdir prefix (${tmpdir()}), got ${first.cwd}`,
+      );
+      assert.notEqual(first.cwd, process.cwd());
+      assert.notEqual(first.cwd, customWorkspaceDir);
+      assert.equal(first.existsDuringRun, true);
+      assert.deepEqual(first.entriesDuringRun, []);
+      assert.equal(first.hasClaudeMdDuringRun, false);
+      assert.deepEqual(first.args, [
+        "-p",
+        "Decide JSON",
+        "--tools",
+        "",
+        "--max-turns",
+        "1",
+        "--output-format",
+        "json",
+      ]);
+      assert.equal(
+        existsSync(first.cwd),
+        false,
+        "isolated temp cwd must be removed after successful runJson",
+      );
+      assert.equal(authCleanups, 1);
+
+      // 2. tools: ""（非 0 終了時も一時ディレクトリが削除される）
+      nextBehavior = "nonzero";
+      await assert.rejects(
+        repo.runJson({
+          prompt: new TextVo("Decide nonzero"),
+          tools: new TextVo(CLAUDE_TOOLS_NONE),
+        }),
+        /Claude Code CLI failed \(exit 1\)/,
+      );
+      const second = observed[1];
+      assert.ok(second);
+      assert.equal(second.existsDuringRun, true);
+      assert.equal(
+        existsSync(second.cwd),
+        false,
+        "isolated temp cwd must be removed when CLI exits non-zero",
+      );
+      assert.equal(authCleanups, 2);
+
+      // 3. tools: ""（runner が reject した場合も一時ディレクトリが削除される）
+      nextBehavior = "reject";
+      await assert.rejects(
+        repo.runJson({
+          prompt: new TextVo("Decide reject"),
+          tools: new TextVo(CLAUDE_TOOLS_NONE),
+        }),
+        /spawn failure/,
+      );
+      const third = observed[2];
+      assert.ok(third);
+      assert.equal(third.existsDuringRun, true);
+      assert.equal(
+        existsSync(third.cwd),
+        false,
+        "isolated temp cwd must be removed when runner rejects",
+      );
+      assert.equal(authCleanups, 3);
+
+      // 4. 回帰確認: tools が空でない値 / 未指定の runJson および runAgent は req.cwd ?? process.cwd() を使う
+      nextBehavior = "ok";
+      await repo.runJson({
+        prompt: new TextVo("Readonly with custom cwd"),
+        tools: new TextVo(CLAUDE_TOOLS_READONLY),
+        cwd: new TextVo(customWorkspaceDir),
+      });
+      assert.equal(observed[3]?.cwd, customWorkspaceDir);
+      assert.equal(existsSync(customWorkspaceDir), true);
+
+      await repo.runJson({
+        prompt: new TextVo("Default tools with default cwd"),
+      });
+      assert.equal(observed[4]?.cwd, process.cwd());
+
+      await repo.runAgent({
+        prompt: new TextVo("Agent with custom cwd"),
+        cwd: new TextVo(customWorkspaceDir),
+      });
+      assert.equal(observed[5]?.cwd, customWorkspaceDir);
+
+      await repo.runAgent({
+        prompt: new TextVo("Agent with default cwd"),
+      });
+      assert.equal(observed[6]?.cwd, process.cwd());
+    } finally {
+      rmSync(customWorkspaceDir, { recursive: true, force: true });
+    }
   });
 });
