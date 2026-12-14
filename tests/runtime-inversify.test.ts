@@ -161,7 +161,7 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       .sort();
     assert.equal(
       stageFiles.length,
-      WORKFLOW_STAGES.length + DECIDE_STAGES.length + 1,
+      new Set([...WORKFLOW_STAGES, ...DECIDE_STAGES]).size + 1,
     );
     for (const file of stageFiles) {
       const content = readFileSync(join(stagesDir, file), "utf8");

@@ -33,10 +33,14 @@ export interface IWorkflowContextLoader {
   loadImplementContext(): Promise<ImplementContextDto>;
   loadImplementThinkInput(): Promise<ImplementThinkStageInputDto>;
   loadImplementApplyInput(): Promise<ImplementApplyStageInputDto>;
+  /** implement-decide ステージ入力（Think 入力と同形の `context` + `prepared`）。 */
+  loadImplementDecideInput(): Promise<ImplementThinkStageInputDto>;
   loadEvaluateGateContext(): Promise<EvaluateGateContextDto>;
   loadRevisePrContext(): Promise<RevisePrContextDto>;
   loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto>;
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto>;
+  /** revise-pr-decide ステージ入力（Think 入力と同形の `context` + `prepared`）。 */
+  loadReviseDecideInput(): Promise<RevisePrThinkStageInputDto>;
   loadPromoteReleaseContext(): Promise<PromoteReleaseContextDto>;
   loadPromoteReleaseThinkInput(): Promise<PromoteReleaseThinkStageInputDto>;
   loadPromoteReleaseApplyInput(): Promise<PromoteReleaseApplyStageInputDto>;

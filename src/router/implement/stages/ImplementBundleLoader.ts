@@ -12,6 +12,10 @@ import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.t
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
+import {
+  resolveImplementApplyDecision,
+  serializeImplementBundle,
+} from "./DecisionArtifactHelper.ts";
 
 type Rec = Record<string, unknown>;
 type CtxLdr = IStageContextLoader<ImplementContextDto>;
@@ -115,11 +119,18 @@ export class ImplementBundleLoader
     const [dir, { context, prepared }] = this.readBundle("implement-apply");
     if (prepared.outcome.equals(vo.ImplementPrepareOutcomeVo.EscalatedWait))
       return { context, prepared, thought: null };
+    const paths = resolveImplementArtifactPaths(dir),
+      dec = resolveImplementApplyDecision(
+        context,
+        prepared,
+        paths.decisionResultPath,
+        this.env,
+      );
+    if (dec) return dec;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
-      { patchPath, thinkResultPath } = resolveImplementArtifactPaths(dir),
       parsed =
         !job || job === "success"
-          ? this.ar.read(patchPath, thinkResultPath)
+          ? this.ar.read(paths.patchPath, paths.thinkResultPath)
           : ({
               ok: false,
               reason: `Think job completed with status "${job}".`,
@@ -161,35 +172,7 @@ export class ImplementBundleLoader
     if (!dir) return;
     const { contextPath } = resolveImplementArtifactPaths(dir);
     if (existsSync(contextPath)) return;
-    const { state, title, body, labels } = ctx.issue;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      contextPath,
-      vo.stringifyWithVo({
-        outcome: p.outcome,
-        lockKey: p.lockKey,
-        repository: ctx.issue.repository,
-        issueNumber: ctx.issue.issueNumber,
-        baseBranch: p.baseBranch ?? null,
-        workingBranch: p.workingBranch ?? null,
-        isProjectBranch: p.isProjectBranch,
-        baseSha: p.baseSha ?? null,
-        expectedRemote: p.expectedRemote ?? null,
-        pullRequestNumber: p.pullRequestNumber ?? null,
-        currentIssueBody: p.currentIssueBody,
-        resumeDiff: p.resumeDiff,
-        resume: null,
-        issue: { state, title, body, labels },
-        config: ctx.config,
-        defaultBranch: ctx.defaultBranch,
-        parentIssueNumber: ctx.parentIssueNumber ?? null,
-        issueComments: ctx.issueComments ?? [],
-        commitAuthor: ctx.commitAuthor ?? null,
-        runUrl: ctx.runUrl ?? null,
-        escalationReason: p.escalationReason ?? null,
-        escalationStatus: p.escalationStatus ?? null,
-      }),
-      "utf8",
-    );
+    writeFileSync(contextPath, serializeImplementBundle(ctx, p), "utf8");
   }
 }
