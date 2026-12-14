@@ -19,6 +19,12 @@ export type * from "./ClientDto.ts";
 export type * from "./DecisionDto.ts";
 export type * from "./DiffGuardrailDto.ts";
 export type * from "./EngineOriginDto.ts";
+export type * from "./EvaluateGateThinkResultDto.ts";
+export {
+  EVALUATE_GATE_THINK_RESULT_SCHEMA_VERSION,
+  parseEvaluateGateThinkResult,
+  serializeEvaluateGateThinkResult,
+} from "./EvaluateGateThinkResultDto.ts";
 export type * from "./HandlerDto.ts";
 export type * from "./PatchArtifactDto.ts";
 export { serializePatchArtifact } from "./PatchArtifactDto.ts";

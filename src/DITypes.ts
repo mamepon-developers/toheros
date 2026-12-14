@@ -14,6 +14,7 @@ export const DI_TYPES = {
   WorkflowPinLogic: Symbol.for("DI.WorkflowPinLogic"),
   DiffGuardrailLogic: Symbol.for("DI.DiffGuardrailLogic"),
   PatchVerificationLogic: Symbol.for("DI.PatchVerificationLogic"),
+  EvaluateGateThinkResultLogic: Symbol.for("DI.EvaluateGateThinkResultLogic"),
   RiskLogic: Symbol.for("DI.RiskLogic"),
   StateTransitionLogic: Symbol.for("DI.StateTransitionLogic"),
   KanbanLogic: Symbol.for("DI.KanbanLogic"),

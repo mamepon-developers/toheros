@@ -49,6 +49,7 @@ import { CacheLogic } from "./logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "./logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
+import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "./logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "./logic/implement/PrMergeLogic.ts";
@@ -180,6 +181,7 @@ export function buildBaseContainer(
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
+    [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
