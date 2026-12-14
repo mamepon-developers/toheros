@@ -202,11 +202,6 @@ export function buildBaseContainer(
     [DI_TYPES.ResolveCacheHandler, ResolveCacheHandler],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
     [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
-    [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
-    [DI_TYPES.ImplementHandler, ImplementHandler],
-    [DI_TYPES.RevisePrHandler, RevisePrHandler],
-    [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
-    [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
     [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
     [DI_TYPES.TranslateReadmeHandler, TranslateReadmeHandler],
     [DI_TYPES.TrustPolicy, TrustPolicy],
@@ -268,6 +263,11 @@ export function buildThinkContainer(
   return bindSingletons(buildDecideContainer(env), [
     [DI_TYPES.GitWorkspace, GitWorkspace],
     [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
+    [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
+    [DI_TYPES.ImplementHandler, ImplementHandler],
+    [DI_TYPES.RevisePrHandler, RevisePrHandler],
+    [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
+    [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
   ]);
 }
 
@@ -306,7 +306,7 @@ export type RunWorkflowStageOptions = {
 /** README 差分翻訳ステージ（Router を経由しない単独ステージ）の名前。 */
 export const TRANSLATE_README_STAGE = "translate-readme";
 
-/** Decide ステージ（子 Issue #633 で WorkflowRouter へ接続予定）の名前一覧。 */
+/** Decide ステージ（buildDecideContainer で隔離実行される WorkflowRouter ステージ）の名前一覧。 */
 export const DECIDE_STAGES = ["implement-decide", "revise-pr-decide"] as const;
 export type DecideStageName = (typeof DECIDE_STAGES)[number];
 

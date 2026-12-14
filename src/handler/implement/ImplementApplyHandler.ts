@@ -53,6 +53,20 @@ import { configuredBoardOption } from "./configuredBoardOption.ts";
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
 
+const VALID_WAIT_REASONS: ReadonlySet<string> = new Set(
+  Object.values(WaitReasonCategory),
+);
+
+const resolveWaitReason = (
+  raw: TextVo | null | undefined,
+  fallback: WaitReasonCategory,
+): WaitReasonCategory => {
+  const val = raw?.getValue();
+  return val && VALID_WAIT_REASONS.has(val)
+    ? (val as WaitReasonCategory)
+    : fallback;
+};
+
 @injectable()
 export class ImplementApplyHandler implements IImplementApplyHandler {
   constructor(
@@ -142,8 +156,17 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
-      num = issue.issueNumber;
+      num = issue.issueNumber,
+      prNum =
+        prepared.pullRequestNumber ??
+        prepared.resume?.pullRequestNumber ??
+        null;
     if (await this.isStaleState(ctx, false)) return this.staleResult();
+    if (prNum) {
+      await this.prPresenter
+        .setAutoReleaseGateLabel(repo, prNum, false)
+        .catch(() => {});
+    }
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
@@ -155,7 +178,10 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       num,
       prepared.escalationReason?.getValue() ?? "",
       locale,
-      WaitReasonCategory.GateRejected,
+      resolveWaitReason(
+        prepared.escalationWaitReason,
+        WaitReasonCategory.GateRejected,
+      ),
       config.aiLabel,
     );
     return ok(ErrorCode.Success, {

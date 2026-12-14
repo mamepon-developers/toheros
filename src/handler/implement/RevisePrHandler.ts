@@ -498,14 +498,22 @@ export class RevisePrHandler implements IRevisePrHandler {
     });
   }
 
-  /** prepare が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
+  /** prepare または decide が escalate_wait を返した場合に、最新状態を再確認したうえで Wait 退避する。 */
   private async escalateWait(
     ctx: RevisePrContextDto,
     prepared: RevisePrPrepareDto,
   ): Promise<LogicResult<RevisePrApplyResultDto>> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       repo = pr.repository,
-      prNum = pr.pullRequestNumber;
+      prNum = pr.pullRequestNumber,
+      waitReasonVal = prepared.escalationWaitReason?.getValue(),
+      waitReason =
+        waitReasonVal &&
+        (Object.values(WaitReasonCategory) as readonly string[]).includes(
+          waitReasonVal,
+        )
+          ? (waitReasonVal as WaitReasonCategory)
+          : WaitReasonCategory.ReviewLimitExceeded;
     if (await this.isStaleState(ctx, null))
       return this.staleResult(prepared.iteration);
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
@@ -521,7 +529,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         linkedIssue.issueNumber,
         prepared.escalationReason?.getValue() ?? "",
         config.locale.getValue(),
-        WaitReasonCategory.ReviewLimitExceeded,
+        waitReason,
         config.aiLabel,
       );
     }
