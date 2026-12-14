@@ -88,71 +88,6 @@ flowchart LR
 
 ## 2. 機能要件
 
-### 基本の流れ（8ステータスの状態遷移）
-
-カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
-
-- **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
-- **親Issue（`Project`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**人がこの統合 PR をレビューしてマージした時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します。
-
-<!-- toheros:state-diagram:start -->
-```mermaid
-flowchart LR
-    PRJ["Project"]
-    B["Backlog"]
-    RD["Ready"]
-    IP["InProgress"]
-    IR["InReview"]
-    REL["Release"]
-    DN["Done"]
-    W["Wait"]
-    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
-    PRJ -->|"advance-parent<br/>kanban-sync"| DN
-    B -->|"project-decomposer"| PRJ
-    B -->|"spec-writer"| B
-    B -->|"kanban-sync"| DN
-    RD -->|"implementer"| IR
-    RD -->|"kanban-sync"| DN
-    IP -->|"kanban-sync"| DN
-    IR -->|"review-gate<br/>revise-pr"| IR
-    IR -->|"approve-release<br/>auto-merge-gate3"| REL
-    IR -->|"kanban-sync"| DN
-    REL -->|"deploy-and-loop"| B
-    REL -->|"kanban-sync"| DN
-    W -->|"kanban-sync"| DN
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
-    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
-    RD -.->|"implementer<br/>kanban-sync"| W
-    IP -.->|"kanban-sync"| W
-    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
-    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
-```
-<!-- toheros:state-diagram:end -->
-
-### 1つの Issue（または Project）が完了するまで
-
-| # | タイトル | 誰が | やること | ステータス |
-| :---: | :--- | :---: | :--- | :--- |
-| 0 | **Project 分割** | 👤🤖 | （大きな開発の場合）`status:project` 付きで親Issue を作り `AI` を付ける → AI が複数の子Issue（Sub-issues）に自動分割し、統合ブランチ `ai/project-<親Issue番号>` を作成（親Issue 本文に「統合 PR: 未作成」行を追記） | `Project` → 子は `Backlog` |
-| 1 | **Issue 起票** | 👤 | （単体タスクの場合）本文を空にして Issue を作り（補足内容はコメントに書き）、`AI` ラベルを付ける | `Backlog` |
-| 2 | **仕様作成** | 🤖 | コードと Issue コメントを読んで、仕様・受け入れ条件を Issue 本文に追記し、`status:backlog` と Impact / Severity ラベルを付ける | `Backlog` |
-| 3 | **仕様承認** | 👤 | 内容を確認し、`status:ready` ラベルを付ける（`AI` ラベルは付いたまま） | `Ready` |
-| 4 | **実装** | 🤖 | ブランチ `ai/issue-<番号>`（`branches.issue` / `branches.childIssue` で変更可）で実装し、`lint` / `typecheck` / `build` / `test` を実行 | `InProgress` |
-| 5 | **PR 作成** | 🤖 | PR を作って `AI` ラベルを付け、レビュアーを指定（子Issue の PR base は `ai/project-<N>`）。受け入れ条件のチェックと PR リンクを Issue に反映 | `InReview` |
-| 6 | **差分監査 (Gate 2)** | 🤖 | 差分をチェック（[3. 非機能要件](#3-非機能要件)）。問題なければ PR に `auto-release:eligible` ラベルを付ける（`gate3.enabled: true` なら条件を満たす PR はそのまま Gate 3 で自動マージ） | `InReview` |
-| 7 | **人間レビュー** | 👤 | PR をレビューする。<br/>・**Request changes** → AI が修正し、サマリー＆スレッド返信を投稿して再レビュー依頼（最大 `guardrails.maxReviewIterations` 回、既定3回）<br/>・**Approve** → 次へ | `InReview` |
-| 8 | **マージ** | 🤖 | PR を Squash Merge する（子Issue の PR は統合ブランチへマージ） | `Release` |
-| 9 | **スモークテストとクローズ** | 🤖 | マージ後にスモークテストを実行し、通過したら対象 Issue を完了クローズ（次の改善案も起票）。子Issue は自動クローズが働かないため明示的にクローズ | `Release` |
-| 10 | **統合 PR 作成** | 🤖 | 親 `Project` の全子Issue が `Release` になったら統合 PR（`ai/project-<N>` → ベースブランチ）を作成してレビュアーを指定し、親Issue 本文のリンクを更新 | `Project` |
-| 11 | **統合 PR マージ・完了** | 👤 | 統合 PR をレビューしてマージする → 親 `Project` が `Done` へ移動し完了クローズ | `Done` |
-
-- **途中で問題が起きた場合の再開フロー**: AI は `Wait` に移して Issue に理由をコメントします。人が Issue コメントで回答して `status:ready` を付け直すと、そのコメントを読んだうえで再開します（レビュー手直し中の `Wait` 再開時は既存 PR ブランチを引き継ぎ、未対応指摘の反映とサマリー・インライン返信を行って再レビューを依頼します）。
-
-> [!NOTE]
-> **Issue の作り方は2通りあります**
-> - **AI に仕様を書かせる場合**: 本文は空のまま（ステータスラベル不要）で Issue を作成し、背景や要件があれば **Issue コメント** に書いてから **`AI` ラベル**を付けます。AI が仕様・`status:backlog`・Impact / Severity を付けたのを確認してから `status:ready` を付けてください（最初から `status:ready` を付けると仕様追記の対象外になり Gate 1 で止まります）。
-> - **最初から自分で仕様を書く場合**: Issue テンプレート `.github/ISSUE_TEMPLATE/task-spec.md` を使います。AI は仕様を上書きせず、書かれた内容をそのまま使います。
-
 ### ステータスごとの詳細
 
 GitHub Projects v2 上のカンバンは、左から順に以下の 8 カラムで構成されます。
@@ -315,6 +250,71 @@ block-beta
 - `Request changes` による自動手直しが上限回数（`maxReviewIterations`）を超えたとき
 - マージ時のリベース競合を自動で解消できなかったとき
 - リリース後のスモークテストが失敗したとき
+
+### 基本の流れ（8ステータスの状態遷移）
+
+カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
+
+- **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
+- **親Issue（`Project`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**人がこの統合 PR をレビューしてマージした時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します。
+
+<!-- toheros:state-diagram:start -->
+```mermaid
+flowchart LR
+    B["Backlog"]
+    PRJ["Project"]
+    RD["Ready"]
+    IP["InProgress"]
+    IR["InReview"]
+    REL["Release"]
+    DN["Done"]
+    W["Wait"]
+    B -->|"spec-writer"| B
+    B -->|"project-decomposer"| PRJ
+    B -->|"kanban-sync"| DN
+    PRJ -->|"approve-release<br/>project-decomposer"| PRJ
+    PRJ -->|"advance-parent<br/>kanban-sync"| DN
+    RD -->|"implementer"| IR
+    RD -->|"kanban-sync"| DN
+    IP -->|"kanban-sync"| DN
+    IR -->|"review-gate<br/>revise-pr"| IR
+    IR -->|"approve-release<br/>auto-merge-gate3"| REL
+    IR -->|"kanban-sync"| DN
+    REL -->|"deploy-and-loop"| B
+    REL -->|"kanban-sync"| DN
+    W -->|"kanban-sync"| DN
+    B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
+    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
+    RD -.->|"implementer<br/>kanban-sync"| W
+    IP -.->|"kanban-sync"| W
+    IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
+    REL -.->|"deploy-and-loop<br/>kanban-sync"| W
+```
+<!-- toheros:state-diagram:end -->
+
+### 1つの Issue（または Project）が完了するまで
+
+| # | タイトル | 誰が | やること | ステータス |
+| :---: | :--- | :---: | :--- | :--- |
+| 0 | **Project 分割** | 👤🤖 | （大きな開発の場合）`status:project` 付きで親Issue を作り `AI` を付ける → AI が複数の子Issue（Sub-issues）に自動分割し、統合ブランチ `ai/project-<親Issue番号>` を作成（親Issue 本文に「統合 PR: 未作成」行を追記） | `Project` → 子は `Backlog` |
+| 1 | **Issue 起票** | 👤 | （単体タスクの場合）本文を空にして Issue を作り（補足内容はコメントに書き）、`AI` ラベルを付ける | `Backlog` |
+| 2 | **仕様作成** | 🤖 | コードと Issue コメントを読んで、仕様・受け入れ条件を Issue 本文に追記し、`status:backlog` と Impact / Severity ラベルを付ける | `Backlog` |
+| 3 | **仕様承認** | 👤 | 内容を確認し、`status:ready` ラベルを付ける（`AI` ラベルは付いたまま） | `Ready` |
+| 4 | **実装** | 🤖 | ブランチ `ai/issue-<番号>`（`branches.issue` / `branches.childIssue` で変更可）で実装し、`lint` / `typecheck` / `build` / `test` を実行 | `InProgress` |
+| 5 | **PR 作成** | 🤖 | PR を作って `AI` ラベルを付け、レビュアーを指定（子Issue の PR base は `ai/project-<N>`）。受け入れ条件のチェックと PR リンクを Issue に反映 | `InReview` |
+| 6 | **差分監査 (Gate 2)** | 🤖 | 差分をチェック（[3. 非機能要件](#3-非機能要件)）。問題なければ PR に `auto-release:eligible` ラベルを付ける（`gate3.enabled: true` なら条件を満たす PR はそのまま Gate 3 で自動マージ） | `InReview` |
+| 7 | **人間レビュー** | 👤 | PR をレビューする。<br/>・**Request changes** → AI が修正し、サマリー＆スレッド返信を投稿して再レビュー依頼（最大 `guardrails.maxReviewIterations` 回、既定3回）<br/>・**Approve** → 次へ | `InReview` |
+| 8 | **マージ** | 🤖 | PR を Squash Merge する（子Issue の PR は統合ブランチへマージ） | `Release` |
+| 9 | **スモークテストとクローズ** | 🤖 | マージ後にスモークテストを実行し、通過したら対象 Issue を完了クローズ（次の改善案も起票）。子Issue は自動クローズが働かないため明示的にクローズ | `Release` |
+| 10 | **統合 PR 作成** | 🤖 | 親 `Project` の全子Issue が `Release` になったら統合 PR（`ai/project-<N>` → ベースブランチ）を作成してレビュアーを指定し、親Issue 本文のリンクを更新 | `Project` |
+| 11 | **統合 PR マージ・完了** | 👤 | 統合 PR をレビューしてマージする → 親 `Project` が `Done` へ移動し完了クローズ | `Done` |
+
+- **途中で問題が起きた場合の再開フロー**: AI は `Wait` に移して Issue に理由をコメントします。人が Issue コメントで回答して `status:ready` を付け直すと、そのコメントを読んだうえで再開します（レビュー手直し中の `Wait` 再開時は既存 PR ブランチを引き継ぎ、未対応指摘の反映とサマリー・インライン返信を行って再レビューを依頼します）。
+
+> [!NOTE]
+> **Issue の作り方は2通りあります**
+> - **AI に仕様を書かせる場合**: 本文は空のまま（ステータスラベル不要）で Issue を作成し、背景や要件があれば **Issue コメント** に書いてから **`AI` ラベル**を付けます。AI が仕様・`status:backlog`・Impact / Severity を付けたのを確認してから `status:ready` を付けてください（最初から `status:ready` を付けると仕様追記の対象外になり Gate 1 で止まります）。
+> - **最初から自分で仕様を書く場合**: Issue テンプレート `.github/ISSUE_TEMPLATE/task-spec.md` を使います。AI は仕様を上書きせず、書かれた内容をそのまま使います。
 
 ### 自律ループの主な機能・挙動
 
@@ -604,7 +604,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `toheros-<owner>/<repo>-deploy` | デプロイ・ループ用のロック（`reusable-deploy-and-loop.yml`）。 |
 
 ```mermaid
-flowchart TB
+flowchart LR
     Caller["呼び出し側ワークフロー<br/>(concurrency なし)"]
 
     subgraph Three["3 ジョブ系: implementer / revise-pr / approve-release"]
@@ -699,9 +699,7 @@ flowchart LR
 
 AI 実行を「Think（推論のみ）」「Apply（検証と適用）」「Publish（push）」の 3 ジョブに分ける構成では、次の前提を守ってください。
 
-- **OIDC の波及リスクと対策**: Think に `id-token: write` を与えると、AI が実行するコードが OIDC トークンを取得し、同じ Subject を信頼する他のクラウド（AWS / GCP / Azure 等）へ波及するおそれがあります。次の (a)(b) で対策します。
-  - (a) **クラウド側の信頼ポリシーで除外する（標準ワークフロー採用方式）**: 各クラウドの OIDC 信頼ポリシーで `job_workflow_ref` を条件にし、toheros の Reusable Workflow（`mamepon-developers/toheros/.github/workflows/*`）から発行されたトークンを信頼対象から除外（または許可リストに含めない）してください。標準配布の `reusable-implementer.yml`・`reusable-revise-pr.yml`・`reusable-approve-release.yml`（および各スターター呼び出しワークフロー）はこの **(a) OIDC 専用方式** に統一しており、Think ジョブは `permissions: { contents: read, id-token: write }` のみで、`GH_APP_PRIVATE_KEY`・`PROJECT_PAT`・`ANTHROPIC_API_KEY` を含む一切の `secrets` を受け取りません（`apply` ジョブは `permissions: { contents: read }` のみとし `id-token` を付与せず、`prepare` ジョブはエンジン参照検証専用の audience `toheros-engine-ref` にのみ `id-token: write` を使用します）。
-  - (b) **Think のみ Anthropic API キー方式にする**: 独自フォーク等で OIDC を使わない場合、Think に `ANTHROPIC_API_KEY` を使い、Anthropic の Workspace に支出上限を設定して漏えい時の被害を限定します。この場合 Think に `id-token: write` は不要です。
+- **OIDC の波及リスクと対策**: Think の `id-token: write` による他クラウドへの波及は、クラウド側の OIDC 信頼ポリシーで `job_workflow_ref` により toheros の Reusable Workflow（`mamepon-developers/toheros/.github/workflows/*`）を除外して防ぎます。標準の `reusable-implementer.yml`・`reusable-revise-pr.yml`・`reusable-approve-release.yml` はこの **OIDC 専用方式** で、Think は `id-token: write` のみで secrets を受け取りません。独自フォーク等で OIDC を使わない場合は Anthropic API キー方式（Workspace の支出上限を設定）を使えます。
 - **キャッシュ**: Think は cache の **restore のみ**行い、save はしません（AI 実行環境からキャッシュを汚染させないため）。save は信頼できるジョブだけが行います。
 - **artifact**: Apply は Think の成果物を **artifact 名を指定して取得**し、内容（差分・保護領域・規模上限など）を検証してから適用します。名前指定なしの一括ダウンロードや未検証の適用はしません。
 - **コスト**: ジョブが 3 つに分かれるため、ランナーが 3 回起動し、実行時間（分課金）とセットアップのオーバーヘッドが増えます。
@@ -935,9 +933,9 @@ block-beta
     space:3
     ROUTER["router<br/>WorkflowRouter / WorkflowContextLoader<br/>RouterConfigSource / TrustPolicy"] space PRESENTER["presenter<br/>Issue / PullRequest / Kanban / ActionOutput"]
     space:3
-    space HANDLER["handler<br/>*Handler (14)"] LOGIC["logic<br/>*Logic (14・純粋関数・I/O なし)"]
+    space HANDLER["handler<br/>*Handler (14)"] space
     space:3
-    WORKSPACE["workspace<br/>GitWorkspace / GitPublisher"] REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] space
+    WORKSPACE["workspace<br/>GitWorkspace / GitPublisher"] REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] LOGIC["logic<br/>*Logic (14・純粋関数・I/O なし)"]
     space:3
     space CLAUDE[("Claude Code CLI / Anthropic OIDC")] space
 
@@ -1553,9 +1551,9 @@ gh secret list   --repo "$TARGET_REPO"
 }
 ```
 
-### Node.js 以外の言語・ランタイムでのセットアップ（`commands.setup`）
+### ランタイムでのセットアップ（`commands.setup`）
 
-Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットアップするのは、エンジン自身と Claude Code CLI を動かすための Node.js のみです。Python / Go / Rust / Java / Ruby など Node.js 以外のプロダクトでは、`packageManager: ""` で Corepack を無効化し、`commands.setup` で対象ランタイムやツールチェーンを準備してください（該当言語のマニフェスト・ロックファイルも `guardrails.protectedGlobs` に追加することを推奨します）。
+Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットアップするのは、エンジン自身と Claude Code CLI を動かすための Node.js のみです。プロダクトのランタイム（Node.js / Python / Go / Rust / Java / Ruby など）は、言語を問わず `packageManager` と `commands.*` で準備してください。Corepack を使わない場合は `packageManager: ""` とし、`commands.setup` で対象ランタイムやツールチェーンを導入します（該当言語のマニフェスト・ロックファイルも `guardrails.protectedGlobs` に追加することを推奨します）。
 
 ```jsonc
 // 例1: Python（uv を使う場合）
