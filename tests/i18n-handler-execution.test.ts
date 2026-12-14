@@ -13,8 +13,10 @@ import type {
   EvaluateGateReloadableContext,
   IEvaluateGateHandler,
 } from "../src/handler/interfaces/IEvaluateGateHandler.ts";
+import type { IImplementHandler } from "../src/handler/interfaces/IImplementHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros"),
   noop = async () => {};
@@ -95,7 +97,13 @@ function buildHarness(failGate = false, cleanStatus = false) {
         if (failGate && cmd.includes("test")) throw new Error("ci fail");
       },
       captureFn: (cmd) =>
-        !cleanStatus && cmd.includes("status") ? "M src/a.ts" : "",
+        !cleanStatus && cmd.includes("status")
+          ? "M src/a.ts"
+          : cmd.includes("diff --binary")
+            ? makeTestPatch()
+            : cmd.includes("rev-parse HEAD")
+              ? "a".repeat(40)
+              : "",
     }),
   );
   const run = (t: symbol, ctx: unknown) =>
@@ -104,7 +112,9 @@ function buildHarness(failGate = false, cleanStatus = false) {
           c.get<IEvaluateGateHandler>(t),
           ctx as EvaluateGateReloadableContext,
         )
-      : c.get<AnyH>(t).handle(ctx);
+      : t === DI_TYPES.ImplementHandler
+        ? runImplementFlow(c.get<IImplementHandler>(t), ctx as never)
+        : c.get<AnyH>(t).handle(ctx);
   return {
     comments,
     prBodies,

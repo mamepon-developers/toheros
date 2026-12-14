@@ -34,7 +34,9 @@ import {
 import { DI_TYPES } from "../src/DITypes.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
+import { ImplementApplyHandler } from "../src/handler/implement/ImplementApplyHandler.ts";
 import { ImplementHandler } from "../src/handler/implement/ImplementHandler.ts";
+import { ImplementThinkHandler } from "../src/handler/implement/ImplementThinkHandler.ts";
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
 import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeployAndDiscoverHandler.ts";
@@ -46,6 +48,7 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
+import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -61,6 +64,7 @@ import { GitPublisher } from "../src/workspace/implement/GitPublisher.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 
 describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAndDiscover)", () => {
   it("keeps src/handler/ free of concrete implement/* imports across layers", () => {
@@ -179,11 +183,13 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       captureFn: (cmd) =>
         cmd.includes("status --porcelain")
           ? "M src/a.ts"
-          : cmd.includes("--diff-filter=U")
-            ? "src/a.ts"
-            : cmd.includes("--numstat")
-              ? "5\t1\tsrc/a.ts"
-              : "a".repeat(40),
+          : cmd.includes("diff --binary")
+            ? makeTestPatch("src/a.ts")
+            : cmd.includes("--diff-filter=U")
+              ? "src/a.ts"
+              : cmd.includes("--numstat")
+                ? "5\t1\tsrc/a.ts"
+                : "a".repeat(40),
     });
     const c = new Container();
     for (const [t, impl] of [
@@ -197,7 +203,10 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.VersionLogic, VersionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.PrMergeLogic, PrMergeLogic],
+      [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
+      [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
+      [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
       [DI_TYPES.ImplementHandler, ImplementHandler],
       [DI_TYPES.RevisePrHandler, RevisePrHandler],
       [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
@@ -286,16 +295,17 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
     };
     phase = "implement";
     nextJson = { verified_indices: [0], unmet_required_indices: [] };
-    const implRes = await c
-      .get<IImplementHandler>(DI_TYPES.ImplementHandler)
-      .handle({
+    const implRes = await runImplementFlow(
+      c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
+      {
         issue: child,
         config,
         defaultBranch: new BranchName("develop"),
         parentIssueNumber: new IssueNumber(152),
         parentLabels: ["status:project"],
         projectBranchExists: true,
-      });
+      },
+    );
     assert.equal(
       implRes.success &&
         implRes.data?.outcome.getValue() === "implemented" &&
@@ -492,7 +502,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         },
       });
     const beforeCount = claudeCalls.length;
-    await container.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    const impl = container.get<IImplementHandler>(DI_TYPES.ImplementHandler);
+    await runImplementFlow(impl, {
       issue: child,
       config: customConfig,
       defaultBranch: new BranchName("develop"),

@@ -44,6 +44,7 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 
 describe("Handler Claude model and effort routing (#381)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -141,17 +142,20 @@ describe("Handler Claude model and effort routing (#381)", () => {
         captureFn: (cmd) =>
           cmd.includes("status --porcelain")
             ? "M src/a.ts"
-            : cmd.includes("--diff-filter=U")
-              ? "src/a.ts"
-              : cmd.includes("--numstat")
-                ? "3\t1\tsrc/a.ts"
-                : "a".repeat(40),
+            : cmd.includes("diff --binary")
+              ? makeTestPatch("src/a.ts")
+              : cmd.includes("--diff-filter=U")
+                ? "src/a.ts"
+                : cmd.includes("--numstat")
+                  ? "3\t1\tsrc/a.ts"
+                  : "a".repeat(40),
       }),
     );
 
     return {
       c,
       calls,
+      implement: c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
       setJson: (v: unknown) => {
         nextJson = v;
       },
@@ -219,7 +223,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
       });
 
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue: ready,
       config,
       defaultBranch: baseBranch,
@@ -361,7 +365,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     ]);
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
 
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue,
       config: customConfig,
       defaultBranch: baseBranch,
@@ -382,7 +386,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
       ...customConfig,
       anthropic: { oidc: customConfig.anthropic.oidc },
     } as unknown as AiLoopConfigDto;
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue,
       config: partialConfig,
       defaultBranch: baseBranch,
