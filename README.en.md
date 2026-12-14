@@ -98,19 +98,19 @@ The Kanban board manages progress with 8 statuses, and the completion status dif
 <!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"]
     B["Backlog"]
+    PRJ["Project"]
     RD["Ready"]
     IP["InProgress"]
     IR["InReview"]
     REL["Release"]
     DN["Done"]
     W["Wait"]
+    B -->|"spec-writer"| B
+    B -->|"project-decomposer"| PRJ
+    B -->|"kanban-sync"| DN
     PRJ -->|"approve-release<br/>project-decomposer"| PRJ
     PRJ -->|"advance-parent<br/>kanban-sync"| DN
-    B -->|"project-decomposer"| PRJ
-    B -->|"spec-writer"| B
-    B -->|"kanban-sync"| DN
     RD -->|"implementer"| IR
     RD -->|"kanban-sync"| DN
     IP -->|"kanban-sync"| DN
@@ -120,8 +120,8 @@ flowchart LR
     REL -->|"deploy-and-loop"| B
     REL -->|"kanban-sync"| DN
     W -->|"kanban-sync"| DN
-    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
     B -.->|"kanban-sync<br/>project-decomposer<br/>spec-writer"| W
+    PRJ -.->|"advance-parent<br/>approve-release<br/>kanban-sync<br/>project-decomposer"| W
     RD -.->|"implementer<br/>kanban-sync"| W
     IP -.->|"kanban-sync"| W
     IR -.->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync<br/>review-gate<br/>revise-pr"| W
