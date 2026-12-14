@@ -591,6 +591,51 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **Issue 単位の単一ロックと `decide` / `think` / `apply` 分離** | 同一 Issue（およびリンク先 PR）に対する状態更新は `reusable-*.yml` 側のジョブ単位 `concurrency`（`toheros-<owner>/<repo>-issue-<N>`、リンクなし PR は `-pr-<M>`、デプロイは `-deploy`、いずれも `cancel-in-progress: false`）に集約し、呼び出し側ワークフローには `concurrency` を置きません（`jobs.*.if` 評価前の不要キャンセルを防止）。複数ジョブ系ではディシジョン判定を `<lock-key>-decide`、推論を `<lock-key>-think`、状態書き込みを `<lock-key>` に分離し、親 `Project` 進行（`advance-parent`）は親Issue ロックの独立後続ジョブで直列化します。 |
 | **GitHub API 一時エラーの自動リトライ** | レート制限（`403` / `429`）、サーバーエラー（`5xx`）、ネットワーク切断などの一時的障害は、待機時間を段階的に延ばす指数バックオフで自動再実行します。 |
 
+#### 排他制御（`concurrency`）の全体像
+
+排他制御は `reusable-*.yml` 側のジョブ単位 `concurrency` に集約しています。ロックキーの種別は次のとおりです。
+
+| ロックキー | 用途 |
+| :--- | :--- |
+| `toheros-<owner>/<repo>-issue-<N>` | Issue 単位の基本ロック。仕様書生成・Project 分割・カンバン同期・実装 / 修正 / 承認の状態書き込み（apply）が使用します。 |
+| `toheros-<owner>/<repo>-pr-<M>` | リンク先 Issue がない PR のロック。`resolve-lock` / `prepare` が決定した `lock-key` として、レビューゲートや自動マージ判定（gate3）などが使用します。 |
+| `<lock-key>-think` | 3 ジョブ系（実装・PR 修正・リリース承認）の推論（think）専用ロック。状態書き込みのロックを占有しません。 |
+| `toheros-<owner>/<repo>-issue-<親Issue番号>` | 親 `Project` 進行（`advance-parent`）用の親 Issue ロック。後続の独立ジョブで取得します。 |
+| `toheros-<owner>/<repo>-deploy` | デプロイ・ループ用のロック（`reusable-deploy-and-loop.yml`）。 |
+
+```mermaid
+flowchart TB
+    Caller["呼び出し側ワークフロー<br/>(concurrency なし)"]
+
+    subgraph Three["3 ジョブ系: implementer / revise-pr / approve-release"]
+        direction LR
+        Think["think ジョブ<br/>ロック: lock-key-think"]
+        Apply["apply ジョブ<br/>ロック: lock-key"]
+        Parent["advance-parent ジョブ<br/>ロック: 親 Issue ロック"]
+        Think --> Apply --> Parent
+    end
+
+    subgraph Single["単一ロック系"]
+        Spec["spec-writer / project-decomposer / kanban-sync<br/>ロック: issue-N"]
+        Gate["review-gate / auto-merge-gate3<br/>ロック: resolve-lock の lock-key<br/>(issue-N または pr-M)"]
+    end
+
+    Deploy["deploy-and-loop<br/>ロック: deploy"]
+
+    Caller --> Three
+    Caller --> Single
+    Caller --> Deploy
+    Queue["同一キーの後続ジョブはキューで待機<br/>cancel-in-progress: false"]
+    Apply -.-> Queue
+    Spec -.-> Queue
+    Deploy -.-> Queue
+```
+
+- **キューで待機**: 同一ロックキーのジョブは後続が待機キューに入り、`cancel-in-progress: false` のため実行中のジョブはキャンセルされません。異なるキー同士（例: `-think` と本ロック、Issue と `-deploy`）は互いを待たせません。
+- **呼び出し側に `concurrency` を置かない理由**: ワークフローレベルで `concurrency` を置くと、`jobs.*.if` の評価前に無関係なイベントで実行中の run がキャンセルされるおそれがあるためです。
+- **`think` / `apply` 分離**: 3 ジョブ系では、時間のかかる推論を `<lock-key>-think`、状態書き込みを `<lock-key>` に分離し、推論中も同一 Issue の他の状態更新を妨げません。
+- **親 Project 進行の直列化**: `advance-parent` は親 Issue ロックを取る独立の後続ジョブとして実行し、同じ親配下の複数の子 Issue の完了処理を直列化します。
+
 ### 安全性
 
 AI に外部入力やシークレットを渡さず、AI が実行するコードの影響範囲と改ざん経路を絞るための仕組みです。表の「区分」は、認証・権限 / 実行環境 / 改ざん防止の別を示します。
@@ -631,6 +676,24 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
 | **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。 |
+
+### ワークフローの 4 段階（prepare → decide → think → apply）
+
+`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` は、次の段階を `./.toheros/.github/actions/run-stage` 経由で `src/stages/*.ts` として起動します（ロックの設計は「信頼性」の「Issue 単位の単一ロックと `think` / `apply` 分離」を参照）。
+
+```mermaid
+flowchart LR
+  P["prepare<br/>受付・ロックキー確定"] --> D["decide<br/>決定論的な判定<br/>(implement / revise-pr のみ)"]
+  D --> T["think<br/>Claude による推論のみ<br/>(状態書き込みなし)"]
+  T --> A["apply<br/>検証・状態更新"]
+```
+
+| 段階 | ジョブ | 役割 | 主な入力 | 主な出力・副作用 | 対応する stage ファイル | ロック |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| prepare | `prepare` | 起動受付、エンジン参照検証、`outcome` と `lock-key` の確定 | イベント、`toheros.config.json` | `outcome` / `lock-key`（後続ジョブの条件に使用） | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | なし |
+| decide | 現行の `reusable-*.yml` にはジョブなし（`src/di.config.ts` の `DECIDE_STAGES` に定義済みで、WorkflowRouter への接続は未了） | Claude 起動前の決定論的な判定（外部書き込み不可の隔離コンテナ） | prepare の結果 | 判定結果 | `implement-decide.ts` / `revise-pr-decide.ts`（`promote-release` には存在しない） | なし |
+| think | `think`（`needs: [prepare]`） | Claude による推論・編集案の生成のみ。状態は書き込まない | prepare の出力、リポジトリ（読み取り専用） | 成果物（artifact） | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply`（`needs: [prepare, think]`、`think-job-result` を受け取る） | think の成果物を検証して適用し、Issue / PR / ラベル / カンバンを更新 | think の artifact、`think` ジョブの結果 | push、Issue / PR / カンバンの状態更新 | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
 
 ### 3 ジョブ構成（Think / Apply / Publish）のセキュリティ前提
 
