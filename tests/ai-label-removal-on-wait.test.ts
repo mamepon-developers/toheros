@@ -35,6 +35,7 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const strOf = (l: vo.LabelName | string): string =>
@@ -383,25 +384,28 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
 
     // 4. RevisePr, PromoteRelease, DeployAndDiscover Wait escalations
     const h6 = createHarness(["ai-task", "status:inreview"], ["ai-task"]);
-    await h6.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler).handle({
-      pullRequest: mkPr(82, 15),
-      prState: vo.ItemStateVo.Open,
-      linkedIssue: mkIssue(15, h6.issueLabels, vo.KanbanStatus.InReview),
-      config: h6.configLogic.normalizeConfig({
-        aiLabel: "ai-task",
-        guardrails: { maxReviewIterations: 1 },
-      }),
-      reviews: [1, 2].map((id) => ({
-        id: new vo.CountVo(id),
-        state: vo.PullRequestReviewStateVo.ChangesRequested,
-        body: new vo.BodyVo("fix"),
-        submittedAt: null,
-        htmlUrl: null,
-        authorAssociation: null,
-        user: vo.ClientActorVo.fromPlain({ login: "alice", type: "User" }),
-      })),
-      inlineComments: [],
-    });
+    await runRevisePrFlow(
+      h6.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler),
+      {
+        pullRequest: mkPr(82, 15),
+        prState: vo.ItemStateVo.Open,
+        linkedIssue: mkIssue(15, h6.issueLabels, vo.KanbanStatus.InReview),
+        config: h6.configLogic.normalizeConfig({
+          aiLabel: "ai-task",
+          guardrails: { maxReviewIterations: 1 },
+        }),
+        reviews: [1, 2].map((id) => ({
+          id: new vo.CountVo(id),
+          state: vo.PullRequestReviewStateVo.ChangesRequested,
+          body: new vo.BodyVo("fix"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: vo.ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+        })),
+        inlineComments: [],
+      },
+    );
     assert.deepEqual(h6.removedCalls, [{ targetNumber: 15, label: "ai-task" }]);
     assert.deepEqual(h6.prLabels, ["ai-task"]);
 

@@ -34,5 +34,4 @@ export interface IRevisePrHandler {
     context: RevisePrContextDto,
     reason: TextVo | string,
   ): Promise<LogicResult<RevisePrResultDto>>;
-  handle(context: RevisePrContextDto): Promise<LogicResult<RevisePrResultDto>>;
 }

@@ -14,9 +14,11 @@ import type {
   IEvaluateGateHandler,
 } from "../src/handler/interfaces/IEvaluateGateHandler.ts";
 import type { IImplementHandler } from "../src/handler/interfaces/IImplementHandler.ts";
+import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros"),
   noop = async () => {};
@@ -114,7 +116,9 @@ function buildHarness(failGate = false, cleanStatus = false) {
         )
       : t === DI_TYPES.ImplementHandler
         ? runImplementFlow(c.get<IImplementHandler>(t), ctx as never)
-        : c.get<AnyH>(t).handle(ctx);
+        : t === DI_TYPES.RevisePrHandler
+          ? runRevisePrFlow(c.get<IRevisePrHandler>(t), ctx as never)
+          : c.get<AnyH>(t).handle(ctx);
   return {
     comments,
     prBodies,

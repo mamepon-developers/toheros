@@ -45,6 +45,7 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 describe("Handler Claude model and effort routing (#381)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -257,7 +258,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     );
 
     h.setJson({ summary: "Revised" });
-    await h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler).handle({
+    await runRevisePrFlow(h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler), {
       pullRequest: prCtx,
       prState: ItemStateVo.Open,
       linkedIssue: ready,

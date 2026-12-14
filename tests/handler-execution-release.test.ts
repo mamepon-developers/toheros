@@ -65,6 +65,7 @@ import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAndDiscover)", () => {
   it("keeps src/handler/ free of concrete implement/* imports across layers", () => {
@@ -327,9 +328,9 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       replies: [{ comment_id: 10, reply: "Done" }],
     };
     phase = "revise";
-    const revRes = await c
-      .get<IRevisePrHandler>(DI_TYPES.RevisePrHandler)
-      .handle({
+    const revRes = await runRevisePrFlow(
+      c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler),
+      {
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
         linkedIssue: child,
@@ -359,7 +360,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
             user: ClientActorVo.fromPlain({ login: "alice" }),
           },
         ],
-      });
+      },
+    );
     assert.equal(
       revRes.success &&
         revRes.data?.outcome.getValue() === "revised" &&
