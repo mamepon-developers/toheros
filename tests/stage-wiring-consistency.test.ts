@@ -27,6 +27,8 @@ const routerPath = "src/router/implement/WorkflowRouter.ts";
 const UNREFERENCED_IN_WORKFLOWS_ALLOWLIST: Readonly<Record<string, string>> = {
   "resolve-cache":
     "キャッシュ解決は composite action / 内部処理から利用され、reusable の run-stage には現れない",
+  "evaluate-gate":
+    "resolve-lock/think/apply に分割済みの旧一括ステージ（Router 互換のため維持）",
 };
 
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();

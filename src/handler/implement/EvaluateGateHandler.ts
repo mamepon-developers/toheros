@@ -12,6 +12,7 @@ import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonC
 import {
   type EvaluateGateContextDto,
   type EvaluateGateResultDto,
+  type EvaluateGateThinkResultDto,
   parseReviewJudgeOutput,
   unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
@@ -23,6 +24,8 @@ import {
 } from "../../../core/entities/utility/index.ts";
 import {
   EvaluateGateOutcomeVo,
+  EvaluateGateVerdictVo,
+  FlagVo,
   ItemStateVo,
   type LabelName,
   PositiveIntVo,
@@ -32,6 +35,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
+import type { IEvaluateGateThinkResultLogic } from "../../logic/interfaces/IEvaluateGateThinkResultLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type {
   AiJudgeResultInputDto,
@@ -74,6 +78,9 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     @inject(DI_TYPES.StateTransitionLogic)
     @optional()
     private readonly stateTransition?: IStateTransitionLogic,
+    @inject(DI_TYPES.EvaluateGateThinkResultLogic)
+    @optional()
+    private readonly thinkResultLogic?: IEvaluateGateThinkResultLogic,
   ) {}
 
   private targetStatus(): ReturnType<
@@ -191,6 +198,259 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     return ok(ErrorCode.Success, {
       outcome: EvaluateGateOutcomeVo.SkippedStaleState,
       verdict: null,
+    });
+  }
+
+  private hasAiLabel(ctx: EvaluateGateContextDto): boolean {
+    const { pullRequest: pr, linkedIssue, config } = ctx;
+    return (
+      this.riskLogic.hasLabel(pr.labels, config.aiLabel) ||
+      !!(
+        linkedIssue &&
+        this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)
+      )
+    );
+  }
+
+  /**
+   * Think: 品質ゲートと Claude 評価のみを行い、Think 結果 DTO を返す。外部への書き込みは一切行わない。
+   * AI ラベルなし・head SHA 不明の場合は評価対象外として data=null を返す。
+   */
+  async think(
+    ctx: EvaluateGateReloadableContext,
+  ): Promise<LogicResult<EvaluateGateThinkResultDto | null>> {
+    const { pullRequest: pr, config } = ctx,
+      locale = config.locale.getValue(),
+      m = getMessages(locale),
+      cwd = ctx.cwd?.getValue();
+    if (!this.hasAiLabel(ctx) || !pr.headSha)
+      return ok(ErrorCode.Success, null);
+    const base = { prNumber: pr.pullRequestNumber, headSha: pr.headSha };
+    try {
+      this.shell.setupPackageManager(
+        {
+          packageManager: config.packageManager.getValue(),
+          commands: config.commands,
+        },
+        { cwd },
+      );
+      this.shell.runQualityGates(config.commands, { cwd });
+    } catch (ciErr) {
+      const detail = formatQualityGateFailure(ciErr).block;
+      return ok(ErrorCode.Success, {
+        ...base,
+        qualityGate: {
+          passed: new FlagVo(false),
+          failureDetail: new TextVo(
+            detail ||
+              (ciErr instanceof Error ? ciErr.message : String(ciErr)) ||
+              "quality gate failed",
+          ),
+        },
+        verdict: new EvaluateGateVerdictVo("reject"),
+      });
+    }
+    const passedGate = {
+      passed: new FlagVo(true),
+      failureDetail: new TextVo(""),
+    };
+    if (config.guardrails.gate2.enabled.getValue() === false)
+      return ok(ErrorCode.Success, {
+        ...base,
+        qualityGate: passedGate,
+        verdict: new EvaluateGateVerdictVo("approve"),
+      });
+    let numstat = ctx.numstatOutput?.getValue(),
+      rawDiff = ctx.rawDiffOutput?.getValue();
+    if (numstat === undefined || rawDiff === undefined) {
+      this.git.fetchBase(pr.baseBranch, { cwd });
+      numstat = numstat ?? this.git.numstatAgainst(pr.baseBranch, { cwd });
+      rawDiff =
+        rawDiff ??
+        this.git.diffAgainst(pr.baseBranch, Number.POSITIVE_INFINITY, {
+          cwd,
+        });
+    }
+    const guardrailResult = this.diffGuardrailLogic.evaluate({
+        numstatOutput: numstat,
+        rawDiffOutput: rawDiff,
+        guardrails: config.guardrails,
+      }),
+      hardViolation = guardrailResult.passed.getValue() === false,
+      aiChecksDisabled =
+        config.guardrails.gate2.checkRiskMatrix.getValue() === false &&
+        config.guardrails.gate2.checkSpecAlignment.getValue() === false;
+    const aiJudgeRaw =
+      hardViolation || aiChecksDisabled
+        ? null
+        : await this.runJudge(ctx, guardrailResult, rawDiff, m);
+    const aiJudge =
+      aiJudgeRaw === null
+        ? null
+        : unwrapParsed(parseReviewJudgeOutput(aiJudgeRaw));
+    const verdict = this.riskLogic.evaluateGate2({
+      guardrailResult,
+      aiJudgeResult: aiJudge
+        ? {
+            impact: aiJudge.impact?.getValue(),
+            severity: aiJudge.severity?.getValue(),
+            spec_aligned: aiJudge.specAligned?.getValue(),
+          }
+        : {},
+      guardrails: config.guardrails,
+      locale,
+    });
+    return ok(ErrorCode.Success, {
+      ...base,
+      qualityGate: passedGate,
+      verdict: new EvaluateGateVerdictVo(
+        verdict.eligible.getValue() ? "approve" : "wait",
+      ),
+    });
+  }
+
+  /**
+   * Apply: Think 結果 artifact を検証したうえで書き込みのみを行う。リポジトリコードは実行しない。
+   * 欠落・PR 番号 / head SHA 不一致・スキーマ不正は書き込まず SkippedStaleState で非破壊終了する。
+   */
+  async apply(
+    ctx: EvaluateGateReloadableContext,
+    artifact: unknown,
+  ): Promise<LogicResult<EvaluateGateResultDto>> {
+    const { pullRequest: pr, linkedIssue, config } = ctx,
+      m = getMessages(config.locale.getValue()),
+      repo = pr.repository,
+      prNum = pr.pullRequestNumber;
+    if (!this.hasAiLabel(ctx))
+      return ok(ErrorCode.Success, {
+        outcome: EvaluateGateOutcomeVo.Skipped,
+        verdict: null,
+      });
+    if (!this.thinkResultLogic || !pr.headSha) return this.staleResult();
+    const verified = this.thinkResultLogic.verify(artifact, {
+      prNumber: prNum,
+      headSha: pr.headSha,
+    });
+    if (!verified.success || !verified.data) return this.staleResult();
+    const think = verified.data.result;
+    if (verified.data.stale.getValue() || !think) return this.staleResult();
+    if (await this.isStaleState(ctx)) return this.staleResult();
+
+    if (!think.qualityGate.passed.getValue()) {
+      const detailText = think.qualityGate.failureDetail.getValue();
+      if (linkedIssue) {
+        await this.kanbanPresenter.syncIssueLabels({
+          repository: repo,
+          issueNumber: linkedIssue.issueNumber,
+          ...configuredBoardOption(config.board),
+          status: this.failureStatus(),
+        });
+        await Promise.resolve(
+          this.issuePresenter.removeAiLabel?.(
+            repo,
+            linkedIssue.issueNumber,
+            config.aiLabel,
+          ),
+        ).catch(() => {});
+        await this.issuePresenter.postComment(
+          repo,
+          linkedIssue.issueNumber,
+          `${m.gate2CiFailedWaitComment(prNum.getValue())}\n\n${m.qualityGateFailureDetail(
+            detailText,
+            false,
+          )}`,
+        );
+      }
+      await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
+      return fail(ErrorCode.ExternalServiceError, detailText);
+    }
+
+    const approved = think.verdict.getValue() === "approve",
+      waitStatus = this.failureStatus();
+    if (linkedIssue) {
+      await this.kanbanPresenter.syncIssueLabels({
+        repository: repo,
+        issueNumber: linkedIssue.issueNumber,
+        ...configuredBoardOption(config.board),
+        status: approved ? this.targetStatus() : waitStatus,
+      });
+      if (!approved)
+        await Promise.resolve(
+          this.issuePresenter.removeAiLabel?.(
+            repo,
+            linkedIssue.issueNumber,
+            config.aiLabel,
+          ),
+        ).catch(() => {});
+      if (approved && config.guardrails.gate2.enabled.getValue() === false)
+        await this.issuePresenter.postComment(
+          repo,
+          linkedIssue.issueNumber,
+          m.gate2DisabledEligibleComment(prNum.getValue()),
+        );
+    }
+    await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
+    return ok(ErrorCode.Success, {
+      outcome: EvaluateGateOutcomeVo.Evaluated,
+      verdict: null,
+    });
+  }
+
+  private async runJudge(
+    ctx: EvaluateGateContextDto,
+    guardrailResult: ReturnType<IDiffGuardrailLogic["evaluate"]>,
+    rawDiff: string,
+    m: ReturnType<typeof getMessages>,
+  ): Promise<unknown> {
+    const { pullRequest: pr, linkedIssue, config } = ctx,
+      locale = config.locale.getValue(),
+      cwd = ctx.cwd?.getValue(),
+      decisionEnabled = config.guardrails.decision.enabled.getValue(),
+      judgeTools = decisionEnabled ? CLAUDE_TOOLS_NONE : CLAUDE_TOOLS_JUDGE,
+      judgeMaxTurns = decisionEnabled
+        ? CLAUDE_MAX_TURNS_TOOLLESS
+        : CLAUDE_MAX_TURNS.REVIEW_JUDGE;
+    return this.claudeRepo.runJson<unknown>({
+      promptFileName: new TextVo("review-judge.md"),
+      tools: new TextVo(judgeTools),
+      allowedTools: new TextVo(judgeTools),
+      maxTurns: new PositiveIntVo(judgeMaxTurns),
+      model: new TextVo(
+        config.anthropic?.models?.reviewJudge?.getValue() ??
+          CLAUDE_DEFAULT_MODELS.reviewJudge,
+      ),
+      effort: config.anthropic?.efforts?.reviewJudge,
+      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.reviewJudge,
+      oidcConfig: config.anthropic?.oidc,
+      cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+      variables: TemplateVariablesVo.fromPlain({
+        ISSUE_TITLE: linkedIssue?.title.getValue() || m.noLinkedIssue,
+        ISSUE_BODY: linkedIssue?.body.getValue() || "",
+        HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
+          ctx.linkedIssueComments ?? [],
+          undefined,
+          locale,
+        ),
+        GUARDRAIL_REPORT_JSON: JSON.stringify(
+          {
+            passed: guardrailResult.passed.getValue(),
+            changedFilesCount: guardrailResult.changedFilesCount.getValue(),
+            totalLinesChanged: guardrailResult.totalLinesChanged.getValue(),
+            changedFiles: guardrailResult.changedFiles.map((f) => f.getValue()),
+            violations: guardrailResult.violations.map((v) => v.getValue()),
+          },
+          null,
+          2,
+        ),
+        PR_DIFF: rawDiff.slice(0, 35_000),
+        OUTPUT_LANGUAGE: config.language.getValue(),
+        CURRENT_VERSION_LABEL: (
+          this.versionLogic?.resolveVersionBumpFromLabels([
+            ...pr.labels,
+            ...(linkedIssue?.labels ?? []),
+          ]) ?? VersionBumpVo.fromValue(undefined)
+        ).toLabel(),
+      }),
     });
   }
 

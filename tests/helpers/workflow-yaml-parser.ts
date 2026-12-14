@@ -694,7 +694,7 @@ export function validateThreeJobWorkflowIsolation(
       }
       if (
         /(?:^|\s|\/)claude(?:\s|$)/.test(run) ||
-        /src\/stages\/(?:implement|revise-pr|promote-release|implement-decide|revise-pr-decide|implement-think|revise-pr-think|promote-release-think)\.ts/.test(
+        /src\/stages\/(?:implement|revise-pr|promote-release|evaluate-gate|implement-decide|revise-pr-decide|implement-think|revise-pr-think|promote-release-think|evaluate-gate-think)\.ts/.test(
           run,
         )
       ) {

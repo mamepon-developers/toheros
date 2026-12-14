@@ -866,8 +866,8 @@ toheros/
 │   ├── logic/                         # Pure domain-decision layer (no external I/O)
 │   │   ├── interfaces/                # IConfigLogic, IBranchLogic, ICacheLogic, IDiffGuardrailLogic, IRiskLogic, IKanbanLogic, IProjectLogic, IPrMergeLogic
 │   │   └── implement/                 # Config normalization, branch naming, cache planning, diff guardrails, risk gate, Kanban, Project, and PR-merge decisions
-│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 21 in total)
-│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 23 in total)
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
 │       └── {implement-prepare,implement-decide,implement-think,implement-apply,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Prompts for Claude Code (13)

@@ -89,6 +89,11 @@ export {
   UsdBudgetVo,
 } from "./ConfigVo.ts";
 export { EngineRef } from "./EngineOriginVo.ts";
+export type { EvaluateGateVerdict } from "./EvaluateGateVerdictVo.ts";
+export {
+  EVALUATE_GATE_VERDICTS,
+  EvaluateGateVerdictVo,
+} from "./EvaluateGateVerdictVo.ts";
 export { FlagVo } from "./FlagVo.ts";
 export {
   BranchName,

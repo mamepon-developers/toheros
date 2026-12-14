@@ -212,7 +212,6 @@ describe("reusable workflow のエンジン取得認証", () => {
     for (const [file, jobId] of [
       ["reusable-spec-writer.yml", "write-spec"],
       ["reusable-project-decomposer.yml", "decompose-project"],
-      ["reusable-review-gate.yml", "review-gate"],
       ["reusable-deploy-and-loop.yml", "deploy-verify-and-loop"],
     ] as const) {
       const doc = parseWorkflowYaml(

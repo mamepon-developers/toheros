@@ -369,12 +369,12 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       });
     assert.equal(
       promoRes.success &&
-        promoRes.data?.outcome.getValue() === "merged" &&
-        promoRes.data.rebased.getValue() &&
-        promoRes.data.explicitlyClosedIssue.getValue() &&
+        // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。
+        promoRes.data?.outcome.getValue() === "escalated_wait" &&
+        !promoRes.data.rebased.getValue() &&
         !promoRes.data.advancedParent.getValue() &&
         agentPrompts.includes("conflict-resolver.md") &&
-        closedIssues.includes(163),
+        !closedIssues.includes(163),
       true,
     );
     nextJson = { title: "refactor: next loop task" };
@@ -423,7 +423,6 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       "implement:#163:inreview",
       "revise:#163:inprogress",
       "revise:#163:inreview",
-      "promote:#163:release",
       "deploy:#163:release",
     ]);
   });

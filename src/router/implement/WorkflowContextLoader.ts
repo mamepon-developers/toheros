@@ -1,19 +1,5 @@
 import { inject, injectable } from "inversify";
-import type {
-  AdvanceParentProjectContextDto,
-  ImplementApplyStageInputDto,
-  ImplementPrepareDto,
-  ImplementThinkStageInputDto,
-  PromoteReleaseApplyStageInputDto,
-  PromoteReleasePrepareDto,
-  PromoteReleaseThinkStageInputDto,
-  ResolveCacheContextDto,
-  RevisePrApplyStageInputDto,
-  RevisePrContextDto,
-  RevisePrPrepareDto,
-  RevisePrThinkStageInputDto,
-  WorkflowAcceptanceDto,
-} from "../../../core/entities/dto/index.ts";
+import type * as dto from "../../../core/entities/dto/index.ts";
 import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -30,6 +16,10 @@ import type { RevisePrReloadableContext } from "../../handler/interfaces/IRevise
 import type { SyncKanbanContextDto } from "../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { WriteSpecContextDto } from "../../handler/interfaces/IWriteSpecHandler.ts";
 import type { IAcceptanceContextLoader } from "../interfaces/IAcceptanceContextLoader.ts";
+import type {
+  EvaluateGateApplyStageInput,
+  IEvaluateGateBundleLoader,
+} from "../interfaces/IEvaluateGateBundleLoader.ts";
 import type { IPromoteReleaseContextLoader } from "../interfaces/IPromoteReleaseContextLoader.ts";
 import type { IRevisePrContextLoader } from "../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
@@ -48,11 +38,13 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.ResolveCacheContextLoader)
-    private readonly resolveCacheLoader: IStageContextLoader<ResolveCacheContextDto>,
+    private readonly resolveCacheLoader: IStageContextLoader<dto.ResolveCacheContextDto>,
     @inject(DI_TYPES.SyncKanbanContextLoader)
     private readonly syncKanbanLoader: IStageContextLoader<SyncKanbanContextDto>,
     @inject(DI_TYPES.EvaluateGateContextLoader)
     private readonly evaluateGateLoader: IStageContextLoader<EvaluateGateReloadableContext>,
+    @inject(DI_TYPES.EvaluateGateBundleLoader)
+    private readonly evaluateGateBundleLoader: IEvaluateGateBundleLoader,
     @inject(DI_TYPES.WriteSpecContextLoader)
     private readonly writeSpecLoader: IStageContextLoader<WriteSpecContextDto>,
     @inject(DI_TYPES.DecomposeProjectContextLoader)
@@ -66,37 +58,37 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     @inject(DI_TYPES.ImplementBundleLoader)
     private readonly implementBundleLoader: IStageBundleLoader<
       ImplementContextDto,
-      ImplementThinkStageInputDto,
-      ImplementApplyStageInputDto,
-      ImplementPrepareDto
+      dto.ImplementThinkStageInputDto,
+      dto.ImplementApplyStageInputDto,
+      dto.ImplementPrepareDto
     >,
     @inject(DI_TYPES.RevisePrContextLoader)
     private readonly revisePrLoader: IRevisePrContextLoader,
     @inject(DI_TYPES.RevisePrBundleLoader)
     private readonly revisePrBundleLoader: IStageBundleLoader<
-      RevisePrContextDto & RevisePrReloadableContext,
-      RevisePrThinkStageInputDto,
-      RevisePrApplyStageInputDto,
-      RevisePrPrepareDto
+      dto.RevisePrContextDto & RevisePrReloadableContext,
+      dto.RevisePrThinkStageInputDto,
+      dto.RevisePrApplyStageInputDto,
+      dto.RevisePrPrepareDto
     >,
     @inject(DI_TYPES.PromoteReleaseContextLoader)
     private readonly promoteReleaseLoader: IPromoteReleaseContextLoader,
     @inject(DI_TYPES.PromoteReleaseBundleLoader)
     private readonly promoteReleaseBundleLoader: IStageBundleLoader<
       PromoteReleaseContextDto & PromoteReleaseReloadableContext,
-      PromoteReleaseThinkStageInputDto,
-      PromoteReleaseApplyStageInputDto,
-      PromoteReleasePrepareDto
+      dto.PromoteReleaseThinkStageInputDto,
+      dto.PromoteReleaseApplyStageInputDto,
+      dto.PromoteReleasePrepareDto
     >,
     @inject(DI_TYPES.AcceptanceContextLoader)
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
   ) {}
-  loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
+  loadAdvanceParentContext(): Promise<dto.AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
   }
-  loadResolveCacheContext(): Promise<ResolveCacheContextDto> {
+  loadResolveCacheContext(): Promise<dto.ResolveCacheContextDto> {
     return this.resolveCacheLoader.load();
   }
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto> {
@@ -111,30 +103,42 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   loadImplementContext(): Promise<ImplementContextDto> {
     return this.implementLoader.load();
   }
-  loadImplementThinkInput(): Promise<ImplementThinkStageInputDto> {
+  loadImplementThinkInput(): Promise<dto.ImplementThinkStageInputDto> {
     return this.implementBundleLoader.loadThinkInput();
   }
-  loadImplementApplyInput(): Promise<ImplementApplyStageInputDto> {
+  loadImplementApplyInput(): Promise<dto.ImplementApplyStageInputDto> {
     return this.implementBundleLoader.loadApplyInput();
   }
-  loadImplementDecideInput(): Promise<ImplementThinkStageInputDto> {
+  loadImplementDecideInput(): Promise<dto.ImplementThinkStageInputDto> {
     return this.implementBundleLoader.loadThinkInput();
   }
   loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
     return this.evaluateGateLoader.load();
   }
+  loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext> {
+    return this.evaluateGateBundleLoader.loadThinkInput();
+  }
+  loadEvaluateGateApplyInput(): Promise<EvaluateGateApplyStageInput> {
+    return this.evaluateGateBundleLoader.loadApplyInput();
+  }
+  persistEvaluateGateContextBundle(): Promise<void> {
+    return this.evaluateGateBundleLoader.persistContextBundle();
+  }
+  persistEvaluateGateThinkResult(result: dto.EvaluateGateThinkResultDto): void {
+    this.evaluateGateBundleLoader.persistThinkResult(result);
+  }
   loadRevisePrContext(): Promise<
-    RevisePrContextDto & RevisePrReloadableContext
+    dto.RevisePrContextDto & RevisePrReloadableContext
   > {
     return this.revisePrLoader.load();
   }
-  loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto> {
+  loadRevisePrThinkInput(): Promise<dto.RevisePrThinkStageInputDto> {
     return this.revisePrBundleLoader.loadThinkInput();
   }
-  loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto> {
+  loadRevisePrApplyInput(): Promise<dto.RevisePrApplyStageInputDto> {
     return this.revisePrBundleLoader.loadApplyInput();
   }
-  loadReviseDecideInput(): Promise<RevisePrThinkStageInputDto> {
+  loadReviseDecideInput(): Promise<dto.RevisePrThinkStageInputDto> {
     return this.revisePrBundleLoader.loadThinkInput();
   }
   loadPromoteReleaseContext(): Promise<
@@ -142,10 +146,10 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   > {
     return this.promoteReleaseLoader.load();
   }
-  loadPromoteReleaseThinkInput(): Promise<PromoteReleaseThinkStageInputDto> {
+  loadPromoteReleaseThinkInput(): Promise<dto.PromoteReleaseThinkStageInputDto> {
     return this.promoteReleaseBundleLoader.loadThinkInput();
   }
-  loadPromoteReleaseApplyInput(): Promise<PromoteReleaseApplyStageInputDto> {
+  loadPromoteReleaseApplyInput(): Promise<dto.PromoteReleaseApplyStageInputDto> {
     return this.promoteReleaseBundleLoader.loadApplyInput();
   }
   rejectUntrustedLabelTrigger(): Promise<string | null> {
@@ -161,7 +165,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   resolveAcceptance(input: {
     readonly stage: string;
     readonly event: TransitionEventVo;
-  }): Promise<WorkflowAcceptanceDto> {
+  }): Promise<dto.WorkflowAcceptanceDto> {
     return this.acceptanceLoader.resolveAcceptance(input);
   }
   persistDirectApplyBundle(
@@ -169,15 +173,16 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
       NonNullable<IWorkflowContextLoader["persistDirectApplyBundle"]>
     >[0],
   ): void {
-    if (input.kind === "implement") {
-      this.implementBundleLoader.persistDirectApplyBundle?.(input);
-      return;
-    }
-    if (input.kind === "revise-pr") {
-      this.revisePrBundleLoader.persistDirectApplyBundle?.(input);
-      return;
-    }
-    this.promoteReleaseBundleLoader.persistDirectApplyBundle?.(input);
+    const loader =
+      input.kind === "implement"
+        ? this.implementBundleLoader
+        : input.kind === "revise-pr"
+          ? this.revisePrBundleLoader
+          : this.promoteReleaseBundleLoader;
+    loader.persistDirectApplyBundle?.({
+      context: input.context as never,
+      prepared: input.prepared as never,
+    });
   }
   loadDeployAndDiscoverContext(): Promise<DeployAndDiscoverContextDto> {
     return this.deployAndDiscoverLoader.load();

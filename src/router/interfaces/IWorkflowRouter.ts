@@ -10,7 +10,10 @@ export const WORKFLOW_STAGES = [
   "implement-decide",
   "implement-think",
   "implement-apply",
+  // 単一ジョブ互換ステージ（旧ワークフロー・テスト向けに廃止せず互換維持）。標準の 3 ジョブ経路は resolve-lock -> evaluate-gate-think -> evaluate-gate-apply。
   "evaluate-gate",
+  "evaluate-gate-think",
+  "evaluate-gate-apply",
   "revise-pr-prepare",
   "revise-pr-decide",
   "revise-pr-think",
