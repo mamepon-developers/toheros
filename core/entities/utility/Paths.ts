@@ -14,6 +14,7 @@ export const ENGINE_TSCONFIG_PATH: string = canonicalizeIfExists(
 );
 export const PROMPTS_DIR: string = resolve(ENGINE_ROOT, "prompts");
 export const TEMPLATES_DIR: string = resolve(ENGINE_ROOT, "templates");
+export const DECISION_RESULT_FILENAME = "decision-result.json";
 export const IMPLEMENT_CONTEXT_FILENAME = "implement-context.json";
 export const IMPLEMENT_PATCH_FILENAME = "implement-patch.json";
 export const IMPLEMENT_THINK_RESULT_FILENAME = "implement-think-result.json";
@@ -29,6 +30,7 @@ export const resolveImplementArtifactPaths = (artifactDir: string) => {
   const base = resolve(artifactDir);
   return {
     contextPath: resolve(base, IMPLEMENT_CONTEXT_FILENAME),
+    decisionResultPath: resolve(base, DECISION_RESULT_FILENAME),
     patchPath: resolve(base, IMPLEMENT_PATCH_FILENAME),
     thinkResultPath: resolve(base, IMPLEMENT_THINK_RESULT_FILENAME),
   };
@@ -38,6 +40,7 @@ export const resolveRevisePrArtifactPaths = (artifactDir: string) => {
   const base = resolve(artifactDir);
   return {
     contextPath: resolve(base, REVISE_PR_CONTEXT_FILENAME),
+    decisionResultPath: resolve(base, DECISION_RESULT_FILENAME),
     patchPath: resolve(base, REVISE_PR_PATCH_FILENAME),
     thinkResultPath: resolve(base, REVISE_PR_THINK_RESULT_FILENAME),
   };

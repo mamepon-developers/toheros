@@ -2,6 +2,28 @@ import type * as dto from "../../../../core/entities/dto/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
 import type { RevisePrReloadableContext } from "../../../handler/interfaces/IRevisePrHandler.ts";
 
+/** 返信対象スレッド解決に使う対象レビュー ID を解決する（純関数）。 */
+export function resolveTargetReviewId(
+  context: dto.RevisePrContextDto,
+  isBotLogin: (
+    login?: vo.TextVo | null,
+    type?: vo.ClientActorTypeVo | null,
+  ) => boolean,
+): vo.CountVo | null {
+  const targetRev =
+    (context.targetReviewId
+      ? context.reviews.find((r) => r.id.equals(context.targetReviewId))
+      : undefined) ??
+    context.reviews
+      .filter(
+        (r) =>
+          r.state?.equals(vo.PullRequestReviewStateVo.ChangesRequested) &&
+          !isBotLogin(r.user?.login, r.user?.type),
+      )
+      .at(-1);
+  return targetRev?.id ?? context.targetReviewId ?? null;
+}
+
 /** 直行 Apply 用に revise-pr のコンテキスト成果物 JSON を直列化する（純関数）。 */
 export function serializeRevisePrBundle(
   c: dto.RevisePrContextDto & RevisePrReloadableContext,

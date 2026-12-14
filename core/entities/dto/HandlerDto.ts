@@ -247,6 +247,7 @@ export interface ImplementPrepareDto {
   /** outcome が escalate_wait のとき apply が適用する Wait 理由・遷移先。 */
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationStatus?: Nullable<KanbanStatus>;
+  readonly escalationWaitReason?: Nullable<TextVo>;
 }
 
 /** ImplementHandler.think の出力成果物。 */
@@ -314,6 +315,7 @@ export interface RevisePrPrepareDto {
   readonly parentIssueNumber?: Nullable<IssueNumber>;
   /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
   readonly escalationReason?: Nullable<TextVo>;
+  readonly escalationWaitReason?: Nullable<TextVo>;
 }
 
 /** RevisePrHandler.apply の結果。 */

@@ -18,6 +18,7 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { DECISION_RESULT_FILENAME } from "../../../core/entities/utility/index.ts";
 import {
   FlagVo,
   PositiveIntVo,
@@ -43,7 +44,7 @@ import type {
 } from "../interfaces/IImplementDecideHandler.ts";
 import type { ImplementContextDto } from "../interfaces/IImplementHandler.ts";
 
-export const DECISION_RESULT_FILENAME = "decision-result.json";
+export { DECISION_RESULT_FILENAME };
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;

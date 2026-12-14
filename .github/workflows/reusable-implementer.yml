@@ -248,14 +248,98 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # 2. Think: 隔離された推論・品質ゲート実行（書き込みトークン無し・GitHub secrets 無し）
+  # 2. Decide: 隔離されたレイヤー 3 ディシジョン判定（書き込みトークン無し・GitHub secrets 無し・Caller 未チェックアウト）
+  #    - Prepare がアップロードしたエンジン tarball と Context Artifact のみを使用する。
+  #    - キャッシュは Claude Code CLI のみ actions/cache/restore（読み取り専用）で復元し、save しない。
+  # ---------------------------------------------------------------------------
+  decide:
+    name: "Decide (Layer 3 Decision Gate)"
+    needs: [prepare]
+    if: ${{ needs.prepare.outputs.outcome == 'ready' && needs.prepare.outputs.lock-key != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ${{ needs.prepare.outputs.lock-key }}-decide
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      outcome: ${{ steps.run-decide.outputs.outcome }}
+    steps:
+      - name: Download Prepared Engine Modules Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: implement-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/engine
+
+      - name: Extract Prepared AI Loop Engine Modules
+        run: |
+          DEST="${RUNNER_TEMP}/toheros-engine"
+          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          ENGINE_REV="$(cat "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev")"
+          rm -rf "${DEST}"
+          mkdir -p "${DEST}"
+          tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
+          rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
+            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
+            rm -rf "${GITHUB_WORKSPACE}/.toheros"
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" "${GITHUB_WORKSPACE}/caller"
+          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
+          echo "AI Loop Engine: ${ENGINE_REV}"
+
+      - name: Setup AI Loop Engine
+        id: setup-engine
+        uses: ./.toheros/.github/actions/setup-engine
+        with:
+          target-dir: caller
+          config-path: ${{ inputs.config-path }}
+          cache-mode: restore-only
+          cache-pm: "false"
+
+      - name: Download Prepare Context Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
+
+      - name: Run Implementer Decide Stage
+        id: run-decide
+        uses: ./.toheros/.github/actions/run-stage
+        with:
+          stage: implement-decide
+          target-dir: caller
+          issue-number: ${{ inputs.issue-number }}
+          config-path: ${{ inputs.config-path }}
+          artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
+          anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
+          anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
+          anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
+          anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
+          anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
+
+      - name: Upload Decide Result Artifact
+        if: ${{ steps.run-decide.outputs.outcome == 'proceed' || steps.run-decide.outputs.outcome == 'wait' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: implement-decide-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts/decision-result.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3. Think: 隔離された推論・品質ゲート実行（書き込みトークン無し・GitHub secrets 無し）
   #    - Prepare がアップロードしたエンジン tarball artifact を展開して使用する。
   #    - キャッシュは actions/cache/restore（読み取り専用）のみを使用し、save しない。
   # ---------------------------------------------------------------------------
   think:
     name: "Think (Claude Agent & Quality Gates)"
-    needs: [prepare]
-    if: ${{ needs.prepare.outputs.outcome == 'ready' && needs.prepare.outputs.lock-key != '' }}
+    needs: [prepare, decide]
+    if: ${{ needs.prepare.outputs.outcome == 'ready' && needs.prepare.outputs.lock-key != '' && needs.decide.outputs.outcome == 'proceed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -336,13 +420,13 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # 3. Apply: Prepare と同一のエンジン tarball を使用し、パッチ検証・push・PR 作成を実行
+  # 4. Apply: Prepare と同一のエンジン tarball を使用し、パッチ検証・push・PR 作成（または Wait 退避）を実行
   #    - id-token 権限を付与せず、Claude および呼び出し元の品質ゲートは一切実行しない。
   # ---------------------------------------------------------------------------
   apply:
     name: "Apply (Verify Patch, Push & Open PR)"
-    needs: [prepare, think]
-    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.lock-key != '' && needs.think.result != 'cancelled' && (needs.prepare.outputs.outcome == 'ready' || needs.prepare.outputs.outcome == 'escalated_wait' || needs.prepare.outputs.outcome == 'escalate_wait') }}
+    needs: [prepare, decide, think]
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.lock-key != '' && needs.decide.result != 'cancelled' && needs.think.result != 'cancelled' && (needs.prepare.outputs.outcome == 'ready' || needs.prepare.outputs.outcome == 'escalated_wait' || needs.prepare.outputs.outcome == 'escalate_wait') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -404,6 +488,13 @@ jobs:
           name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
 
+      - name: Download Decide Result Artifact
+        if: ${{ needs.decide.result == 'success' && (needs.decide.outputs.outcome == 'proceed' || needs.decide.outputs.outcome == 'wait') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: implement-decide-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
+
       - name: Download Think Patch & Result Artifact
         if: ${{ needs.think.result == 'success' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -421,4 +512,5 @@ jobs:
           issue-number: ${{ inputs.issue-number }}
           config-path: ${{ inputs.config-path }}
           artifact-dir: ${{ runner.temp }}/toheros-artifacts
+          decide-job-result: ${{ needs.decide.result }}
           think-job-result: ${{ needs.think.result }}

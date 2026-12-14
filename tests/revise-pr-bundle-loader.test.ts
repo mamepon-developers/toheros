@@ -162,4 +162,66 @@ describe("RevisePrBundleLoader", () => {
         [101],
       );
     }));
+
+  it("loadRevisePrApplyInput: decision-result.json が outcome=wait のとき Think スキップのまま EscalatedWait へ変換し、decide 失敗時は thinkFailedReason を返す", () =>
+    withTmp(async (dir) => {
+      const p = resolveRevisePrArtifactPaths(dir);
+      writeJson(p.contextPath, {
+        outcome: "ready",
+        repository: "owner/repo",
+        prNumber: 42,
+        prState: "open",
+        headRef: "feature/issue-886",
+        baseRef: "develop",
+      });
+
+      const failedDecide = await facade({
+        STAGE_ARTIFACT_DIR: dir,
+        STAGE_DECIDE_JOB_RESULT: "failure",
+        STAGE_THINK_JOB_RESULT: "skipped",
+      }).loadRevisePrApplyInput();
+      assert.equal(failedDecide.patch, null);
+      assert.match(
+        failedDecide.thinkFailedReason?.getValue() ?? "",
+        /Decide job completed with status "failure"/,
+      );
+
+      writeJson(p.decisionResultPath, {
+        outcome: "wait",
+        decision: {
+          proceed: false,
+          needsHumanDecision: true,
+          reason: "設計方針の判断を人間へ確認する必要があります。",
+        },
+        waitReason: "human_decision_required",
+        candidatePaths: [],
+        protectedCandidatePaths: [],
+        bypassed: false,
+      });
+      const waited = await facade({
+        STAGE_ARTIFACT_DIR: dir,
+        STAGE_DECIDE_JOB_RESULT: "success",
+        STAGE_THINK_JOB_RESULT: "skipped",
+      }).loadRevisePrApplyInput();
+      assert.equal(waited.patch, null);
+      assert.equal(waited.thinkFailedReason, undefined);
+      assert.equal(
+        waited.prepared.outcome.equals(
+          vo.RevisePrPrepareOutcomeVo.EscalatedWait,
+        ),
+        true,
+      );
+      assert.match(
+        waited.prepared.escalationReason?.getValue() ?? "",
+        /PR #42/,
+      );
+      assert.match(
+        waited.prepared.escalationReason?.getValue() ?? "",
+        /設計方針の判断を人間へ確認する必要があります。/,
+      );
+      assert.equal(
+        waited.prepared.escalationWaitReason?.getValue(),
+        "human_decision_required",
+      );
+    }));
 });
