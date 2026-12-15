@@ -7,6 +7,7 @@ import {
   CLAUDE_TOOLS_AGENT_WRITE,
   CLAUDE_TOOLS_NONE,
   getMessages,
+  LABEL_STATUS_WAIT,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -57,6 +58,7 @@ import {
   TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
+  TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
@@ -375,8 +377,6 @@ export class RevisePrHandler implements IRevisePrHandler {
         escalationReason: null,
       });
     }
-    const dec = this.evaluate(ctx);
-    // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
     const resolvedIssueNumber =
         linkedIssue?.issueNumber ??
         pr.linkedIssueNumber ??
@@ -388,6 +388,26 @@ export class RevisePrHandler implements IRevisePrHandler {
         pullRequestNumber: prNum,
       }),
       parentIssueNumber = linkedIssue?.issueNumber ?? null;
+    if (
+      linkedIssue &&
+      (!linkedIssue.state.equals(ItemStateVo.Open) ||
+        !this.isAllowedIssueStatus(ctx, linkedIssue, false))
+    ) {
+      return ok(ErrorCode.Success, {
+        outcome: RevisePrPrepareOutcomeVo.Skipped,
+        iteration: new CountVo(0),
+        maxIterations: new CountVo(
+          config.guardrails.maxReviewIterations.getValue(),
+        ),
+        feedbackMarkdown: new TextVo(""),
+        expectedRemote: null,
+        contextJson: new TextVo("{}"),
+        lockKey,
+        parentIssueNumber,
+        escalationReason: null,
+      });
+    }
+    const dec = this.evaluate(ctx);
     if (!dec.shouldRevise) {
       return ok(ErrorCode.Success, {
         outcome: dec.escalateToWait
@@ -489,9 +509,57 @@ export class RevisePrHandler implements IRevisePrHandler {
     }
   }
 
+  private resolveRevisionEvent(ctx: RevisePrContextDto): TransitionEventVo {
+    return new TransitionEventVo(
+      ctx.isCiFailureTrigger?.getValue()
+        ? "workflow_run.completed"
+        : "pull_request_review.submitted",
+    );
+  }
+
+  private isAllowedIssueStatus(
+    ctx: RevisePrContextDto,
+    issue: {
+      readonly status?: KanbanStatus | null;
+      readonly labels: readonly LabelName[];
+    },
+    isReloadCheck: boolean,
+  ): boolean {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    if (!issue.status) return true;
+    if (
+      !this.stateTransition.isAllowedFromStatus("revise-pr", issue.status, {
+        allowInProgress: true,
+        event: this.resolveRevisionEvent(ctx),
+      })
+    ) {
+      return false;
+    }
+    if (issue.status.equals(this.failureStatus())) {
+      if (this.riskLogic.hasHumanDecisionRequiredLabel(issue.labels)) {
+        return false;
+      }
+      if (isReloadCheck) {
+        const startedInWait =
+          ctx.linkedIssue?.status?.equals(this.failureStatus()) === true ||
+          Boolean(
+            ctx.linkedIssue &&
+              this.riskLogic.hasLabel(
+                ctx.linkedIssue.labels,
+                LABEL_STATUS_WAIT,
+              ),
+          );
+        if (!startedInWait) return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR Open・head SHA 不変・
-   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
+   * Issue が許可遷移元ステータス）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
    */
   private async inspectLatestState(
     ctx: RevisePrContextDto,
@@ -525,16 +593,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) {
         return { stale: true, latestIssueLabels };
       }
-      if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
-      }
-      if (
-        !this.stateTransition.isAllowedFromStatus(
-          "revise-pr",
-          latest.linkedIssue.status,
-          { allowInProgress: true },
-        )
-      ) {
+      if (!this.isAllowedIssueStatus(ctx, latest.linkedIssue, true)) {
         return { stale: true, latestIssueLabels };
       }
     }
@@ -1032,6 +1091,17 @@ export class RevisePrHandler implements IRevisePrHandler {
         ...(elevation.impact ? { impact: elevation.impact } : {}),
         ...(elevation.severity ? { severity: elevation.severity } : {}),
       });
+      const effectiveLabels = latestIssueLabels ?? linkedIssue.labels;
+      if (
+        config.aiLabel &&
+        !this.riskLogic.hasLabel(effectiveLabels, config.aiLabel)
+      ) {
+        await Promise.resolve(
+          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+            config.aiLabel,
+          ]),
+        ).catch(() => {});
+      }
       if (elevation.elevated && elevation.comment) {
         await this.issuePresenter.postComment(
           repo,

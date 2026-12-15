@@ -92,17 +92,43 @@ export function isToherosOwnWorkflow(input: {
   return false;
 }
 
-/** ANSI エスケープシーケンス・制御文字・行頭タイムスタンプを除去する。 */
+const POST_JOB_CLEANUP_LINE_RE =
+  /^(?:20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z )?(?:##\[(?:section|group)\](?:Starting:\s*)?)?(?:Post job cleanup\.|Post (?:Checkout|Run|Setup|Install|Cache|Build)\b[^\n]*|Cleaning up orphan processes\b[^\n]*)/gim;
+
+const FAILURE_BLOCK_START_RE =
+  /^(?:[ \t]*✖ failing tests:[ \t]*$|[ \t]*(?:✖|✕|×)[ \t]+\S|not ok[ \t]+\d+\b|[ \t]*FAIL(?:ED)?\b|[ \t]*●[ \t]+\S|---[ \t]*FAIL:|[^\n]*\berror TS\d+:|[^\n]*\b(?:AssertionError|TypeError|ReferenceError|RangeError|SyntaxError|URIError|AggregateError)\b|[ \t]*Error:[ \t]+\S|##\[error\](?!Process completed with exit code)|::error\b|[ \t]*(?:#|ℹ)[ \t]*fail[ \t]+[1-9]\d*\b)/m;
+
+const FAILING_TESTS_SECTION_RE = /^[ \t]*✖ failing tests:[ \t]*$/m;
+
+/** GitHub Actions のジョブ終了後に付与される `Post Checkout...` / `Post job cleanup.` 等の後処理ログを末尾から除去する。 */
+export function stripCiPostJobNoise(raw: string): string {
+  const normalized = String(raw ?? "").replace(/\r\n?/g, "\n");
+  POST_JOB_CLEANUP_LINE_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = POST_JOB_CLEANUP_LINE_RE.exec(normalized);
+  while (match !== null) {
+    const rest = normalized.slice(match.index + match[0].length);
+    if (!FAILURE_BLOCK_START_RE.test(rest)) {
+      return normalized.slice(0, match.index).trimEnd();
+    }
+    match = POST_JOB_CLEANUP_LINE_RE.exec(normalized);
+  }
+  return normalized;
+}
+
+/** ANSI エスケープシーケンス・制御文字・行頭タイムスタンプ・warning/notice ノイズ・Post 後処理ログを除去する。 */
 export function stripCiLogNoise(raw: string): string {
-  return (
-    String(raw ?? "")
-      .replace(/\r\n?/g, "\n")
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI CSI sequence removal from CI logs
-      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL/control-character removal preserving LF and TAB
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-      .replace(/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z /gm, "")
-  );
+  const cleaned = String(raw ?? "")
+    .replace(/\r\n?/g, "\n")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI CSI sequence removal from CI logs
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional NUL/control-character removal preserving LF and TAB
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z /gm, "")
+    .replace(
+      /^[ \t]*(?:::(?:warning|notice)(?:[ \t]+[^\n:]*)?::|##\[(?:warning|notice)\])[^\n]*(?:\n|$)/gim,
+      "",
+    );
+  return stripCiPostJobNoise(cleaned);
 }
 
 /** CI ログや Check Run 要約に含まれるトークン・秘密鍵・認証ヘッダ・機微環境変数の値をマスクする。 */
@@ -144,7 +170,46 @@ export type TruncatedCiFailureText = {
   readonly truncated: boolean;
 };
 
-/** 文字列が上限 `maxChars` を超える場合に先頭 30% + 省略マーカー + 末尾 70% で厳密に `maxChars` 以下へ切り詰める。 */
+function extractPriorityFailureFocus(
+  searchable: string,
+  maxFocusChars: number,
+): string | null {
+  if (maxFocusChars <= 0 || !FAILURE_BLOCK_START_RE.test(searchable)) {
+    return null;
+  }
+  const sectionMatch = FAILING_TESTS_SECTION_RE.exec(searchable);
+  if (sectionMatch) {
+    return searchable
+      .slice(sectionMatch.index, sectionMatch.index + maxFocusChars)
+      .trimEnd();
+  }
+  const lines = searchable.split("\n"),
+    ranges: Array<[number, number]> = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (FAILURE_BLOCK_START_RE.test(lines[i] ?? "")) {
+      const start = Math.max(0, i - 1),
+        end = Math.min(lines.length - 1, i + 18),
+        prev = ranges.at(-1);
+      if (prev && start <= prev[1] + 1) {
+        prev[1] = Math.max(prev[1], end);
+      } else {
+        ranges.push([start, end]);
+      }
+    }
+  }
+  if (ranges.length === 0) return null;
+  const chunks = ranges.map(([s, e]) => lines.slice(s, e + 1).join("\n")),
+    joined = chunks.join("\n...\n").trim();
+  if (!joined) return null;
+  return joined.length <= maxFocusChars
+    ? joined
+    : joined.slice(0, maxFocusChars);
+}
+
+/**
+ * 文字列が上限 `maxChars` を超える場合に厳密に `maxChars` 以下へ切り詰める。
+ * 中間の省略領域に `✖ failing tests:` / `not ok` / `AssertionError` 等の失敗詳細ブロックがある場合は優先保持する。
+ */
 export function truncateCiFailureText(
   raw: string,
   maxChars: number = CI_FAILURE_PER_RUN_MAX_CHARS,
@@ -158,7 +223,30 @@ export function truncateCiFailureText(
   }
   const budget = limit - marker.length,
     headLen = Math.floor(budget * 0.3),
-    tailLen = budget - headLen;
+    tailLen = budget - headLen,
+    omittedMiddle = raw.slice(headLen, raw.length - tailLen);
+  if (
+    limit >= marker.length * 2 + 60 &&
+    FAILURE_BLOCK_START_RE.test(omittedMiddle)
+  ) {
+    const twoMarkerBudget = limit - marker.length * 2,
+      headBudget = Math.max(1, Math.floor(twoMarkerBudget * 0.15)),
+      baseTailBudget = Math.max(1, Math.floor(twoMarkerBudget * 0.2)),
+      focusBudget = twoMarkerBudget - headBudget - baseTailBudget,
+      searchable = raw.slice(headBudget, raw.length - baseTailBudget),
+      focus = extractPriorityFailureFocus(searchable, focusBudget);
+    if (focus) {
+      const extraTail = focusBudget - focus.length,
+        finalTailLen = Math.min(
+          raw.length - headBudget,
+          baseTailBudget + extraTail,
+        );
+      return {
+        text: `${raw.slice(0, headBudget)}${marker}${focus}${marker}${raw.slice(raw.length - finalTailLen)}`,
+        truncated: true,
+      };
+    }
+  }
   return {
     text: `${raw.slice(0, headLen)}${marker}${raw.slice(raw.length - tailLen)}`,
     truncated: true,

@@ -55,7 +55,10 @@ export interface IStateTransitionLogic {
   isAllowedFromStatus(
     stage: string,
     status: KanbanStatus | null | undefined,
-    options?: { readonly allowInProgress?: boolean },
+    options?: {
+      readonly allowInProgress?: boolean;
+      readonly event?: TransitionEventVo;
+    },
   ): boolean;
   /** 遷移表の `lockScope` に基づき同時実行ロックキー（`toheros-<repo>-issue-<N>` / `-pr-<M>` / `-deploy`）を一元生成する。 */
   resolveLockKey(input: ResolveLockKeyInput): TextVo;

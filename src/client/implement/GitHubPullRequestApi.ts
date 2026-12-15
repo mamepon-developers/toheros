@@ -21,6 +21,7 @@ import {
   isFailedCiConclusion,
   isToherosOwnWorkflow,
   sanitizeCiFailureText,
+  stripCiPostJobNoise,
 } from "../../../core/entities/utility/index.ts";
 import {
   AuthorAssociationVo,
@@ -725,6 +726,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         const anns = await this.http
           .rest<
             Array<{
+              annotation_level?: string | null;
               path?: string | null;
               start_line?: number | null;
               title?: string | null;
@@ -734,6 +736,10 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
           >(`/repos/${slug}/check-runs/${c.id}/annotations?per_page=30`)
           .catch(() => []);
         for (const a of Array.isArray(anns) ? anns : []) {
+          const level = String(a?.annotation_level ?? "")
+            .trim()
+            .toLowerCase();
+          if (level && level !== "failure") continue;
           const loc = a?.path
               ? a.start_line
                 ? `${a.path}:${a.start_line}`
@@ -769,7 +775,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
           const rawLog = await this.http
             .restText(`/repos/${slug}/actions/jobs/${jobId}/logs`)
             .catch(() => "");
-          const trimmedLog = rawLog.trim();
+          const trimmedLog = stripCiPostJobNoise(rawLog).trim();
           if (trimmedLog) {
             const rawTail =
               trimmedLog.length > 16_000
