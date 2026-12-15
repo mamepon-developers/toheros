@@ -910,6 +910,83 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
     }
   });
 
+  it("preserves exact setup-engine / run-stage input-output schemas and token/secret isolation boundaries with bundled path enabled (#1005)", () => {
+    const setupDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "setup-engine", "action.yml"),
+        "utf8",
+      ),
+    ) as YamlObject;
+    assert.deepEqual(
+      Object.keys((setupDoc.inputs as YamlObject | undefined) ?? {}).sort(),
+      ["cache-claude", "cache-mode", "cache-pm", "config-path", "target-dir"],
+    );
+    assert.deepEqual(
+      Object.keys((setupDoc.outputs as YamlObject | undefined) ?? {}),
+      ["claude-prefix"],
+    );
+
+    const runDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "run-stage", "action.yml"),
+        "utf8",
+      ),
+    ) as YamlObject;
+    assert.deepEqual(
+      Object.keys((runDoc.outputs as YamlObject | undefined) ?? {}).sort(),
+      ["lock-key", "outcome", "parent-issue-number"],
+    );
+    const runSteps = ((runDoc.runs as YamlObject | undefined)?.steps ??
+      []) as Array<{
+      id?: string;
+      env?: Record<string, unknown>;
+    }>;
+    const detEnv = JSON.stringify(
+      runSteps.find((s) => s.id === "run-deterministic")?.env ?? {},
+    );
+    const thinkEnv = JSON.stringify(
+      runSteps.find((s) => s.id === "run-think")?.env ?? {},
+    );
+    assert.doesNotMatch(detEnv, /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/);
+    assert.doesNotMatch(thinkEnv, /GH_TOKEN|PROJECT_PAT|GH_APP_SLUG/);
+    assert.doesNotMatch(JSON.stringify(runDoc), /\bANTHROPIC_API_KEY\b/);
+
+    const badDoc = parseWorkflowYaml(
+      [
+        "name: bad",
+        "jobs:",
+        "  prepare:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    steps:",
+        "      - name: Leak bundled think in write job",
+        "        run: node dist/bundled/stages/implement-think.mjs",
+        "  think:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: read",
+        "      id-token: write",
+        "    steps:",
+        "      - run: echo ok",
+        "  apply:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    steps:",
+        "      - uses: actions/download-artifact@v4",
+        "        with:",
+        "          name: patch",
+      ].join("\n"),
+    );
+    const violations = validateThreeJobWorkflowIsolation(badDoc);
+    assert.ok(
+      violations.some((v) =>
+        v.includes("must not execute Claude or Think/monolithic stages"),
+      ),
+    );
+  });
+
   it("shares Prepare OIDC engine tarball across Think & Apply, isolates ./caller from read-only ./.toheros, and removes legacy orchestrator-* inputs", () => {
     const workflows = [
       { file: "reusable-implementer.yml", prefix: "implement" },

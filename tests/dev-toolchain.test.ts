@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import {
   expandLocalCompositeSteps,
@@ -210,5 +221,88 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       undefined,
       "esbuild must not be added to runtime dependencies (--prod)",
     );
+  });
+
+  it("skips corepack/pnpm install and runs bundled resolve-cache via node when dist/bundled exists, falling back to pnpm install + tsx otherwise (#1005)", () => {
+    const actionDoc = parseWorkflowYaml(
+      readText(".github", "actions", "setup-engine", "action.yml"),
+    ) as {
+      runs?: { steps?: Array<{ name?: string; id?: string; run?: string }> };
+    };
+    const steps = actionDoc.runs?.steps ?? [];
+    const installRun = steps.find(
+      (s) => s.name === "Install AI Loop Engine Dependencies",
+    )?.run;
+    const cacheRun = steps.find((s) => s.id === "cache-config")?.run;
+    assert.ok(installRun && cacheRun);
+    assert.ok(
+      installRun.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+        installRun.indexOf("pnpm-lock.yaml"),
+    );
+    assert.match(installRun, /install --frozen-lockfile --prod/);
+    assert.ok(
+      cacheRun.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+        cacheRun.indexOf("src/stages/resolve-cache.ts"),
+    );
+
+    const sandbox = mkdtempSync(join(tmpdir(), "setup-engine-test-"));
+    try {
+      const runnerTemp = join(sandbox, "runner-temp");
+      const engineDir = join(runnerTemp, "toheros-engine");
+      const fakeBin = join(sandbox, "fake-bin");
+      const logFile = join(sandbox, "calls.log");
+      mkdirSync(join(engineDir, "dist", "bundled", "stages"), {
+        recursive: true,
+      });
+      mkdirSync(join(engineDir, "src", "stages"), { recursive: true });
+      mkdirSync(join(engineDir, "node_modules", ".bin"), { recursive: true });
+      mkdirSync(fakeBin, { recursive: true });
+      writeFileSync(
+        join(engineDir, "pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\n",
+      );
+      writeFileSync(
+        join(engineDir, "dist", "bundled", "stages", "resolve-cache.mjs"),
+        `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(logFile)}, "bundled-resolve-cache\\n");`,
+      );
+      writeFileSync(join(engineDir, "src", "stages", "resolve-cache.ts"), "");
+
+      for (const tool of ["npm", "corepack", "pnpm"]) {
+        const p = join(fakeBin, tool);
+        writeFileSync(
+          p,
+          `#!/usr/bin/env bash\necho "${tool}:$*" >> ${JSON.stringify(logFile)}\n`,
+        );
+        chmodSync(p, 0o755);
+      }
+      const tsxShim = join(engineDir, "node_modules", ".bin", "tsx");
+      writeFileSync(
+        tsxShim,
+        `#!/usr/bin/env bash\necho "tsx:$1" >> ${JSON.stringify(logFile)}\n`,
+      );
+      chmodSync(tsxShim, 0o755);
+
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        RUNNER_TEMP: runnerTemp,
+        PATH: `${fakeBin}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+      };
+
+      writeFileSync(logFile, "");
+      execFileSync("bash", ["-euo", "pipefail", "-c", installRun], { env });
+      execFileSync("bash", ["-euo", "pipefail", "-c", cacheRun], { env });
+      assert.equal(readFileSync(logFile, "utf8"), "bundled-resolve-cache\n");
+
+      rmSync(join(engineDir, "dist"), { recursive: true, force: true });
+      writeFileSync(logFile, "");
+      execFileSync("bash", ["-euo", "pipefail", "-c", installRun], { env });
+      execFileSync("bash", ["-euo", "pipefail", "-c", cacheRun], { env });
+      const fallbackLog = readFileSync(logFile, "utf8");
+      assert.match(fallbackLog, /^npm:install -g corepack@latest$/m);
+      assert.match(fallbackLog, /^pnpm:.*install --frozen-lockfile --prod$/m);
+      assert.match(fallbackLog, /^tsx:.*src\/stages\/resolve-cache\.ts$/m);
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
   });
 });
