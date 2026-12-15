@@ -5,7 +5,13 @@ import type {
   CostDashboardRunDto,
 } from "../core/entities/dto/index.ts";
 import { parseClaudeUsageLine } from "../core/entities/utility/ClaudeUsageLine.ts";
-import { CountVo, IssueNumber, TextVo } from "../core/entities/vo/index.ts";
+import {
+  CountVo,
+  FlagVo,
+  IssueNumber,
+  PullRequestNumber,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 
@@ -275,5 +281,154 @@ describe("CostDashboardLogic", () => {
     assert.equal(r.totals.outputTokens.getValue(), 50);
     assert.equal(r.issueAverageCostUsd.getValue(), 2);
     assert.equal(r.projectAverageCostUsd.getValue(), 0);
+  });
+
+  it("日次アクティビティ（PR・重複排除コミット・変更行数・キャッシュ有無別トークン・PR 4区分）を連続日付で集計する", () => {
+    const r = logic.aggregate(
+      mk(
+        [
+          run(
+            1,
+            "2026-02-01T10:00:00Z",
+            "feature/issue-11",
+            "Reusable - AI Implementer",
+            [
+              "[claude-usage] prompt=implementer.md total_cost_usd=1.5 num_turns=5 input_tokens=120 output_tokens=80 cache_read_input_tokens=600 cache_creation_input_tokens=200 stage=Implement issue=11 parent_issue=10",
+            ],
+          ),
+          run(
+            2,
+            "2026-02-03T09:00:00Z",
+            "feature/base-issue-10",
+            "Reusable - AI Review Gate",
+            [
+              "[claude-usage] prompt=review-judge.md total_cost_usd=0.25 num_turns=1 input_tokens=30 output_tokens=20 cache_read_input_tokens=100 cache_creation_input_tokens=50",
+            ],
+          ),
+        ],
+        {
+          filter: {
+            from: new TextVo("2026-02-01"),
+            to: new TextVo("2026-02-03"),
+          },
+          pullRequests: [
+            // 1. AIのみで完了 (2026-02-01)
+            {
+              number: new PullRequestNumber(1),
+              createdAt: new TextVo("2026-02-01T11:00:00Z"),
+              headBranch: new TextVo("feature/issue-11"),
+              additions: new CountVo(100),
+              deletions: new CountVo(20),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(false),
+              hasHumanReview: new FlagVo(false),
+              commits: [
+                {
+                  oid: new TextVo("sha-a1"),
+                  committedAt: new TextVo("2026-02-01T10:55:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+              ],
+            },
+            // 2. AI開発・人間レビュー (2026-02-01)
+            {
+              number: new PullRequestNumber(2),
+              createdAt: new TextVo("2026-02-01T15:00:00Z"),
+              headBranch: new TextVo("feature/issue-21"),
+              additions: new CountVo(50),
+              deletions: new CountVo(10),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(false),
+              hasHumanReview: new FlagVo(true),
+              commits: [
+                {
+                  oid: new TextVo("sha-a2"),
+                  committedAt: new TextVo("2026-02-01T14:50:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+              ],
+            },
+            // 3. AIと人間が開発（統合 PR: sha-a1 は重複排除され、変更行数は二重計上しない）+ 4. 人間が開発 (2026-02-03)
+            {
+              number: new PullRequestNumber(3),
+              createdAt: new TextVo("2026-02-03T10:00:00Z"),
+              headBranch: new TextVo("feature/base-issue-10"),
+              additions: new CountVo(150),
+              deletions: new CountVo(30),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(true),
+              hasHumanReview: new FlagVo(true),
+              commits: [
+                {
+                  oid: new TextVo("sha-a1"),
+                  committedAt: new TextVo("2026-02-01T10:55:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+                {
+                  oid: new TextVo("sha-h1"),
+                  committedAt: new TextVo("2026-02-03T09:30:00Z"),
+                  isAiAuthor: new FlagVo(false),
+                },
+              ],
+            },
+            {
+              number: new PullRequestNumber(4),
+              createdAt: new TextVo("2026-02-03T12:00:00Z"),
+              headBranch: new TextVo("chore/manual-fix"),
+              additions: new CountVo(40),
+              deletions: new CountVo(5),
+              isAiAuthor: new FlagVo(false),
+              hasAiCommit: new FlagVo(false),
+              hasHumanCommit: new FlagVo(true),
+              hasHumanReview: new FlagVo(false),
+              commits: [
+                {
+                  oid: new TextVo("sha-h2"),
+                  committedAt: new TextVo("2026-02-03T11:50:00Z"),
+                  isAiAuthor: new FlagVo(false),
+                },
+              ],
+            },
+          ],
+        },
+      ),
+    );
+    const act = r.dailyActivity ?? [];
+    assert.deepEqual(
+      act.map((d) => d.date.getValue()),
+      ["2026-02-01", "2026-02-02", "2026-02-03"],
+    );
+    // Day 1: 2 leaf PRs (1 AI-only, 1 AI+HumanReview), 2 unique commits, 180 changed lines, 200 uncached tokens, 800 cached tokens
+    assert.equal(act[0]?.pullRequestCount.getValue(), 2);
+    assert.equal(act[0]?.leafPullRequestCount.getValue(), 2);
+    assert.equal(act[0]?.projectPullRequestCount.getValue(), 0);
+    assert.equal(act[0]?.commitCount.getValue(), 2);
+    assert.equal(act[0]?.changedLines.getValue(), 180);
+    assert.equal(act[0]?.uncachedTokens.getValue(), 200);
+    assert.equal(act[0]?.cachedTokens.getValue(), 800);
+    assert.equal(act[0]?.prAiOnlyCount.getValue(), 1);
+    assert.equal(act[0]?.prAiDevHumanReviewCount.getValue(), 1);
+    assert.equal(act[0]?.prAiAndHumanDevCount.getValue(), 0);
+    assert.equal(act[0]?.prHumanOnlyCount.getValue(), 0);
+
+    // Day 2: empty calendar day filled with 0s
+    assert.equal(act[1]?.pullRequestCount.getValue(), 0);
+    assert.equal(act[1]?.totalCostUsd.getValue(), 0);
+
+    // Day 3: 1 project integration PR (AI+Human) + 1 leaf human PR; sha-a1 deduplicated -> only 2 new commits; changedLines = 45 (leaf only)
+    assert.equal(act[2]?.pullRequestCount.getValue(), 2);
+    assert.equal(act[2]?.leafPullRequestCount.getValue(), 1);
+    assert.equal(act[2]?.projectPullRequestCount.getValue(), 1);
+    assert.equal(act[2]?.commitCount.getValue(), 2);
+    assert.equal(act[2]?.changedLines.getValue(), 45);
+    assert.equal(act[2]?.uncachedTokens.getValue(), 50);
+    assert.equal(act[2]?.cachedTokens.getValue(), 150);
+    assert.equal(act[2]?.prAiOnlyCount.getValue(), 0);
+    assert.equal(act[2]?.prAiDevHumanReviewCount.getValue(), 0);
+    assert.equal(act[2]?.prAiAndHumanDevCount.getValue(), 1);
+    assert.equal(act[2]?.prHumanOnlyCount.getValue(), 1);
   });
 });

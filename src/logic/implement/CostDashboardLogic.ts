@@ -1,10 +1,12 @@
 import { inject, injectable } from "inversify";
 import type {
   ClaudeUsageRecordDto,
+  CostDashboardDailyActivityDto,
   CostDashboardDailyDto,
   CostDashboardInputDto,
   CostDashboardIssueDto,
   CostDashboardProjectDto,
+  CostDashboardPullRequestDto,
   CostDashboardResultDto,
   CostDashboardStageCostDto,
   CostDashboardTotalsDto,
@@ -116,9 +118,63 @@ const toStageCosts = (
     totalCostUsd: new UsdCostVo(m[s]),
   }));
 
+interface DayAct {
+  cost: number;
+  runs: Set<number>;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreate: number;
+  prs: number;
+  prsLeaf: number;
+  prsProj: number;
+  commits: number;
+  additions: number;
+  deletions: number;
+  prAiOnly: number;
+  prAiDevHumanReview: number;
+  prAiAndHumanDev: number;
+  prHumanOnly: number;
+}
+
+const newDayAct = (): DayAct => ({
+  cost: 0,
+  runs: new Set(),
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheCreate: 0,
+  prs: 0,
+  prsLeaf: 0,
+  prsProj: 0,
+  commits: 0,
+  additions: 0,
+  deletions: 0,
+  prAiOnly: 0,
+  prAiDevHumanReview: 0,
+  prAiAndHumanDev: 0,
+  prHumanOnly: 0,
+});
+
 const runDate = (createdAt: string): string | null => {
   const t = Date.parse(createdAt);
   return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10);
+};
+
+const isoDay = (s: string | undefined): string | null =>
+  s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? runDate(`${s}T00:00:00Z`) : null;
+
+const expandDateSpan = (start: string, end: string): string[] => {
+  const sMs = Date.parse(`${start}T00:00:00Z`);
+  const eMs = Date.parse(`${end}T00:00:00Z`);
+  if (Number.isNaN(sMs) || Number.isNaN(eMs) || eMs < sMs) return [];
+  const days = Math.round((eMs - sMs) / 86_400_000);
+  if (days > 400) return [];
+  const out: string[] = [];
+  for (let i = 0; i <= days; i++) {
+    out.push(new Date(sMs + i * 86_400_000).toISOString().slice(0, 10));
+  }
+  return out;
 };
 
 @injectable()
@@ -143,6 +199,12 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     const total = newAcc();
     const stages = emptyStages();
     const dailyMap = new Map<string, { cost: number; runs: Set<number> }>();
+    const actMap = new Map<string, DayAct>();
+    const getAct = (d: string): DayAct => {
+      const cur = actMap.get(d) ?? newDayAct();
+      actMap.set(d, cur);
+      return cur;
+    };
     const projects = new Map<
       number,
       { acc: Acc; stages: Record<CostDashboardStage, number> }
@@ -204,6 +266,67 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         d.cost += cost;
         d.runs.add(run.runId.getValue());
         dailyMap.set(date, d);
+        const da = getAct(date);
+        da.cost += cost;
+        da.runs.add(run.runId.getValue());
+        da.input += rec.inputTokens?.getValue() ?? 0;
+        da.output += rec.outputTokens?.getValue() ?? 0;
+        da.cacheRead += rec.cacheReadInputTokens?.getValue() ?? 0;
+        da.cacheCreate += rec.cacheCreationInputTokens?.getValue() ?? 0;
+      }
+    }
+
+    const seenCommits = new Set<string>();
+    for (const pr of input.pullRequests ?? []) {
+      const prDate = runDate(pr.createdAt.getValue());
+      if (prDate === null) continue;
+      if (lifecycle) {
+        const prTarget = this.resolvePrTarget(pr, input, parentOf, projectSet);
+        if (!prTarget) continue;
+        if (fProject !== undefined && prTarget.project !== fProject) continue;
+        if (fIssue !== undefined && prTarget.issue !== fIssue) continue;
+      }
+      const prInRange =
+        lifecycle || ((!from || prDate >= from) && (!to || prDate <= to));
+      if (prInRange) {
+        const da = getAct(prDate);
+        const head = pr.headBranch.getValue();
+        const isProj =
+          this.branchLogic.isProjectIntegrationBranch(
+            input.branchPatterns.projectBase.getValue(),
+            head,
+          ) || /^feature\/tag-/.test(head);
+        da.prs += 1;
+        if (isProj) {
+          da.prsProj += 1;
+        } else {
+          da.prsLeaf += 1;
+          da.additions += pr.additions.getValue();
+          da.deletions += pr.deletions.getValue();
+        }
+        const hasAi =
+          pr.hasAiCommit.getValue() ||
+          (pr.commits.length === 0 && pr.isAiAuthor.getValue());
+        const hasHuman = pr.hasHumanCommit.getValue() || !hasAi;
+        if (hasAi && hasHuman) {
+          da.prAiAndHumanDev += 1;
+        } else if (hasAi) {
+          if (pr.hasHumanReview.getValue()) da.prAiDevHumanReview += 1;
+          else da.prAiOnly += 1;
+        } else {
+          da.prHumanOnly += 1;
+        }
+      }
+      for (const c of pr.commits) {
+        const oid = c.oid.getValue();
+        if (oid && seenCommits.has(oid)) continue;
+        if (oid) seenCommits.add(oid);
+        const cDate = runDate(c.committedAt.getValue()) ?? prDate;
+        if (!lifecycle) {
+          if (from && cDate < from) continue;
+          if (to && cDate > to) continue;
+        }
+        getAct(cDate).commits += 1;
       }
     }
 
@@ -245,6 +368,7 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         : xs.reduce((s, x) => s + x.totals.totalCostUsd.getValue(), 0) /
           xs.length;
     const allIssues = [...projectDtos.flatMap((p) => p.issues), ...standalone];
+    const dailyActivity = this.buildDailyActivity(actMap, lifecycle, from, to);
 
     return {
       totals: toTotals(total),
@@ -254,7 +378,76 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       standaloneIssues: standalone,
       projectAverageCostUsd: avg(projectDtos),
       issueAverageCostUsd: avg(allIssues),
+      dailyActivity,
     };
+  }
+
+  private buildDailyActivity(
+    actMap: ReadonlyMap<string, DayAct>,
+    lifecycle: boolean,
+    from: string | undefined,
+    to: string | undefined,
+  ): readonly CostDashboardDailyActivityDto[] {
+    const observed = [...actMap.keys()].sort();
+    const fStart = !lifecycle ? isoDay(from) : null;
+    const fEnd = !lifecycle ? isoDay(to) : null;
+    let dates: string[] = [];
+    if (fStart && fEnd && fStart <= fEnd) {
+      dates = expandDateSpan(fStart, fEnd);
+    } else if (observed.length > 0) {
+      const start =
+        fStart && fStart < observed[0] ? fStart : (observed[0] ?? "");
+      const end =
+        fEnd && fEnd > observed[observed.length - 1]
+          ? fEnd
+          : (observed[observed.length - 1] ?? "");
+      dates = expandDateSpan(start, end);
+    }
+    if (dates.length === 0 && observed.length > 0) dates = observed;
+    return dates.map((d) => {
+      const a = actMap.get(d) ?? newDayAct();
+      return {
+        date: new TextVo(d),
+        totalCostUsd: new UsdCostVo(a.cost),
+        runCount: new CountVo(a.runs.size),
+        uncachedTokens: new CountVo(a.input + a.output),
+        inputTokens: new CountVo(a.input),
+        outputTokens: new CountVo(a.output),
+        cachedTokens: new CountVo(a.cacheRead + a.cacheCreate),
+        cacheReadInputTokens: new CountVo(a.cacheRead),
+        cacheCreationInputTokens: new CountVo(a.cacheCreate),
+        pullRequestCount: new CountVo(a.prs),
+        leafPullRequestCount: new CountVo(a.prsLeaf),
+        projectPullRequestCount: new CountVo(a.prsProj),
+        commitCount: new CountVo(a.commits),
+        additions: new CountVo(a.additions),
+        deletions: new CountVo(a.deletions),
+        changedLines: new CountVo(a.additions + a.deletions),
+        prAiOnlyCount: new CountVo(a.prAiOnly),
+        prAiDevHumanReviewCount: new CountVo(a.prAiDevHumanReview),
+        prAiAndHumanDevCount: new CountVo(a.prAiAndHumanDev),
+        prHumanOnlyCount: new CountVo(a.prHumanOnly),
+      };
+    });
+  }
+
+  private resolvePrTarget(
+    pr: CostDashboardPullRequestDto,
+    input: CostDashboardInputDto,
+    parentOf: ReadonlyMap<number, number>,
+    projectSet: ReadonlySet<number>,
+  ): Resolved | null {
+    const rec: ClaudeUsageRecordDto = {
+      prompt: new TextVo("pr"),
+      ...(pr.linkedIssueNumber ? { issueNumber: pr.linkedIssueNumber } : {}),
+    };
+    return this.resolve(
+      rec,
+      pr.headBranch.getValue(),
+      input,
+      parentOf,
+      projectSet,
+    );
   }
 
   private isExcluded(workflowName: string): boolean {

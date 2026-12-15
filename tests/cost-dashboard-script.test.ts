@@ -17,7 +17,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parseClaudeUsageLine } from "../core/entities/utility/ClaudeUsageLine.ts";
-import { CountVo, IssueNumber, TextVo } from "../core/entities/vo/index.ts";
+import {
+  CountVo,
+  FlagVo,
+  IssueNumber,
+  PullRequestNumber,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 import { CostDashboardRenderLogic } from "../src/logic/implement/CostDashboardRenderLogic.ts";
@@ -156,6 +162,19 @@ if (args[0] === "api" && args[1] === "graphql") {
       repoObj["i" + m[1]] = state.issues[String(num)] || null;
     }
     process.stdout.write(JSON.stringify({ data: { repository: repoObj } }));
+    process.exit(0);
+  }
+  if (q.includes("pullRequests(")) {
+    process.stdout.write(JSON.stringify({
+      data: {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: state.pullRequests || [],
+          },
+        },
+      },
+    }));
     process.exit(0);
   }
 }
@@ -362,6 +381,82 @@ process.exit(2);
             subIssues: { nodes: [] },
           },
         },
+        pullRequests: [
+          {
+            number: 501,
+            createdAt: "2026-01-10T13:00:00Z",
+            updatedAt: "2026-01-10T14:00:00Z",
+            mergedAt: "2026-01-10T14:00:00Z",
+            headRefName: "feature/issue-11",
+            additions: 120,
+            deletions: 30,
+            author: { login: "toheros", __typename: "Bot" },
+            mergedBy: { login: "toheros", __typename: "Bot" },
+            labels: { nodes: [{ name: "AI" }] },
+            reviews: {
+              nodes: [
+                {
+                  author: { login: "alice", __typename: "User" },
+                  state: "APPROVED",
+                },
+              ],
+            },
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    oid: "c11",
+                    committedDate: "2026-01-10T12:55:00Z",
+                    author: {
+                      name: "toheros[bot]",
+                      email: "toheros[bot]@users.noreply.github.com",
+                      user: { login: "toheros[bot]", __typename: "User" },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+          {
+            number: 502,
+            createdAt: "2026-01-11T09:00:00Z",
+            updatedAt: "2026-01-11T10:00:00Z",
+            mergedAt: "2026-01-11T10:00:00Z",
+            headRefName: "feature/base-issue-10",
+            additions: 120,
+            deletions: 30,
+            author: { login: "toheros", __typename: "Bot" },
+            mergedBy: { login: "alice", __typename: "User" },
+            labels: { nodes: [] },
+            reviews: { nodes: [] },
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    oid: "c11",
+                    committedDate: "2026-01-10T12:55:00Z",
+                    author: {
+                      name: "toheros[bot]",
+                      email: "toheros[bot]@users.noreply.github.com",
+                      user: { login: "toheros[bot]", __typename: "User" },
+                    },
+                  },
+                },
+                {
+                  commit: {
+                    oid: "c12",
+                    committedDate: "2026-01-11T08:50:00Z",
+                    author: {
+                      name: "Alice",
+                      email: "alice@example.com",
+                      user: { login: "alice", __typename: "User" },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
       };
       writeFileSync(statePath, JSON.stringify(baseState), "utf8");
 
@@ -466,6 +561,49 @@ process.exit(2);
           from: new TextVo("2026-01-10"),
           to: new TextVo("2026-01-15"),
         },
+        pullRequests: [
+          {
+            number: new PullRequestNumber(501),
+            createdAt: new TextVo("2026-01-10T13:00:00Z"),
+            headBranch: new TextVo("feature/issue-11"),
+            additions: new CountVo(120),
+            deletions: new CountVo(30),
+            isAiAuthor: new FlagVo(true),
+            hasAiCommit: new FlagVo(true),
+            hasHumanCommit: new FlagVo(false),
+            hasHumanReview: new FlagVo(true),
+            commits: [
+              {
+                oid: new TextVo("c11"),
+                committedAt: new TextVo("2026-01-10T12:55:00Z"),
+                isAiAuthor: new FlagVo(true),
+              },
+            ],
+          },
+          {
+            number: new PullRequestNumber(502),
+            createdAt: new TextVo("2026-01-11T09:00:00Z"),
+            headBranch: new TextVo("feature/base-issue-10"),
+            additions: new CountVo(120),
+            deletions: new CountVo(30),
+            isAiAuthor: new FlagVo(true),
+            hasAiCommit: new FlagVo(true),
+            hasHumanCommit: new FlagVo(true),
+            hasHumanReview: new FlagVo(true),
+            commits: [
+              {
+                oid: new TextVo("c11"),
+                committedAt: new TextVo("2026-01-10T12:55:00Z"),
+                isAiAuthor: new FlagVo(true),
+              },
+              {
+                oid: new TextVo("c12"),
+                committedAt: new TextVo("2026-01-11T08:50:00Z"),
+                isAiAuthor: new FlagVo(false),
+              },
+            ],
+          },
+        ],
       });
       const expectedTitles = new Map<number, string>([
         [10, "Project Alpha"],

@@ -110,4 +110,59 @@ describe("CostDashboardRenderLogic", () => {
     assert.equal(logic.renderCsv(empty).split("\r\n").length, 1);
     assert.doesNotThrow(() => JSON.parse(logic.renderJson(empty)));
   });
+
+  it("4種の日次インタラクティブグラフ（コスト・キャッシュなしTok・キャッシュありTok・PR開発4区分割合）と埋め込みデータを出力する", () => {
+    const withAct: CostDashboardResultDto = {
+      ...result,
+      dailyActivity: [
+        {
+          date: new TextVo("2026-01-01"),
+          totalCostUsd: new UsdCostVo(3),
+          runCount: new CountVo(2),
+          uncachedTokens: new CountVo(150),
+          inputTokens: new CountVo(100),
+          outputTokens: new CountVo(50),
+          cachedTokens: new CountVo(310),
+          cacheReadInputTokens: new CountVo(300),
+          cacheCreationInputTokens: new CountVo(10),
+          pullRequestCount: new CountVo(4),
+          leafPullRequestCount: new CountVo(3),
+          projectPullRequestCount: new CountVo(1),
+          commitCount: new CountVo(5),
+          additions: new CountVo(200),
+          deletions: new CountVo(40),
+          changedLines: new CountVo(240),
+          prAiOnlyCount: new CountVo(1),
+          prAiDevHumanReviewCount: new CountVo(1),
+          prAiAndHumanDevCount: new CountVo(1),
+          prHumanOnlyCount: new CountVo(1),
+        },
+      ],
+    };
+    const html = logic.renderHtml(withAct);
+    for (const id of [
+      "daily-analytics",
+      "chart-act-cost",
+      "chart-act-uncached",
+      "chart-act-cached",
+      "chart-pr-share",
+    ]) {
+      assert.ok(html.includes(`id="${id}"`), id);
+    }
+    assert.equal(html.match(/<\/script>/g)?.length, 2);
+    assert.ok(!/(src|href)=["']https?:/.test(html));
+    const dataMatch = html.match(
+      /<script id="data" type="application\/json">([\s\S]*?)<\/script>/,
+    );
+    assert.ok(dataMatch);
+    const payload = JSON.parse(dataMatch[1]);
+    assert.equal(payload.dailyActivity.length, 1);
+    assert.equal(payload.dailyActivity[0].uncachedTokens, 150);
+    assert.equal(payload.dailyActivity[0].cachedTokens, 310);
+    assert.equal(payload.dailyActivity[0].pullRequestCount, 4);
+    assert.equal(payload.dailyActivity[0].prAiOnlyCount, 1);
+    assert.equal(payload.dailyActivity[0].prAiDevHumanReviewCount, 1);
+    assert.equal(payload.dailyActivity[0].prAiAndHumanDevCount, 1);
+    assert.equal(payload.dailyActivity[0].prHumanOnlyCount, 1);
+  });
 });

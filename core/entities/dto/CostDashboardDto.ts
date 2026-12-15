@@ -1,6 +1,8 @@
 import type {
   CountVo,
+  FlagVo,
   IssueNumber,
+  PullRequestNumber,
   RateVo,
   TextVo,
   UsdCostVo,
@@ -46,11 +48,37 @@ export interface CostDashboardBranchPatternsDto {
   readonly childIssue?: TextVo;
 }
 
+/** PR 内の個別コミット情報（コミット SHA 重複排除による日次コミット数集計用）。 */
+export interface CostDashboardCommitDto {
+  readonly oid: TextVo;
+  /** ISO 8601 コミット日時（UTC YYYY-MM-DD で日次集計）。 */
+  readonly committedAt: TextVo;
+  readonly isAiAuthor: FlagVo;
+}
+
+/** PR 単位の開発アクティビティ・AI/人間関与メタデータ。 */
+export interface CostDashboardPullRequestDto {
+  readonly number: PullRequestNumber;
+  /** ISO 8601 作成日時（UTC YYYY-MM-DD で日次集計）。 */
+  readonly createdAt: TextVo;
+  readonly headBranch: TextVo;
+  readonly additions: CountVo;
+  readonly deletions: CountVo;
+  readonly isAiAuthor: FlagVo;
+  readonly hasAiCommit: FlagVo;
+  readonly hasHumanCommit: FlagVo;
+  /** 人間によるレビューまたは人間によるマージが行われたか。 */
+  readonly hasHumanReview: FlagVo;
+  readonly linkedIssueNumber?: IssueNumber;
+  readonly commits: readonly CostDashboardCommitDto[];
+}
+
 export interface CostDashboardInputDto {
   readonly runs: readonly CostDashboardRunDto[];
   readonly relations: readonly CostDashboardIssueRelationDto[];
   readonly branchPatterns: CostDashboardBranchPatternsDto;
   readonly filter?: CostDashboardFilterDto;
+  readonly pullRequests?: readonly CostDashboardPullRequestDto[];
 }
 
 export interface CostDashboardTotalsDto {
@@ -69,6 +97,36 @@ export interface CostDashboardDailyDto {
   readonly date: TextVo;
   readonly totalCostUsd: UsdCostVo;
   readonly runCount: CountVo;
+}
+
+/** 日次の開発アクティビティ（PR・コミット・変更行数）と AI コスト・トークン消費・PR 4区分内訳。 */
+export interface CostDashboardDailyActivityDto {
+  readonly date: TextVo;
+  readonly totalCostUsd: UsdCostVo;
+  readonly runCount: CountVo;
+  /** キャッシュなしトークン消費（inputTokens + outputTokens）。 */
+  readonly uncachedTokens: CountVo;
+  readonly inputTokens: CountVo;
+  readonly outputTokens: CountVo;
+  /** キャッシュありトークン消費（cacheReadInputTokens + cacheCreationInputTokens）。 */
+  readonly cachedTokens: CountVo;
+  readonly cacheReadInputTokens: CountVo;
+  readonly cacheCreationInputTokens: CountVo;
+  readonly pullRequestCount: CountVo;
+  readonly leafPullRequestCount: CountVo;
+  readonly projectPullRequestCount: CountVo;
+  readonly commitCount: CountVo;
+  readonly additions: CountVo;
+  readonly deletions: CountVo;
+  readonly changedLines: CountVo;
+  /** AI のみで完了した PR 数。 */
+  readonly prAiOnlyCount: CountVo;
+  /** AI が開発し人間がレビュー（または人間マージ）した PR 数。 */
+  readonly prAiDevHumanReviewCount: CountVo;
+  /** AI と人間が共同開発した PR 数。 */
+  readonly prAiAndHumanDevCount: CountVo;
+  /** 人間のみが開発した PR 数。 */
+  readonly prHumanOnlyCount: CountVo;
 }
 
 export interface CostDashboardIssueDto {
@@ -94,4 +152,6 @@ export interface CostDashboardResultDto {
   readonly standaloneIssues: readonly CostDashboardIssueDto[];
   readonly projectAverageCostUsd: UsdCostVo;
   readonly issueAverageCostUsd: UsdCostVo;
+  /** 連続カレンダー日ごとのアクティビティ・コスト・トークン・PR 開発区分内訳。 */
+  readonly dailyActivity?: readonly CostDashboardDailyActivityDto[];
 }
