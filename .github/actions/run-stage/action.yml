@@ -139,13 +139,16 @@ runs:
         STAGE_CONFLICT_AI_ENABLED: ${{ inputs.conflict-ai-enabled }}
         STAGE_DISCOVER_ONLY: ${{ inputs.discover-only }}
       run: |
-        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        # entrypoint: dist/bundled/stages/${{ inputs.stage }}.mjs (fallback: src/stages/${{ inputs.stage }}.ts)
         if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
           echo "::error::Invalid stage name: ${STAGE_NAME}"
           exit 1
         fi
+        BUNDLED_STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/${STAGE_NAME}.mjs"
         STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
-        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+        if [ -f "${BUNDLED_STAGE_SCRIPT}" ]; then
+          node "${BUNDLED_STAGE_SCRIPT}"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
           "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
         else
           node --experimental-strip-types "${STAGE_SCRIPT}"
@@ -171,13 +174,16 @@ runs:
         STAGE_CONFIG_PATH: ${{ inputs.config-path }}
         STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
       run: |
-        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        # entrypoint: dist/bundled/stages/${{ inputs.stage }}.mjs (fallback: src/stages/${{ inputs.stage }}.ts)
         if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
           echo "::error::Invalid stage name: ${STAGE_NAME}"
           exit 1
         fi
+        BUNDLED_STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/${STAGE_NAME}.mjs"
         STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
-        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+        if [ -f "${BUNDLED_STAGE_SCRIPT}" ]; then
+          node "${BUNDLED_STAGE_SCRIPT}"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
           "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
         else
           node --experimental-strip-types "${STAGE_SCRIPT}"
@@ -211,13 +217,16 @@ runs:
         STAGE_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
         STAGE_DISCOVER_ONLY: ${{ inputs.discover-only }}
       run: |
-        # entrypoint: src/stages/${{ inputs.stage }}.ts
+        # entrypoint: dist/bundled/stages/${{ inputs.stage }}.mjs (fallback: src/stages/${{ inputs.stage }}.ts)
         if [[ ! "${STAGE_NAME}" =~ ^[a-z0-9-]+$ ]]; then
           echo "::error::Invalid stage name: ${STAGE_NAME}"
           exit 1
         fi
+        BUNDLED_STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/${STAGE_NAME}.mjs"
         STAGE_SCRIPT="${RUNNER_TEMP}/toheros-engine/src/stages/${STAGE_NAME}.ts"
-        if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+        if [ -f "${BUNDLED_STAGE_SCRIPT}" ]; then
+          node "${BUNDLED_STAGE_SCRIPT}"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
           "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${STAGE_SCRIPT}"
         else
           node --experimental-strip-types "${STAGE_SCRIPT}"
