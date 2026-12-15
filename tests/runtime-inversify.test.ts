@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -127,8 +128,8 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
-        `${file} must use setup-engine composite action`,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:prepare-trusted-stage|prepare-isolated-stage)\b/,
+        `${file} must use a stage-preparation composite action`,
       );
       assert.match(
         content,
@@ -314,6 +315,116 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       });
     } finally {
       rmSync(extEngine, { recursive: true, force: true });
+    }
+  });
+
+  it("run-stage executes dist/bundled/stages/<stage>.mjs via node when bundled and falls back to tsx across all 3 paths (#1005)", () => {
+    const actionDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "run-stage", "action.yml"),
+        "utf8",
+      ),
+    ) as {
+      runs?: { steps?: Array<{ id?: string; run?: string }> };
+    };
+    const stepMap = new Map(
+      (actionDoc.runs?.steps ?? []).map((s) => [s.id, s.run ?? ""]),
+    );
+    const paths = [
+      ["run-deterministic", "resolve-lock"],
+      ["run-think", "implement-think"],
+      ["run-hybrid", "write-spec"],
+    ] as const;
+
+    const sandbox = mkdtempSync(join(tmpdir(), "run-stage-test-"));
+    try {
+      const runnerTemp = join(sandbox, "runner-temp");
+      const engineDir = join(runnerTemp, "toheros-engine");
+      const logFile = join(sandbox, "stage-calls.log");
+      mkdirSync(join(engineDir, "dist", "bundled", "stages"), {
+        recursive: true,
+      });
+      mkdirSync(join(engineDir, "src", "stages"), { recursive: true });
+      mkdirSync(join(engineDir, "node_modules", ".bin"), { recursive: true });
+
+      const tsxShim = join(engineDir, "node_modules", ".bin", "tsx");
+      writeFileSync(
+        tsxShim,
+        `#!/usr/bin/env bash\necho "tsx:$(basename "$1")" >> ${JSON.stringify(logFile)}\n`,
+      );
+      chmodSync(tsxShim, 0o755);
+
+      for (const [stepId, stage] of paths) {
+        const runScript = stepMap.get(stepId);
+        assert.ok(runScript, `Missing step ${stepId}`);
+        assert.match(runScript, /dist\/bundled\/stages\/\$\{STAGE_NAME\}\.mjs/);
+        assert.match(runScript, /node_modules\/\.bin\/tsx/);
+
+        const bundledFile = join(
+          engineDir,
+          "dist",
+          "bundled",
+          "stages",
+          `${stage}.mjs`,
+        );
+        writeFileSync(
+          bundledFile,
+          `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(logFile)}, "node:${stage}.mjs\\n");`,
+        );
+        writeFileSync(join(engineDir, "src", "stages", `${stage}.ts`), "");
+
+        writeFileSync(logFile, "");
+        execFileSync("bash", ["-euo", "pipefail", "-c", runScript], {
+          env: { ...process.env, RUNNER_TEMP: runnerTemp, STAGE_NAME: stage },
+        });
+        assert.equal(readFileSync(logFile, "utf8"), `node:${stage}.mjs\n`);
+
+        rmSync(bundledFile);
+        writeFileSync(logFile, "");
+        execFileSync("bash", ["-euo", "pipefail", "-c", runScript], {
+          env: { ...process.env, RUNNER_TEMP: runnerTemp, STAGE_NAME: stage },
+        });
+        assert.equal(readFileSync(logFile, "utf8"), `tsx:${stage}.ts\n`);
+
+        assert.throws(() =>
+          execFileSync("bash", ["-euo", "pipefail", "-c", runScript], {
+            env: {
+              ...process.env,
+              RUNNER_TEMP: runnerTemp,
+              STAGE_NAME: "../evil",
+            },
+            stdio: "pipe",
+          }),
+        );
+      }
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps prepare-trusted-stage, prepare-isolated-stage, and archive-engine flat with bundled resolve-cache + tsx fallback (#990)", () => {
+    for (const name of "prepare-trusted-stage prepare-isolated-stage archive-engine".split(
+      " ",
+    )) {
+      const p = join(REPO_ROOT, ".github", "actions", name, "action.yml");
+      const doc = parseWorkflowYaml(readFileSync(p, "utf8")) as {
+        runs?: {
+          using?: string;
+          steps?: Array<{ id?: string; uses?: string; run?: string }>;
+        };
+      };
+      assert.equal(doc.runs?.using, "composite", name);
+      const steps = doc.runs?.steps ?? [];
+      assert.equal(
+        steps.some((s) => (s.uses ?? "").startsWith("./.toheros/")),
+        false,
+        name,
+      );
+      if (name !== "archive-engine") {
+        const run = steps.find((s) => s.id === "cache-config")?.run ?? "";
+        assert.match(run, /dist\/bundled\/stages\/resolve-cache\.mjs/, name);
+        assert.match(run, /node_modules\/\.bin\/tsx/, name);
+      }
     }
   });
 });

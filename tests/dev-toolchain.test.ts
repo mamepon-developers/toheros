@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import {
   expandLocalCompositeSteps,
@@ -148,8 +160,8 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
-        `${file} must delegate dependency setup to setup-engine composite action`,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:prepare-trusted-stage|prepare-isolated-stage)\b/,
+        `${file} must delegate dependency setup to a stage-preparation composite action`,
       );
       const doc = parseWorkflowYaml(content);
       const expandedSerialized = JSON.stringify(
@@ -188,5 +200,175 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       !claudeMd.includes("Lint は実行しません"),
       "CLAUDE.md must not state that lint is skipped",
     );
+  });
+
+  it("declares esbuild in devDependencies (not dependencies) and defines bundle:engine script (#1003)", () => {
+    const pkg = readJson<{
+      scripts?: Record<string, string>;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>("package.json");
+
+    assert.equal(
+      pkg.scripts?.["bundle:engine"],
+      "node scripts/bundle-engine.mjs",
+    );
+    assert.ok(
+      typeof pkg.devDependencies?.esbuild === "string",
+      "devDependencies must explicitly include esbuild",
+    );
+    assert.equal(
+      pkg.dependencies?.esbuild,
+      undefined,
+      "esbuild must not be added to runtime dependencies (--prod)",
+    );
+  });
+
+  it("skips corepack/pnpm install and runs bundled resolve-cache via node when dist/bundled exists, falling back to pnpm install + tsx otherwise (#1005)", () => {
+    const actionNames = [
+      "prepare-trusted-stage",
+      "prepare-isolated-stage",
+    ] as const;
+    let installRun = "";
+    let cacheRun = "";
+    for (const actionName of actionNames) {
+      const actionDoc = parseWorkflowYaml(
+        readText(".github", "actions", actionName, "action.yml"),
+      ) as {
+        runs?: { steps?: Array<{ name?: string; id?: string; run?: string }> };
+      };
+      const steps = actionDoc.runs?.steps ?? [];
+      const ir = steps.find(
+        (s) => s.name === "Install AI Loop Engine Dependencies",
+      )?.run;
+      const cr = steps.find((s) => s.id === "cache-config")?.run;
+      assert.ok(ir && cr, actionName);
+      assert.ok(
+        ir.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+          ir.indexOf("pnpm-lock.yaml"),
+        actionName,
+      );
+      assert.match(ir, /install --frozen-lockfile --prod/, actionName);
+      assert.ok(
+        cr.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+          cr.indexOf("src/stages/resolve-cache.ts"),
+        actionName,
+      );
+      if (!installRun) {
+        installRun = ir;
+        cacheRun = cr;
+      }
+    }
+
+    const sandbox = mkdtempSync(join(tmpdir(), "prepare-stage-test-"));
+    try {
+      const runnerTemp = join(sandbox, "runner-temp");
+      const engineDir = join(runnerTemp, "toheros-engine");
+      const fakeBin = join(sandbox, "fake-bin");
+      const logFile = join(sandbox, "calls.log");
+      mkdirSync(join(engineDir, "dist", "bundled", "stages"), {
+        recursive: true,
+      });
+      mkdirSync(join(engineDir, "src", "stages"), { recursive: true });
+      mkdirSync(join(engineDir, "node_modules", ".bin"), { recursive: true });
+      mkdirSync(fakeBin, { recursive: true });
+      writeFileSync(
+        join(engineDir, "pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\n",
+      );
+      writeFileSync(
+        join(engineDir, "dist", "bundled", "stages", "resolve-cache.mjs"),
+        `import { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(logFile)}, "bundled-resolve-cache\\n");`,
+      );
+      writeFileSync(join(engineDir, "src", "stages", "resolve-cache.ts"), "");
+
+      for (const tool of ["npm", "corepack", "pnpm"]) {
+        const p = join(fakeBin, tool);
+        writeFileSync(
+          p,
+          `#!/usr/bin/env bash\necho "${tool}:$*" >> ${JSON.stringify(logFile)}\n`,
+        );
+        chmodSync(p, 0o755);
+      }
+      const tsxShim = join(engineDir, "node_modules", ".bin", "tsx");
+      writeFileSync(
+        tsxShim,
+        `#!/usr/bin/env bash\necho "tsx:$1" >> ${JSON.stringify(logFile)}\n`,
+      );
+      chmodSync(tsxShim, 0o755);
+
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        RUNNER_TEMP: runnerTemp,
+        PATH: `${fakeBin}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+      };
+
+      writeFileSync(logFile, "");
+      execFileSync("bash", ["-euo", "pipefail", "-c", installRun], { env });
+      execFileSync("bash", ["-euo", "pipefail", "-c", cacheRun], { env });
+      assert.equal(readFileSync(logFile, "utf8"), "bundled-resolve-cache\n");
+
+      rmSync(join(engineDir, "dist"), { recursive: true, force: true });
+      writeFileSync(logFile, "");
+      execFileSync("bash", ["-euo", "pipefail", "-c", installRun], { env });
+      execFileSync("bash", ["-euo", "pipefail", "-c", cacheRun], { env });
+      const fallbackLog = readFileSync(logFile, "utf8");
+      assert.match(fallbackLog, /^npm:install -g corepack@latest$/m);
+      assert.match(fallbackLog, /^pnpm:.*install --frozen-lockfile --prod$/m);
+      assert.match(fallbackLog, /^tsx:.*src\/stages\/resolve-cache\.ts$/m);
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it("bundles engine cleanly under pnpm install --prod and keeps the remaining 5 reusable workflows on the traditional checkout path (#1006)", () => {
+    for (const file of [
+      "reusable-spec-writer.yml",
+      "reusable-project-decomposer.yml",
+      "reusable-deploy-and-loop.yml",
+      "reusable-kanban-sync.yml",
+      "reusable-auto-merge-gate3.yml",
+    ] as const) {
+      const content = readText(".github", "workflows", file);
+      assert.doesNotMatch(content, /bundle-engine\.mjs/, file);
+      assert.match(
+        content,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/prepare-trusted-stage\b/,
+        file,
+      );
+    }
+
+    const prodDir = mkdtempSync(join(tmpdir(), "toheros-prod-bundle-"));
+    try {
+      for (const entry of [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tsconfig.json",
+        "core",
+        "src",
+        "scripts",
+      ]) {
+        cpSync(join(REPO_ROOT, entry), join(prodDir, entry), {
+          recursive: true,
+        });
+      }
+      execFileSync("pnpm", ["install", "--frozen-lockfile", "--prod"], {
+        cwd: prodDir,
+        stdio: "pipe",
+      });
+      assert.equal(existsSync(join(prodDir, "node_modules", "esbuild")), false);
+      execFileSync(process.execPath, ["scripts/bundle-engine.mjs"], {
+        cwd: prodDir,
+        stdio: "pipe",
+      });
+      assert.equal(
+        existsSync(
+          join(prodDir, "dist", "bundled", "stages", "resolve-cache.mjs"),
+        ),
+        true,
+      );
+    } finally {
+      rmSync(prodDir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,145 @@
+name: "Toheros - Prepare Trusted Stage"
+description: "Mint repository-scoped GitHub App credentials, checkout caller, setup Node.js & engine dependencies, and optionally manage 1-job caches."
+inputs:
+  app-id:
+    description: "GitHub App ID (skipped when empty)"
+    default: ""
+  private-key:
+    description: "GitHub App Private Key (.pem)"
+    default: ""
+  fallback-pat:
+    description: "Fallback Personal Access Token when GitHub App is unset"
+    default: ""
+  repositories:
+    description: "Target repository name(s) scoped under github.repository_owner"
+    default: ${{ github.event.repository.name }}
+  contents:
+    description: "Repository contents permission (read | write)"
+    default: "write"
+  issues:
+    description: "Repository issues permission (read | write)"
+    default: "write"
+  pull-requests:
+    description: "Repository pull-requests permission (read | write)"
+    default: "write"
+  organization-projects:
+    description: "Organization projects permission (read | write | empty)"
+    default: "write"
+  target-dir:
+    description: "Subdirectory under GITHUB_WORKSPACE to checkout the caller repository into"
+    default: "caller"
+  fetch-depth:
+    description: "Number of commits to fetch (0 for full history)"
+    default: "1"
+  sparse-checkout:
+    description: "Optional sparse-checkout patterns"
+    default: ""
+  configure-credential-helper:
+    description: "Configure env-scoped GH_TOKEN credential helper in local .git/config (true | false)"
+    default: "true"
+  config-path:
+    description: "Path to toheros.config.json inside target-dir"
+    default: ".github/toheros.config.json"
+  cache-mode:
+    description: "Cache behavior for trusted stages: none | read-write"
+    default: "none"
+  cache-pm:
+    description: "Whether to cache package manager store when cache-mode is read-write (true | false)"
+    default: "true"
+  cache-claude:
+    description: "Whether to cache Claude Code CLI prefix when cache-mode is read-write (true | false)"
+    default: "true"
+outputs:
+  token:
+    description: "Short-lived GitHub App installation token (empty when app-id is unset)"
+    value: ${{ steps.app-token.outputs.token }}
+  github-token:
+    description: "Effective write-capable GitHub token (app-token || fallback-pat)"
+    value: ${{ steps.app-token.outputs.token || inputs.fallback-pat }}
+  app-slug:
+    description: "GitHub App slug for bot commit authorship"
+    value: ${{ steps.app-token.outputs.app-slug }}
+  claude-prefix:
+    description: "Resolved Claude Code CLI cache prefix directory"
+    value: ${{ steps.cache-config.outputs.claude-prefix }}
+runs:
+  using: "composite"
+  steps:
+    - name: Generate GitHub App Installation Token
+      id: app-token
+      if: ${{ inputs.app-id != '' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: ${{ github.repository_owner }}
+        repositories: ${{ inputs.repositories || github.event.repository.name }}
+        permission-contents: ${{ inputs.contents }}
+        permission-issues: ${{ inputs.issues }}
+        permission-pull-requests: ${{ inputs.pull-requests }}
+        permission-organization-projects: ${{ inputs.organization-projects }}
+    - name: Checkout Caller Repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        path: ${{ inputs.target-dir }}
+        persist-credentials: false
+        token: ${{ steps.app-token.outputs.token || inputs.fallback-pat || github.token }}
+        fetch-depth: ${{ inputs.fetch-depth }}
+        sparse-checkout: ${{ inputs.sparse-checkout }}
+    - name: Configure Git Credential Helper (env-scoped token)
+      if: ${{ inputs.configure-credential-helper == 'true' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      run: |
+        git config --local credential.helper ''
+        git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'
+    - name: Setup Node.js 26.15.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26.15.0"
+    - name: Install AI Loop Engine Dependencies
+      shell: bash
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      run: |
+        if [ -d "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages" ] && [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs" ]; then
+          echo "[prepare-trusted-stage] Pre-bundled engine detected; skipping corepack / pnpm install."
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
+          npm install -g corepack@latest
+          corepack enable
+          corepack prepare "pnpm@10.11.0" --activate
+          cd "${RUNNER_TEMP}/toheros-engine"
+          pnpm --dir "${RUNNER_TEMP}/toheros-engine" install --frozen-lockfile --prod
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
+          npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
+        fi
+    - name: Resolve Cache Configuration
+      id: cache-config
+      if: ${{ inputs.cache-mode == 'read-write' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      env:
+        STAGE_CONFIG_PATH: ${{ inputs.config-path }}
+      run: |
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs"
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts" ]; then
+          if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+            "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
+          else
+            node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
+          fi
+        fi
+    - name: Cache Package Manager Store
+      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.pm-paths }}
+        key: ${{ steps.cache-config.outputs.pm-key }}
+        restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
+    - name: Cache Claude Code CLI
+      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-config.outputs.claude-prefix }}
+        key: ${{ steps.cache-config.outputs.claude-key }}

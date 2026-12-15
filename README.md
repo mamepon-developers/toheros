@@ -671,6 +671,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | :--- | :--- |
 | **決定論的コードで確定する経路では Claude を起動しない** | Gate 1 不可、ハード違反、`maxReviewIterations` 超過、保護パス競合などは、Claude を起動せずに `Wait` へ退避します。 |
 | **Claude CLI の遅延起動** | Claude CLI は必要になった時点でのみ起動します。Claude の担当は 12 の判断・推論・編集タスクに限定しています。 |
+| **実測ログ `[claude-usage]`** | `runJson()`（`--output-format json`）に加え、`runAgent()` も Claude Code CLI を `--output-format stream-json --verbose` で実行し、最終 `result` イベントから `total_cost_usd` / `num_turns` / `duration_ms` / トークン使用量（`input_tokens` / `output_tokens` / キャッシュ生成・読み取り）を実測し、1 行の `[claude-usage] prompt=<名> ...` としてログ出力します。Claude を起動する全ステージが対象です（欠落項目は省略され、全項目欠落時は出力しません）。 |
 | **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` が `sonnet`、軽量な `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
 | **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` / `acceptanceChecker` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
 | **入力差分・ログの切り詰め** | Claude に渡す差分は 35,000 文字までに制限します。品質ゲート失敗ログは末尾 3,000 文字、人間コメントは 1 件あたり 4,000 文字で切り詰めます。 |
@@ -850,7 +851,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 ```text
 toheros/
-├── .github/                           # 内部 Composite Actions（app-token / checkout-target / setup-engine / run-stage）を含む
+├── .github/                           # 内部 Composite Actions（prepare-trusted-stage / prepare-isolated-stage / archive-engine / run-stage）を含む
 │   ├── toheros.config.json            # このリポジトリ自身のドッグフーディング設定
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・スモークテスト
@@ -1099,6 +1100,7 @@ chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 
 **Prepare 専用 audience `toheros-engine-ref` の OIDC（セキュリティ）**: reusable workflow は、最初の Prepare ジョブだけで audience `toheros-engine-ref` の GitHub OIDC トークンを発行し、そのトークンの `job_workflow_ref` / `job_workflow_sha` から、実際に呼び出されたエンジンのリポジトリ・参照・コミット SHA を導出します。`uses:` の固定値とこの OIDC の値が一致しない場合は失敗するため、caller 側から別のエンジンやリビジョンを差し込めません。この audience は Prepare 専用で、Claude 認証用などの他の OIDC とは分離されており、導入先のシークレットを渡す必要はありません。
 
+**エンジン事前バンドル（後続ジョブの `pnpm install` / `tsx` 省略）**: 複数ジョブ構成の 4 つの reusable workflow（`implementer` / `review-gate` / `revise-pr` / `approve-release`）では、初段の Prepare / `resolve-lock` ジョブが OIDC で検証済みのエンジンを `scripts/bundle-engine.mjs`（`pnpm bundle:engine`、esbuild）で `dist/bundled/` に ESM バンドル化し、`dist/bundled`・`.github/actions`・`prompts`・`templates` のみを含む軽量な `toheros-engine.tar` を artifact として配布します。`node_modules` は同梱せず、後続ジョブは artifact を展開し、`ENGINE_SHA` の一致と `node_modules` の不在を検証したうえで、`pnpm install` や `tsx` を使わず `node dist/bundled/stages/<stage>.mjs` で実行します。OIDC による engine 参照の境界は変わりません。バンドルが存在しない場合は従来経路（`pnpm install` + `tsx`、`tsx` が無ければ `node --experimental-strip-types`）にフォールバックします。
 
 **`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに次の 9 ファイルの `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
 

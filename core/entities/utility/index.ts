@@ -36,6 +36,7 @@ export {
   ENGINE_ROOT,
   EVALUATE_GATE_CONTEXT_FILENAME,
   EVALUATE_GATE_THINK_RESULT_FILENAME,
+  ensureEngineTsconfig,
   IMPLEMENT_CONTEXT_FILENAME,
   IMPLEMENT_PATCH_FILENAME,
   IMPLEMENT_THINK_RESULT_FILENAME,
@@ -46,6 +47,7 @@ export {
   REVISE_PR_CONTEXT_FILENAME,
   REVISE_PR_PATCH_FILENAME,
   REVISE_PR_THINK_RESULT_FILENAME,
+  resolveEngineRoot,
   resolveEvaluateGateArtifactPaths,
   resolveImplementArtifactPaths,
   resolvePromoteReleaseArtifactPaths,
@@ -75,6 +77,10 @@ export {
   shellQuote,
   usesCorepack,
 } from "./ShellExecutor.ts";
+export {
+  formatStreamEvent,
+  StreamJsonParser,
+} from "./StreamJsonParser.ts";
 export type {
   ITemplateRenderer,
   TemplateRendererOptions,

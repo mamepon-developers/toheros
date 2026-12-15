@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  expandLocalCompositeSteps,
   parseWorkflowYaml,
   validateThreeJobWorkflowIsolation,
   type YamlObject,
@@ -135,11 +136,21 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       assert.doesNotMatch(applyIf, /skipped/);
 
       // Prepare の成果物アップロード条件も apply 直行ケースをカバーする
-      const uploads = (prepare.steps ?? []).filter((s) =>
+      const expandedPrepare = expandLocalCompositeSteps(
+        doc.jobs?.prepare ?? {},
+        REPO_ROOT,
+      );
+      const expandedUploads = (expandedPrepare.steps ?? []).filter((s) =>
         (s.uses ?? "").startsWith("actions/upload-artifact@"),
       );
-      assert.equal(uploads.length, 2, spec.file);
-      for (const u of uploads) {
+      assert.equal(expandedUploads.length, 2, spec.file);
+      const guardedUploads = (prepare.steps ?? []).filter(
+        (s) =>
+          (s.uses ?? "").startsWith("actions/upload-artifact@") ||
+          s.uses === "./.toheros/.github/actions/archive-engine",
+      );
+      assert.equal(guardedUploads.length, 2, spec.file);
+      for (const u of guardedUploads) {
         assert.match(u.if ?? "", /escalated_wait/);
         if (spec.allowReadyDirect) {
           assert.match(u.if ?? "", /ready_direct/);
@@ -181,13 +192,23 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
         resolveLock.outputs?.["lock-key"]?.includes(".outputs.lock-key"),
       );
 
-      const appToken = (resolveLock.steps ?? []).find(
-        (s) => s.uses === "./.toheros/.github/actions/app-token",
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const expandedResolveLock = expandLocalCompositeSteps(
+        doc.jobs?.["resolve-lock"] ?? {},
+        REPO_ROOT,
+      );
+      const appToken = (expandedResolveLock.steps ?? []).find(
+        (s) =>
+          s.id === "app-token" &&
+          (s.uses ?? "").startsWith("actions/create-github-app-token@"),
       );
       assert.ok(appToken, `${file} resolve-lock app-token`);
-      assert.equal(appToken.with?.contents, "read");
-      assert.equal(appToken.with?.issues, "read");
-      assert.equal(appToken.with?.["pull-requests"], "read");
+      assert.equal(appToken.with?.["permission-contents"], "read");
+      assert.equal(appToken.with?.["permission-issues"], "read");
+      assert.equal(appToken.with?.["permission-pull-requests"], "read");
+      assert.equal(appToken.with?.["permission-organization-projects"], "");
 
       const runStage = (resolveLock.steps ?? []).find(
         (s) => s.uses === "./.toheros/.github/actions/run-stage",
@@ -364,5 +385,146 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     ) as { commands?: { typecheck?: string; build?: string } };
     assert.equal(repoConfig.commands?.typecheck, "pnpm typecheck");
     assert.equal(repoConfig.commands?.build, "");
+  });
+
+  it("複数ジョブ 4 reusable でバンドル生成ステップが成果物アップロードと同じ進行条件でガードされ skipped 時は実行されない (#1006)", () => {
+    for (const [file, initJobId] of [
+      ["reusable-review-gate.yml", "resolve-lock"],
+      ["reusable-implementer.yml", "prepare"],
+      ["reusable-revise-pr.yml", "prepare"],
+      ["reusable-approve-release.yml", "prepare"],
+    ] as const) {
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const initJob = doc.jobs?.[initJobId];
+      assert.ok(initJob, file);
+      const steps = initJob.steps ?? [];
+      const findByName = (list: typeof steps, name: string) =>
+        list.find((s) => s.name === name);
+      const comp = steps.find(
+        (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+      );
+      const guardA =
+        comp ?? findByName(steps, "Archive Prepared Engine Modules");
+      const guardB = comp
+        ? steps.find((s) =>
+            (s.uses ?? "").startsWith("actions/upload-artifact@"),
+          )
+        : findByName(steps, "Upload Prepared Engine Modules Artifact");
+      assert.ok(guardA?.if && guardB, file);
+      assert.equal(guardA.if, guardB.if, file);
+      const expSteps =
+        expandLocalCompositeSteps(initJob, REPO_ROOT).steps ?? [];
+      const expArchive = findByName(
+        expSteps,
+        "Archive Prepared Engine Modules",
+      );
+      const expUpload = findByName(
+        expSteps,
+        "Upload Prepared Engine Modules Artifact",
+      );
+      assert.ok(expArchive && expUpload, file);
+      assert.match(expArchive.run ?? "", /scripts\/bundle-engine\.mjs/, file);
+      assert.equal(expUpload.with?.["retention-days"], 1, file);
+      assert.equal(expUpload.with?.["if-no-files-found"], "error", file);
+    }
+  });
+
+  it("reusable-auto-merge-gate3.yml が先頭 resolve-lock のみ fetch し後続 2 ジョブは tarball 展開のみで id-token 権限を持たない (#995)", () => {
+    const src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 515, `expected < 515 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    assert.deepEqual(jobs["resolve-lock"]?.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+    const archive = (jobs["resolve-lock"]?.steps ?? []).find(
+      (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+    );
+    assert.ok(archive?.if?.includes("skipped_untrusted"));
+    assert.ok(archive?.if?.includes("skipped_unmatched"));
+
+    for (const id of ["auto-merge-gate3", "advance-parent"] as const) {
+      const job = jobs[id];
+      assert.ok(job, id);
+      const perms = (job.permissions ?? {}) as Record<string, string>;
+      assert.equal("id-token" in perms, false, `${id} must not have id-token`);
+      const steps = job.steps ?? [];
+      assert.equal(
+        steps.some(
+          (s) => s.id === "engine-repo" || s.id === "engine-app-token",
+        ),
+        false,
+        `${id} must not resolve OIDC or re-fetch engine`,
+      );
+      assert.ok(
+        steps.some((s) =>
+          (s.uses ?? "").startsWith("actions/download-artifact@"),
+        ),
+        `${id} must download engine artifact`,
+      );
+      assert.ok(
+        steps.some(
+          (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+        ),
+        `${id} must use prepare-trusted-stage`,
+      );
+    }
+  });
+
+  it("reusable-kanban-sync.yml が parent-issue-number != '' 時のみ archive し advance-parent は tarball 展開のみで id-token を持たない (#996)", () => {
+    const src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-kanban-sync.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 360, `expected < 360 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    const syncSteps = jobs["sync-kanban"]?.steps ?? [];
+    const archive = syncSteps.find(
+      (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+    );
+    assert.equal(
+      archive?.if,
+      gha("steps.run-sync-kanban.outputs.parent-issue-number != ''"),
+    );
+
+    const adv = jobs["advance-parent"];
+    assert.ok(adv);
+    assert.equal(
+      adv.if,
+      gha("needs.sync-kanban.outputs.parent-issue-number != ''"),
+    );
+    assert.deepEqual(adv.permissions, { contents: "read" });
+    const advSteps = adv.steps ?? [];
+    assert.equal(
+      advSteps.some(
+        (s) => s.id === "engine-repo" || s.id === "engine-app-token",
+      ),
+      false,
+    );
+    assert.ok(
+      advSteps.some((s) =>
+        (s.uses ?? "").startsWith("actions/download-artifact@"),
+      ),
+    );
+    assert.ok(
+      advSteps.some(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      ),
+    );
   });
 });
