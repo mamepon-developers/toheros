@@ -113,7 +113,7 @@ describe("output language ({{OUTPUT_LANGUAGE}}) wiring", () => {
   for (const stage of [
     "src/handler/implement/ImplementThinkHandler.ts",
     "src/handler/implement/RevisePrThinkHandler.ts",
-    "src/handler/implement/PromoteReleaseHandler.ts",
+    "src/handler/implement/PromoteReleaseThinkHandler.ts",
   ]) {
     it(`${stage} passes OUTPUT_LANGUAGE: config.language (#314)`, () => {
       assert.ok(
