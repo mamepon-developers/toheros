@@ -1,48 +1,64 @@
-name: "Toheros - Setup AI Loop Engine"
-description: "Setup Node.js, install production dependencies for the engine, and optionally restore/save caches."
-
+name: "Toheros - Prepare Isolated Stage"
+description: "Prepare isolated Think / Decide environment with read-only caller workspace, engine runtime, read-only cache restore, and named context download."
 inputs:
   target-dir:
-    description: "Caller repository directory relative to GITHUB_WORKSPACE"
-    required: false
+    description: "Caller working directory relative to GITHUB_WORKSPACE"
     default: "caller"
+  checkout-caller:
+    description: "Whether to checkout caller repository read-only (true for Think, false for Decide)"
+    default: "true"
+  fetch-depth:
+    description: "Number of commits to fetch when checkout-caller is true (0 for full history)"
+    default: "0"
+  sparse-checkout:
+    description: "Optional sparse-checkout patterns when checkout-caller is true"
+    default: ""
   config-path:
     description: "Path to toheros.config.json inside target-dir"
-    required: false
     default: ".github/toheros.config.json"
-  cache-mode:
-    description: "Cache behavior: none | restore-only (Think) | read-write (1-job stages)"
-    required: false
-    default: "none"
   cache-pm:
-    description: "Whether to restore/cache package manager store (true | false)"
-    required: false
+    description: "Whether to restore package manager store cache read-only (true | false)"
     default: "true"
   cache-claude:
-    description: "Whether to restore/cache Claude Code CLI prefix (true | false)"
-    required: false
+    description: "Whether to restore Claude Code CLI cache read-only (true | false)"
     default: "true"
-
+  context-artifact-name:
+    description: "Explicit artifact name for upstream context download (skipped when empty)"
+    default: ""
+  context-artifact-dir:
+    description: "Destination directory for upstream context download"
+    default: ${{ runner.temp }}/toheros-artifacts
 outputs:
   claude-prefix:
     description: "Resolved Claude Code CLI cache prefix directory"
     value: ${{ steps.cache-config.outputs.claude-prefix }}
-
 runs:
   using: "composite"
   steps:
+    - name: Checkout Caller Repository (Read-Only)
+      if: ${{ inputs.checkout-caller == 'true' }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        path: ${{ inputs.target-dir }}
+        persist-credentials: false
+        fetch-depth: ${{ inputs.fetch-depth }}
+        sparse-checkout: ${{ inputs.sparse-checkout }}
+    - name: Prepare Empty Caller Directory
+      if: ${{ inputs.checkout-caller == 'false' }}
+      shell: bash
+      run: |
+        mkdir -p "${GITHUB_WORKSPACE}/${{ inputs.target-dir }}"
     - name: Setup Node.js 26.15.0
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "26.15.0"
-
     - name: Install AI Loop Engine Dependencies
       shell: bash
       env:
         COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       run: |
         if [ -d "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages" ] && [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs" ]; then
-          echo "[setup-engine] Pre-bundled engine detected; skipping corepack / pnpm install."
+          echo "[prepare-isolated-stage] Pre-bundled engine detected; skipping corepack / pnpm install."
         elif [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
           npm install -g corepack@latest
           corepack enable
@@ -52,10 +68,9 @@ runs:
         elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
           npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
         fi
-
     - name: Resolve Cache Configuration
       id: cache-config
-      if: ${{ inputs.cache-mode != 'none' }}
+      if: ${{ inputs.cache-pm == 'true' || inputs.cache-claude == 'true' }}
       working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:
@@ -70,33 +85,22 @@ runs:
             node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
           fi
         fi
-
     - name: Restore Package Manager Store Cache (Read-Only)
-      if: ${{ inputs.cache-mode == 'restore-only' && inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
+      if: ${{ inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache-config.outputs.pm-paths }}
         key: ${{ steps.cache-config.outputs.pm-key }}
         restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
-
     - name: Restore Claude Code CLI Cache (Read-Only)
-      if: ${{ inputs.cache-mode == 'restore-only' && inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
+      if: ${{ inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.cache-config.outputs.claude-prefix }}
         key: ${{ steps.cache-config.outputs.claude-key }}
-
-    - name: Cache Package Manager Store
-      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-pm == 'true' && steps.cache-config.outputs.pm-enabled == 'true' }}
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Download Prepare Context Artifact
+      if: ${{ inputs.context-artifact-name != '' }}
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
-        path: ${{ steps.cache-config.outputs.pm-paths }}
-        key: ${{ steps.cache-config.outputs.pm-key }}
-        restore-keys: ${{ steps.cache-config.outputs.pm-restore-key }}
-
-    - name: Cache Claude Code CLI
-      if: ${{ inputs.cache-mode == 'read-write' && inputs.cache-claude == 'true' && steps.cache-config.outputs.claude-enabled == 'true' }}
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.cache-config.outputs.claude-prefix }}
-        key: ${{ steps.cache-config.outputs.claude-key }}
+        name: ${{ inputs.context-artifact-name }}
+        path: ${{ inputs.context-artifact-dir }}

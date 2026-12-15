@@ -141,26 +141,30 @@ describe("reusable workflow のエンジン取得認証", () => {
             /chmod -R a-w.*\$\{GITHUB_WORKSPACE\}\/\.toheros/,
             `${file} job "${jobId}" must make ./.toheros read-only`,
           );
-          const coStep = (job.steps ?? []).find(
-            (s) => s.uses === "./.toheros/.github/actions/checkout-target",
+          const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
+          const coSteps = (expanded.steps ?? []).filter((s) =>
+            (s.uses ?? "").startsWith("actions/checkout@"),
           );
           if (jobId === "decide") {
             assert.equal(
-              coStep,
-              undefined,
+              coSteps.length,
+              0,
               `${file} job "decide" must not checkout caller repository`,
             );
             assert.match(
-              JSON.stringify(job),
+              JSON.stringify(expanded),
               /\$\{GITHUB_WORKSPACE\}\/caller/,
               `${file} job "decide" must prepare empty ./caller directory`,
             );
           } else {
             assert.ok(
-              coStep,
-              `${file} job "${jobId}" must use checkout-target`,
+              coSteps.length >= 1,
+              `${file} job "${jobId}" must checkout caller repository`,
             );
-            assert.equal(coStep.with?.path, "caller");
+            for (const cs of coSteps) {
+              assert.equal(cs.with?.path, "caller");
+              assert.equal(cs.with?.["persist-credentials"], false);
+            }
           }
         }
       });
@@ -183,30 +187,38 @@ describe("reusable workflow のエンジン取得認証", () => {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
       );
-      const appTokenStep = (doc.jobs?.[jobId]?.steps ?? []).find(
-        (s) => s.uses === "./.toheros/.github/actions/app-token",
+      const expanded = expandLocalCompositeSteps(
+        doc.jobs?.[jobId] ?? {},
+        REPO_ROOT,
       );
-      assert.ok(appTokenStep, `${file} must call app-token composite action`);
-      assert.equal(appTokenStep.with?.contents, "read");
+      const appTokenStep = (expanded.steps ?? []).find(
+        (s) =>
+          s.id === "app-token" &&
+          (s.uses ?? "").startsWith("actions/create-github-app-token@"),
+      );
+      assert.ok(appTokenStep, `${file} must mint scoped caller app token`);
+      assert.equal(appTokenStep.with?.["permission-contents"], "read");
     }
   });
 
   it("ANTHROPIC_API_KEY と DEPLOY_SSH_* を composite action の既定値に含めず、該当ステップの env: からのみ渡す (#694)", () => {
-    for (const actionName of [
-      "app-token",
-      "checkout-target",
-      "setup-engine",
-      "run-stage",
-    ]) {
+    const actionNames = readdirSync(ACTIONS_DIR).sort();
+    for (const req of "archive-engine prepare-isolated-stage prepare-trusted-stage run-stage".split(
+      " ",
+    )) {
+      assert.ok(actionNames.includes(req), `missing action ${req}`);
+    }
+    for (const actionName of actionNames) {
       const actionDoc = parseWorkflowYaml(
         readFileSync(join(ACTIONS_DIR, actionName, "action.yml"), "utf8"),
       );
       const serialized = JSON.stringify({
         inputs: (actionDoc as Record<string, unknown>).inputs,
+        outputs: (actionDoc as Record<string, unknown>).outputs,
         runs: (actionDoc as Record<string, unknown>).runs,
       });
-      assert.doesNotMatch(serialized, /\bANTHROPIC_API_KEY\b/);
-      assert.doesNotMatch(serialized, /\bDEPLOY_SSH_/);
+      assert.doesNotMatch(serialized, /\bANTHROPIC_API_KEY\b/, actionName);
+      assert.doesNotMatch(serialized, /\bDEPLOY_SSH_/, actionName);
     }
 
     for (const [file, jobId] of [
@@ -282,7 +294,8 @@ describe("reusable workflow のエンジン取得認証", () => {
       const jobs = doc.jobs ?? {};
       const initJob = jobs[initJobId];
       assert.ok(initJob, `${file} ${initJobId}`);
-      const archiveStep = (initJob.steps ?? []).find(
+      const expandedInit = expandLocalCompositeSteps(initJob, REPO_ROOT);
+      const archiveStep = (expandedInit.steps ?? []).find(
         (s) => s.name === "Archive Prepared Engine Modules",
       );
       assert.ok(archiveStep?.run, `${file} archive step`);
@@ -316,5 +329,46 @@ describe("reusable workflow のエンジン取得認証", () => {
         );
       }
     }
+  });
+
+  it("reusable-spec-writer.yml / reusable-project-decomposer.yml が旧 3 action を直接呼ばず prepare-trusted-stage を使用し合計行数が削減されている (#991)", () => {
+    let totalLines = 0;
+    for (const [file, jobId, expectedContentsPerm] of [
+      ["reusable-spec-writer.yml", "write-spec", "read"],
+      ["reusable-project-decomposer.yml", "decompose-project", "write"],
+    ] as const) {
+      const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+      totalLines += src.trimEnd().split("\n").length;
+      assert.doesNotMatch(
+        src,
+        /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+        file,
+      );
+      const doc = parseWorkflowYaml(src);
+      const job = doc.jobs?.[jobId];
+      assert.ok(job, `${file} ${jobId}`);
+      assert.equal(
+        (job.steps ?? []).filter((s) => s.id === "engine-repo").length,
+        1,
+        `${file} must resolve OIDC once`,
+      );
+      const prepStep = (job.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      );
+      assert.ok(prepStep, `${file} must use prepare-trusted-stage`);
+      assert.equal(prepStep.with?.["cache-mode"], "read-write", file);
+      assert.equal(prepStep.with?.["cache-pm"], "false", file);
+      const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
+      const minted = (expanded.steps ?? []).find((s) => s.id === "app-token");
+      assert.equal(
+        minted?.with?.["permission-contents"],
+        expectedContentsPerm,
+        file,
+      );
+    }
+    assert.ok(
+      totalLines < 457,
+      `combined line count (${totalLines}) must be reduced from 457`,
+    );
   });
 });

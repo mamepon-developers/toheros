@@ -1,0 +1,46 @@
+name: "Toheros - Archive Prepared Engine"
+description: "Verify OIDC engine SHA, bundle stage entrypoints, and upload lightweight engine tarball and revision metadata."
+inputs:
+  artifact-name:
+    description: "Artifact name for the archived engine tarball and revision file"
+    required: true
+  engine-repo:
+    description: "Resolved OIDC engine repository (<owner>/<repo>)"
+    required: true
+  engine-ref:
+    description: "Resolved OIDC engine workflow ref"
+    required: true
+  engine-sha:
+    description: "Verified 40-character OIDC job_workflow_sha"
+    required: true
+runs:
+  using: "composite"
+  steps:
+    - name: Archive Prepared Engine Modules
+      shell: bash
+      env:
+        ENGINE_REPO: ${{ inputs.engine-repo }}
+        ENGINE_REF: ${{ inputs.engine-ref }}
+        ENGINE_SHA: ${{ inputs.engine-sha }}
+      run: |
+        DEST="${RUNNER_TEMP}/toheros-engine"
+        RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
+        if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ] || [ -n "$(git -C "${DEST}" status --porcelain --untracked-files=no)" ]; then
+          echo "::error::Engine working tree (${RESOLVED_SHA}) does not cleanly match OIDC job_workflow_sha (${ENGINE_SHA})."
+          exit 1
+        fi
+        node "${DEST}/scripts/bundle-engine.mjs"
+        printf '%s\n' "${ENGINE_SHA}" > "${DEST}/dist/bundled/ENGINE_SHA"
+        mkdir -p "${RUNNER_TEMP}/toheros-artifacts/engine"
+        tar -cf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}" \
+          dist/bundled .github/actions prompts templates
+        printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
+    - name: Upload Prepared Engine Modules Artifact
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.tar
+          ${{ runner.temp }}/toheros-artifacts/engine/toheros-engine.rev
+        retention-days: 1
+        if-no-files-found: error
