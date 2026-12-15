@@ -2274,4 +2274,34 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       ),
     );
   });
+
+  it("reusable-revise-pr.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#993)", () => {
+    const src = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "reusable-revise-pr.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 525, `expected < 525 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    const hasAction = (id: string, name: string) =>
+      (jobs[id]?.steps ?? []).some(
+        (s) => s.uses === `./.toheros/.github/actions/${name}`,
+      );
+    assert.ok(hasAction("prepare", "prepare-trusted-stage"));
+    assert.ok(hasAction("prepare", "archive-engine"));
+    assert.ok(hasAction("decide", "prepare-isolated-stage"));
+    assert.ok(hasAction("think", "prepare-isolated-stage"));
+    assert.ok(hasAction("apply", "prepare-trusted-stage"));
+    for (const id of ["decide", "think", "apply"]) {
+      assert.equal(
+        (jobs[id]?.steps ?? []).some((s) => s.id === "engine-repo"),
+        false,
+        id,
+      );
+    }
+  });
 });
