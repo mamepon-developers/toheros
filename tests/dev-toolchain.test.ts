@@ -160,8 +160,8 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
-        `${file} must delegate dependency setup to setup-engine composite action`,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage|prepare-isolated-stage)\b/,
+        `${file} must delegate dependency setup to a stage-preparation composite action`,
       );
       const doc = parseWorkflowYaml(content);
       const expandedSerialized = JSON.stringify(
@@ -225,26 +225,43 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
   });
 
   it("skips corepack/pnpm install and runs bundled resolve-cache via node when dist/bundled exists, falling back to pnpm install + tsx otherwise (#1005)", () => {
-    const actionDoc = parseWorkflowYaml(
-      readText(".github", "actions", "setup-engine", "action.yml"),
-    ) as {
-      runs?: { steps?: Array<{ name?: string; id?: string; run?: string }> };
-    };
-    const steps = actionDoc.runs?.steps ?? [];
-    const installRun = steps.find(
-      (s) => s.name === "Install AI Loop Engine Dependencies",
-    )?.run;
-    const cacheRun = steps.find((s) => s.id === "cache-config")?.run;
-    assert.ok(installRun && cacheRun);
-    assert.ok(
-      installRun.indexOf("dist/bundled/stages/resolve-cache.mjs") <
-        installRun.indexOf("pnpm-lock.yaml"),
-    );
-    assert.match(installRun, /install --frozen-lockfile --prod/);
-    assert.ok(
-      cacheRun.indexOf("dist/bundled/stages/resolve-cache.mjs") <
-        cacheRun.indexOf("src/stages/resolve-cache.ts"),
-    );
+    const actionNames = [
+      "prepare-trusted-stage",
+      "prepare-isolated-stage",
+      ...(existsSync(join(REPO_ROOT, ".github/actions/setup-engine/action.yml"))
+        ? ["setup-engine"]
+        : []),
+    ];
+    let installRun = "";
+    let cacheRun = "";
+    for (const actionName of actionNames) {
+      const actionDoc = parseWorkflowYaml(
+        readText(".github", "actions", actionName, "action.yml"),
+      ) as {
+        runs?: { steps?: Array<{ name?: string; id?: string; run?: string }> };
+      };
+      const steps = actionDoc.runs?.steps ?? [];
+      const ir = steps.find(
+        (s) => s.name === "Install AI Loop Engine Dependencies",
+      )?.run;
+      const cr = steps.find((s) => s.id === "cache-config")?.run;
+      assert.ok(ir && cr, actionName);
+      assert.ok(
+        ir.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+          ir.indexOf("pnpm-lock.yaml"),
+        actionName,
+      );
+      assert.match(ir, /install --frozen-lockfile --prod/, actionName);
+      assert.ok(
+        cr.indexOf("dist/bundled/stages/resolve-cache.mjs") <
+          cr.indexOf("src/stages/resolve-cache.ts"),
+        actionName,
+      );
+      if (!installRun) {
+        installRun = ir;
+        cacheRun = cr;
+      }
+    }
 
     const sandbox = mkdtempSync(join(tmpdir(), "setup-engine-test-"));
     try {
@@ -319,7 +336,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       assert.doesNotMatch(content, /bundle-engine\.mjs/, file);
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage)\b/,
         file,
       );
     }

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  expandLocalCompositeSteps,
   parseWorkflowYaml,
   validateThreeJobWorkflowIsolation,
   type YamlObject,
@@ -135,11 +136,21 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       assert.doesNotMatch(applyIf, /skipped/);
 
       // Prepare の成果物アップロード条件も apply 直行ケースをカバーする
-      const uploads = (prepare.steps ?? []).filter((s) =>
+      const expandedPrepare = expandLocalCompositeSteps(
+        doc.jobs?.prepare ?? {},
+        REPO_ROOT,
+      );
+      const expandedUploads = (expandedPrepare.steps ?? []).filter((s) =>
         (s.uses ?? "").startsWith("actions/upload-artifact@"),
       );
-      assert.equal(uploads.length, 2, spec.file);
-      for (const u of uploads) {
+      assert.equal(expandedUploads.length, 2, spec.file);
+      const guardedUploads = (prepare.steps ?? []).filter(
+        (s) =>
+          (s.uses ?? "").startsWith("actions/upload-artifact@") ||
+          s.uses === "./.toheros/.github/actions/archive-engine",
+      );
+      assert.equal(guardedUploads.length, 2, spec.file);
+      for (const u of guardedUploads) {
         assert.match(u.if ?? "", /escalated_wait/);
         if (spec.allowReadyDirect) {
           assert.match(u.if ?? "", /ready_direct/);
@@ -181,13 +192,23 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
         resolveLock.outputs?.["lock-key"]?.includes(".outputs.lock-key"),
       );
 
-      const appToken = (resolveLock.steps ?? []).find(
-        (s) => s.uses === "./.toheros/.github/actions/app-token",
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const expandedResolveLock = expandLocalCompositeSteps(
+        doc.jobs?.["resolve-lock"] ?? {},
+        REPO_ROOT,
+      );
+      const appToken = (expandedResolveLock.steps ?? []).find(
+        (s) =>
+          s.id === "app-token" &&
+          (s.uses ?? "").startsWith("actions/create-github-app-token@"),
       );
       assert.ok(appToken, `${file} resolve-lock app-token`);
-      assert.equal(appToken.with?.contents, "read");
-      assert.equal(appToken.with?.issues, "read");
-      assert.equal(appToken.with?.["pull-requests"], "read");
+      assert.equal(appToken.with?.["permission-contents"], "read");
+      assert.equal(appToken.with?.["permission-issues"], "read");
+      assert.equal(appToken.with?.["permission-pull-requests"], "read");
+      assert.equal(appToken.with?.["permission-organization-projects"], "");
 
       const runStage = (resolveLock.steps ?? []).find(
         (s) => s.uses === "./.toheros/.github/actions/run-stage",
@@ -376,16 +397,37 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
       );
-      const steps = doc.jobs?.[initJobId]?.steps ?? [];
-      const archiveStep = steps.find(
-        (s) => s.name === "Archive Prepared Engine Modules",
+      const initJob = doc.jobs?.[initJobId];
+      assert.ok(initJob, file);
+      const steps = initJob.steps ?? [];
+      const findByName = (list: typeof steps, name: string) =>
+        list.find((s) => s.name === name);
+      const comp = steps.find(
+        (s) => s.uses === "./.toheros/.github/actions/archive-engine",
       );
-      const uploadStep = steps.find(
-        (s) => s.name === "Upload Prepared Engine Modules Artifact",
+      const guardA =
+        comp ?? findByName(steps, "Archive Prepared Engine Modules");
+      const guardB = comp
+        ? steps.find((s) =>
+            (s.uses ?? "").startsWith("actions/upload-artifact@"),
+          )
+        : findByName(steps, "Upload Prepared Engine Modules Artifact");
+      assert.ok(guardA?.if && guardB, file);
+      assert.equal(guardA.if, guardB.if, file);
+      const expSteps =
+        expandLocalCompositeSteps(initJob, REPO_ROOT).steps ?? [];
+      const expArchive = findByName(
+        expSteps,
+        "Archive Prepared Engine Modules",
       );
-      assert.ok(archiveStep && uploadStep, file);
-      assert.equal(archiveStep.if, uploadStep.if, file);
-      assert.match(archiveStep.run ?? "", /scripts\/bundle-engine\.mjs/, file);
+      const expUpload = findByName(
+        expSteps,
+        "Upload Prepared Engine Modules Artifact",
+      );
+      assert.ok(expArchive && expUpload, file);
+      assert.match(expArchive.run ?? "", /scripts\/bundle-engine\.mjs/, file);
+      assert.equal(expUpload.with?.["retention-days"], 1, file);
+      assert.equal(expUpload.with?.["if-no-files-found"], "error", file);
     }
   });
 });
