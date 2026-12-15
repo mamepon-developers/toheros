@@ -332,4 +332,21 @@ describe("CostDashboardRenderLogic", () => {
       JSON.parse(logic.renderJson(rich)),
     );
   });
+
+  it("日次キャッシュヒット率グラフには累計切替ボタンを表示しない（dailyOnly: true）", () => {
+    const html = logic.renderHtml(result);
+    assert.match(
+      html,
+      /mountComboChart\(\{\s*id:"chart-cache-hit",\s*title:"日次キャッシュヒット率",\s*dailyOnly:true,/,
+    );
+    assert.ok(
+      html.includes(
+        'var modeHtml=cfg.dailyOnly?"":\'<div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div>\';',
+      ),
+    );
+    assert.doesNotMatch(
+      html,
+      /mountComboChart\(\{\s*id:"chart-act-(?:cost|tokens)",\s*title:"[^"]+",\s*dailyOnly:true/,
+    );
+  });
 });

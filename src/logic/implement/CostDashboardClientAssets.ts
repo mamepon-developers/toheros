@@ -277,7 +277,8 @@ function mountComboChart(cfg){
   if(!root)return;
   var vis={};cfg.series.forEach(function(s){vis[s.key]=true;});
   var st={mode:"daily",active:null,pinned:null,vis:vis};
-  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span><div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div></div><div class="cleg"></div></div>'
+  var modeHtml=cfg.dailyOnly?"":'<div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div>';
+  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span>'+modeHtml+'</div><div class="cleg"></div></div>'
     +'<div class="'+(cfg.kpiClass||"ckpis")+'">'+cfg.kpisHtml+'</div><div class="cwrap"></div>';
   var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
   root.querySelectorAll("button[data-m]").forEach(function(b){
@@ -514,6 +515,7 @@ mountComboChart({
 mountComboChart({
   id:"chart-cache-hit",
   title:"日次キャッシュヒット率",
+  dailyOnly:true,
   series:[
     {key:"rate",label:"ヒット率",color:"var(--c-hit)",shape:"bar"},
     {key:"cread",label:"キャッシュ読取",color:"var(--c-cached)",shape:"circle"},
