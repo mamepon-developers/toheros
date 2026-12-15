@@ -717,4 +717,133 @@ describe("CostDashboardLogic", () => {
     assert.equal(day.stageReviseSec?.getValue(), 600);
     assert.equal(day.stageOtherSec?.getValue(), 0);
   });
+
+  it("旧ブランチ命名・pr番号逆引き・未マージPR差分除外・人間実装の子Issue行表示・実測平均算出に対応する", () => {
+    const r = logic.aggregate({
+      runs: [
+        // develop 上で起動した PR Reviser（issue 無し・pr=201 からの逆引き）
+        run(1, "2026-04-02T10:00:00Z", "develop", "Reusable - AI PR Reviser", [
+          "[claude-usage] prompt=pr-reviser.md total_cost_usd=0.6 num_turns=8 input_tokens=20 output_tokens=2000 cache_read_input_tokens=100000 cache_creation_input_tokens=10000 pr=201",
+        ]),
+      ],
+      relations: [
+        {
+          issueNumber: new IssueNumber(49),
+          parentIssueNumber: new IssueNumber(45),
+        },
+        {
+          issueNumber: new IssueNumber(50),
+          parentIssueNumber: new IssueNumber(45),
+        },
+      ],
+      branchPatterns: patterns,
+      enablePrediction: new FlagVo(true),
+      filter: {
+        from: new TextVo("2026-04-01"),
+        to: new TextVo("2026-04-02"),
+      },
+      pullRequests: [
+        // 旧 ai/issue-* ブランチの AI PR（マージ済み -> 予測補完・行数計上対象）
+        {
+          number: new PullRequestNumber(200),
+          createdAt: new TextVo("2026-04-01T09:00:00Z"),
+          mergedAt: new TextVo("2026-04-01T10:00:00Z"),
+          headBranch: new TextVo("ai/issue-49"),
+          additions: new CountVo(180),
+          deletions: new CountVo(20),
+          isAiAuthor: new FlagVo(true),
+          hasAiCommit: new FlagVo(true),
+          hasHumanCommit: new FlagVo(false),
+          hasHumanReview: new FlagVo(false),
+          commits: [],
+        },
+        // 同一 Project 配下の人間実装の子 Issue PR（コスト $0 で子行に並び、Issue 平均を薄めない）
+        {
+          number: new PullRequestNumber(202),
+          createdAt: new TextVo("2026-04-01T11:00:00Z"),
+          mergedAt: new TextVo("2026-04-01T12:00:00Z"),
+          headBranch: new TextVo("feature/issue-50"),
+          additions: new CountVo(300),
+          deletions: new CountVo(50),
+          isAiAuthor: new FlagVo(false),
+          hasAiCommit: new FlagVo(false),
+          hasHumanCommit: new FlagVo(true),
+          hasHumanReview: new FlagVo(false),
+          commits: [],
+        },
+        // 旧 ai/project-* 統合 PR（二重計上しない）
+        {
+          number: new PullRequestNumber(203),
+          createdAt: new TextVo("2026-04-01T13:00:00Z"),
+          mergedAt: new TextVo("2026-04-01T14:00:00Z"),
+          headBranch: new TextVo("ai/project-45"),
+          additions: new CountVo(480),
+          deletions: new CountVo(70),
+          isAiAuthor: new FlagVo(true),
+          hasAiCommit: new FlagVo(true),
+          hasHumanCommit: new FlagVo(true),
+          hasHumanReview: new FlagVo(true),
+          commits: [],
+        },
+        // pr=201 の逆引き先 PR（closingIssuesReferences 相当の linkedIssueNumber=90）
+        {
+          number: new PullRequestNumber(201),
+          createdAt: new TextVo("2026-04-02T09:00:00Z"),
+          mergedAt: new TextVo("2026-04-02T11:00:00Z"),
+          headBranch: new TextVo("custom/branch-without-number"),
+          linkedIssueNumber: new IssueNumber(90),
+          additions: new CountVo(60),
+          deletions: new CountVo(10),
+          isAiAuthor: new FlagVo(true),
+          hasAiCommit: new FlagVo(true),
+          hasHumanCommit: new FlagVo(false),
+          hasHumanReview: new FlagVo(true),
+          commits: [],
+        },
+        // 未マージで閉じられた PR（mergedAt: null -> 変更行数に加算しない）
+        {
+          number: new PullRequestNumber(204),
+          createdAt: new TextVo("2026-04-02T12:00:00Z"),
+          mergedAt: null,
+          headBranch: new TextVo("feature/issue-91"),
+          additions: new CountVo(9999),
+          deletions: new CountVo(8888),
+          isAiAuthor: new FlagVo(false),
+          hasAiCommit: new FlagVo(false),
+          hasHumanCommit: new FlagVo(true),
+          hasHumanReview: new FlagVo(false),
+          commits: [],
+        },
+      ],
+    });
+
+    // pr=201 -> linkedIssueNumber=90 が単体 Issue #90 として実測計上される
+    const solo90 = r.standaloneIssues.find(
+      (i) => i.issueNumber.getValue() === 90,
+    );
+    assert.ok(solo90);
+    assert.equal(solo90.totals.totalCostUsd.getValue(), 0.6);
+    assert.equal(solo90.measuredTotals?.totalCostUsd.getValue(), 0.6);
+
+    // Project #45 が旧ブランチ ai/issue-49 / ai/project-45 から復元され、人間実装の子 #50 も子リストに含まれる
+    const proj45 = r.projects.find((p) => p.projectNumber.getValue() === 45);
+    assert.ok(proj45);
+    assert.deepEqual(
+      proj45.issues.map((i) => i.issueNumber.getValue()),
+      [49, 50],
+    );
+    const child50 = proj45.issues.find((i) => i.issueNumber.getValue() === 50);
+    assert.equal(child50?.totals.totalCostUsd.getValue(), 0);
+    assert.equal(child50?.changedLines?.getValue(), 350);
+    // Project #45 の行数は子 #49 (200) + 子 #50 (350) = 550（統合 PR #203 の 550 は二重計上しない）
+    assert.equal(proj45.changedLines?.getValue(), 550);
+
+    // 未マージ PR #204 (+9999/-8888) は差分合計に含まれない（180+300+60=540 / 20+50+10=80）
+    assert.equal(r.summary?.totalAdditions.getValue(), 540);
+    assert.equal(r.summary?.totalDeletions.getValue(), 80);
+
+    // 実測のみの平均は実測が存在する Issue (#90: $0.60) のみで算出される
+    assert.equal(r.summary?.measuredIssueAverageCostUsd?.getValue(), 0.6);
+    assert.equal(r.summary?.measuredProjectAverageCostUsd?.getValue(), 0);
+  });
 });

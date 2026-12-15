@@ -144,10 +144,14 @@ import { join, resolve } from "node:path";
 
 const PLACEHOLDER = "{{ISSUE_NUMBER}}";
 const PREFIX = "[claude-usage]";
-const PULLS_SCHEMA_VERSION = 2;
+const PULLS_SCHEMA_VERSION = 3;
 const ACTIVE_PREP_TRANSITION_CAP_SEC = 900;
 const SINGLE_STAGE_CAP_SEC = 86_400;
 const STAGES = ["Decompose", "Spec", "Implement", "Review", "Revise", "Other"];
+const LEGACY_PROJECT_BRANCH_RE =
+  /^(?:feature\/base-issue|ai\/project|chore\/sync-base-issue)-(\d+)(?:[-/].*)?$/;
+const LEGACY_ISSUE_BRANCH_RE =
+  /^(?:ai|feature|feat|fix|chore|refactor|docs|test|perf|ci|build|security)\/issue-(\d+)(?:[-/].*)?$/;
 const EXCLUDED_WORKFLOWS = [
   "deploy-and-discover",
   "deploy-and-loop",
@@ -498,11 +502,28 @@ function syncTopBasis(){
   if(kmeta){
     var src=basisState.basis==="log"?kmeta.measured:kmeta.estimated;
     var elCost=document.getElementById("top-kpi-cost");
+    var elPAvg=document.getElementById("top-kpi-proj-avg");
+    var elIAvg=document.getElementById("top-kpi-issue-avg");
     var elTok=document.getElementById("top-kpi-tokens");
     var elRate=document.getElementById("top-kpi-rate");
     if(elCost)elCost.textContent="$"+src.cost.toFixed(2);
+    if(elPAvg&&typeof src.projAvg==="number")elPAvg.textContent="$"+src.projAvg.toFixed(2);
+    if(elIAvg&&typeof src.issueAvg==="number")elIAvg.textContent="$"+src.issueAvg.toFixed(2);
     if(elTok)elTok.textContent=fmtInt(src.tokens);
     if(elRate)elRate.textContent=(src.rate*100).toFixed(1)+"%";
+  }
+  if(d.tableMeta){
+    var off=basisState.basis==="log"?4:0;
+    document.querySelectorAll("tr[data-row]").forEach(function(tr){
+      var m=d.tableMeta[tr.getAttribute("data-row")];
+      if(!m)return;
+      var cs=tr.cells,sortable=!tr.classList.contains("c");
+      [[1,m[off],"$"+m[off].toFixed(2)],[4,m[off+1],String(m[off+1])],[5,m[off+2],String(m[off+2])],[6,m[off+3],String(m[off+3])]].forEach(function(it){
+        var td=cs[it[0]];if(!td)return;
+        td.textContent=it[2];
+        if(sortable)td.setAttribute("data-v",String(it[1]));
+      });
+    });
   }
   redrawFns.forEach(function(fn){fn();});
 }
@@ -1055,10 +1076,12 @@ const isAiActor = (actor) => {
   if (!actor) return false;
   const t = String(actor.__typename || actor.type || "").toLowerCase();
   const login = String(actor.login || "").toLowerCase();
+  if (login === "dependabot" || login.startsWith("dependabot[")) return false;
   return (
     t === "bot" ||
     login.endsWith("[bot]") ||
     login === "toheros" ||
+    login === "toheros-bot" ||
     login.startsWith("claude")
   );
 };
@@ -1068,11 +1091,20 @@ const isAiCommitAuthor = (ca) => {
   if (isAiActor(ca.user)) return true;
   const name = String(ca.name || "").toLowerCase();
   const email = String(ca.email || "").toLowerCase();
+  if (
+    name === "dependabot" ||
+    name.startsWith("dependabot[") ||
+    email.includes("dependabot[bot]@")
+  ) {
+    return false;
+  }
   return (
     name.endsWith("[bot]") ||
     name === "toheros" ||
+    name === "toheros-bot" ||
     name.includes("claude") ||
     email.includes("[bot]@") ||
+    email.startsWith("toheros-bot@") ||
     email.endsWith("@anthropic.com")
   );
 };
@@ -1160,6 +1192,30 @@ function extractIssueFromBranch(branch, patterns) {
   return undefined;
 }
 
+function extractBranchTarget(headBranch, branchPatterns) {
+  const projectBaseRe = patternToRegex(branchPatterns.projectBase, "\\d+");
+  if (projectBaseRe.test(headBranch)) {
+    const base = extractIssueFromBranch(headBranch, [branchPatterns.projectBase]);
+    if (base !== undefined) return { issue: base, isProject: true };
+  }
+  const issuePatterns = [branchPatterns.issue, branchPatterns.childIssue].filter(
+    Boolean,
+  );
+  const configured = extractIssueFromBranch(headBranch, issuePatterns);
+  if (configured !== undefined) return { issue: configured, isProject: false };
+  const legacyProj = LEGACY_PROJECT_BRANCH_RE.exec(headBranch);
+  if (legacyProj?.[1]) {
+    const n = Number(legacyProj[1]);
+    if (Number.isSafeInteger(n) && n > 0) return { issue: n, isProject: true };
+  }
+  const legacyIss = LEGACY_ISSUE_BRANCH_RE.exec(headBranch);
+  if (legacyIss?.[1]) {
+    const n = Number(legacyIss[1]);
+    if (Number.isSafeInteger(n) && n > 0) return { issue: n, isProject: false };
+  }
+  return null;
+}
+
 const resolveStage = (rec, wfName) => {
   const hit = STAGES.find((x) => x.toLowerCase() === rec.stage?.toLowerCase());
   if (hit) return hit;
@@ -1177,24 +1233,39 @@ function createTargetResolver({ relations, issueStates, branchPatterns, pullRequ
   for (const s of issueStates ?? []) {
     if (s.isProject) projectSet.add(s.issueNumber);
   }
+  const prByNumber = new Map();
+  for (const pr of pullRequests ?? []) {
+    if (Number.isSafeInteger(pr.number)) prByNumber.set(pr.number, pr);
+  }
   const projectBaseRe = patternToRegex(branchPatterns.projectBase, "\\d+");
-  const issuePatterns = [branchPatterns.issue, branchPatterns.childIssue].filter(Boolean);
 
   const isProjectPrBranch = (headBranch) =>
-    projectBaseRe.test(headBranch) || /^feature\/tag-/.test(headBranch);
+    projectBaseRe.test(headBranch) ||
+    /^feature\/tag-/.test(headBranch) ||
+    LEGACY_PROJECT_BRANCH_RE.test(headBranch);
 
   const resolveRecord = (rec, headBranch) => {
     let issue = rec.issueNumber;
     let project = rec.parentIssueNumber;
-    if (issue === undefined) {
-      if (projectBaseRe.test(headBranch)) {
-        const base = extractIssueFromBranch(headBranch, [branchPatterns.projectBase]);
-        if (base !== undefined) {
-          issue = base;
-          project = base;
+    if (issue === undefined && rec.pullRequestNumber !== undefined) {
+      const pr = prByNumber.get(rec.pullRequestNumber);
+      if (pr) {
+        if (pr.linkedIssueNumber !== undefined) {
+          issue = pr.linkedIssueNumber;
+        } else {
+          const fromPr = extractBranchTarget(pr.headBranch, branchPatterns);
+          if (fromPr) {
+            issue = fromPr.issue;
+            if (fromPr.isProject && project === undefined) project = fromPr.issue;
+          }
         }
-      } else {
-        issue = extractIssueFromBranch(headBranch, issuePatterns);
+      }
+    }
+    if (issue === undefined) {
+      const fromBranch = extractBranchTarget(headBranch, branchPatterns);
+      if (fromBranch) {
+        issue = fromBranch.issue;
+        if (fromBranch.isProject && project === undefined) project = fromBranch.issue;
       }
     }
     if (issue === undefined) return null;
@@ -1386,7 +1457,9 @@ function buildPredictedItems(runs, pullRequests, resolver, measuredItems) {
     a.createdAt < b.createdAt ? -1 : 1,
   );
   for (const pr of sortedPrs) {
-    if (!isAiPullRequest(pr)) continue;
+    const aiPr = isAiPullRequest(pr);
+    const botAuthored = Boolean(pr.isAiAuthor);
+    if (!aiPr && !botAuthored) continue;
     const date = runDate(pr.createdAt);
     if (!date) continue;
     const resolved = resolver.resolvePrTarget(pr);
@@ -1425,6 +1498,7 @@ function buildPredictedItems(runs, pullRequests, resolver, measuredItems) {
       }
       continue;
     }
+    if (!aiPr) continue;
     if (coveredIssues.has(resolved.issue)) continue;
     coveredIssues.add(resolved.issue);
 
@@ -1964,16 +2038,23 @@ function aggregate({
     if (r.project !== null) {
       const p = projects.get(r.project) ?? {
         acc: newAcc(),
+        measuredAcc: newAcc(),
         stages: emptyStages(),
       };
       projects.set(r.project, p);
       addItemToAcc(p.acc, item);
+      if (!item.predicted) addItemToAcc(p.measuredAcc, item);
       p.stages[item.stage] += item.cost;
     }
     if (!r.isProjectLevel) {
-      const i = issues.get(r.issue) ?? { acc: newAcc(), project: r.project };
+      const i = issues.get(r.issue) ?? {
+        acc: newAcc(),
+        measuredAcc: newAcc(),
+        project: r.project,
+      };
       issues.set(r.issue, i);
       addItemToAcc(i.acc, item);
+      if (!item.predicted) addItemToAcc(i.measuredAcc, item);
     }
     const d = dailyMap.get(item.date) ?? { cost: 0, runs: new Set() };
     d.cost += item.cost;
@@ -2098,6 +2179,7 @@ function aggregate({
       }
     }
     const isProjPr = resolver.isProjectPrBranch(pr.headBranch);
+    const countDiff = pr.mergedAt !== null;
     if (isDateInRange(prDate, isLifecycle, fFrom, fTo)) {
       const da = getAct(prDate);
       const prAdd = pr.additions ?? 0;
@@ -2107,10 +2189,12 @@ function aggregate({
         da.prsProj += 1;
       } else {
         da.prsLeaf += 1;
-        da.additions += prAdd;
-        da.deletions += prDel;
+        if (countDiff) {
+          da.additions += prAdd;
+          da.deletions += prDel;
+        }
       }
-      if (prTarget) {
+      if (prTarget && countDiff) {
         if (!prTarget.isProjectLevel) {
           recordPrDiff(ensureGit(issueGit, prTarget.issue), isProjPr, prAdd, prDel);
         }
@@ -2186,11 +2270,32 @@ function aggregate({
     };
   };
 
+  for (const issNum of issueGit.keys()) {
+    if (issues.has(issNum)) continue;
+    const proj = resolver.parentOf.get(issNum);
+    if (proj === undefined || !projects.has(proj)) continue;
+    if (
+      !matchesTargetFilter(
+        { issue: issNum, project: proj, isProjectLevel: false },
+        fProject,
+        fIssue,
+      )
+    ) {
+      continue;
+    }
+    issues.set(issNum, {
+      acc: newAcc(),
+      measuredAcc: newAcc(),
+      project: proj,
+    });
+  }
+
   const projectDtos = [...projects.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([n, p]) => ({
       projectNumber: n,
       totals: toTotals(p.acc),
+      measuredTotals: toTotals(p.measuredAcc),
       stages: toStageCosts(p.stages),
       issues: [...issues.entries()]
         .filter(([, i]) => i.project === n)
@@ -2198,6 +2303,7 @@ function aggregate({
         .map(([num, i]) => ({
           issueNumber: num,
           totals: toTotals(i.acc),
+          measuredTotals: toTotals(i.measuredAcc),
           ...toGitFields(issueGit.get(num)),
         })),
       ...toGitFields(projectGit.get(n)),
@@ -2208,6 +2314,7 @@ function aggregate({
     .map(([num, i]) => ({
       issueNumber: num,
       totals: toTotals(i.acc),
+      measuredTotals: toTotals(i.measuredAcc),
       ...toGitFields(issueGit.get(num)),
     }));
   const daily = [...dailyMap.entries()]
@@ -2217,11 +2324,27 @@ function aggregate({
       totalCostUsd: Math.max(0, d.cost),
       runCount: d.runs.size,
     }));
-  const avg = (xs) =>
-    xs.length === 0
+  const avgActive = (xs, pick) => {
+    const active = xs.filter((x) => {
+      const t = pick(x);
+      return t && (t.runCount > 0 || t.totalCostUsd > 0);
+    });
+    return active.length === 0
       ? 0
-      : xs.reduce((s, x) => s + x.totals.totalCostUsd, 0) / xs.length;
+      : active.reduce((s, x) => s + (pick(x)?.totalCostUsd ?? 0), 0) /
+          active.length;
+  };
   const allIssues = [...projectDtos.flatMap((p) => p.issues), ...standalone];
+  const projectAverageCostUsd = avgActive(projectDtos, (x) => x.totals);
+  const issueAverageCostUsd = avgActive(allIssues, (x) => x.totals);
+  const measuredProjectAverageCostUsd = avgActive(
+    projectDtos,
+    (x) => x.measuredTotals,
+  );
+  const measuredIssueAverageCostUsd = avgActive(
+    allIssues,
+    (x) => x.measuredTotals,
+  );
 
   const observed = [...actMap.keys()].sort();
   const fStart = !isLifecycle ? isoDay(fFrom) : null;
@@ -2322,6 +2445,8 @@ function aggregate({
     predictedRecordCount,
     usedAnthropicApi,
     measuredTotals: toTotals(measuredTotal),
+    measuredProjectAverageCostUsd,
+    measuredIssueAverageCostUsd,
   };
 
   return {
@@ -2330,8 +2455,8 @@ function aggregate({
     daily,
     projects: projectDtos,
     standaloneIssues: standalone,
-    projectAverageCostUsd: avg(projectDtos),
-    issueAverageCostUsd: avg(allIssues),
+    projectAverageCostUsd,
+    issueAverageCostUsd,
     dailyActivity,
     summary,
   };
@@ -2445,8 +2570,12 @@ function renderHtml(result, titles, targetRepoSlug) {
       cls: "neg",
     }),
     kpi("合計 (USD)", usd(t.totalCostUsd), { id: "top-kpi-cost", sub: costSub }),
-    kpi("Project 平均", usd(result.projectAverageCostUsd)),
-    kpi("Issue 平均", usd(result.issueAverageCostUsd)),
+    kpi("Project 平均", usd(result.projectAverageCostUsd), {
+      id: "top-kpi-proj-avg",
+    }),
+    kpi("Issue 平均", usd(result.issueAverageCostUsd), {
+      id: "top-kpi-issue-avg",
+    }),
     kpi("総トークン", totalTokens(t).toLocaleString("ja-JP"), {
       id: "top-kpi-tokens",
     }),
@@ -2535,13 +2664,14 @@ function renderHtml(result, titles, targetRepoSlug) {
         turns: Math.max(0, pm.turns - pSum.turns),
         tokens: Math.max(0, pm.tokens - pSum.tokens),
       };
-      const childRow = (labelHtml, m) =>
-        `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${cells(m)}</tr>`;
+      const childRow = (rowKey, labelHtml, m) =>
+        `<tr class="c" data-parent="${n}" data-row="${rowKey}" hidden><td>${labelHtml}</td>${cells(m)}</tr>`;
       return [
-        `<tr class="p" data-id="${n}"><td data-v="${esc(plainIssueLabel(n))}">▶ ${issueRefHtml(n, targetRepoSlug, true)}${titleSuffix(n)}</td>${cells(pm, true)}</tr>`,
-        childRow("親自身・統合 PR", own),
+        `<tr class="p" data-id="${n}" data-row="p:${n}"><td data-v="${esc(plainIssueLabel(n))}">▶ ${issueRefHtml(n, targetRepoSlug, true)}${titleSuffix(n)}</td>${cells(pm, true)}</tr>`,
+        childRow(`o:${n}`, "親自身・統合 PR", own),
         ...childMetrics.map(({ num, m }) =>
           childRow(
+            `c:${n}:${num}`,
             `子 ${issueRefHtml(num, targetRepoSlug)}${titleSuffix(num)}`,
             m,
           ),
@@ -2555,7 +2685,7 @@ function renderHtml(result, titles, targetRepoSlug) {
     .map((i) => {
       const n = i.issueNumber;
       const m = extractRowMetrics(i);
-      return `<tr><td data-v="${esc(plainIssueLabel(n))}">${issueRefHtml(n, targetRepoSlug)}${titleSuffix(n)}</td>${cells(m, true)}</tr>`;
+      return `<tr data-row="s:${n}"><td data-v="${esc(plainIssueLabel(n))}">${issueRefHtml(n, targetRepoSlug)}${titleSuffix(n)}</td>${cells(m, true)}</tr>`;
     })
     .join("");
   const issueTable = `<table id="issue-table"><thead>${head(["Issue", "USD", "変更行数", "コミット", "Run", "ターン", "トークン"])}</thead><tbody>${iBody}</tbody></table>`;
@@ -2565,6 +2695,49 @@ function renderHtml(result, titles, targetRepoSlug) {
       ? `<div class="tgrp" role="group" aria-label="データ基準"><button type="button" data-basis="est" class="tbtn on">推定補完込</button><button type="button" data-basis="log" class="tbtn">実測ログのみ</button></div>`
       : "";
 
+  const tableMeta = {};
+  const tuple = (tot) => [
+    tot.totalCostUsd,
+    tot.runCount,
+    tot.numTurns,
+    totalTokens(tot),
+  ];
+  for (const p of result.projects) {
+    const n = p.projectNumber;
+    const pe = tuple(p.totals);
+    const pm = tuple(p.measuredTotals ?? p.totals);
+    tableMeta[`p:${n}`] = [...pe, ...pm];
+    const sumE = [0, 0, 0, 0];
+    const sumM = [0, 0, 0, 0];
+    for (const i of p.issues) {
+      const num = i.issueNumber;
+      const ie = tuple(i.totals);
+      const im = tuple(i.measuredTotals ?? i.totals);
+      tableMeta[`c:${n}:${num}`] = [...ie, ...im];
+      for (let k = 0; k < 4; k++) {
+        sumE[k] += ie[k];
+        sumM[k] += im[k];
+      }
+    }
+    tableMeta[`o:${n}`] = [
+      Math.max(0, pe[0] - sumE[0]),
+      Math.max(0, pe[1] - sumE[1]),
+      Math.max(0, pe[2] - sumE[2]),
+      Math.max(0, pe[3] - sumE[3]),
+      Math.max(0, pm[0] - sumM[0]),
+      Math.max(0, pm[1] - sumM[1]),
+      Math.max(0, pm[2] - sumM[2]),
+      Math.max(0, pm[3] - sumM[3]),
+    ];
+  }
+  for (const i of result.standaloneIssues) {
+    const num = i.issueNumber;
+    tableMeta[`s:${num}`] = [
+      ...tuple(i.totals),
+      ...tuple(i.measuredTotals ?? i.totals),
+    ];
+  }
+
   const embedded = safeJson({
     csv: renderCsv(result, titles),
     json: renderJson(result),
@@ -2572,15 +2745,22 @@ function renderHtml(result, titles, targetRepoSlug) {
     kpiMeta: {
       estimated: {
         cost: t.totalCostUsd,
+        projAvg: result.projectAverageCostUsd,
+        issueAvg: result.issueAverageCostUsd,
         tokens: totalTokens(t),
         rate: t.cacheReadRate,
       },
       measured: {
         cost: mt.totalCostUsd,
+        projAvg:
+          sum?.measuredProjectAverageCostUsd ?? result.projectAverageCostUsd,
+        issueAvg:
+          sum?.measuredIssueAverageCostUsd ?? result.issueAverageCostUsd,
         tokens: totalTokens(mt),
         rate: mt.cacheReadRate,
       },
     },
+    tableMeta,
   });
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
@@ -2689,6 +2869,9 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
     const humanMerged = Boolean(node.mergedBy && !isAiActor(node.mergedBy));
     const openNeedsHuman =
       !node.mergedAt && labels.includes("auto-release:blocked");
+    const linkedIssueNumber = (node.closingIssuesReferences?.nodes ?? []).find(
+      (x) => x && Number.isSafeInteger(x.number) && x.number > 0,
+    )?.number;
     return {
       repo: repoSlug,
       number: node.number,
@@ -2702,6 +2885,7 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
       hasAiCommit,
       hasHumanCommit,
       hasHumanReview: humanReviewed || humanMerged || openNeedsHuman,
+      ...(linkedIssueNumber !== undefined ? { linkedIssueNumber } : {}),
       commits,
     };
   };
@@ -2724,6 +2908,7 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
                 author { login __typename }
                 mergedBy { login __typename }
                 labels(first: 20) { nodes { name } }
+                closingIssuesReferences(first: 5) { nodes { number } }
                 reviews(first: 30) { nodes { author { login __typename } state } }
                 commits(first: 50) {
                   nodes {
@@ -2983,9 +3168,11 @@ async function resolveJobsForRuns(uncachedRuns) {
       );
       for (const node of data?.nodes ?? []) {
         if (!node || !Number.isSafeInteger(node.databaseId)) continue;
+        const checkNodes = node.checkSuite?.checkRuns?.nodes;
+        if (!Array.isArray(checkNodes) || checkNodes.length === 0) continue;
         jobsByRunId.set(
           node.databaseId,
-          filterClaudeJobs(node.checkSuite?.checkRuns?.nodes, "databaseId"),
+          filterClaudeJobs(checkNodes, "databaseId"),
         );
       }
     } catch {
@@ -3009,15 +3196,23 @@ async function resolveJobsForRuns(uncachedRuns) {
 
 function extractUsageLinesFromJobLog(rawLog) {
   let jobIssue = null;
+  let jobPr = null;
   for (const line of rawLog.split(/\r?\n/)) {
-    const m = /(?:^|\s)STAGE_ISSUE_NUMBER:\s*(\d+)\s*$/.exec(line);
-    if (m) {
-      const n = Number(m[1]);
-      if (Number.isSafeInteger(n) && n > 0) {
-        jobIssue = n;
-        break;
+    if (jobIssue === null) {
+      const m = /(?:^|\s)STAGE_ISSUE_NUMBER:\s*(\d+)\s*$/.exec(line);
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isSafeInteger(n) && n > 0) jobIssue = n;
       }
     }
+    if (jobPr === null) {
+      const mp = /(?:^|\s)STAGE_PR_NUMBER:\s*(\d+)\s*$/.exec(line);
+      if (mp) {
+        const n = Number(mp[1]);
+        if (Number.isSafeInteger(n) && n > 0) jobPr = n;
+      }
+    }
+    if (jobIssue !== null && jobPr !== null) break;
   }
   const usageLines = [];
   for (const line of rawLog.split(/\r?\n/)) {
@@ -3028,6 +3223,9 @@ function extractUsageLinesFromJobLog(rawLog) {
     if (jobIssue !== null && !/(?:^|\s)issue=\d+(?:\s|$)/.test(clean)) {
       clean = `${clean} issue=${jobIssue}`;
     }
+    if (jobPr !== null && !/(?:^|\s)pr=\d+(?:\s|$)/.test(clean)) {
+      clean = `${clean} pr=${jobPr}`;
+    }
     usageLines.push(clean);
   }
   return usageLines;
@@ -3037,13 +3235,18 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
   const titles = new Map();
   const parentMap = new Map();
   const stateMap = new Map();
-  const recordState = (num, stateStr, closedAtStr, isProj) => {
+  const recordState = (num, stateStr, closedAtStr, isProj, stateReasonStr) => {
     const prev = stateMap.get(num);
+    const reason = String(stateReasonStr || "").toUpperCase();
+    const completedClose =
+      String(stateStr || "").toUpperCase() === "CLOSED" &&
+      reason !== "NOT_PLANNED";
     stateMap.set(num, {
       issueNumber: num,
       isClosed:
-        String(stateStr || "").toUpperCase() === "CLOSED" ||
-        Boolean(prev?.isClosed),
+        reason === "NOT_PLANNED"
+          ? false
+          : completedClose || Boolean(prev?.isClosed),
       closedAt: closedAtStr || prev?.closedAt || null,
       isProject: Boolean(isProj) || Boolean(prev?.isProject),
     });
@@ -3057,7 +3260,7 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
     const fields = batch
       .map(
         (n) =>
-          `i${n}: issueOrPullRequest(number: ${n}) { ... on Issue { number title state closedAt parent { number title state closedAt } subIssues(first: 50) { totalCount nodes { number title state closedAt } } } }`,
+          `i${n}: issueOrPullRequest(number: ${n}) { ... on Issue { number title state stateReason closedAt parent { number title state stateReason closedAt } subIssues(first: 50) { totalCount nodes { number title state stateReason closedAt } } } }`,
       )
       .join("\n");
     try {
@@ -3078,7 +3281,13 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
         const subNodes = node.subIssues?.nodes ?? [];
         const hasSubs =
           (node.subIssues?.totalCount ?? 0) > 0 || subNodes.length > 0;
-        recordState(node.number, node.state, node.closedAt, hasSubs);
+        recordState(
+          node.number,
+          node.state,
+          node.closedAt,
+          hasSubs,
+          node.stateReason,
+        );
         if (node.parent && Number.isSafeInteger(node.parent.number)) {
           parentMap.set(node.number, node.parent.number);
           if (typeof node.parent.title === "string")
@@ -3088,6 +3297,7 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
             node.parent.state,
             node.parent.closedAt,
             true,
+            node.parent.stateReason,
           );
         } else if (!parentMap.has(node.number)) {
           parentMap.set(node.number, null);
@@ -3096,7 +3306,13 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
           if (sub && Number.isSafeInteger(sub.number)) {
             parentMap.set(sub.number, node.number);
             if (typeof sub.title === "string") titles.set(sub.number, sub.title);
-            recordState(sub.number, sub.state, sub.closedAt, false);
+            recordState(
+              sub.number,
+              sub.state,
+              sub.closedAt,
+              false,
+              sub.stateReason,
+            );
           }
         }
       }
@@ -3107,19 +3323,20 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
 
   try {
     let cursor = null;
-    for (let page = 0; page < 6; page++) {
+    for (let page = 0; page < 50; page++) {
       const data = await ghGraphql(
         `query($owner: String!, $name: String!, $after: String) {
           repository(owner: $owner, name: $name) {
-            issues(states: [CLOSED], first: 50, orderBy: { field: UPDATED_AT, direction: DESC }, after: $after) {
+            issues(states: [CLOSED], first: 100, orderBy: { field: UPDATED_AT, direction: DESC }, after: $after) {
               pageInfo { hasNextPage endCursor }
               nodes {
                 number
                 title
                 state
+                stateReason
                 closedAt
                 updatedAt
-                parent { number title state closedAt }
+                parent { number title state stateReason closedAt }
                 subIssues(first: 1) { totalCount }
               }
             }
@@ -3141,7 +3358,13 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
         }
         if (typeof node.title === "string") titles.set(node.number, node.title);
         const isProj = (node.subIssues?.totalCount ?? 0) > 0;
-        recordState(node.number, node.state, node.closedAt, isProj);
+        recordState(
+          node.number,
+          node.state,
+          node.closedAt,
+          isProj,
+          node.stateReason,
+        );
         if (node.parent && Number.isSafeInteger(node.parent.number)) {
           parentMap.set(node.number, node.parent.number);
           if (typeof node.parent.title === "string")
@@ -3151,6 +3374,7 @@ async function fetchIssueMetadata(issueNumbers, minDate) {
             node.parent.state,
             node.parent.closedAt,
             true,
+            node.parent.stateReason,
           );
         }
       }
@@ -3225,7 +3449,17 @@ const [remoteRuns, pullRequests, anthropicDaily] = await Promise.all([
   syncPullRequests(pullsFile, pullsMetaFile, fetchStart, aiLabel),
   fetchAnthropicDaily(fetchStart, fetchEnd, adminKey, anthropicCacheFile),
 ]);
-const uncached = remoteRuns.filter((r) => !cachedRuns.has(r.runId));
+const needsRunLogFetch = (r) => {
+  const cached = cachedRuns.get(r.runId);
+  if (!cached) return true;
+  if (cached.prChecked) return false;
+  const lines = cached.lines ?? [];
+  if (lines.length === 0) return false;
+  if (extractBranchTarget(cached.headBranch || "", branchPatterns) !== null)
+    return false;
+  return lines.some((l) => !/(?:^|\s)(?:issue|pr)=\d+(?:\s|$)/.test(l));
+};
+const uncached = remoteRuns.filter(needsRunLogFetch);
 
 if (uncached.length > 0) {
   const jobsByRunId = await resolveJobsForRuns(uncached);
@@ -3236,21 +3470,43 @@ if (uncached.length > 0) {
     }
   }
   const linesByRunId = new Map(uncached.map((r) => [r.runId, []]));
-  await mapLimit(jobTasks, 12, async ({ runId, jobId }) => {
+  const transientFailedRuns = new Set();
+  const fetchJobLog = async (jobId) => {
     try {
-      const log = await runGh([
+      return await runGh([
         "api",
         `repos/${repoOwner}/${repoName}/actions/jobs/${jobId}/logs`,
       ]);
-      const extracted = extractUsageLinesFromJobLog(log);
-      if (extracted.length > 0) {
-        linesByRunId.get(runId).push(...extracted);
+    } catch (err) {
+      const msg = String(err?.message || "");
+      if (/\b(?:404|410)\b/.test(msg)) return null;
+      await new Promise((res) => setTimeout(res, 500));
+      return await runGh([
+        "api",
+        `repos/${repoOwner}/${repoName}/actions/jobs/${jobId}/logs`,
+      ]);
+    }
+  };
+  await mapLimit(jobTasks, 12, async ({ runId, jobId }) => {
+    try {
+      const log = await fetchJobLog(jobId);
+      if (log !== null) {
+        const extracted = extractUsageLinesFromJobLog(log);
+        if (extracted.length > 0) {
+          linesByRunId.get(runId).push(...extracted);
+        }
       }
     } catch {
-      // Expired or unavailable job log (>90d retention)
+      transientFailedRuns.add(runId);
     }
   });
   for (const run of uncached) {
+    if (
+      transientFailedRuns.has(run.runId) &&
+      (linesByRunId.get(run.runId)?.length ?? 0) === 0
+    ) {
+      continue;
+    }
     cachedRuns.set(run.runId, {
       repo: repoSlug,
       runId: run.runId,
@@ -3258,16 +3514,15 @@ if (uncached.length > 0) {
       headBranch: run.headBranch,
       workflowName: run.workflowName,
       lines: linesByRunId.get(run.runId) ?? [],
+      prChecked: true,
     });
   }
   saveJsonlByKey(cacheFile, otherRepoLines, cachedRuns, "runId");
 }
 
-const allBranchPatterns = [
-  branchPatterns.projectBase,
-  branchPatterns.issue,
-  branchPatterns.childIssue,
-];
+const prMapForCandidates = new Map(
+  pullRequests.map((pr) => [pr.number, pr]),
+);
 const allParsedRuns = [];
 const candidateIssues = new Set();
 if (projectOpt !== undefined) candidateIssues.add(projectOpt);
@@ -3284,15 +3539,22 @@ for (const entry of cachedRuns.values()) {
     workflowName: entry.workflowName,
     records,
   });
-  if (records.length === 0) continue;
   const d = runDate(entry.createdAt);
   if (d !== null && isDateInRange(d, lifecycle, filterFrom, filterTo)) {
     for (const rec of records) {
       if (rec.issueNumber) candidateIssues.add(rec.issueNumber);
       if (rec.parentIssueNumber) candidateIssues.add(rec.parentIssueNumber);
+      if (rec.pullRequestNumber) {
+        const pr = prMapForCandidates.get(rec.pullRequestNumber);
+        if (pr?.linkedIssueNumber) candidateIssues.add(pr.linkedIssueNumber);
+        const prBt = pr
+          ? extractBranchTarget(pr.headBranch, branchPatterns)
+          : null;
+        if (prBt) candidateIssues.add(prBt.issue);
+      }
     }
-    const branchIssue = extractIssueFromBranch(entry.headBranch, allBranchPatterns);
-    if (branchIssue) candidateIssues.add(branchIssue);
+    const branchTarget = extractBranchTarget(entry.headBranch, branchPatterns);
+    if (branchTarget) candidateIssues.add(branchTarget.issue);
   }
 }
 
@@ -3300,8 +3562,9 @@ for (const pr of pullRequests) {
   const d = runDate(pr.createdAt);
   if (d === null || !isDateInRange(d, lifecycle, filterFrom, filterTo))
     continue;
-  const prIssue = extractIssueFromBranch(pr.headBranch, allBranchPatterns);
-  if (prIssue) candidateIssues.add(prIssue);
+  if (pr.linkedIssueNumber) candidateIssues.add(pr.linkedIssueNumber);
+  const prBt = extractBranchTarget(pr.headBranch, branchPatterns);
+  if (prBt) candidateIssues.add(prBt.issue);
 }
 
 const { titles, relations, issueStates } = await fetchIssueMetadata(

@@ -197,11 +197,14 @@ export interface CostDashboardPeriodSummaryDto {
   readonly predictedRecordCount: CountVo;
   readonly usedAnthropicApi: FlagVo;
   readonly measuredTotals: CostDashboardTotalsDto;
+  readonly measuredProjectAverageCostUsd?: UsdCostVo;
+  readonly measuredIssueAverageCostUsd?: UsdCostVo;
 }
 
 export interface CostDashboardIssueDto {
   readonly issueNumber: IssueNumber;
   readonly totals: CostDashboardTotalsDto;
+  readonly measuredTotals?: CostDashboardTotalsDto;
   readonly commitCount?: CountVo;
   readonly additions?: CountVo;
   readonly deletions?: CountVo;
@@ -211,6 +214,7 @@ export interface CostDashboardIssueDto {
 export interface CostDashboardProjectDto {
   readonly projectNumber: IssueNumber;
   readonly totals: CostDashboardTotalsDto;
+  readonly measuredTotals?: CostDashboardTotalsDto;
   readonly stages: readonly CostDashboardStageCostDto[];
   /** 子 Issue 別（Project 自身への統合 PR 等のコストは totals にのみ含まれる）。 */
   readonly issues: readonly CostDashboardIssueDto[];

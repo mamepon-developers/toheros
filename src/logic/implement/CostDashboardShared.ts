@@ -50,6 +50,11 @@ const STAGE_BY_WORKFLOW: readonly (readonly [RegExp, CostDashboardStage])[] = [
   [/review/i, "Review"],
 ];
 
+const LEGACY_PROJECT_BRANCH_RE =
+  /^(?:feature\/base-issue|ai\/project|chore\/sync-base-issue)-(\d+)(?:[-/].*)?$/;
+const LEGACY_ISSUE_BRANCH_RE =
+  /^(?:ai|feature|feat|fix|chore|refactor|docs|test|perf|ci|build|security)\/issue-(\d+)(?:[-/].*)?$/;
+
 export interface ResolvedTarget {
   readonly issue: number;
   /** Project 番号（単体 Issue は null）。 */
@@ -304,6 +309,7 @@ export const isAiPullRequest = (pr: CostDashboardPullRequestDto): boolean =>
 export class CostDashboardTargetResolver {
   readonly parentOf: ReadonlyMap<number, number>;
   readonly projectSet: ReadonlySet<number>;
+  private readonly prByNumber: ReadonlyMap<number, CostDashboardPullRequestDto>;
 
   constructor(
     private readonly branchLogic: IBranchLogic,
@@ -319,8 +325,13 @@ export class CostDashboardTargetResolver {
     for (const s of input.issueStates ?? []) {
       if (s.isProject.getValue()) projects.add(s.issueNumber.getValue());
     }
+    const prMap = new Map<number, CostDashboardPullRequestDto>();
+    for (const pr of input.pullRequests ?? []) {
+      prMap.set(pr.number.getValue(), pr);
+    }
     this.parentOf = parentMap;
     this.projectSet = projects;
+    this.prByNumber = prMap;
   }
 
   isProjectPrBranch(headBranch: string): boolean {
@@ -328,8 +339,51 @@ export class CostDashboardTargetResolver {
       this.branchLogic.isProjectIntegrationBranch(
         this.input.branchPatterns.projectBase.getValue(),
         headBranch,
-      ) || /^feature\/tag-/.test(headBranch)
+      ) ||
+      /^feature\/tag-/.test(headBranch) ||
+      LEGACY_PROJECT_BRANCH_RE.test(headBranch)
     );
+  }
+
+  private extractBranchTarget(
+    headBranch: string,
+  ): { readonly issue: number; readonly isProject: boolean } | null {
+    const p = this.input.branchPatterns;
+    const base = this.branchLogic.isProjectIntegrationBranch(
+      p.projectBase.getValue(),
+      headBranch,
+    )
+      ? this.branchLogic.extractIssueNumberFromBranch(headBranch, [
+          p.projectBase.getValue(),
+        ])
+      : null;
+    if (base) {
+      return { issue: base.getValue(), isProject: true };
+    }
+    const configuredIssue = this.branchLogic.extractIssueNumberFromBranch(
+      headBranch,
+      [p.issue.getValue(), p.childIssue?.getValue()].filter(
+        (x): x is string => !!x,
+      ),
+    );
+    if (configuredIssue) {
+      return { issue: configuredIssue.getValue(), isProject: false };
+    }
+    const legacyProj = LEGACY_PROJECT_BRANCH_RE.exec(headBranch);
+    if (legacyProj?.[1]) {
+      const n = Number(legacyProj[1]);
+      if (Number.isSafeInteger(n) && n > 0) {
+        return { issue: n, isProject: true };
+      }
+    }
+    const legacyIss = LEGACY_ISSUE_BRANCH_RE.exec(headBranch);
+    if (legacyIss?.[1]) {
+      const n = Number(legacyIss[1]);
+      if (Number.isSafeInteger(n) && n > 0) {
+        return { issue: n, isProject: false };
+      }
+    }
+    return null;
   }
 
   resolveRecord(
@@ -338,28 +392,25 @@ export class CostDashboardTargetResolver {
   ): ResolvedTarget | null {
     let issue = rec.issueNumber?.getValue();
     let project = rec.parentIssueNumber?.getValue();
+    if (issue === undefined && rec.pullRequestNumber !== undefined) {
+      const pr = this.prByNumber.get(rec.pullRequestNumber.getValue());
+      if (pr) {
+        if (pr.linkedIssueNumber !== undefined) {
+          issue = pr.linkedIssueNumber.getValue();
+        } else {
+          const fromPr = this.extractBranchTarget(pr.headBranch.getValue());
+          if (fromPr) {
+            issue = fromPr.issue;
+            if (fromPr.isProject) project ??= fromPr.issue;
+          }
+        }
+      }
+    }
     if (issue === undefined) {
-      const p = this.input.branchPatterns;
-      const base = this.branchLogic.isProjectIntegrationBranch(
-        p.projectBase.getValue(),
-        headBranch,
-      )
-        ? this.branchLogic.extractIssueNumberFromBranch(headBranch, [
-            p.projectBase.getValue(),
-          ])
-        : null;
-      if (base) {
-        issue = base.getValue();
-        project = issue;
-      } else {
-        issue = this.branchLogic
-          .extractIssueNumberFromBranch(
-            headBranch,
-            [p.issue.getValue(), p.childIssue?.getValue()].filter(
-              (x): x is string => !!x,
-            ),
-          )
-          ?.getValue();
+      const fromBranch = this.extractBranchTarget(headBranch);
+      if (fromBranch) {
+        issue = fromBranch.issue;
+        if (fromBranch.isProject) project ??= fromBranch.issue;
       }
     }
     if (issue === undefined) return null;

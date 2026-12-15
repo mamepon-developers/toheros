@@ -85,9 +85,16 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     };
     const projects = new Map<
       number,
-      { acc: UsageAcc; stages: Record<CostDashboardStage, number> }
+      {
+        acc: UsageAcc;
+        measuredAcc: UsageAcc;
+        stages: Record<CostDashboardStage, number>;
+      }
     >();
-    const issues = new Map<number, { acc: UsageAcc; project: number | null }>();
+    const issues = new Map<
+      number,
+      { acc: UsageAcc; measuredAcc: UsageAcc; project: number | null }
+    >();
 
     for (const item of allItems) {
       if (!isDateInRange(item.date, lifecycle, from, to)) continue;
@@ -101,19 +108,23 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       if (r.project !== null) {
         const p = projects.get(r.project) ?? {
           acc: newUsageAcc(),
+          measuredAcc: newUsageAcc(),
           stages: emptyStages(),
         };
         projects.set(r.project, p);
         addItemToAcc(p.acc, item);
+        if (!item.predicted) addItemToAcc(p.measuredAcc, item);
         p.stages[item.stage] += item.cost;
       }
       if (!r.isProjectLevel) {
         const i = issues.get(r.issue) ?? {
           acc: newUsageAcc(),
+          measuredAcc: newUsageAcc(),
           project: r.project,
         };
         issues.set(r.issue, i);
         addItemToAcc(i.acc, item);
+        if (!item.predicted) addItemToAcc(i.measuredAcc, item);
       }
 
       const d = dailyMap.get(item.date) ?? { cost: 0, runs: new Set<number>() };
@@ -193,9 +204,34 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       });
     }
 
-    const issueDto = (n: number, a: UsageAcc): CostDashboardIssueDto => ({
+    for (const issNum of issueGit.keys()) {
+      if (issues.has(issNum)) continue;
+      const proj = resolver.parentOf.get(issNum);
+      if (proj === undefined || !projects.has(proj)) continue;
+      if (
+        !matchesTargetFilter(
+          { issue: issNum, project: proj, isProjectLevel: false },
+          fProject,
+          fIssue,
+        )
+      ) {
+        continue;
+      }
+      issues.set(issNum, {
+        acc: newUsageAcc(),
+        measuredAcc: newUsageAcc(),
+        project: proj,
+      });
+    }
+
+    const issueDto = (
+      n: number,
+      a: UsageAcc,
+      ma: UsageAcc,
+    ): CostDashboardIssueDto => ({
       issueNumber: new IssueNumber(n),
       totals: toTotalsDto(a),
+      measuredTotals: toTotalsDto(ma),
       ...toGitFields(issueGit.get(n)),
     });
     const projectDtos: CostDashboardProjectDto[] = [...projects.entries()]
@@ -203,17 +239,18 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       .map(([n, p]) => ({
         projectNumber: new IssueNumber(n),
         totals: toTotalsDto(p.acc),
+        measuredTotals: toTotalsDto(p.measuredAcc),
         stages: toStageCostDtos(p.stages),
         issues: [...issues.entries()]
           .filter(([, i]) => i.project === n)
           .sort((a, b) => a[0] - b[0])
-          .map(([num, i]) => issueDto(num, i.acc)),
+          .map(([num, i]) => issueDto(num, i.acc, i.measuredAcc)),
         ...toGitFields(projectGit.get(n)),
       }));
     const standalone = [...issues.entries()]
       .filter(([, i]) => i.project === null)
       .sort((a, b) => a[0] - b[0])
-      .map(([num, i]) => issueDto(num, i.acc));
+      .map(([num, i]) => issueDto(num, i.acc, i.measuredAcc));
     const daily: CostDashboardDailyDto[] = [...dailyMap.entries()]
       .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([date, d]) => ({
@@ -222,16 +259,37 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         runCount: new CountVo(d.runs.size),
       }));
 
-    const avg = (
-      xs: readonly { totals: CostDashboardTotalsDto }[],
-    ): UsdCostVo =>
-      new UsdCostVo(
-        xs.length === 0
+    const avgActive = <T>(
+      xs: readonly T[],
+      pick: (x: T) => CostDashboardTotalsDto | undefined,
+    ): UsdCostVo => {
+      const active = xs.filter((x) => {
+        const t = pick(x);
+        return (
+          t !== undefined &&
+          (t.runCount.getValue() > 0 || t.totalCostUsd.getValue() > 0)
+        );
+      });
+      return new UsdCostVo(
+        active.length === 0
           ? 0
-          : xs.reduce((s, x) => s + x.totals.totalCostUsd.getValue(), 0) /
-              xs.length,
+          : active.reduce(
+              (s, x) => s + (pick(x)?.totalCostUsd.getValue() ?? 0),
+              0,
+            ) / active.length,
       );
+    };
     const allIssues = [...projectDtos.flatMap((p) => p.issues), ...standalone];
+    const projectAverageCostUsd = avgActive(projectDtos, (x) => x.totals);
+    const issueAverageCostUsd = avgActive(allIssues, (x) => x.totals);
+    const measuredProjectAverageCostUsd = avgActive(
+      projectDtos,
+      (x) => x.measuredTotals,
+    );
+    const measuredIssueAverageCostUsd = avgActive(
+      allIssues,
+      (x) => x.measuredTotals,
+    );
     const dailyActivity = this.buildDailyActivity(actMap, lifecycle, from, to);
     const summary = this.buildSummary({
       dailyActivity,
@@ -244,6 +302,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       predictedRecordCount,
       usedAnthropicApi,
       measuredTotal,
+      measuredProjectAverageCostUsd,
+      measuredIssueAverageCostUsd,
     });
 
     return {
@@ -252,8 +312,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       daily,
       projects: projectDtos,
       standaloneIssues: standalone,
-      projectAverageCostUsd: avg(projectDtos),
-      issueAverageCostUsd: avg(allIssues),
+      projectAverageCostUsd,
+      issueAverageCostUsd,
       dailyActivity,
       summary,
     };
@@ -370,6 +430,7 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       }
 
       const isProjPr = resolver.isProjectPrBranch(pr.headBranch.getValue());
+      const countDiff = pr.mergedAt !== null;
       if (isDateInRange(prDate, lifecycle, from, to)) {
         const da = getAct(prDate);
         const prAdd = pr.additions.getValue();
@@ -379,10 +440,12 @@ export class CostDashboardLogic implements ICostDashboardLogic {
           da.prsProj += 1;
         } else {
           da.prsLeaf += 1;
-          da.additions += prAdd;
-          da.deletions += prDel;
+          if (countDiff) {
+            da.additions += prAdd;
+            da.deletions += prDel;
+          }
         }
-        if (prTarget) {
+        if (prTarget && countDiff) {
           if (!prTarget.isProjectLevel) {
             recordPrDiff(
               ensureGit(issueGit, prTarget.issue),
@@ -442,6 +505,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     readonly predictedRecordCount: number;
     readonly usedAnthropicApi: boolean;
     readonly measuredTotal: UsageAcc;
+    readonly measuredProjectAverageCostUsd: UsdCostVo;
+    readonly measuredIssueAverageCostUsd: UsdCostVo;
   }): CostDashboardPeriodSummaryDto {
     const {
       dailyActivity,
@@ -454,6 +519,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       predictedRecordCount,
       usedAnthropicApi,
       measuredTotal,
+      measuredProjectAverageCostUsd,
+      measuredIssueAverageCostUsd,
     } = params;
     let periodLabel = "全期間";
     if (fProject !== undefined) {
@@ -484,6 +551,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       predictedRecordCount: new CountVo(predictedRecordCount),
       usedAnthropicApi: new FlagVo(usedAnthropicApi),
       measuredTotals: toTotalsDto(measuredTotal),
+      measuredProjectAverageCostUsd,
+      measuredIssueAverageCostUsd,
     };
   }
 

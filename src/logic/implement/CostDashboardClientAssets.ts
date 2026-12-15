@@ -260,11 +260,28 @@ function syncTopBasis(){
   if(kmeta){
     var src=basisState.basis==="log"?kmeta.measured:kmeta.estimated;
     var elCost=document.getElementById("top-kpi-cost");
+    var elPAvg=document.getElementById("top-kpi-proj-avg");
+    var elIAvg=document.getElementById("top-kpi-issue-avg");
     var elTok=document.getElementById("top-kpi-tokens");
     var elRate=document.getElementById("top-kpi-rate");
     if(elCost)elCost.textContent="$"+src.cost.toFixed(2);
+    if(elPAvg&&typeof src.projAvg==="number")elPAvg.textContent="$"+src.projAvg.toFixed(2);
+    if(elIAvg&&typeof src.issueAvg==="number")elIAvg.textContent="$"+src.issueAvg.toFixed(2);
     if(elTok)elTok.textContent=fmtInt(src.tokens);
     if(elRate)elRate.textContent=(src.rate*100).toFixed(1)+"%";
+  }
+  if(d.tableMeta){
+    var off=basisState.basis==="log"?4:0;
+    document.querySelectorAll("tr[data-row]").forEach(function(tr){
+      var m=d.tableMeta[tr.getAttribute("data-row")];
+      if(!m)return;
+      var cs=tr.cells,sortable=!tr.classList.contains("c");
+      [[1,m[off],"$"+m[off].toFixed(2)],[4,m[off+1],String(m[off+1])],[5,m[off+2],String(m[off+2])],[6,m[off+3],String(m[off+3])]].forEach(function(it){
+        var td=cs[it[0]];if(!td)return;
+        td.textContent=it[2];
+        if(sortable)td.setAttribute("data-v",String(it[1]));
+      });
+    });
   }
   redrawFns.forEach(function(fn){fn();});
 }

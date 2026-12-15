@@ -349,4 +349,62 @@ describe("CostDashboardRenderLogic", () => {
       /mountComboChart\(\{\s*id:"chart-act-(?:cost|tokens)",\s*title:"[^"]+",\s*dailyOnly:true/,
     );
   });
+
+  it("データ基準トグル（推定補完込 / 実測ログのみ）用に Project平均・Issue平均・各テーブル行の実測メタデータを埋め込む", () => {
+    const dual: CostDashboardResultDto = {
+      ...result,
+      projects: [
+        {
+          projectNumber: new IssueNumber(10),
+          totals: totals(2),
+          measuredTotals: totals(0.5),
+          stages: [],
+          issues: [
+            {
+              issueNumber: new IssueNumber(11),
+              totals: totals(1.5),
+              measuredTotals: totals(0.5),
+            },
+          ],
+        },
+      ],
+      standaloneIssues: [
+        {
+          issueNumber: new IssueNumber(20),
+          totals: totals(1),
+          measuredTotals: totals(0.25),
+        },
+      ],
+      summary: {
+        periodLabel: new TextVo("2026-01-01"),
+        completedProjectCount: new CountVo(1),
+        completedIssueCount: new CountVo(2),
+        totalAdditions: new CountVo(10),
+        totalDeletions: new CountVo(5),
+        predictedRecordCount: new CountVo(2),
+        usedAnthropicApi: new FlagVo(false),
+        measuredTotals: totals(0.75),
+        measuredProjectAverageCostUsd: new UsdCostVo(0.5),
+        measuredIssueAverageCostUsd: new UsdCostVo(0.375),
+      },
+    };
+    const html = logic.renderHtml(dual);
+    assert.ok(html.includes('id="top-kpi-proj-avg"'));
+    assert.ok(html.includes('id="top-kpi-issue-avg"'));
+    assert.ok(html.includes('data-row="p:10"'));
+    assert.ok(html.includes('data-row="o:10"'));
+    assert.ok(html.includes('data-row="c:10:11"'));
+    assert.ok(html.includes('data-row="s:20"'));
+    const dataMatch = html.match(
+      /<script id="data" type="application\/json">([\s\S]*?)<\/script>/,
+    );
+    assert.ok(dataMatch);
+    const payload = JSON.parse(dataMatch[1]);
+    assert.equal(payload.kpiMeta.measured.projAvg, 0.5);
+    assert.equal(payload.kpiMeta.measured.issueAvg, 0.375);
+    assert.equal(payload.tableMeta["p:10"][0], 2);
+    assert.equal(payload.tableMeta["p:10"][4], 0.5);
+    assert.equal(payload.tableMeta["s:20"][0], 1);
+    assert.equal(payload.tableMeta["s:20"][4], 0.25);
+  });
 });

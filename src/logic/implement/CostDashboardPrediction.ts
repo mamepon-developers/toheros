@@ -227,7 +227,9 @@ export function buildPredictedItems(
     a.createdAt.getValue() < b.createdAt.getValue() ? -1 : 1,
   );
   for (const pr of sortedPrs) {
-    if (!isAiPullRequest(pr)) continue;
+    const aiPr = isAiPullRequest(pr);
+    const botAuthored = pr.isAiAuthor.getValue();
+    if (!aiPr && !botAuthored) continue;
     const date = runDate(pr.createdAt.getValue());
     if (!date) continue;
     const resolved = resolver.resolvePrTarget(pr);
@@ -269,6 +271,7 @@ export function buildPredictedItems(
       continue;
     }
 
+    if (!aiPr) continue;
     if (coveredIssues.has(resolved.issue)) continue;
     coveredIssues.add(resolved.issue);
 

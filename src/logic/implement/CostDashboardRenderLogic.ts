@@ -174,8 +174,12 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         id: "top-kpi-cost",
         sub: costSub,
       }),
-      kpi("Project 平均", this.usd(result.projectAverageCostUsd.getValue())),
-      kpi("Issue 平均", this.usd(result.issueAverageCostUsd.getValue())),
+      kpi("Project 平均", this.usd(result.projectAverageCostUsd.getValue()), {
+        id: "top-kpi-proj-avg",
+      }),
+      kpi("Issue 平均", this.usd(result.issueAverageCostUsd.getValue()), {
+        id: "top-kpi-issue-avg",
+      }),
       kpi("総トークン", this.totalTokens(t).toLocaleString("ja-JP"), {
         id: "top-kpi-tokens",
       }),
@@ -192,6 +196,7 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         : "";
 
     const rawJson = this.renderJson(result);
+    const tableMeta = this.buildTableMeta(result);
     const embedded = this.safeJson({
       csv: this.renderCsv(result, titles),
       json: `${JSON.stringify(JSON.parse(rawJson), null, 2)}\n`,
@@ -199,15 +204,24 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
       kpiMeta: {
         estimated: {
           cost: t.totalCostUsd.getValue(),
+          projAvg: result.projectAverageCostUsd.getValue(),
+          issueAvg: result.issueAverageCostUsd.getValue(),
           tokens: this.totalTokens(t),
           rate: t.cacheReadRate.getValue(),
         },
         measured: {
           cost: mt.totalCostUsd.getValue(),
+          projAvg: (
+            sum?.measuredProjectAverageCostUsd ?? result.projectAverageCostUsd
+          ).getValue(),
+          issueAvg: (
+            sum?.measuredIssueAverageCostUsd ?? result.issueAverageCostUsd
+          ).getValue(),
           tokens: this.totalTokens(mt),
           rate: mt.cacheReadRate.getValue(),
         },
       },
+      tableMeta,
     });
     return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
@@ -322,6 +336,54 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     });
   }
 
+  private buildTableMeta(
+    result: CostDashboardResultDto,
+  ): Record<string, readonly number[]> {
+    const out: Record<string, readonly number[]> = {};
+    const tuple = (t: CostDashboardTotalsDto) =>
+      [
+        t.totalCostUsd.getValue(),
+        t.runCount.getValue(),
+        t.numTurns.getValue(),
+        this.totalTokens(t),
+      ] as const;
+    for (const p of result.projects) {
+      const n = p.projectNumber.getValue();
+      const pe = tuple(p.totals);
+      const pm = tuple(p.measuredTotals ?? p.totals);
+      out[`p:${n}`] = [...pe, ...pm];
+      const sumE = [0, 0, 0, 0];
+      const sumM = [0, 0, 0, 0];
+      for (const i of p.issues) {
+        const num = i.issueNumber.getValue();
+        const ie = tuple(i.totals);
+        const im = tuple(i.measuredTotals ?? i.totals);
+        out[`c:${n}:${num}`] = [...ie, ...im];
+        for (let k = 0; k < 4; k++) {
+          sumE[k] = (sumE[k] ?? 0) + (ie[k] ?? 0);
+          sumM[k] = (sumM[k] ?? 0) + (im[k] ?? 0);
+        }
+      }
+      out[`o:${n}`] = [
+        Math.max(0, pe[0] - (sumE[0] ?? 0)),
+        Math.max(0, pe[1] - (sumE[1] ?? 0)),
+        Math.max(0, pe[2] - (sumE[2] ?? 0)),
+        Math.max(0, pe[3] - (sumE[3] ?? 0)),
+        Math.max(0, pm[0] - (sumM[0] ?? 0)),
+        Math.max(0, pm[1] - (sumM[1] ?? 0)),
+        Math.max(0, pm[2] - (sumM[2] ?? 0)),
+        Math.max(0, pm[3] - (sumM[3] ?? 0)),
+      ];
+    }
+    for (const i of result.standaloneIssues) {
+      const num = i.issueNumber.getValue();
+      const ie = tuple(i.totals);
+      const im = tuple(i.measuredTotals ?? i.totals);
+      out[`s:${num}`] = [...ie, ...im];
+    }
+    return out;
+  }
+
   private extractRowMetrics(
     item: CostDashboardProjectDto | CostDashboardIssueDto,
   ): TableRowMetrics {
@@ -401,13 +463,18 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
           tokens: Math.max(0, pm.tokens - sum.tokens),
         };
         const plainProj = this.plainIssueLabel(n, titles);
-        const childRow = (labelHtml: string, m: TableRowMetrics) =>
-          `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${this.cells(m)}</tr>`;
+        const childRow = (
+          rowKey: string,
+          labelHtml: string,
+          m: TableRowMetrics,
+        ) =>
+          `<tr class="c" data-parent="${n}" data-row="${rowKey}" hidden><td>${labelHtml}</td>${this.cells(m)}</tr>`;
         return [
-          `<tr class="p" data-id="${n}"><td data-v="${this.esc(plainProj)}">▶ ${this.issueRefHtml(n, repoSlug, true)}${this.titleSuffix(n, titles)}</td>${this.cells(pm, true)}</tr>`,
-          childRow("親自身・統合 PR", own),
+          `<tr class="p" data-id="${n}" data-row="p:${n}"><td data-v="${this.esc(plainProj)}">▶ ${this.issueRefHtml(n, repoSlug, true)}${this.titleSuffix(n, titles)}</td>${this.cells(pm, true)}</tr>`,
+          childRow(`o:${n}`, "親自身・統合 PR", own),
           ...childMetrics.map(({ num, m }) =>
             childRow(
+              `c:${n}:${num}`,
               `子 ${this.issueRefHtml(num, repoSlug)}${this.titleSuffix(num, titles)}`,
               m,
             ),
@@ -433,7 +500,7 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         const m = this.extractRowMetrics(i);
         const plainLabel = this.plainIssueLabel(n, titles);
         const htmlLabel = `${this.issueRefHtml(n, repoSlug)}${this.titleSuffix(n, titles)}`;
-        return `<tr><td data-v="${this.esc(plainLabel)}">${htmlLabel}</td>${this.cells(m, true)}</tr>`;
+        return `<tr data-row="s:${n}"><td data-v="${this.esc(plainLabel)}">${htmlLabel}</td>${this.cells(m, true)}</tr>`;
       })
       .join("");
     return `<table id="issue-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
