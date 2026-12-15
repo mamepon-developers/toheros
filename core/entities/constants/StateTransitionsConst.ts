@@ -112,7 +112,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "revise-pr",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "none",

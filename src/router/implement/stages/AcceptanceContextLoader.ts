@@ -182,7 +182,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
       triggerLabel,
     );
     if (
-      input.stage === "review-gate" &&
+      (input.stage === "review-gate" || input.stage === "revise-pr") &&
       resolvedStatus?.equals(KanbanStatus.Wait) &&
       hasLabelCI(labels, LABEL_HUMAN_DECISION_REQUIRED)
     )

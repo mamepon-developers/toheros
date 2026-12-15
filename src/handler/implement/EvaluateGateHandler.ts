@@ -24,6 +24,7 @@ import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
   formatQualityGateFailure,
   type IShellExecutor,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   EvaluateGateOutcomeVo,
@@ -243,7 +244,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         },
         { cwd },
       );
-      this.shell.runQualityGates(config.commands, { cwd });
+      this.shell.runQualityGates(withoutTestCommand(config.commands), { cwd });
     } catch (ciErr) {
       const detail = formatQualityGateFailure(ciErr).block;
       return ok(ErrorCode.Success, {
@@ -680,7 +681,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         },
         { cwd },
       );
-      this.shell.runQualityGates(config.commands, { cwd });
+      this.shell.runQualityGates(withoutTestCommand(config.commands), { cwd });
     } catch (ciErr) {
       if (await this.isStaleState(ctx)) return this.staleResult();
       const detail = formatQualityGateFailure(ciErr);

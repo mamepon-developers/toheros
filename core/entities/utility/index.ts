@@ -8,6 +8,7 @@ export {
   maskCiSecrets,
   sanitizeCiFailureText,
   stripCiLogNoise,
+  stripCiPostJobNoise,
   TOHEROS_WORKFLOW_NAMES,
   TOHEROS_WORKFLOW_PATHS,
   truncateCiFailureText,
