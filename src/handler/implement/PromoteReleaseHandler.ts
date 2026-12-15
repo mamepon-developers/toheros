@@ -72,9 +72,11 @@ import type {
   AnyPromoteContext,
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
+import type { IPromoteReleaseThinkHandler } from "../interfaces/IPromoteReleaseThinkHandler.ts";
 import { PromoteReleaseEffects } from "./PromoteReleaseEffects.ts";
 import { PromoteReleasePrepareHandler } from "./PromoteReleasePrepareHandler.ts";
 import { PromoteReleaseSupport } from "./PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "./PromoteReleaseThinkHandler.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -82,14 +84,14 @@ const optStr = (v?: TextVo | string): string | undefined =>
 @injectable()
 export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   constructor(
-    @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
+    @inject(DI_TYPES.ConfigLogic) configLogic: IConfigLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.OidcAuthProvider)
     oidcAuth: IOidcAuthProvider,
     @inject(DI_TYPES.ClaudeRepository)
-    private readonly claudeRepo: IClaudeRepository,
+    claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -109,7 +111,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.VersionLogic)
     versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
-    private readonly stateTransition: IStateTransitionLogic,
+    stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.BranchLogic)
     branchLogic: IBranchLogic,
     @inject(DI_TYPES.PromoteReleaseSupport)
@@ -121,6 +123,9 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     @inject(DI_TYPES.PromoteReleasePrepareHandler)
     @optional()
     prepareHandler?: IPromoteReleasePrepareHandler,
+    @inject(DI_TYPES.PromoteReleaseThinkHandler)
+    @optional()
+    thinkHandler?: IPromoteReleaseThinkHandler,
   ) {
     // 未注入（直接 new）の場合は自身の依存から共通ヘルパーを組み立てる。
     this.support =
@@ -146,9 +151,23 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         this.support,
         this.effects,
       );
+    this.thinkHandler =
+      thinkHandler ??
+      new PromoteReleaseThinkHandler(
+        configLogic,
+        prMergeLogic,
+        claudeRepo,
+        issuePresenter,
+        shell,
+        workspace,
+        stateTransition,
+        this.support,
+        this.effects,
+      );
   }
 
   private readonly prepareHandler: IPromoteReleasePrepareHandler;
+  private readonly thinkHandler: IPromoteReleaseThinkHandler;
 
   async prepare(
     ctx: PromoteReleaseContextDto,
@@ -182,203 +201,12 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     );
   }
 
-  /** 競合ファイルの解消のみ Claude で行いパッチ化する。rebase 完了 / commit / push / GitHub 書き込みは行わない。 */
+  /** 競合ファイルの解消のみ Claude で行いパッチ化する（think 段階は PromoteReleaseThinkHandler へ委譲）。 */
   async think(
     ctx: AnyPromoteContext,
     prepared: PromoteReleasePrepareDto,
   ): Promise<LogicResult<PatchArtifactDto | null>> {
-    const cwd = optStr(ctx.cwd),
-      artifactDir = optStr(ctx.artifactDir),
-      rebaseClean = prepared.rebaseClean.getValue();
-    if (!prepared.outcome.equals(PromoteReleasePrepareOutcomeVo.Ready))
-      return ok(ErrorCode.Success, null);
-    if (rebaseClean && !artifactDir) return ok(ErrorCode.Success, null);
-    const { pullRequest: pr, linkedIssue, config } = ctx;
-    try {
-      if (!prepared.baseSha)
-        throw new Error("prepare did not record base SHA.");
-      let conflicted = prepared.conflictedFiles.map((f) => f.getValue());
-      if (artifactDir) {
-        if (!prepared.expectedRemote)
-          throw new Error("prepare did not record PR head SHA.");
-        const author = this.support.commitAuthorOf(ctx);
-        this.shell.run(
-          `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
-          { cwd },
-        );
-        if (this.workspace.checkoutCommit) {
-          this.workspace.checkoutCommit(
-            prepared.expectedRemote,
-            pr.headBranch,
-            { cwd },
-          );
-        }
-        let clean = true;
-        try {
-          this.shell.run(
-            `git rebase ${shellQuote(prepared.baseSha.getValue())}`,
-            { cwd },
-          );
-        } catch {
-          clean = false;
-        }
-        if (!clean) {
-          conflicted = this.workspace.conflictedFiles({ cwd });
-        }
-      }
-      this.shell.setupPackageManager(
-        {
-          packageManager: config.packageManager.getValue(),
-          commands: config.commands,
-        },
-        { cwd },
-      );
-      if (!rebaseClean || conflicted.length > 0) {
-        await this.claudeRepo.runAgent({
-          promptFileName: new TextVo("conflict-resolver.md"),
-          allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
-          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.CONFLICT_RESOLVER),
-          model: new TextVo(
-            config.anthropic?.models?.conflictResolver?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.conflictResolver,
-          ),
-          effort: config.anthropic?.efforts?.conflictResolver,
-          maxBudgetUsd: config.anthropic?.maxBudgetUsd?.conflictResolver,
-          oidcConfig: config.anthropic?.oidc,
-          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
-          variables: TemplateVariablesVo.fromPlain({
-            PR_NUMBER: pr.pullRequestNumber.getValue(),
-            BASE_BRANCH: pr.baseBranch.getValue(),
-            ISSUE_NUMBER: linkedIssue?.issueNumber.getValue() ?? "N/A",
-            ISSUE_TITLE: linkedIssue?.title.getValue() || pr.title.getValue(),
-            ISSUE_BODY: linkedIssue?.body.getValue() || "",
-            CONFLICTED_FILES_LIST: conflicted
-              .map((f) => `- \`${f}\``)
-              .join("\n"),
-            REPO_CONFIG_JSON:
-              this.configLogic.buildPromptRepoConfigJson(config),
-            OUTPUT_LANGUAGE: config.language.getValue(),
-          }),
-        });
-        const readFn =
-          ("readWorkspaceFile" in ctx ? ctx.readWorkspaceFile : undefined) ??
-          ((p: string) => readFileSync(p, "utf8"));
-        for (const f of conflicted)
-          if (this.prMergeLogic.hasUnresolvedConflictMarkers(readFn(f)))
-            throw new Error(`Unresolved conflict markers in "${f}".`);
-      }
-      if (artifactDir) {
-        this.shell.runQualityGates(config.commands, { cwd });
-      }
-      this.shell.run("git add -A", { cwd });
-      const artifact = this.workspace.exportPatch(prepared.baseSha, {
-        cwd,
-      });
-      if (artifactDir) {
-        this.support.abortRebase(ctx);
-        const thinkResult: ThinkResultDto = {
-            schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-            status: ThinkResultStatusVo.Success,
-            qualityGates: [
-              { name: new TextVo("quality-gates"), passed: new FlagVo(true) },
-            ],
-            acceptanceCriteria: [],
-          },
-          paths = resolvePromoteReleaseArtifactPaths(artifactDir);
-        mkdirSync(artifactDir, { recursive: true });
-        writeFileSync(
-          paths.patchPath,
-          serializePatchArtifact(artifact),
-          "utf8",
-        );
-        writeFileSync(
-          paths.thinkResultPath,
-          serializeThinkResult(thinkResult),
-          "utf8",
-        );
-      }
-      return ok(ErrorCode.Success, artifact);
-    } catch (err) {
-      this.support.abortRebase(ctx);
-      if (artifactDir) {
-        return fail(
-          ErrorCode.ExternalServiceError,
-          err instanceof Error ? err.message : String(err),
-        );
-      }
-      return this.support.failWithWait(ctx, prepared, err, this.escalate);
-    }
-  }
-
-  private staleResult(
-    ctx: AnyPromoteContext,
-  ): LogicResult<PromoteReleaseResultDto> {
-    return ok(ErrorCode.Success, {
-      outcome: PromoteReleaseOutcomeVo.SkippedStaleState,
-      rebased: new FlagVo(false),
-      explicitlyClosedIssue: new FlagVo(false),
-      advancedParent: new FlagVo(false),
-      parentIssueNumber: ctx.linkedIssue?.issueNumber ?? null,
-    });
-  }
-
-  /** 前提（PR Open・Issue Open かつ InReview）が崩れていれば true。再読込手段が無い場合は検証しない。 */
-  private isStale(latest: PromoteReleaseLatestStateDto | null): boolean {
-    if (!latest) return false;
-    if (!latest.prState.equals(ItemStateVo.Open)) return true;
-    if (latest.linkedIssue) {
-      if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
-      if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
-      }
-      if (
-        !this.stateTransition.resolveRule(
-          "approve-release",
-          undefined,
-          new TransitionEventVo("pull_request_review.submitted"),
-        ).from[0] ||
-        !this.stateTransition
-          .resolveRule(
-            "approve-release",
-            undefined,
-            new TransitionEventVo("pull_request_review.submitted"),
-          )
-          .from.some((f) =>
-            latest.linkedIssue?.status
-              ? f.equals(latest.linkedIssue.status)
-              : false,
-          )
-      )
-        return true;
-    }
-    return false;
-  }
-
-  private async reloadLatest(
-    ctx: AnyPromoteContext,
-  ): Promise<PromoteReleaseLatestStateDto | null> {
-    const reload = (ctx as AnyPromoteContext & PromoteReleaseReloadableContext)
-      .reloadLatestState;
-    return reload ? reload() : null;
-  }
-
-  /** 承認 SHA 不一致: Wait へ落とさず InReview を維持し、通知コメントのみ投稿して正常終了する。 */
-  private async skipApprovedShaMismatch(
-    ctx: AnyPromoteContext,
-    approved: CommitSha | null,
-  ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    if (ctx.linkedIssue && approved) {
-      const m = getMessages(ctx.config.locale.getValue());
-      await this.issuePresenter.postComment(
-        ctx.pullRequest.repository,
-        ctx.linkedIssue.issueNumber,
-        m.promoteApprovedShaStaleComment(
-          ctx.pullRequest.pullRequestNumber.getValue(),
-          approved.getValue().slice(0, 7),
-        ),
-      );
-    }
-    return this.staleResult(ctx);
+    return this.thinkHandler.think(ctx, prepared);
   }
 
   /** ready_direct: 再読込 → 承認 commitId = head.sha 検証 → expectedHeadSha 付き squashMerge。 */
@@ -387,7 +215,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, config } = ctx,
       m = getMessages(config.locale.getValue()),
-      latest = await this.reloadLatest(ctx);
+      latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.support.isMergedProjectIntegrationOnTag(ctx, latest)) {
       await this.effects.upsertReleaseCandidatePr(ctx, {
         closesLinkedIssue: true,
@@ -400,13 +228,14 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         parentIssueNumber: null,
       });
     }
-    if (this.isStale(latest)) return this.staleResult(ctx);
+    if (this.thinkHandler.isStale(latest))
+      return this.thinkHandler.staleResult(ctx);
     let expectedHeadSha: CommitSha | undefined;
     if (latest) {
       const approved = latest.approvedCommitId;
-      if (!approved) return this.staleResult(ctx);
+      if (!approved) return this.thinkHandler.staleResult(ctx);
       if (!latest.headSha || !approved.equals(latest.headSha))
-        return this.skipApprovedShaMismatch(ctx, approved);
+        return this.thinkHandler.skipApprovedShaMismatch(ctx, approved);
       expectedHeadSha = approved;
     }
     try {
@@ -419,7 +248,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (expectedHeadSha && /409|sha|head branch was modified/i.test(msg))
-        return this.staleResult(ctx);
+        return this.thinkHandler.staleResult(ctx);
       if (!ctx.linkedIssue) return fail(ErrorCode.ExternalServiceError, msg);
       await this.effects.escalateWait(
         ctx,
@@ -437,8 +266,9 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const reason = prepared.escalationReason?.getValue();
     if (!reason) return this.resultOrFail(prepared);
-    const latest = await this.reloadLatest(ctx);
-    if (this.isStale(latest)) return this.staleResult(ctx);
+    const latest = await this.thinkHandler.reloadLatest(ctx);
+    if (this.thinkHandler.isStale(latest))
+      return this.thinkHandler.staleResult(ctx);
     if (latest?.prLabels) {
       const linked = latest.linkedIssue ?? ctx.linkedIssue,
         promo = this.prMergeLogic.evaluateReleasePromotion({
@@ -495,14 +325,18 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       );
     try {
       if (!this.publisher) throw new Error("IGitPublisher is not available.");
-      const latest = await this.reloadLatest(ctx);
-      if (this.isStale(latest)) return this.staleResult(ctx);
+      const latest = await this.thinkHandler.reloadLatest(ctx);
+      if (this.thinkHandler.isStale(latest))
+        return this.thinkHandler.staleResult(ctx);
       if (latest) {
         if (latest.headSha && !latest.headSha.equals(prepared.expectedRemote))
-          return this.staleResult(ctx);
+          return this.thinkHandler.staleResult(ctx);
         // 承認対象コミットと prepare 時点の PR ヘッドが一致しなければ自動マージを見送る。
         if (!latest.approvedCommitId?.equals(prepared.expectedRemote))
-          return this.skipApprovedShaMismatch(ctx, latest.approvedCommitId);
+          return this.thinkHandler.skipApprovedShaMismatch(
+            ctx,
+            latest.approvedCommitId,
+          );
       }
       const author = this.support.commitAuthorOf(ctx);
       this.support.abortRebase(ctx);
@@ -563,7 +397,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       } catch (pushErr) {
         // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
         if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
-          return this.staleResult(ctx);
+          return this.thinkHandler.staleResult(ctx);
         throw pushErr;
       }
       const newHeadSha = this.workspace.headSha({ cwd });

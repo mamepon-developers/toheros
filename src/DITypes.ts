@@ -52,6 +52,7 @@ export const DI_TYPES = {
   PromoteReleaseSupport: Symbol.for("DI.PromoteReleaseSupport"),
   PromoteReleaseEffects: Symbol.for("DI.PromoteReleaseEffects"),
   PromoteReleasePrepareHandler: Symbol.for("DI.PromoteReleasePrepareHandler"),
+  PromoteReleaseThinkHandler: Symbol.for("DI.PromoteReleaseThinkHandler"),
   AutoMergeGate3Handler: Symbol.for("DI.AutoMergeGate3Handler"),
   DeployAndDiscoverHandler: Symbol.for("DI.DeployAndDiscoverHandler"),
   TranslateReadmeHandler: Symbol.for("DI.TranslateReadmeHandler"),
