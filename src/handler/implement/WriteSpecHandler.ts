@@ -15,6 +15,7 @@ import {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
+import { buildClaudeUsageContext } from "../../../core/entities/utility/index.ts";
 import {
   PositiveIntVo,
   RiskImpact,
@@ -103,6 +104,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
         // レイヤー 3（Decision）: 起草前に人間判断の要否と初期リスク見積もりを軽量モデルで判定する。
         const deciderRaw = await this.claudeRepo.runJson<unknown>({
           promptFileName: new TextVo("spec-decider.md"),
+          usageContext: buildClaudeUsageContext({ stage: "Spec", issue: num }),
           tools: new TextVo(CLAUDE_TOOLS_NONE),
           allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
           maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
@@ -189,6 +191,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       }
       const specRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("spec-writer.md"),
+        usageContext: buildClaudeUsageContext({ stage: "Spec", issue: num }),
         tools: new TextVo(CLAUDE_TOOLS_READONLY),
         allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.SPEC_WRITER),

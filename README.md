@@ -671,7 +671,8 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | :--- | :--- |
 | **決定論的コードで確定する経路では Claude を起動しない** | Gate 1 不可、ハード違反、`maxReviewIterations` 超過、保護パス競合などは、Claude を起動せずに `Wait` へ退避します。 |
 | **Claude CLI の遅延起動** | Claude CLI は必要になった時点でのみ起動します。Claude の担当は 12 の判断・推論・編集タスクに限定しています。 |
-| **実測ログ `[claude-usage]`** | `runJson()`（`--output-format json`）に加え、`runAgent()` も Claude Code CLI を `--output-format stream-json --verbose` で実行し、最終 `result` イベントから `total_cost_usd` / `num_turns` / `duration_ms` / トークン使用量（`input_tokens` / `output_tokens` / キャッシュ生成・読み取り）を実測し、1 行の `[claude-usage] prompt=<名> ...` としてログ出力します。Claude を起動する全ステージが対象です（欠落項目は省略され、全項目欠落時は出力しません）。 |
+| **実測ログ `[claude-usage]`** | `runJson()`（`--output-format json`）に加え、`runAgent()` も Claude Code CLI を `--output-format stream-json --verbose` で実行し、最終 `result` イベントから `total_cost_usd` / `num_turns` / `duration_ms` / トークン使用量（`input_tokens` / `output_tokens` / キャッシュ生成・読み取り）に加え、開発単位メタデータ（`stage` / `model` / `effort` / `issue` / `parent_issue` / `pr`）を実測・付与し、1 行の `[claude-usage] prompt=<名> ...` としてログ出力します。Claude を起動する全ステージが対象です（欠落項目は省略され、メトリクス全欠落時は出力しません）。 |
+| **開発単位コスト集計ダッシュボード (`cost-dashboard.sh`)** | `.github/scripts/cost-dashboard.sh`（導入先テンプレートにも同梱。`gh` と `node` のみで単体動作）を実行すると、完了済み Workflow Run の `[claude-usage]` ログと Issue 親子関係（`Issue.parent`）を取得して `.cache/toheros-cost/` へ差分キャッシュし、Project / 子 Issue / 単体 Issue・工程別（`Decompose` / `Spec` / `Implement` / `Review` / `Revise`）・日次推移を集計した単一 HTML ダッシュボード（`cost-dashboard.html`）と CSV / JSON を生成してブラウザで表示します。 |
 | **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` が `sonnet`、軽量な `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
 | **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` / `acceptanceChecker` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
 | **入力差分・ログの切り詰め** | Claude に渡す差分は 35,000 文字までに制限します。品質ゲート失敗ログは末尾 3,000 文字、人間コメントは 1 件あたり 4,000 文字で切り詰めます。 |
@@ -679,6 +680,32 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
 | **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。 |
+
+#### コストダッシュボードの利用手順（`cost-dashboard.sh`）
+
+導入先リポジトリ・本リポジトリのどちらでも、`gh`（`repo` 読み取り権限で認証済み）と `node` があれば外部 DB や追加パッケージなしで実行できます。完了済み Run の抽出結果は `.cache/toheros-cost/runs.jsonl` に永続化され、2 回目以降は未キャッシュ Run のみ差分取得します（`.gitignore` に `.cache/` を追加して管理してください）。
+
+```bash
+# 直近 30 日（既定）または直近 14 日の実行日ベース集計を生成してブラウザで開く
+bash .github/scripts/cost-dashboard.sh
+bash .github/scripts/cost-dashboard.sh --days 14
+
+# 実行日（UTC, YYYY-MM-DD）の範囲を指定して集計する
+bash .github/scripts/cost-dashboard.sh --from 2026-12-01 --to 2026-12-31
+
+# 特定の親 Project または単体/子 Issue のライフサイクル累計コストを集計する
+bash .github/scripts/cost-dashboard.sh --project 811
+bash .github/scripts/cost-dashboard.sh --issue 1066
+
+# ブラウザを自動で開かずに HTML / CSV / JSON のみ出力する（CI・スクリプト連携向け）
+bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+
+# （任意）Anthropic Admin API キーを指定して Anthropic 側の実課金・トークン実績で日次データを補正する
+# 未指定時は実測 [claude-usage] の工程別単価・トークン実績から欠損期間を自動で予測補完します
+ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --days 14
+```
+
+出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。
 
 ### ワークフローの 4 段階（prepare → decide → think → apply）
 
@@ -854,7 +881,7 @@ toheros/
 ├── .github/                           # 内部 Composite Actions（prepare-trusted-stage / prepare-isolated-stage / archive-engine / run-stage）を含む
 │   ├── toheros.config.json            # このリポジトリ自身のドッグフーディング設定
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
-│   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・スモークテスト
+│   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・コスト集計・スモークテスト
 │   ├── ISSUE_TEMPLATE/                # このリポジトリ自身の Issueテンプレート
 │   └── workflows/                     # 全 22 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（3本）
 │       ├── reusable-kanban-sync.yml       # ラベル変更・Close → カンバンに反映
@@ -935,6 +962,7 @@ toheros/
 │       ├── .github/workflows/*.yml    # 呼び出し用ワークフロー（9本）
 │       ├── .github/scripts/setup-board.sh   # カンバン作成（8ステータス）
 │       ├── .github/scripts/setup-labels.sh  # ラベル作成（22個）
+│       ├── .github/scripts/cost-dashboard.sh # Claude コスト集計・HTML ダッシュボード生成
 │       ├── .github/scripts/smoke-test.sh    # スモークテストのひな形
 │       └── CLAUDE.md                  # Claude Code 向けの開発ルールのひな形
 ├── README.md                          # 日本語版（正本）
@@ -1764,6 +1792,7 @@ pnpm typecheck                                        # 型チェック (tsc --n
 pnpm test                                             # 単体テスト (node --import tsx --test)
 bash .github/scripts/smoke-test.sh                    # スモークテスト一括実行
 bash .github/scripts/setup-board.sh --check-workflows # カンバンのビルトイン Workflows 設定監査
+bash .github/scripts/cost-dashboard.sh --days 14      # 直近 14 日の Claude コスト集計ダッシュボード生成
 ```
 
 - **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。

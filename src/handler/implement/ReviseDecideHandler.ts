@@ -18,6 +18,7 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { buildPrClaudeUsageContext } from "../../../core/entities/utility/index.ts";
 import {
   DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
@@ -169,6 +170,14 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
 
       const raw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("revise-decider.md"),
+        usageContext: buildPrClaudeUsageContext({
+          stage: "Revise",
+          pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+          headBranch: ctx.pullRequest.headBranch.getValue(),
+          projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
+          linkedIssueNumber:
+            ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
+        }),
         tools: new TextVo(CLAUDE_TOOLS_NONE),
         allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),

@@ -30,6 +30,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  buildPrClaudeUsageContext,
   formatQualityGateFailure,
   type IShellExecutor,
   resolveRevisePrArtifactPaths,
@@ -78,6 +79,14 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       cwd = ctx.cwd?.getValue();
     await this.claudeRepo.runAgent({
       promptFileName: new TextVo("pr-reviser.md"),
+      usageContext: buildPrClaudeUsageContext({
+        stage: "Revise",
+        pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+        headBranch: ctx.pullRequest.headBranch.getValue(),
+        projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
+        linkedIssueNumber:
+          ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
+      }),
       allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
       maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PR_REVISER),
       model: new TextVo(
@@ -133,6 +142,14 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     const sumOut = await this.claudeRepo
       .runJson<unknown>({
         promptFileName: new TextVo("revision-summarizer.md"),
+        usageContext: buildPrClaudeUsageContext({
+          stage: "Revise",
+          pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+          headBranch: ctx.pullRequest.headBranch.getValue(),
+          projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
+          linkedIssueNumber:
+            ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
+        }),
         tools: new TextVo(CLAUDE_TOOLS_NONE),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
         model: new TextVo(
