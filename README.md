@@ -1544,6 +1544,12 @@ gh secret list   --repo "$TARGET_REPO"
     ],
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視され、不正な値は Low 扱い。
+    // 複数のエントリに一致した場合は各軸の最大値を採用。Gate 1 には適用されず、Gate 2 は max(AI 判定, 既存下限, パス下限)、Gate 3 は max(ラベル, パス下限) でリスク表を判定する。
+    // 一致判定は testDirs の影響を受けない（testDirs 配下のファイルも対象）。Gate 3 で変更パスを取得できない場合は安全側に倒し risk_not_allowed（自動マージ不可）。既定の空配列では挙動は変わらない
+    "riskFloors": [
+      { "globs": ["src/auth/**", "migrations/**"], "impact": "High", "severity": "Medium" }
+    ],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true,
     // object — 第4章の 3（ディシジョンモデル）の制御
