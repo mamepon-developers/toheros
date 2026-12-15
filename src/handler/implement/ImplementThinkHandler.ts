@@ -32,6 +32,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  buildClaudeUsageContext,
   type IShellExecutor,
   resolveImplementArtifactPaths,
   withoutTestCommand,
@@ -153,6 +154,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       try {
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("implementer.md"),
+          usageContext: buildClaudeUsageContext({
+            stage: "Implement",
+            issue: ctx.issue.issueNumber,
+            parentIssue: ctx.parentIssueNumber,
+            pullRequest:
+              prepared.resume?.pullRequestNumber ?? prepared.pullRequestNumber,
+          }),
           allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
           maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
           model: new TextVo(
@@ -213,6 +221,14 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
             promptFileName: new TextVo("acceptance-checker.md"),
+            usageContext: buildClaudeUsageContext({
+              stage: "Implement",
+              issue: ctx.issue.issueNumber,
+              parentIssue: ctx.parentIssueNumber,
+              pullRequest:
+                prepared.resume?.pullRequestNumber ??
+                prepared.pullRequestNumber,
+            }),
             tools: new TextVo(checkerTools),
             allowedTools: new TextVo(checkerTools),
             maxTurns: new PositiveIntVo(checkerMaxTurns),
@@ -256,6 +272,14 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         const sumOut = await this.claudeRepo
           .runJson<unknown>({
             promptFileName: new TextVo("revision-summarizer.md"),
+            usageContext: buildClaudeUsageContext({
+              stage: "Implement",
+              issue: ctx.issue.issueNumber,
+              parentIssue: ctx.parentIssueNumber,
+              pullRequest:
+                prepared.resume?.pullRequestNumber ??
+                prepared.pullRequestNumber,
+            }),
             tools: new TextVo(CLAUDE_TOOLS_NONE),
             maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
             model: new TextVo(

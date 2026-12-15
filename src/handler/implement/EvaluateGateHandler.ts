@@ -18,6 +18,7 @@ import {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
+  buildPrClaudeUsageContext,
   formatQualityGateFailure,
   type IShellExecutor,
   withoutTestCommand,
@@ -424,6 +425,14 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         : CLAUDE_MAX_TURNS.REVIEW_JUDGE;
     return this.claudeRepo.runJson<unknown>({
       promptFileName: new TextVo("review-judge.md"),
+      usageContext: buildPrClaudeUsageContext({
+        stage: "Review",
+        pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+        headBranch: ctx.pullRequest.headBranch.getValue(),
+        projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
+        linkedIssueNumber:
+          ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
+      }),
       tools: new TextVo(judgeTools),
       allowedTools: new TextVo(judgeTools),
       maxTurns: new PositiveIntVo(judgeMaxTurns),

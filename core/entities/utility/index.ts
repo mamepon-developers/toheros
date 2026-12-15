@@ -20,6 +20,12 @@ export type {
   ClaudeProcessRunOptions,
   PreparedClaudeAuthEnv,
 } from "./ClaudeProcess.ts";
+export type { ClaudeUsageStage } from "./ClaudeUsageContext.ts";
+export {
+  buildClaudeUsageContext,
+  buildPrClaudeUsageContext,
+  extractProjectNumberFromBranch,
+} from "./ClaudeUsageContext.ts";
 export {
   formatClaudeUsageLine,
   parseClaudeUsageLine,

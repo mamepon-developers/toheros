@@ -350,6 +350,188 @@ describe("Handler Claude model and effort routing (#381)", () => {
     }
   });
 
+  it("開発系 Handler が usageContext（stage / issue / parent / pr）を渡し、対象外 Handler は付与しない", async () => {
+    const h = createRoutingHarness();
+    const config = h.c
+      .get<IConfigLogic>(DI_TYPES.ConfigLogic)
+      .normalizeConfig({});
+    const ready = makeIssue(3, [
+      "AI",
+      "impact:low",
+      "severity:low",
+      "status:ready",
+    ]);
+    const makePr = (
+      n: number,
+      head: string,
+      linked: number | null,
+    ): PullRequestContextDto => ({
+      repository: repo,
+      pullRequestNumber: new PullRequestNumber(n),
+      linkedIssueNumber: linked === null ? null : new IssueNumber(linked),
+      headBranch: new BranchName(head),
+      baseBranch,
+      title: new TextVo("feat"),
+      body: new BodyVo("Closes #3"),
+      labels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
+    });
+    const ctxOf = (prompt: string) => {
+      const call = h.calls.find((r) => r.promptFileName?.getValue() === prompt);
+      assert.ok(call, prompt);
+      const u = call.usageContext;
+      return {
+        stage: u?.stage?.getValue(),
+        issue: u?.issueNumber?.getValue(),
+        parent: u?.parentIssueNumber?.getValue(),
+        pr: u?.pullRequestNumber?.getValue(),
+      };
+    };
+
+    h.setJson({ impact: "Low", severity: "Low", overview: "Spec" });
+    await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
+      issue: makeIssue(1, ["AI"], null, ""),
+      config,
+      eventAction: "labeled",
+    });
+    assert.deepEqual(ctxOf("spec-decider.md"), {
+      stage: "Spec",
+      issue: 1,
+      parent: undefined,
+      pr: undefined,
+    });
+    assert.equal(ctxOf("spec-writer.md").stage, "Spec");
+
+    h.setJson({ tasks: [{ title: "C", impact: "Low", severity: "Low" }] });
+    await h.c
+      .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
+      .handle({
+        issue: makeIssue(2, ["AI", "status:project"], KanbanStatus.Project),
+        config,
+        defaultBranch: baseBranch,
+      });
+    assert.deepEqual(ctxOf("project-decomposer.md"), {
+      stage: "Decompose",
+      issue: 2,
+      parent: undefined,
+      pr: undefined,
+    });
+
+    h.setJson({ verified_indices: [0], unmet_required_indices: [] });
+    await runImplementFlow(h.implement, {
+      issue: ready,
+      config,
+      defaultBranch: baseBranch,
+      parentIssueNumber: new IssueNumber(9),
+      detectReviewResume: async () => ({
+        pullRequestNumber: new PullRequestNumber(30),
+        targetReview: {
+          id: new CountVo(1),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Fix"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: null,
+        },
+        inlineComments: [],
+        reviewFeedbackMarkdown: new TextVo("Fix"),
+        iteration: new CountVo(1),
+      }),
+    });
+    for (const prompt of [
+      "implementer.md",
+      "acceptance-checker.md",
+      "revision-summarizer.md",
+    ]) {
+      assert.deepEqual(
+        ctxOf(prompt),
+        { stage: "Implement", issue: 3, parent: 9, pr: 30 },
+        prompt,
+      );
+    }
+
+    // 子 Issue の PR: issue は紐付き Issue、親は不明のため未設定。
+    h.setJson({ impact: "Low", severity: "Low", spec_aligned: true });
+    await runEvaluateGate(
+      h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
+      {
+        pullRequest: makePr(40, "feature/issue-3", 3),
+        linkedIssue: ready,
+        config,
+        numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      },
+    );
+    assert.deepEqual(ctxOf("review-judge.md"), {
+      stage: "Review",
+      issue: 3,
+      parent: undefined,
+      pr: 40,
+    });
+
+    // 統合 PR（projectBase 一致、既定 ai/project-<N>）: 親 Project 番号を issue / parent に設定。
+    h.calls.length = 0;
+    await runEvaluateGate(
+      h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
+      {
+        pullRequest: makePr(41, "ai/project-7", null),
+        linkedIssue: null,
+        config,
+        numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      },
+    );
+    assert.deepEqual(ctxOf("review-judge.md"), {
+      stage: "Review",
+      issue: 7,
+      parent: 7,
+      pr: 41,
+    });
+
+    h.calls.length = 0;
+    h.setJson({ summary: "Revised" });
+    await runRevisePrFlow(h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler), {
+      pullRequest: makePr(42, "ai/project-7", 7),
+      prState: ItemStateVo.Open,
+      linkedIssue: { ...makeIssue(7, ["AI"]), status: KanbanStatus.InReview },
+      config,
+      reviews: [
+        {
+          id: new CountVo(2),
+          state: PullRequestReviewStateVo.ChangesRequested,
+          body: new BodyVo("Nit"),
+          submittedAt: null,
+          htmlUrl: null,
+          authorAssociation: null,
+          user: ClientActorVo.fromPlain({ login: "alice" }),
+        },
+      ],
+      inlineComments: [],
+    });
+    for (const prompt of ["pr-reviser.md", "revision-summarizer.md"]) {
+      assert.deepEqual(
+        ctxOf(prompt),
+        { stage: "Revise", issue: 7, parent: 7, pr: 42 },
+        prompt,
+      );
+    }
+
+    h.calls.length = 0;
+    h.setJson({ title: "chore: next improvement" });
+    await h.c
+      .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)
+      .handle({
+        repository: repo,
+        config,
+        releaseTargets: [],
+        discoverOnly: true,
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      });
+    assert.ok(h.calls.length > 0);
+    assert.ok(h.calls.every((r) => r.usageContext === undefined));
+  });
+
   it("applies anthropic.models / efforts overrides and falls back safely on partial mock configs", async () => {
     const h = createRoutingHarness();
     const customConfig = h.c
