@@ -2304,4 +2304,53 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       );
     }
   });
+
+  it("reusable-review-gate.yml / reusable-deploy-and-loop.yml が新 composite action へ移行し DEPLOY_SSH_* 境界と合計行数削減を満たす (#994)", () => {
+    const readWf = (f: string) =>
+      readFileSync(join(REPO_ROOT, ".github", "workflows", f), "utf8");
+    const rgSrc = readWf("reusable-review-gate.yml");
+    const dlSrc = readWf("reusable-deploy-and-loop.yml");
+    const totalLines =
+      rgSrc.trimEnd().split("\n").length + dlSrc.trimEnd().split("\n").length;
+    assert.ok(totalLines < 701, `expected < 701 lines, got ${totalLines}`);
+    for (const [f, src] of [
+      ["reusable-review-gate.yml", rgSrc],
+      ["reusable-deploy-and-loop.yml", dlSrc],
+    ] as const) {
+      assert.doesNotMatch(
+        src,
+        /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+        f,
+      );
+    }
+    const rgJobs = parseWorkflowYaml(rgSrc).jobs ?? {};
+    const hasRg = (id: string, name: string) =>
+      (rgJobs[id]?.steps ?? []).some(
+        (s) => s.uses === `./.toheros/.github/actions/${name}`,
+      );
+    assert.ok(hasRg("resolve-lock", "prepare-trusted-stage"));
+    assert.ok(hasRg("resolve-lock", "archive-engine"));
+    assert.ok(hasRg("think", "prepare-isolated-stage"));
+    assert.ok(hasRg("apply", "prepare-trusted-stage"));
+    for (const id of ["think", "apply"]) {
+      assert.equal(
+        (rgJobs[id]?.steps ?? []).some((s) => s.id === "engine-repo"),
+        false,
+      );
+    }
+    const dlJobs = parseWorkflowYaml(dlSrc).jobs ?? {};
+    for (const id of [
+      "deploy-verify-and-loop",
+      "deploy-verify-and-loop-protected",
+    ]) {
+      const prep = (dlJobs[id]?.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      );
+      assert.ok(prep, id);
+      assert.doesNotMatch(
+        JSON.stringify(prep),
+        /DEPLOY_SSH_|ANTHROPIC_API_KEY/,
+      );
+    }
+  });
 });
