@@ -59,6 +59,10 @@ export {
   shellQuote,
   usesCorepack,
 } from "./ShellExecutor.ts";
+export {
+  formatStreamEvent,
+  StreamJsonParser,
+} from "./StreamJsonParser.ts";
 export type {
   ITemplateRenderer,
   TemplateRendererOptions,
