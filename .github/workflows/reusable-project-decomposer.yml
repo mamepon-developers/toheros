@@ -76,57 +76,29 @@ jobs:
           CALLER_OWNER: ${{ github.repository_owner }}
         run: |
           if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-            echo "::error::OIDC token request environment variables are missing (id-token: write is required)."
-            exit 1
+            echo "::error::OIDC token request environment variables are missing (id-token: write is required)." && exit 1
           fi
-          case "${ACTIONS_ID_TOKEN_REQUEST_URL}" in
-            *\?*) OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=toheros-engine-ref" ;;
-            *)    OIDC_URL="${ACTIONS_ID_TOKEN_REQUEST_URL}?audience=toheros-engine-ref" ;;
-          esac
-          curl -fsSL --retry 3 --retry-all-errors \
-            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${OIDC_URL}" | node --input-type=commonjs -e '
+          SEP="?"; if [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *\?* ]]; then SEP="&"; fi
+          curl -fsSL --retry 3 --retry-all-errors -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=toheros-engine-ref" | node --input-type=commonjs -e '
               const fs = require("node:fs");
-              const body = JSON.parse(fs.readFileSync(0, "utf8"));
-              const jwt = typeof body.value === "string" ? body.value : "";
+              const fail = (msg) => { console.error(`::error::${msg}`); process.exit(1); };
+              const jwt = String(JSON.parse(fs.readFileSync(0, "utf8")).value || "");
               const parts = jwt.split(".");
-              if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) {
-                console.error("::error::Invalid OIDC JWT format.");
-                process.exit(1);
-              }
-              const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-              const aud = Array.isArray(claims.aud) && claims.aud.length === 1 ? claims.aud[0] : claims.aud;
-              if (aud !== "toheros-engine-ref") {
-                console.error("::error::Unexpected OIDC aud claim.");
-                process.exit(1);
-              }
-              const sha = claims.job_workflow_sha;
-              if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) {
-                console.error("::error::Invalid OIDC job_workflow_sha claim.");
-                process.exit(1);
-              }
-              const refClaim = claims.job_workflow_ref;
-              const m = typeof refClaim === "string"
-                ? /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/\.github\/workflows\/[^@\s]+@([^\s@]+)$/.exec(refClaim)
-                : null;
-              if (!m) {
-                console.error("::error::Invalid OIDC job_workflow_ref claim.");
-                process.exit(1);
-              }
+              if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) fail("Invalid OIDC JWT format.");
+              const c = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+              const aud = Array.isArray(c.aud) && c.aud.length === 1 ? c.aud[0] : c.aud;
+              if (aud !== "toheros-engine-ref") fail("Unexpected OIDC aud claim.");
+              const sha = c.job_workflow_sha;
+              if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) fail("Invalid OIDC job_workflow_sha claim.");
+              const m = typeof c.job_workflow_ref === "string"
+                && /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/\.github\/workflows\/[^@\s]+@([^\s@]+)$/.exec(c.job_workflow_ref);
+              if (!m) fail("Invalid OIDC job_workflow_ref claim.");
               const [, engineRepo, engineRef] = m;
-              if (engineRef.startsWith("refs/heads/")) {
-                console.log(`::warning::job_workflow_ref "${engineRef}" is a mutable branch ref; resolved to commit ${sha}.`);
-              }
+              if (engineRef.startsWith("refs/heads/")) console.log(`::warning::job_workflow_ref "${engineRef}" is a mutable branch ref; resolved to commit ${sha}.`);
               const [owner, repo] = engineRepo.split("/");
-              const callerOwner = (process.env.CALLER_OWNER || "").toLowerCase();
-              const out = [
-                `engine_repo=${engineRepo}`,
-                `engine_ref=${engineRef}`,
-                `engine_sha=${sha}`,
-              ];
-              if (owner && repo && owner.toLowerCase() === callerOwner) {
-                out.push(`repo=${repo}`);
-              }
+              const out = [`engine_repo=${engineRepo}`, `engine_ref=${engineRef}`, `engine_sha=${sha}`];
+              if (owner && repo && owner.toLowerCase() === (process.env.CALLER_OWNER || "").toLowerCase()) out.push(`repo=${repo}`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
             '
 
@@ -139,7 +111,6 @@ jobs:
           app-id: ${{ inputs.gh-app-id }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          # セキュリティ: 同一 owner のエンジンのみ対象とし、読み取り最小権限（contents: read のみ）に限定する。
           repositories: ${{ steps.engine-repo.outputs.repo }}
           permission-contents: read
 
@@ -152,12 +123,9 @@ jobs:
           FALLBACK_PAT: ${{ secrets.PROJECT_PAT }}
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
-          ACTIONS_DEST="${GITHUB_WORKSPACE}/.toheros/.github/actions"
           fetch_engine() {
-            rm -rf "${DEST}"
-            git init -q "${DEST}"
-            git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} \
-              fetch -q --depth 1 "https://github.com/${ENGINE_REPO}.git" "${ENGINE_SHA}" &&
+            rm -rf "${DEST}" && git init -q "${DEST}" &&
+              git -C "${DEST}" -c credential.helper= ${1:+-c "credential.helper=$1"} fetch -q --depth 1 "https://github.com/${ENGINE_REPO}.git" "${ENGINE_SHA}" &&
               git -C "${DEST}" -c advice.detachedHead=false checkout -q FETCH_HEAD
           }
           helper() { printf '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${%s}"; }; f' "$1"; }
@@ -168,43 +136,25 @@ jobs:
           unset ENGINE_APP_TOKEN FALLBACK_PAT
           RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
           if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ]; then
-            echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})."
-            exit 1
+            echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})." && exit 1
           fi
-          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
-            chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
-            rm -rf "${GITHUB_WORKSPACE}/.toheros"
-          fi
+          if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
           mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${ACTIONS_DEST}"
+          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
 
-      - name: Generate GitHub App Installation Token
-        id: app-token
-        uses: ./.toheros/.github/actions/app-token
+      - name: Prepare Trusted Stage
+        id: stage-env
+        uses: ./.toheros/.github/actions/prepare-trusted-stage
         with:
           app-id: ${{ inputs.gh-app-id }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          fallback-pat: ${{ secrets.PROJECT_PAT }}
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
-
-      - name: Checkout Caller Repository
-        uses: ./.toheros/.github/actions/checkout-target
-        with:
-          path: caller
-          token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT || github.token }}
-          fetch-depth: "1"
-          configure-credential-helper: "true"
-
-      - name: Setup AI Loop Engine
-        id: setup-engine
-        uses: ./.toheros/.github/actions/setup-engine
-        with:
-          target-dir: caller
           config-path: ${{ inputs.config-path }}
           cache-mode: read-write
           cache-pm: "false"
-          cache-claude: "true"
 
       - name: Run Project Decomposer UseCase
         uses: ./.toheros/.github/actions/run-stage
@@ -213,11 +163,11 @@ jobs:
         with:
           stage: decompose-project
           target-dir: caller
-          github-token: ${{ steps.app-token.outputs.token || secrets.PROJECT_PAT }}
-          app-slug: ${{ steps.app-token.outputs.app-slug || '' }}
+          github-token: ${{ steps.stage-env.outputs.github-token }}
+          app-slug: ${{ steps.stage-env.outputs.app-slug }}
           issue-number: ${{ inputs.issue-number }}
           config-path: ${{ inputs.config-path }}
-          claude-prefix: ${{ steps.setup-engine.outputs.claude-prefix }}
+          claude-prefix: ${{ steps.stage-env.outputs.claude-prefix }}
           anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
           anthropic-organization-id: ${{ inputs.anthropic-organization-id }}
           anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
