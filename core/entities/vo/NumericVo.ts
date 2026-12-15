@@ -8,3 +8,10 @@ export class CountVo extends ValueObject<number> {
     );
   }
 }
+
+/** 実行コスト（USD）VO。0 以上の有限数のみ許可する。 */
+export class UsdCostVo extends ValueObject<number> {
+  protected validator(value: number): boolean {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  }
+}
