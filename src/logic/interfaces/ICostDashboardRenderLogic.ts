@@ -4,10 +4,11 @@ import type { CostDashboardResultDto } from "../../../core/entities/dto/index.ts
 export type CostDashboardTitles = ReadonlyMap<number, string>;
 
 export interface ICostDashboardRenderLogic {
-  /** 外部依存のない単一 HTML ダッシュボード文字列を生成する。 */
+  /** 外部依存のない単一 HTML ダッシュボード文字列を生成する。repoSlug 指定時は Issue リンクを付与する。 */
   renderHtml(
     result: CostDashboardResultDto,
     titles?: CostDashboardTitles,
+    repoSlug?: string,
   ): string;
   /** Project / 子 Issue / 単体 Issue を 1 行ずつ並べた CSV 文字列を生成する。 */
   renderCsv(

@@ -27,8 +27,10 @@ export {
   extractProjectNumberFromBranch,
 } from "./ClaudeUsageContext.ts";
 export {
+  extractEnvelopeUsageMetrics,
   formatClaudeUsageLine,
   parseClaudeUsageLine,
+  resolveClaudeModelPricing,
 } from "./ClaudeUsageLine.ts";
 export type {
   GitHubHttpClientOptions,

@@ -1210,4 +1210,93 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       console.log = originalLog;
     }
   });
+
+  it("runJson / runAgent で envelope.modelUsage がある場合は全モデルトークンを合算し過小単価を補正して [claude-usage] に出力する", async () => {
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return { env: {}, cleanup: () => {} };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const multiModelEnvelope = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: '{"ok":true}',
+      total_cost_usd: 0.188,
+      num_turns: 10,
+      duration_ms: 32000,
+      usage: {
+        input_tokens: 18,
+        output_tokens: 4000,
+        cache_creation_input_tokens: 20000,
+        cache_read_input_tokens: 300000,
+      },
+      modelUsage: {
+        "claude-sonnet-4-6": {
+          inputTokens: 18,
+          outputTokens: 4000,
+          cacheCreationInputTokens: 20000,
+          cacheReadInputTokens: 300000,
+          costUSD: 0.225054,
+        },
+        "claude-haiku-4-5-20251001": {
+          inputTokens: 4,
+          outputTokens: 600,
+          cacheCreationInputTokens: 8000,
+          cacheReadInputTokens: 40000,
+          costUSD: 0.0017004,
+        },
+      },
+    };
+
+    const runner: ClaudeProcessRunnerFn = async (_cmd, _args, options) => {
+      const serialized = JSON.stringify(multiModelEnvelope);
+      if (options.onStdoutLine) {
+        options.onStdoutLine(serialized);
+        return {
+          code: new ExitCodeVo(0),
+          stdout: new TextVo(""),
+          stderr: new TextVo(""),
+        };
+      }
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo(serialized),
+        stderr: new TextVo(""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      await repo.runAgent({
+        prompt: new TextVo("Implement with subagent"),
+        model: new TextVo("sonnet"),
+        usageContext: {
+          stage: new TextVo("Implement"),
+          issueNumber: new IssueNumber(1067),
+        },
+      });
+      await repo.runJson({
+        prompt: new TextVo("Decide with Haiku"),
+        model: new TextVo("haiku"),
+      });
+      // Sonnet ($0.225054) + Haiku 補正値 ((4*1 + 600*5 + 8000*1.25 + 40000*0.1)/1e6 = $0.017004) = $0.242058
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.242058 num_turns=10 duration_ms=32000 input_tokens=22 output_tokens=4600 cache_creation_input_tokens=28000 cache_read_input_tokens=340000 stage=Implement model=sonnet issue=1067",
+        "[claude-usage] prompt=inline total_cost_usd=0.242058 num_turns=10 duration_ms=32000 input_tokens=22 output_tokens=4600 cache_creation_input_tokens=28000 cache_read_input_tokens=340000 model=haiku",
+      ]);
+    } finally {
+      console.log = originalLog;
+    }
+  });
 });
