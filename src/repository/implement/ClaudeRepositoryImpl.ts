@@ -17,6 +17,7 @@ import {
   type ClaudeCliSetupFn,
   type ClaudeProcessRunnerFn,
   type ClaudeProcessRunOptions,
+  formatClaudeUsageLine,
   type ITemplateRenderer,
   StreamJsonParser,
   snapshotGitConfig,
@@ -140,30 +141,35 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
   }
 
   /** 結果エンベロープのコスト・トークン情報を 1 行の `[claude-usage]` サマリとして出力する（欠落時は存在する項目のみ、全欠落時は無出力）。 */
-  private logUsage(envelope: Record<string, unknown>, label: string): void {
+  private logUsage(
+    envelope: Record<string, unknown>,
+    label: string,
+    req?: ClaudeInvocationRequestDto,
+  ): void {
     try {
-      const parts: string[] = [`prompt=${label}`];
-      const num = (v: unknown): v is number =>
-        typeof v === "number" && Number.isFinite(v);
-      if (num(envelope.total_cost_usd))
-        parts.push(`total_cost_usd=${envelope.total_cost_usd}`);
-      if (num(envelope.num_turns))
-        parts.push(`num_turns=${envelope.num_turns}`);
-      if (num(envelope.duration_ms))
-        parts.push(`duration_ms=${envelope.duration_ms}`);
-      const usage = envelope.usage;
-      if (isPlainObject(usage)) {
-        for (const key of [
-          "input_tokens",
-          "output_tokens",
-          "cache_creation_input_tokens",
-          "cache_read_input_tokens",
-        ]) {
-          const v = usage[key];
-          if (num(v)) parts.push(`${key}=${v}`);
-        }
-      }
-      if (parts.length > 1) console.log(`[claude-usage] ${parts.join(" ")}`);
+      const usage = isPlainObject(envelope.usage) ? envelope.usage : undefined;
+      const metrics: Record<string, unknown> = {
+        total_cost_usd: envelope.total_cost_usd,
+        num_turns: envelope.num_turns,
+        duration_ms: envelope.duration_ms,
+        input_tokens: usage?.input_tokens,
+        output_tokens: usage?.output_tokens,
+        cache_creation_input_tokens: usage?.cache_creation_input_tokens,
+        cache_read_input_tokens: usage?.cache_read_input_tokens,
+      };
+      const hasMetric = Object.values(metrics).some(
+        (v) => typeof v === "number" && Number.isFinite(v),
+      );
+      if (!hasMetric) return;
+      console.log(
+        formatClaudeUsageLine({
+          label,
+          metrics,
+          model: req?.model?.getValue().trim() || undefined,
+          effort: req?.effort?.getValue().trim() || undefined,
+          context: req?.usageContext,
+        }),
+      );
     } catch {
       // 観測ログの失敗は本処理に影響させない
     }
@@ -191,6 +197,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
   extractJson<T = Record<string, unknown>>(
     rawStdout: string,
     usageLabel = "unknown",
+    req?: ClaudeInvocationRequestDto,
   ): T {
     const trimmed = String(rawStdout ?? "").trim();
     if (!trimmed) throw new Error("Claude Code returned empty output.");
@@ -205,7 +212,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
 
     const envelope = findResultEnvelope(outer);
     if (envelope) {
-      this.logUsage(envelope, usageLabel);
+      this.logUsage(envelope, usageLabel, req);
       const subtype = this.throwIfEnvelopeError(envelope);
       if (typeof envelope.result !== "string") {
         throw new Error(
@@ -303,6 +310,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
       return this.extractJson<T>(
         res.stdout.getValue(),
         req.promptFileName?.getValue() ?? "inline",
+        req,
       );
     } finally {
       try {
@@ -366,7 +374,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
 
       const envelope = parser.getResult();
       if (envelope) {
-        this.logUsage(envelope, usageLabel);
+        this.logUsage(envelope, usageLabel, req);
         this.throwIfEnvelopeError(envelope);
       }
       const exitCode = res.code?.getValue() ?? null;
