@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
 import { parseClaudeUsageLine } from "../core/entities/utility/ClaudeUsageLine.ts";
 import {
   CountVo,
@@ -788,13 +789,43 @@ process.exit(2);
 
   it("keeps client CSS/JS assets (COST_DASHBOARD_STYLE & COST_DASHBOARD_SCRIPT) in sync with standalone cost-dashboard.sh", () => {
     const selfSrc = readFileSync(SELF_SCRIPT_PATH, "utf8");
-    assert.ok(
-      selfSrc.includes(`const STYLE = \`${COST_DASHBOARD_STYLE}\`;`),
-      "STYLE in cost-dashboard.sh must match COST_DASHBOARD_STYLE",
+    const heredoc = extractNodeHeredoc(selfSrc);
+    const styleMatch = heredoc.match(/var COST_DASHBOARD_STYLE = `[\s\S]*?`;/);
+    const scriptMatch = heredoc.match(
+      /var COST_DASHBOARD_SCRIPT = `[\s\S]*?`;/,
     );
     assert.ok(
-      selfSrc.includes(`const SCRIPT = \`${COST_DASHBOARD_SCRIPT}\`;`),
-      "SCRIPT in cost-dashboard.sh must match COST_DASHBOARD_SCRIPT",
+      styleMatch,
+      "COST_DASHBOARD_STYLE declaration must exist in bundled cost-dashboard.sh",
+    );
+    assert.ok(
+      scriptMatch,
+      "COST_DASHBOARD_SCRIPT declaration must exist in bundled cost-dashboard.sh",
+    );
+    const evaluated = runInNewContext(
+      `${styleMatch[0]}\n${scriptMatch[0]}\n({ style: COST_DASHBOARD_STYLE, script: COST_DASHBOARD_SCRIPT })`,
+    ) as { style: string; script: string };
+    assert.equal(
+      evaluated.style,
+      COST_DASHBOARD_STYLE,
+      "Bundled COST_DASHBOARD_STYLE must match CostDashboardClientAssets.ts byte-for-byte",
+    );
+    assert.equal(
+      evaluated.script,
+      COST_DASHBOARD_SCRIPT,
+      "Bundled COST_DASHBOARD_SCRIPT must match CostDashboardClientAssets.ts byte-for-byte",
+    );
+    assert.ok(
+      heredoc.includes("var CostDashboardLogic = class"),
+      "CostDashboardLogic class must be bundled directly without hand-written JS duplication",
+    );
+    assert.ok(
+      heredoc.includes("var CostDashboardRenderLogic = class"),
+      "CostDashboardRenderLogic class must be bundled directly without hand-written JS duplication",
+    );
+    assert.ok(
+      !heredoc.includes("function aggregate("),
+      "hand-written duplicate function aggregate() must not remain in cost-dashboard.sh",
     );
   });
 });

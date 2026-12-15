@@ -11,6 +11,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
+    "build:cost-dashboard": "node scripts/build-cost-dashboard.mjs",
     "bundle:engine": "node scripts/bundle-engine.mjs",
     "lint": "biome check --write . && biome format --write .",
     "lint:unsafe": "biome check --write --unsafe . && biome format --write .",
