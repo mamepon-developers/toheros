@@ -4,9 +4,17 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { SPEC_GENERATED_MARKER } from "../core/entities/constants/index.ts";
+import {
+  CountVo,
+  FlagVo,
+  KanbanStatus,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -117,5 +125,117 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
     assert.deepEqual(parsed.guardrails?.testDirs, []);
     const normalized = configLogic.normalizeConfig(parsed);
     assert.deepEqual(normalized.guardrails.testDirs, []);
+  });
+
+  it("templates/caller-repo/.github/toheros.config.json の guardrails.riskFloors 既定値が [] である (#1055)", () => {
+    const raw = readFileSync(
+      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const parsed = configLogic.parseConfigJson(raw, "caller-repo config") as {
+      guardrails?: { riskFloors?: unknown };
+    };
+    assert.deepEqual(parsed.guardrails?.riskFloors, []);
+    const normalized = configLogic.normalizeConfig(parsed);
+    assert.deepEqual(normalized.guardrails.riskFloors, []);
+  });
+
+  it(".github/toheros.config.json の guardrails.riskFloors がスキーマに適合し Gate 2 / Gate 3 で想定どおり判定される (#1055)", () => {
+    const raw = readFileSync(
+      join(ROOT, ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const container = createContainer({});
+    const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic);
+    const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
+    const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+
+    const normalized = configLogic.normalizeConfig(
+      configLogic.parseConfigJson(raw, "repo config"),
+    );
+    assert.deepEqual(
+      normalized.guardrails.riskFloors.map((floor) => floor.toPlain()),
+      [
+        {
+          globs: [".github/**", "src/repository/**"],
+          impact: "High",
+          severity: "Medium",
+        },
+      ],
+    );
+
+    for (const floorPath of [
+      ".github/workflows/lint.yml",
+      "src/repository/implement/ClaudeRepositoryImpl.ts",
+    ]) {
+      const gate2Blocked = riskLogic.evaluateGate2({
+        guardrailResult: {
+          passed: new FlagVo(true),
+          changedFilesCount: new CountVo(1),
+          totalLinesChanged: new CountVo(5),
+          changedFiles: [new TextVo(floorPath)],
+        },
+        aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+        guardrails: normalized.guardrails,
+      });
+      assert.equal(gate2Blocked.impact.getValue(), "High");
+      assert.equal(gate2Blocked.severity.getValue(), "Medium");
+      assert.equal(gate2Blocked.eligible.getValue(), false);
+      assert.equal(gate2Blocked.nextStatus.equals(KanbanStatus.Wait), true);
+
+      const gate3Blocked = prMergeLogic.evaluateGate3AutoMerge({
+        gate3: normalized.guardrails.gate3,
+        riskFloors: normalized.guardrails.riskFloors,
+        prLabels: ["AI", "auto-release:eligible"],
+        linkedIssueLabels: ["impact:low", "severity:low"],
+        changedFiles: 1,
+        changedLines: 5,
+        changedFileStats: [{ filename: floorPath, additions: 3, deletions: 2 }],
+        protectedPathChanged: false,
+        mergeable: true,
+        mergeableState: "clean",
+        ciSucceeded: true,
+        unresolvedReviewComments: 0,
+        isParentProjectPr: false,
+      });
+      assert.equal(gate3Blocked.shouldMerge.getValue(), false);
+      assert.equal(gate3Blocked.reasonCode.getValue(), "risk_not_allowed");
+    }
+
+    const normalPath = "src/logic/implement/VersionLogic.ts";
+    const gate2Allowed = riskLogic.evaluateGate2({
+      guardrailResult: {
+        passed: new FlagVo(true),
+        changedFilesCount: new CountVo(1),
+        totalLinesChanged: new CountVo(5),
+        changedFiles: [new TextVo(normalPath)],
+      },
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: normalized.guardrails,
+    });
+    assert.equal(gate2Allowed.impact.getValue(), "Low");
+    assert.equal(gate2Allowed.severity.getValue(), "Low");
+    assert.equal(gate2Allowed.eligible.getValue(), true);
+    assert.equal(gate2Allowed.nextStatus.equals(KanbanStatus.InReview), true);
+
+    const gate3Allowed = prMergeLogic.evaluateGate3AutoMerge({
+      gate3: normalized.guardrails.gate3,
+      riskFloors: normalized.guardrails.riskFloors,
+      prLabels: ["AI", "auto-release:eligible"],
+      linkedIssueLabels: ["impact:low", "severity:low"],
+      changedFiles: 1,
+      changedLines: 5,
+      changedFileStats: [{ filename: normalPath, additions: 3, deletions: 2 }],
+      protectedPathChanged: false,
+      mergeable: true,
+      mergeableState: "clean",
+      ciSucceeded: true,
+      unresolvedReviewComments: 0,
+      isParentProjectPr: false,
+    });
+    assert.equal(gate3Allowed.shouldMerge.getValue(), true);
   });
 });
