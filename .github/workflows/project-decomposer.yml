@@ -21,7 +21,7 @@ jobs:
         (github.event.label.name == 'AI' && contains(github.event.issue.labels.*.name, 'status:project')) ||
         (github.event.label.name == 'status:project' && contains(github.event.issue.labels.*.name, 'AI'))
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-project-decomposer.yml@74acf4da265259070a42888b7624d0633787e19c # v2.11.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-project-decomposer.yml@e8d259e5f3e3970f40270e072232a4be424bdc9e # v2.12.0
     with:
       issue-number: ${{ github.event.issue.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
