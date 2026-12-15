@@ -18,7 +18,10 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
-import { DECISION_RESULT_FILENAME } from "../../../core/entities/utility/index.ts";
+import {
+  buildClaudeUsageContext,
+  DECISION_RESULT_FILENAME,
+} from "../../../core/entities/utility/index.ts";
 import {
   FlagVo,
   PositiveIntVo,
@@ -155,6 +158,13 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
 
       const raw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("implement-decider.md"),
+        usageContext: buildClaudeUsageContext({
+          stage: "Implement",
+          issue: ctx.issue.issueNumber,
+          parentIssue: ctx.parentIssueNumber,
+          pullRequest:
+            prepared?.resume?.pullRequestNumber ?? prepared?.pullRequestNumber,
+        }),
         tools: new TextVo(CLAUDE_TOOLS_NONE),
         allowedTools: new TextVo(CLAUDE_TOOLS_NONE),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),

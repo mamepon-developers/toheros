@@ -15,6 +15,7 @@ import {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
+import { buildClaudeUsageContext } from "../../../core/entities/utility/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
@@ -120,6 +121,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("project-decomposer.md"),
+        usageContext: buildClaudeUsageContext({
+          stage: "Decompose",
+          issue: num,
+        }),
         tools: new TextVo(CLAUDE_TOOLS_READONLY),
         allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER),

@@ -345,6 +345,68 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
     }
   });
 
+  it("ImplementDecideHandler / ReviseDecideHandler: usageContext（stage / issue / parent / pr）を渡す", async () => {
+    const h = makeHarness();
+    const dir = mkdtempSync(join(tmpdir(), "decide-usage-"));
+    try {
+      const config = h.configLogic.normalizeConfig({});
+      h.setJson({
+        can_implement: true,
+        should_wait: false,
+        touches_protected_paths: false,
+        estimated_impact: "Low",
+        estimated_severity: "Low",
+        candidate_paths: ["src/a.ts"],
+        reason: "",
+      });
+      await h.implementDecider.decide({
+        issue: makeReadyIssue(),
+        config,
+        defaultBranch: baseBranch,
+        artifactDir: dir,
+        parentIssueNumber: new IssueNumber(600),
+      });
+      const iu = h.calls[0]?.usageContext;
+      assert.equal(iu?.stage?.getValue(), "Implement");
+      assert.equal(iu?.issueNumber?.getValue(), 632);
+      assert.equal(iu?.parentIssueNumber?.getValue(), 600);
+      assert.equal(iu?.pullRequestNumber, undefined);
+
+      h.setJson({
+        can_revise: true,
+        should_wait: false,
+        touches_protected_paths: false,
+        candidate_paths: ["src/a.ts"],
+        reason: "",
+      });
+      await h.reviseDecider.decide({
+        pullRequest: makePrCtx(),
+        prState: ItemStateVo.Open,
+        linkedIssue: makeReadyIssue(),
+        config,
+        artifactDir: new TextVo(dir),
+        reviews: [
+          {
+            id: new CountVo(10),
+            state: PullRequestReviewStateVo.ChangesRequested,
+            body: new BodyVo("修正してください"),
+            submittedAt: null,
+            htmlUrl: null,
+            authorAssociation: null,
+            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+          },
+        ],
+        inlineComments: [],
+      });
+      const ru = h.calls[1]?.usageContext;
+      assert.equal(ru?.stage?.getValue(), "Revise");
+      assert.equal(ru?.issueNumber?.getValue(), 632);
+      assert.equal(ru?.pullRequestNumber?.getValue(), 88);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("ディシジョンモデルの例外・予算超過・スキーマ不正は安全側（outcome: wait）へフォールバックする", async () => {
     const h = makeHarness();
     const config = h.configLogic.normalizeConfig({});
