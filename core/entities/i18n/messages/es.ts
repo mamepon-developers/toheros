@@ -177,6 +177,8 @@ export const esMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "Los PR candidatos a release (feature/tag-*) nunca se fusionan automáticamente.",
   gate3ReasonParentProjectPr: "Es un PR de integración de un Project padre.",
+  gate3ReasonProjectChildPr:
+    "Los PR hijos de un Project (hacia la rama de integración) están excluidos de la fusión automática.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: el PR #${pr} se fusionó automáticamente.**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -197,4 +199,6 @@ export const esMessages: MessageCatalog = {
     `🔄 **El PR #${pr} se rebasó automáticamente sobre el último \`${base}\`, superó las puertas de calidad y la reverificación de guardrails, y se fusionó automáticamente**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **PR de integración creado**: Como todos los sub-issues llegaron a \`Release\`, se abrió el PR de integración ${prRef} (\`${head}\` → \`${base}\`). Tras la revisión y fusión humanas, este Issue de Project se cerrará automáticamente y pasará a \`Done\`.`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **Etiquetas de riesgo elevadas según la estimación del modelo de decisión** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

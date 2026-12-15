@@ -1,18 +1,21 @@
 name: "Gate 3 Auto Merge"
 
-# auto-release:eligible ラベルの付与を契機に、Gate 3（リスクマトリクス・変更規模・CI・マージ可否・未解決コメント）を
+# auto-release:eligible ラベルの付与または CI（workflow_run）の完了を契機に、Gate 3（リスクマトリクス・変更規模・CI・マージ可否・未解決コメント）を
 # 満たす PR を人間レビューなしで Squash Merge する。guardrails.gate3.enabled=false（既定）の場合は何もしない。
 #
 # セキュリティ:
-# - 特権トリガー（pull_request_target 等）は使わず pull_request を使う（starter workflows の方針）。
-#   フォーク PR ではシークレットが渡らず実行できないため、同一リポジトリの AI PR のみが対象になる。
+# - 特権トリガー（pull_request_target 等）は使わず pull_request / workflow_run を使う（starter workflows の方針）。
+#   フォーク PR は if: とエンジン側 TrustPolicy の双方で拒否し、同一リポジトリの AI PR のみが対象になる。
 # - PR ヘッドのコードは実行しない（エンジンはタグ固定で取得し、rebase / 品質ゲートなど PR コードを
 #   実行する経路も使わない。マージは API の Squash Merge のみ）。
 # - 書き込み権限はトップレベルではなく、マージを行うジョブにだけ付与する。
-# - ラベル名の一致はここ（if:）で、ラベル付与者の信頼境界（Bot または書き込み権限）はエンジン側で検査する。
+# - ラベル名・ワークフロー完了の一次フィルタはここ（if:）で、実行者の信頼境界（Bot または書き込み権限）はエンジン側で検査する。
 on:
   pull_request:
     types: [labeled]
+  workflow_run:
+    workflows: ["*"]
+    types: [completed]
 
 permissions:
   id-token: write
@@ -25,18 +28,35 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-auto-merge-gate3:
-    # AI PR のみ対象（ラベル付与者の信頼検査はエンジン側）。
+    # AI PR のみ対象（実行者の信頼検査・eligible ラベル有無の再確認はエンジン側）。自分自身の完了では再起動しない。
     if: >-
-      github.event.label.name == 'auto-release:eligible' &&
-      (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
+      (
+        github.event_name == 'pull_request' &&
+        github.event.label.name == 'auto-release:eligible' &&
+        (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
+      ) ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.action == 'completed' &&
+        github.event.workflow_run.name != github.workflow &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (
+          github.event.workflow_run.pull_requests[0].number != null ||
+          (
+            github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_branch != '' &&
+            github.event.workflow_run.head_branch != github.event.repository.default_branch
+          )
+        )
+      )
     permissions:
       id-token: write
       contents: write
       pull-requests: write
       issues: write
-    uses: mamepon-developers/toheros/.github/workflows/reusable-auto-merge-gate3.yml@979f3e9ec7f9013881baa6c33520194b377f4f11 # v2.7.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-auto-merge-gate3.yml@82b686de0455336a5775da3fbb321be138d8882d # v2.8.1
     with:
-      pr-number: ${{ github.event.pull_request.number }}
+      pr-number: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || '' }}
       gh-app-id: ${{ vars.GH_APP_ID }}
     secrets:
       GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}

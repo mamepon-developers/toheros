@@ -6,6 +6,7 @@ import type {
   ClientEventPayloadDto,
   ClientEventPullRequestDto,
   ClientEventReviewDto,
+  ClientEventWorkflowRunDto,
   ClientRunContextDto,
 } from "../../../core/entities/dto/index.ts";
 import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
@@ -145,6 +146,84 @@ const parseEventPullRequest = (
   };
 };
 
+const toNullableRepoSlug = (v: unknown): Nullable<RepositorySlug> => {
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim();
+  if (!trimmed) return null;
+  const slug = new RepositorySlug(trimmed);
+  return slug.isValid() ? slug : null;
+};
+
+const parseEventWorkflowRun = (
+  raw: unknown,
+  rawRepo: unknown,
+  fallbackRepoSlug?: string,
+): Nullable<ClientEventWorkflowRunDto> => {
+  if (!isRecord(raw)) return null;
+  const headRepo = isRecord(raw.head_repository) ? raw.head_repository : null,
+    wrRepo = isRecord(raw.repository) ? raw.repository : null,
+    evRepo = isRecord(rawRepo) ? rawRepo : null,
+    baseFullName = (
+      (typeof evRepo?.full_name === "string" && evRepo.full_name) ||
+      (typeof wrRepo?.full_name === "string" && wrRepo.full_name) ||
+      fallbackRepoSlug ||
+      ""
+    ).trim(),
+    headFullName =
+      typeof headRepo?.full_name === "string" ? headRepo.full_name.trim() : "",
+    baseId =
+      typeof evRepo?.id === "number"
+        ? evRepo.id
+        : typeof wrRepo?.id === "number"
+          ? wrRepo.id
+          : null,
+    headId = typeof headRepo?.id === "number" ? headRepo.id : null,
+    rawPrs = Array.isArray(raw.pull_requests) ? raw.pull_requests : [],
+    pullRequestNumbers: PullRequestNumber[] = [];
+  let prCrossRepo = false;
+  for (const item of rawPrs) {
+    if (!isRecord(item)) continue;
+    const headPrRepo =
+        isRecord(item.head) && isRecord(item.head.repo) ? item.head.repo : null,
+      basePrRepo =
+        isRecord(item.base) && isRecord(item.base.repo) ? item.base.repo : null;
+    if (
+      headPrRepo &&
+      basePrRepo &&
+      typeof headPrRepo.id === "number" &&
+      typeof basePrRepo.id === "number" &&
+      headPrRepo.id !== basePrRepo.id
+    ) {
+      prCrossRepo = true;
+      continue;
+    }
+    if (typeof item.number === "number") {
+      const prNum = new PullRequestNumber(item.number);
+      if (prNum.isValid()) pullRequestNumbers.push(prNum);
+    }
+  }
+  const isFork =
+    headRepo === null ||
+    headRepo.fork === true ||
+    prCrossRepo ||
+    (headId !== null && baseId !== null && headId !== baseId) ||
+    (Boolean(headFullName) &&
+      Boolean(baseFullName) &&
+      headFullName.toLowerCase() !== baseFullName.toLowerCase());
+  return {
+    id: toNullableCount(raw.id),
+    name: toNullableText(raw.name),
+    event: toNullableText(raw.event),
+    conclusion: toNullableText(raw.conclusion),
+    headBranch: toNullableBranch(raw.head_branch),
+    headSha: toNullableCommitSha(raw.head_sha),
+    headRepositoryFullName: toNullableRepoSlug(headFullName),
+    isFork: new FlagVo(isFork),
+    actor: toNullableActor(raw.actor),
+    pullRequestNumbers,
+  };
+};
+
 const parseEventReview = (raw: unknown): Nullable<ClientEventReviewDto> =>
   isRecord(raw)
     ? {
@@ -186,6 +265,11 @@ export class GitHubActionsRunContext implements IClientRunContext {
           ? toNullableText(parsed.head_commit.message)
           : null,
         review: parseEventReview(parsed.review),
+        workflowRun: parseEventWorkflowRun(
+          parsed.workflow_run,
+          parsed.repository,
+          this.env.GITHUB_REPOSITORY,
+        ),
       };
     } catch {
       return null;

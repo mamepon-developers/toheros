@@ -164,6 +164,8 @@ export const zhTWMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "發布候選 PR（feature/tag-*）不會自動合併，必須由人工決定。",
   gate3ReasonParentProjectPr: "這是父 Project 的整合 PR。",
+  gate3ReasonProjectChildPr:
+    "針對整合分支的 Project 子 PR 已被排除在自動合併之外。",
   gate3MergedComment: (pr): string => `✅ **Gate 3：PR #${pr} 已自動合併。**`,
   gate3NotAllowedComment: (pr, reason): string =>
     `⏸️ **Gate 3：PR #${pr} 未自動合併**（${reason}）\n\n正在等待人工 Approve 並合併。`,
@@ -182,4 +184,6 @@ export const zhTWMessages: MessageCatalog = {
     `🔄 **PR #${pr} 已自動 rebase 至最新的 \`${base}\`，通過品質關卡與防護規則重新驗證後已自動合併**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **已建立整合 PR**：由於所有子 Issue 皆已進入 \`Release\`，已開啟整合 PR ${prRef}（\`${head}\` → \`${base}\`）。經人工審查並合併後，此 Project Issue 將自動關閉並移至 \`Done\`。`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **已依據決策模型評估上調風險標籤**（${changes}）${detail ? `\n\n${detail}` : ""}`,
 };

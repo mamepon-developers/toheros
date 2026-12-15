@@ -406,8 +406,9 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `gate3.riskMatrix` | `Low × Low` のみ許可 | 自動マージを許可する `Impact × Severity` のセル。`gate1` / `gate2` と同じ形式ですが、既定はより厳しい表です |
 | `gate3.maxChangedFiles` | `12` | 変更ファイル数の上限（`null` または `0` で無制限） |
 | `gate3.maxChangedLines` | `400` | 変更行数（追加 + 削除）の上限（`null` または `0` で無制限） |
+| `gate3.excludeProjectChildPr` | `false` | `true` にすると、base が親 `Project` 統合ブランチ（`feature/base-issue-<親Issue番号>`）の PR（Project 子 PR）を自動マージ対象から除外し、人間レビューに回します |
 
-**起動方式**: PR に `auto-release:eligible` ラベルが付与された（`labeled`）ことを契機に、別ワークフロー `auto-merge-gate3.yml`（`reusable-auto-merge-gate3.yml`）が起動します。
+**起動方式**: PR に `auto-release:eligible` ラベルが付与された（`pull_request: [labeled]`）とき、または CI ワークフローが完了した（`workflow_run: [completed]`）ときに、別ワークフロー `auto-merge-gate3.yml`（`reusable-auto-merge-gate3.yml`）が起動して Gate 3 を評価・再評価します（CI 実行中は見送りコメントを出さず完了を待ち、CI が失敗で完了した場合や他条件不成立時のみ PR に理由をコメントします）。
 
 **自動マージの必須条件**（すべて満たす場合のみマージ）:
 
@@ -420,6 +421,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 - 競合がない（マージ可能）
 - 未解決のレビューコメントがない
 - 親 `Project` 統合 PR ではない（親統合 PR は自動マージの対象外）
+- `gate3.excludeProjectChildPr: true` の場合、Project 子 PR（base が親統合ブランチ）ではない
 
 **注意事項**:
 
@@ -710,6 +712,22 @@ AI 実行を「Think（推論のみ）」「Apply（検証と適用）」「Publ
 
 不要なランナー起動・カンバン二重更新・LLM トークン消費・推論ゆらぎを防ぐため、すべての処理を **4 つの層（1 / 2 / 3 / 4）** に分離しています。上位の層（標準機能 → 決定論的コード → ディシジョンモデル）で完結できる処理は、下位の層（Claude による生成・編集）へ降ろしません。
 
+新しい処理をどの層に置くかは、次の順序で判断します。上位の層で完結できる場合は下位の層へ降ろしません。
+
+```mermaid
+flowchart LR
+    Start(["処理したい内容"]) --> Q1{"設定やドメインルールに依存せず、<br/>GitHub 標準イベントだけで完結する<br/>カンバン登録・初期配置か？"}
+    Q1 -- "はい" --> L1["層 1: カンバン標準 Workflows"]
+    Q1 -- "いいえ" --> Q2{"入力から結果が一意に決まる<br/>（ルール判定・ガードレール・状態遷移・<br/>Git / API 操作）か？"}
+    Q2 -- "はい" --> L2["層 2: 決定論的コード（LLM なし）"]
+    Q2 -- "いいえ" --> Q3{"埋め込み済み入力から<br/>「進めてよいか／合否」を返すだけの<br/>判断か？"}
+    Q3 -- "はい" --> L3["層 3: ディシジョンモデル<br/>（haiku・ツール無し・1 ターン）"]
+    Q3 -- "いいえ" --> Q4{"コード読解・生成・編集・<br/>起草が必要か？"}
+    Q4 -- "はい" --> L4["層 4: Claude 生成・編集<br/>（Think 段階のみ）"]
+    L3 -. "出力を検証して状態遷移" .-> L2
+    L4 -. "出力を検証して状態遷移" .-> L2
+```
+
 | 分類 | 選定基準（何を任せるか） | 実行基盤・コスト | 境界ルール（やらせないこと） |
 | :--- | :--- | :--- | :--- |
 | **1. GitHub Projects v2（カンバン）標準 Workflows でやるべき機能** | 設定ファイルやドメインルールに依存せず、GitHub 標準イベントだけで即時完結するカンバン登録と初期配置 | GitHub 標準機能（Actions ランナー起動ゼロ） | `Release` / `Done` / `Wait` などのドメイン固有ステータス遷移には関与させない（競合する標準項目は OFF） |
@@ -783,7 +801,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`spec-writer.yml`**<br/>（`reusable-spec-writer.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（要判断時もラベルは付与せず `Backlog` のまま本文バナーで注意喚起） |
 | **`issues: [labeled]`**<br/>`AI` と `status:ready` ラベルが揃ったとき | **`implementer.yml`**<br/>（`reusable-implementer.yml` / `ImplementHandler`・`ImplementDecideHandler`・`ImplementThinkHandler`・`ImplementApplyHandler`） | ・**チェック①（Gate 1 / `RiskLogic`）**: `human-decision-required` 残存・必須リスクラベル・リスク表照合（不可なら Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、作業ブランチ準備（既定: `ai/issue-<N>`。子Issue は統合ブランチ起点、`Wait` 再開時は既存 PR 引継ぎ）、既存フォーマッタ差分記録<br/>・**`implement-decide`（`Prepare` と `Think` の間）**: 隔離コンテナで進行可否と推定リスク（Issue ラベルと `mergeRiskLevels` で高い側を採用）・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `decision-result.json` から `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 実装・検収後)* 未編集ファイル差分巻き戻し、品質ゲート実行、変更があればパッチ検証後に Push・PR 作成（`AI` 付与。全達成時は `reviewers` 指定・`status:inreview` 更新、未完了・品質ゲート失敗・必須項目未達時は PR に理由をコメントし `Wait` 退避） |
 | **`pull_request: [opened, synchronize, labeled]`**<br/>`AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新・`AI` ラベル付与時 | **`review-gate.yml`**<br/>（`reusable-review-gate.yml` / `EvaluateGateHandler`） | ・**チェック② ハード制約検査（Gate 2 / `DiffGuardrailLogic`）**: `protectedGlobs`・`maxChangedFiles`・`maxChangedLines`・`forbidTestDeletion` を検査（ハード違反時や AI 意味監査無効時は Claude 未起動で短絡評価）<br/>・監査結果を Issue に投稿し、合格なら PR に `auto-release:eligible` 付与、不合格なら `auto-release:blocked` 付与＋`status:wait` 退避 |
-| **`pull_request: [labeled]`**<br/>PR に `auto-release:eligible` が付与されたとき（`AI` ラベル付き） | **`auto-merge-gate3.yml`**<br/>（`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `PrMergeLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。不許可時は人間 Approve 待ち） |
+| **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>PR に `auto-release:eligible` が付与されたとき、または CI が完了したとき（`AI` ラベル付き） | **`auto-merge-gate3.yml`**<br/>（`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `PrMergeLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。CI `pending` 中は保留して完了時に再評価し、不許可時は人間 Approve 待ち） |
 | **`pull_request_review: [submitted]`**<br/>人間（非 Bot）が AI PR に `changes_requested` を送信したとき | **`revise-pr.yml`**<br/>（`reusable-revise-pr.yml` / `RevisePrHandler`・`ReviseDecideHandler`） | ・手直し反復回数上限（`maxReviewIterations`）判定（超過時は Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、PR ブランチ取得、既存フォーマッタ差分記録<br/>・**`revise-pr-decide`（`Prepare` と `Think` の間）**: 外部ユーザーのレビュー起動は `skipped_untrusted` で拒否し、隔離コンテナで手直し進行可否・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 修正・要約後)* 未編集差分巻き戻し、品質ゲート実行、パッチ検証後に Push、PR 修正サマリー＆インライン返信投稿、再レビュー依頼、`status:inreview` 更新 |
 | **`pull_request_review: [submitted]`** / **`pull_request: [closed]`**<br/>AI PR が `approved` されたとき、または親統合 PR が tag ブランチへマージされたとき | **`approve-release.yml`**<br/>（`reusable-approve-release.yml` / `PromoteReleaseHandler`・`AdvanceParentProjectHandler`） | ・マージ適格性（`auto-release:eligible` 等）と競合判定。競合なしなら直接 Squash Merge<br/>・ベース進行時は自動 `git rebase` を試行し、成功時は Claude 不使用で品質ゲート＆チェック②ハード制約を再検証して Squash Merge（保護パス競合時は Claude 未起動で `Wait` 退避）<br/>・`status:release` 更新、子Issue の明示的 Close、全子Issue `Release` 到達時の親 `Project` 統合 PR 自動作成、および tag ブランチ向けマージ時のリリース候補 PR 作成・更新 |
 | **`push`（デフォルトブランチ）**<br/>または **`workflow_dispatch`**（`discover_only` 指定可） | **`deploy-and-loop.yml`**<br/>（`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`・`AdvanceParentProjectHandler`） | ・（通常実行時）`commands.smokeTest` および任意 SSH デプロイを実行。通過で対象 `Release` Issue を完了 Close＆親 `Project` 進行判定、失敗で `Wait` 退避<br/>・次期改善 Issue 起票の起動条件（`loop.enabled`・未着手上限 `maxOpenAiBacklogIssues`）判定と、*(Claude 提案後)* 空本文＋`AI`・`ai-discovered` ラベル付き新規 Issue 起票 |
@@ -795,20 +813,29 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 コードベース全体の文脈理解、自然言語の要件・レビュー指摘の解釈、進行可否の意味判定、設計・コード編集、意味的な妥当性判断など、決定論的コードでは書けない **12 の判断・推論・編集タスク（`prompts/*.md`）** のみを担います（必要な時点でのみ `ClaudeRepositoryImpl` が CLI を遅延起動します）。
 
+各プロンプトは既定の使用モデル（`models` 設定。既定値は後述）に従って Haiku 担当と Sonnet 担当に振り分けています。1 行に複数のモデルが関わる場合は Sonnet 側に置きます。使用モデルは `models` 設定で変更できます。
+
+#### 3-1. Haiku（軽量・判断／要約系）
+
 | トリガー（呼び出し元ワークフローと起動条件） | プロンプト定義（`prompts/*.md`） | 権限・出力形式 | Claude が行う推論・編集内容 |
 | :--- | :--- | :--- | :--- |
-| **`project-decomposer.yml`**<br/>`status:project` + `AI` 付与時（適格性チェック通過後） | **`project-decomposer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 親 `Project` のコード調査を行い、ガードレール行数上限内で自己完結する子Issue 群へ分割・設計し、AI 担当と人間判断事項を切り分ける。 |
 | **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（`decision.enabled` 有効時） | **`spec-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | Issue タイトルとコメントから初期 `Impact / Severity` と仕様起草へ進めてよい粒度かを事前判定する。 |
-| **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（適格性チェック通過後） | **`spec-writer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | Issue タイトル・人間コメント・関連コード調査から、仕様・受け入れ条件チェックリスト・初期 `Impact / Severity` を起草する。 |
 | **`implementer.yml`**<br/>`implement-prepare` 通過後、`Think` 起動前の `implement-decide` 実行時（`decision.enabled` 有効時） | **`implement-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | 仕様・人間回答コメントから実装へ進めてよいか・保護パス接触・推定 `Impact / Severity` を判定する（不可時は `Wait` 退避）。 |
-| **`implementer.yml`**<br/>`AI` + `status:ready` 付与後、Gate 1・`implement-decide` 通過時 | **`implementer.md`** | ワークスペース編集エージェント | 仕様・`CLAUDE.md`・人間コメント（`Wait` 再開時の未対応レビュー指摘を含む）に基づくコード実装と単体テスト追加を行う。 |
 | **`implementer.yml`**<br/>実装＆品質ゲート通過後、未チェックの受け入れ条件があるとき | **`acceptance-checker.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 実装差分（`git diff`）とテスト結果が各受け入れ条件を満たしているかを検証する（必須項目未達なら決定論的コード側で `Wait` 退避）。 |
 | **`review-gate.yml`**<br/>チェック②ハード制約通過後、`checkRiskMatrix` / `checkSpecAlignment` 有効時 | **`review-judge.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | ハード制約を通過した実差分の意味的なリスク（`Impact / Severity`）再評価と、Issue 仕様からの逸脱有無の監査を行う。 |
 | **`revise-pr.yml`**<br/>`revise-pr-prepare` 通過後、`Think` 起動前の `revise-pr-decide` 実行時（`decision.enabled` 有効時） | **`revise-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | レビュー指摘と仕様から自動手直しを進めてよいか・保護パス接触・要人間判断かを判定する（不可時は `Wait` 退避）。 |
-| **`revise-pr.yml`**<br/>PR `Request changes` 送信時、手直し回数上限以内かつ `revise-pr-decide` 通過時 | **`pr-reviser.md`** | ワークスペース編集エージェント | PR の `Request changes` 指摘（全体レビュー・インラインコメント）と Issue 仕様に基づき、コードを修正しテストを更新する。 |
 | **`revise-pr.yml`** または **`implementer.yml`**<br/>レビュー手直し（`Wait` 再開含む）の Push 直後 | **`revision-summarizer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | レビュー指摘に対して何をどう直したかの全体修正サマリーと、各インラインスレッドへの返信文を生成する。 |
-| **`approve-release.yml`**<br/>自動 `git rebase` で保護パス以外の競合が発生したとき | **`conflict-resolver.md`** | ワークスペース編集エージェント | ベースブランチ更新時の Git リベース競合（保護パス以外）について、両変更の意図を整合させてコンフリクトを解消する。 |
 | **`deploy-and-loop.yml`**<br/>リリース完了後（または `discover_only: true` 時）で起票枠内のとき | **`issue-discoverer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | `focusAreas` のコードと直近 Issue を調査し、重複しない次の自律改善 Issue 候補（タイトル）を1件発見・提案する。 |
+
+#### 3-2. Sonnet（生成・編集・設計系）
+
+| トリガー（呼び出し元ワークフローと起動条件） | プロンプト定義（`prompts/*.md`） | 権限・出力形式 | Claude が行う推論・編集内容 |
+| :--- | :--- | :--- | :--- |
+| **`project-decomposer.yml`**<br/>`status:project` + `AI` 付与時（適格性チェック通過後） | **`project-decomposer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 親 `Project` のコード調査を行い、ガードレール行数上限内で自己完結する子Issue 群へ分割・設計し、AI 担当と人間判断事項を切り分ける。 |
+| **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（適格性チェック通過後） | **`spec-writer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | Issue タイトル・人間コメント・関連コード調査から、仕様・受け入れ条件チェックリスト・初期 `Impact / Severity` を起草する。 |
+| **`implementer.yml`**<br/>`AI` + `status:ready` 付与後、Gate 1・`implement-decide` 通過時 | **`implementer.md`** | ワークスペース編集エージェント | 仕様・`CLAUDE.md`・人間コメント（`Wait` 再開時の未対応レビュー指摘を含む）に基づくコード実装と単体テスト追加を行う。 |
+| **`revise-pr.yml`**<br/>PR `Request changes` 送信時、手直し回数上限以内かつ `revise-pr-decide` 通過時 | **`pr-reviser.md`** | ワークスペース編集エージェント | PR の `Request changes` 指摘（全体レビュー・インラインコメント）と Issue 仕様に基づき、コードを修正しテストを更新する。 |
+| **`approve-release.yml`**<br/>自動 `git rebase` で保護パス以外の競合が発生したとき | **`conflict-resolver.md`** | ワークスペース編集エージェント | ベースブランチ更新時の Git リベース競合（保護パス以外）について、両変更の意図を整合させてコンフリクトを解消する。 |
 
 ---
 
@@ -1040,7 +1067,7 @@ chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 | `.github/workflows/review-gate.yml` | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
 | `.github/workflows/revise-pr.yml` | PR に Request changes |
 | `.github/workflows/approve-release.yml` | PR を Approve |
-| `.github/workflows/auto-merge-gate3.yml` | `AI` + `auto-release:eligible` ラベル付与時に起動（`gate3.enabled: true` のときのみマージ） |
+| `.github/workflows/auto-merge-gate3.yml` | `AI` + `auto-release:eligible` ラベル付与時および CI（`workflow_run`）完了時に起動（`gate3.enabled: true` のときのみマージ） |
 | `.github/workflows/deploy-and-loop.yml` | デフォルトブランチへの push・手動実行（`discover_only` で次の Issue 起票のみ） |
 | `.github/ISSUE_TEMPLATE/{task-spec.md,config.yml}` | Issue テンプレート |
 | `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | 設定・初期構築／スモークテスト用スクリプト・開発ルール |
@@ -1200,9 +1227,9 @@ bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-rep
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `version:major` | `#b60205` | 🤖👤 | 仕様確認時に付与（人が見直して変更可） | SemVer メジャー：破壊的変更 |
-| `version:minor` | `#1d76db` | 🤖👤 | 同上 | SemVer マイナー：後方互換のある機能追加 |
-| `version:patch` | `#5319e7` | 🤖👤 | 同上 | SemVer パッチ：後方互換のある修正 |
+| `version:major` | `#b60205` | 🤖👤 | 仕様確認時に付与（人が見直して変更可） | SemVer メジャー（`(x+1).0.0`）：サービス外部での破壊的変更（公開 API・外部契約・設定キー・出力形式の削除・非互換変更） |
+| `version:minor` | `#1d76db` | 🤖👤 | 同上 | SemVer マイナー（`x.(y+1).0`・既定値）：後方互換のある機能追加 / サービス内部（内部 IF / DTO 等）の非互換変更 |
+| `version:patch` | `#5319e7` | 🤖👤 | 同上 | SemVer パッチ（`x.y.(z+1)`）：後方互換のある非破壊的変更（バグ修正・内部リファクタリング・ドキュメント/テスト/文言のみ） |
 
 ##### PR ゲート・自律ループ制御
 
@@ -1621,7 +1648,13 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 
 #### バージョン管理とリリース手順（SemVer・4 階層ブランチ）
 
-- **SemVer 3 区分**: `version:major`（破壊的変更）/ `version:minor`（後方互換のある機能追加）/ `version:patch`（後方互換のある修正）の各ラベルで Issue のバージョン影響度を表します（`setup-labels.sh` で作成されます）。
+- **SemVer 3 区分**: 各ラベルで Issue のバージョン影響度を表します（`setup-labels.sh` で作成されます。例: 現行 `1.0.0` → `patch`: `1.0.1` / `minor`: `1.1.0` / `major`: `2.0.0`）。`spec-writer` / `project-decomposer` / `review-judge` は以下の定義表を厳密に参照して判定し、迷う場合・省略・不正値は既定の `minor`（`version:minor`）として扱います。
+
+| 区分 | ラベル | バージョン更新 | 定義・判定基準 |
+| --- | --- | --- | --- |
+| パッチ<br>(`patch`) | `version:patch` | `x.y.(z+1)` | 後方互換のある非破壊的変更<br>・バグ修正<br>・内部リファクタリング<br>・ドキュメント、テスト、文言のみの変更 |
+| マイナー<br>(`minor`)<br>※既定値 | `version:minor` | `x.(y+1).0` | 後方互換のある機能追加 / サービス内部の非互換変更<br>・新機能の追加、公開仕様（設定項目・出力）の後方互換な追加<br>・サービス外部に影響しない内部構造や内部 IF / DTO のシグネチャ変更 |
+| メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
 - **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン） ← `feature/base-issue-<親>`（`branches.projectBase`） ← `feature/issue-<子>`（`branches.childIssue`）。
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
 - **`develop` への直接マージ禁止**: 統合ブランチは tag ブランチ経由でのみ `develop` に取り込みます。

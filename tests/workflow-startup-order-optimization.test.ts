@@ -47,6 +47,7 @@ import type { IImplementApplyHandler } from "../src/handler/interfaces/IImplemen
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -57,6 +58,7 @@ import { PullRequestPresenter } from "../src/presenter/implement/PullRequestPres
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { buildBoardConfig } from "./helpers/di-policy-adapters.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -389,7 +391,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       {} as never,
       undefined,
       undefined,
-      undefined,
+      new VersionLogic(),
       new StateTransitionLogic(),
       new BranchLogic(),
     );
@@ -575,10 +577,11 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       } as never,
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       {} as never,
-      undefined,
+      new VersionLogic(),
       new StateTransitionLogic(),
+      new EvaluateGateThinkResultLogic(),
     );
-    await gate.handle({
+    await runEvaluateGate(gate, {
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(10),
@@ -604,7 +607,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       numstatOutput: new TextVo("1\t0\tsrc/a.ts"),
       rawDiffOutput: new TextVo(""),
     });
-    assert.deepEqual(order, ["issue:labels", "issue:comment", "pr:eligible"]);
+    assert.deepEqual(order, ["issue:labels", "pr:eligible"]);
 
     let pollCount = 0;
     const sleeps: number[] = [];

@@ -18,6 +18,8 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const kanban = new KanbanLogic(),
   diffLogic = new DiffGuardrailLogic(),
@@ -85,7 +87,7 @@ describe("PromoteReleaseHandler (#408)", () => {
       {} as never,
       undefined,
       undefined,
-      undefined,
+      new VersionLogic(),
       new StateTransitionLogic(),
       new BranchLogic(),
     );
@@ -128,7 +130,7 @@ describe("PromoteReleaseHandler (#408)", () => {
         merged++;
       },
     );
-    const res = await handler.handle(ctx);
+    const res = await runPromoteFlow(handler, ctx);
     assert.equal(merged, 1);
     assert.equal(
       res.success ? res.data?.outcome.getValue() : undefined,
@@ -138,7 +140,7 @@ describe("PromoteReleaseHandler (#408)", () => {
   });
   it("eligible 無しは無言にせず理由コメント付きで Wait", async () => {
     const { handler, ctx, comments, syncs } = build(["AI"], async () => {});
-    const res = await handler.handle(ctx);
+    const res = await runPromoteFlow(handler, ctx);
     assert.equal(
       res.success ? res.data?.outcome.getValue() : undefined,
       "escalated_wait",

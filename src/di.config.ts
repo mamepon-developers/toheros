@@ -14,8 +14,10 @@ import {
   type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
+  type IRunContext,
   type IShellExecutor,
   type ITemplateRenderer,
+  RunContext,
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
@@ -33,13 +35,21 @@ import { DecomposeProjectHandler } from "./handler/implement/DecomposeProjectHan
 import { DeployAndDiscoverHandler } from "./handler/implement/DeployAndDiscoverHandler.ts";
 import { EvaluateGateHandler } from "./handler/implement/EvaluateGateHandler.ts";
 import { ImplementApplyHandler } from "./handler/implement/ImplementApplyHandler.ts";
+import { ImplementApplySupport } from "./handler/implement/ImplementApplySupport.ts";
 import { ImplementDecideHandler } from "./handler/implement/ImplementDecideHandler.ts";
 import { ImplementHandler } from "./handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler.ts";
+import { PromoteReleaseApplyHandler } from "./handler/implement/PromoteReleaseApplyHandler.ts";
+import { PromoteReleaseEffects } from "./handler/implement/PromoteReleaseEffects.ts";
 import { PromoteReleaseHandler } from "./handler/implement/PromoteReleaseHandler.ts";
+import { PromoteReleasePrepareHandler } from "./handler/implement/PromoteReleasePrepareHandler.ts";
+import { PromoteReleaseSupport } from "./handler/implement/PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "./handler/implement/PromoteReleaseThinkHandler.ts";
 import { ResolveCacheHandler } from "./handler/implement/ResolveCacheHandler.ts";
 import { ReviseDecideHandler } from "./handler/implement/ReviseDecideHandler.ts";
+import { RevisePrApplySupport } from "./handler/implement/RevisePrApplySupport.ts";
 import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
+import { RevisePrThinkHandler } from "./handler/implement/RevisePrThinkHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
@@ -90,9 +100,10 @@ import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanCon
 import { WriteSpecContextLoader } from "./router/implement/stages/WriteSpecContextLoader.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
-import type {
-  IWorkflowRouter,
-  WorkflowStageName,
+import {
+  type IWorkflowRouter,
+  WORKFLOW_STAGES,
+  type WorkflowStageName,
 } from "./router/interfaces/IWorkflowRouter.ts";
 import { GitPublisher } from "./workspace/implement/GitPublisher.ts";
 import { GitWorkspace } from "./workspace/implement/GitWorkspace.ts";
@@ -148,6 +159,9 @@ export function buildBaseContainer(
   const getHttp = (): GitHubHttpClient =>
     (http ??= new GitHubHttpClient(env.GH_TOKEN || env.PROJECT_PAT || ""));
   container.bind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv).toConstantValue(env);
+  container
+    .bind<IRunContext>(DI_TYPES.RunContext)
+    .toConstantValue(new RunContext(env));
   container
     .bind<string>(DI_TYPES.ActionOutputPath)
     .toConstantValue(env.GITHUB_OUTPUT ?? "");
@@ -229,12 +243,46 @@ export function buildBaseContainer(
     [DI_TYPES.AcceptanceContextLoader, AcceptanceContextLoader],
     [DI_TYPES.PrBundleLoader, PrBundleLoader],
     [DI_TYPES.WorkflowContextLoader, WorkflowContextLoader],
-    [DI_TYPES.WorkflowRouter, WorkflowRouter],
   ] as const)
     container
       .bind(token)
       .to(impl as never)
       .inSingletonScope();
+  container
+    .bind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
+    .toConstantValue(BASE_ROUTER_STAGES);
+  const getIfBound = <T>(
+    c: Pick<Container, "isBound" | "get">,
+    token: symbol,
+  ): T => (c.isBound(token) ? c.get<T>(token) : undefined) as T;
+  container
+    .bind<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
+    .toDynamicValue((ctx) => {
+      const c = ctx.container;
+      return new WorkflowRouter(
+        c.get(DI_TYPES.WorkflowContextLoader),
+        c.get(DI_TYPES.SyncKanbanHandler),
+        c.get(DI_TYPES.ResolveCacheHandler),
+        c.get(DI_TYPES.DecomposeProjectHandler),
+        c.get(DI_TYPES.WriteSpecHandler),
+        getIfBound(c, DI_TYPES.ImplementHandler),
+        getIfBound(c, DI_TYPES.EvaluateGateHandler),
+        getIfBound(c, DI_TYPES.RevisePrHandler),
+        getIfBound(c, DI_TYPES.PromoteReleaseHandler),
+        getIfBound(c, DI_TYPES.AutoMergeGate3Handler),
+        c.get(DI_TYPES.DeployAndDiscoverHandler),
+        c.get(DI_TYPES.ActionOutputPresenter),
+        c.isBound(DI_TYPES.GitWorkspace)
+          ? c.get(DI_TYPES.GitWorkspace)
+          : undefined,
+        c.get(DI_TYPES.AdvanceParentProjectHandler),
+        c.get(DI_TYPES.ProcessEnv),
+        getIfBound(c, DI_TYPES.ImplementDecideHandler),
+        getIfBound(c, DI_TYPES.ReviseDecideHandler),
+        c.get(DI_TYPES.RouterRequiredStages),
+      );
+    })
+    .inSingletonScope();
   return container;
 }
 
@@ -250,29 +298,57 @@ const bindSingletons = (
   return container;
 };
 
+const BASE_ROUTER_STAGES: readonly WorkflowStageName[] = [
+  "sync-kanban",
+  "resolve-cache",
+  "resolve-lock",
+  "advance-parent",
+  "decompose-project",
+  "write-spec",
+  "deploy-and-discover",
+];
+
 /** Decide 用: レイヤー 3（ディシジョンモデル）専用隔離コンテナ。IGitPublisher / IGitWorkspace / PatchVerificationLogic は登録しない（外部書き込み不可）。 */
 export function buildDecideContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return bindSingletons(buildBaseContainer(env), [
+  const container = bindSingletons(buildBaseContainer(env), [
     [DI_TYPES.ImplementDecideHandler, ImplementDecideHandler],
     [DI_TYPES.ReviseDecideHandler, ReviseDecideHandler],
   ]);
+  container
+    .rebind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
+    .toConstantValue([...BASE_ROUTER_STAGES, ...DECIDE_STAGES]);
+  return container;
 }
 
 /** Think 用: 読み取り専用の IGitWorkspace のみ。IGitPublisher は登録しない（push 不可）。 */
 export function buildThinkContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return bindSingletons(buildDecideContainer(env), [
+  const container = bindSingletons(buildDecideContainer(env), [
     [DI_TYPES.GitWorkspace, GitWorkspace],
     [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
     [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
     [DI_TYPES.ImplementHandler, ImplementHandler],
     [DI_TYPES.RevisePrHandler, RevisePrHandler],
+    [DI_TYPES.RevisePrThinkHandler, RevisePrThinkHandler],
+    [DI_TYPES.RevisePrApplySupport, RevisePrApplySupport],
+    [DI_TYPES.PromoteReleaseSupport, PromoteReleaseSupport],
+    [DI_TYPES.PromoteReleaseEffects, PromoteReleaseEffects],
+    [DI_TYPES.PromoteReleasePrepareHandler, PromoteReleasePrepareHandler],
+    [DI_TYPES.PromoteReleaseThinkHandler, PromoteReleaseThinkHandler],
     [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
   ]);
+  container
+    .rebind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
+    .toConstantValue(WORKFLOW_STAGES);
+  container
+    .rebind<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
+    .to(WorkflowRouter)
+    .inSingletonScope();
+  return container;
 }
 
 /** Apply 用: Think の構成に IGitPublisher と PatchVerificationLogic を追加する。 */
@@ -282,7 +358,9 @@ export function buildApplyContainer(
   return bindSingletons(buildThinkContainer(env), [
     [DI_TYPES.GitPublisher, GitPublisher],
     [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
+    [DI_TYPES.ImplementApplySupport, ImplementApplySupport],
     [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
+    [DI_TYPES.PromoteReleaseApplyHandler, PromoteReleaseApplyHandler],
   ]);
 }
 
@@ -396,6 +474,11 @@ export async function runWorkflowStage(
     container
       .rebind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv)
       .toConstantValue(options.env);
+    if (container.isBound(DI_TYPES.RunContext)) {
+      container
+        .rebind<IRunContext>(DI_TYPES.RunContext)
+        .toConstantValue(new RunContext(options.env));
+    }
   }
   const res =
     stage === TRANSLATE_README_STAGE

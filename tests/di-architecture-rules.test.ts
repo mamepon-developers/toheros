@@ -140,8 +140,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
             prepared: {},
             thought: {},
           }) as never,
-        loadEvaluateGateContext: async () =>
-          ({ tag: "evaluate-gate" }) as never,
         loadEvaluateGateThinkInput: async () =>
           ({ tag: "evaluate-gate-think" }) as never,
         loadEvaluateGateApplyInput: async () =>
@@ -769,4 +767,16 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
     assert.throws(() => thinkContainer.get(DI_TYPES.ImplementApplyHandler));
     assert.ok(buildApplyContainer({}).get(DI_TYPES.ImplementApplyHandler));
   });
+});
+
+describe("Handler / Logic の process.env 直接参照禁止", () => {
+  for (const dir of ["src/handler", "src/logic"]) {
+    it(`${dir} は process.env / ProcessEnv を直接参照しない`, () => {
+      const root = resolve(import.meta.dirname, "..", dir);
+      const offenders = collectTsFiles(root).filter((f) =>
+        /process\.env|ProcessEnv/.test(readFileSync(f, "utf8")),
+      );
+      assert.deepEqual(offenders, []);
+    });
+  }
 });

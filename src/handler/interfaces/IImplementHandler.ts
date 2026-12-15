@@ -70,7 +70,4 @@ export interface IImplementHandler
   prepare(
     context: ImplementContextDto,
   ): Promise<LogicResult<ImplementPrepareDto>>;
-  handle(
-    context: ImplementContextDto,
-  ): Promise<LogicResult<ImplementResultDto>>;
 }

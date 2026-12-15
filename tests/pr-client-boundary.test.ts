@@ -19,6 +19,8 @@ import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandle
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const DEV = new vo.BranchName("develop");
@@ -181,7 +183,10 @@ function buildHarness(opts?: {
     },
     setLabels: noop,
     removeLabel: noop,
-    listLabels: empty,
+    listLabels: async (_r, t) =>
+      t instanceof vo.PullRequestNumber
+        ? [new vo.LabelName("version:minor")]
+        : [],
   });
 
   c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
@@ -198,7 +203,14 @@ function buildHarness(opts?: {
   c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
     new ShellExecutor({
       runFn: () => {},
-      captureFn: (cmd) => (cmd.includes("status") ? "M a.ts" : "sha"),
+      captureFn: (cmd) =>
+        cmd.includes("status")
+          ? "M a.ts"
+          : cmd.includes("diff --binary")
+            ? makeTestPatch("a.ts")
+            : cmd.includes("rev-parse --verify")
+              ? ""
+              : "a".repeat(40),
     }),
   );
 
@@ -252,7 +264,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
 
   it("routes ImplementHandler (normal + Wait resume) and detectReviewResume PR comments/labels only to PR APIs", async () => {
     const hNorm = buildHarness({ openPr: null });
-    const norm = await hNorm.implement.handle({
+    const norm = await runImplementFlow(hNorm.implement, {
       issue: readyIssue,
       config: hNorm.config,
       defaultBranch: DEV,
@@ -270,7 +282,8 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
       ev: makeEvent(readyLabels),
       openPr: 900,
     });
-    const res = await hRes.implement.handle(
+    const res = await runImplementFlow(
+      hRes.implement,
       await hRes.loader.loadImplementContext(),
     );
     assert.equal(res.success && res.data?.resumedFromWait?.getValue(), true);
@@ -299,7 +312,7 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
       body: new vo.BodyVo("Refs #419"),
       labels: [new vo.LabelName("AI")],
     };
-    const res = await h.revise.handle({
+    const res = await runRevisePrFlow(h.revise, {
       pullRequest: pr,
       prState: vo.ItemStateVo.Open,
       linkedIssue: readyIssue,

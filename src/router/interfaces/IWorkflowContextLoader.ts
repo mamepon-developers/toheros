@@ -1,6 +1,5 @@
 import type {
   AdvanceParentProjectContextDto,
-  EvaluateGateContextDto,
   EvaluateGateThinkResultDto,
   ImplementApplyStageInputDto,
   ImplementPrepareDto,
@@ -38,7 +37,6 @@ export interface IWorkflowContextLoader {
   loadImplementApplyInput(): Promise<ImplementApplyStageInputDto>;
   /** implement-decide ステージ入力（Think 入力と同形の `context` + `prepared`）。 */
   loadImplementDecideInput(): Promise<ImplementThinkStageInputDto>;
-  loadEvaluateGateContext(): Promise<EvaluateGateContextDto>;
   loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext>;
   loadEvaluateGateApplyInput(): Promise<EvaluateGateApplyStageInput>;
   persistEvaluateGateContextBundle?(): Promise<void>;

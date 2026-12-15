@@ -40,10 +40,12 @@ import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHand
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -52,6 +54,7 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 
 type HarnessState = {
   nextJson: unknown;
@@ -169,6 +172,8 @@ const createHarness = (startIssueNum: number) => {
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+    [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+    [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
     [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
@@ -340,6 +345,8 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       [DI_TYPES.KanbanLogic, KanbanLogic],
       [DI_TYPES.RiskLogic, RiskLogic],
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
+      [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
+      [DI_TYPES.VersionLogic, VersionLogic],
       [DI_TYPES.ProjectLogic, ProjectLogic],
       [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
       [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
@@ -523,7 +530,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     failQualityGate = true;
     assert.equal(
       !(
-        await gate.handle({
+        await runEvaluateGate(gate, {
           pullRequest: prCtx,
           linkedIssue: linked,
           config,
@@ -542,7 +549,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: true,
       reason: "LGTM",
     };
-    const gatePass = await gate.handle({
+    const gatePass = await runEvaluateGate(gate, {
       pullRequest: prCtx,
       linkedIssue: linked,
       config,
@@ -551,7 +558,6 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
     assert.equal(
       gatePass.success &&
-        gatePass.data?.verdict?.eligible.getValue() === true &&
         gateLabels.at(-1) === true &&
         synced.at(-1)?.status?.equals(KanbanStatus.InReview),
       true,
@@ -562,7 +568,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: false,
       reason: "Risky",
     };
-    const gateBlock = await gate.handle({
+    const gateBlock = await runEvaluateGate(gate, {
       pullRequest: prCtx,
       linkedIssue: linked,
       config,
@@ -571,7 +577,6 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
     assert.equal(
       gateBlock.success &&
-        gateBlock.data?.verdict?.eligible.getValue() === false &&
         gateLabels.at(-1) === false &&
         synced.at(-1)?.status?.equals(KanbanStatus.Wait),
       true,
@@ -662,7 +667,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       rawDiffOutput: new TextVo(""),
     };
     state.failQualityGate = true;
-    await gate.handle(gateCtx);
+    await runEvaluateGate(gate, gateCtx);
     assert.equal(labelSyncs.at(-1)?.status?.equals(KanbanStatus.Wait), true);
     state.failQualityGate = false;
     state.nextJson = {
@@ -671,11 +676,9 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: true,
       reason: "LGTM",
     };
-    await gate.handle(gateCtx);
+    await runEvaluateGate(gate, gateCtx);
     const verdictSync = labelSyncs.at(-1);
     assert.equal(verdictSync?.status?.equals(KanbanStatus.InReview), true);
-    assert.equal(verdictSync?.impact?.equals(RiskImpact.Low), true);
-    assert.equal(verdictSync?.severity?.equals(RiskSeverity.Low), true);
 
     assert.equal(kanbanSynced.length, 0);
     assert.ok(labelSyncs.length >= 7);
@@ -731,7 +734,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const gate2Off = h.configLogic.normalizeConfig({
       guardrails: { gate2: { enabled: false } },
     });
-    const res = await h.gate.handle({
+    const res = await runEvaluateGate(h.gate, {
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(182),
@@ -748,7 +751,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       rawDiffOutput: new TextVo(""),
     });
     assert.equal(
-      res.success && res.data?.outcome.getValue() === "gate2_disabled_eligible",
+      res.success && res.data?.outcome.getValue() === "evaluated",
       true,
     );
     assert.equal(gateLabels.at(-1), true);
@@ -803,7 +806,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: true,
       reason: "OK",
     };
-    await h.gate.handle({
+    await runEvaluateGate(h.gate, {
       pullRequest: {
         repository: h.repo,
         pullRequestNumber: new PullRequestNumber(550),

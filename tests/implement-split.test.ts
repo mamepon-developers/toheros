@@ -50,6 +50,7 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import { runImplementFlow } from "./helpers/implementFlow.ts";
 
 const BASE_SHA = "a".repeat(40);
 const COMMIT_SHA = "c".repeat(40);
@@ -392,7 +393,11 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
     const manualRes = await hSeq.handler.apply(seqCtx, prep.data, thought.data);
 
     const hCompat = buildHarness();
-    const compatRes = await hCompat.handler.handle(hCompat.makeCtx());
+    assert.equal("handle" in hCompat.handler, false);
+    const compatRes = await runImplementFlow(
+      hCompat.handler,
+      hCompat.makeCtx(),
+    );
     assert.deepEqual(compatRes, manualRes);
     assert.ok(hCompat.log.git.includes("exportPatch"));
     assert.ok(hCompat.log.git.includes("applyVerified"));
@@ -475,7 +480,7 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       agentError: "Error: Reached max turns (50)",
       hasChanges: false,
     });
-    const res = await hCompat.handler.handle(hCompat.makeCtx());
+    const res = await runImplementFlow(hCompat.handler, hCompat.makeCtx());
     assert.equal(res.success, false);
     assert.equal(hCompat.log.githubWrites.includes("pr:upsert"), false);
     assert.ok(hCompat.log.githubWrites.includes("kanban:wait"));
@@ -552,7 +557,7 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       checklistItems: [{ index: 0, text: "AC1", details: "" }],
       acceptance: { verified_indices: [0], unmet_required_indices: [] },
     });
-    const res = await h.handler.handle(h.makeCtx());
+    const res = await runImplementFlow(h.handler, h.makeCtx());
     assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.ok(h.log.githubWrites.includes("pr:upsert"));
     assert.ok(h.log.githubWrites.includes("pr:addLabels"));

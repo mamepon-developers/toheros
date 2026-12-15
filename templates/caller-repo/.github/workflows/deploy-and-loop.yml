@@ -19,7 +19,7 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-deploy-and-loop:
-    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@979f3e9ec7f9013881baa6c33520194b377f4f11 # v2.7.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@82b686de0455336a5775da3fbb321be138d8882d # v2.8.1
     with:
       discover-only: ${{ inputs.discover_only || false }}
       gh-app-id: ${{ vars.GH_APP_ID }}

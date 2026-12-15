@@ -2,15 +2,6 @@
 カンバンの `Project` レーンにある親 Issue（複数タスクを束ねるプロジェクト単位の要件）とコードベースを事前調査し、**AI がガードレール・規約に一切引っかからず自律実装して `InReview`（`auto-release:eligible`）まで移動できる粒度**の複数の子 Issue 仕様へ分割してください。
 ※ファイルの編集・書き込みは一切行わず、読み取り調査のみを行ってください。
 
-## 親 Project Issue タイトル
-{{ISSUE_TITLE}}
-
-## 親 Project Issue 本文
-{{ISSUE_BODY}}
-
-## Issue コメント欄での人間の補足・指示（時系列）
-{{HUMAN_COMMENTS}}
-
 ## リポジトリのリスクガードレール設定 (`toheros.config.json`)
 ```json
 {{REPO_CONFIG_JSON}}
@@ -50,11 +41,17 @@
 - `depends_on`: この子 Issue の前提となる先行タスクの推奨順序番号（`tasks` 配列内の 1 始まりの番号で、自分より前のみ）の配列。前提が無い場合は `[]`（例: 2 番目と 3 番目のタスクを前提とする場合は `[2, 3]`）
 
 ## バージョン影響度（SemVer 3区分・`version_bump`）
-トップレベルの `version_bump` に親 Project 全体の影響度、各タスクの `version_bump` に子 Issue ごとの影響度を、次の 3 区分から判定して出力してください。
-- `major`: サービス外部での破壊的変更（公開 API・外部契約・利用者の設定/連携が壊れる変更。例: 公開 API のエンドポイント削除）
-- `minor`: サービス内部での後方非互換変更（既定。例: 内部インターフェース/DTO のシグネチャ変更、新機能追加）
-- `patch`: 後方互換のある非破壊的変更（例: バグ修正、ドキュメント・テスト・文言の修正）
-- 親 Project の値は子 Issue の最大影響度を目安にしてください。省略・不正値は `minor` として扱われます。
+トップレベルの `version_bump` に親 Project 全体の影響度、各タスクの `version_bump` に子 Issue ごとの影響度（例: 現行 `1.0.0` → `patch`: `1.0.1` / `minor`: `1.1.0` / `major`: `2.0.0`）を、以下の定義表を**厳密に参照して** 3 区分から判定し、`"patch"` / `"minor"` / `"major"` で出力してください。
+
+| 区分 | ラベル | バージョン更新 | 定義・判定基準 |
+| --- | --- | --- | --- |
+| パッチ<br>(`patch`) | `version:patch` | `x.y.(z+1)` | 後方互換のある非破壊的変更<br>・バグ修正<br>・内部リファクタリング<br>・ドキュメント、テスト、文言のみの変更 |
+| マイナー<br>(`minor`)<br>※既定値 | `version:minor` | `x.(y+1).0` | 後方互換のある機能追加 / サービス内部の非互換変更<br>・新機能の追加、公開仕様（設定項目・出力）の後方互換な追加<br>・サービス外部に影響しない内部構造や内部 IF / DTO のシグネチャ変更 |
+| メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
+
+- 上記の定義・判定基準を厳密に参照して判定してください。
+- 親 Project の値は子 Issue の最大影響度（`major` > `minor` > `patch`）を目安にしてください。
+- 判断に迷う場合、または省略・不正値の場合は `minor`（`version:minor`）として扱われます。
 
 ## 出力言語
 - `decision_reason` / `decomposition_summary` / 各タスクの `title` / `overview` / `investigation` / `acceptance_criteria` / `test_plan` / `risk_rationale` の文章は **{{OUTPUT_LANGUAGE}}** で書くこと。
@@ -83,3 +80,12 @@
     }
   ]
 }
+
+## 親 Project Issue タイトル
+{{ISSUE_TITLE}}
+
+## 親 Project Issue 本文
+{{ISSUE_BODY}}
+
+## Issue コメント欄での人間の補足・指示（時系列）
+{{HUMAN_COMMENTS}}

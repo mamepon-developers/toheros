@@ -34,9 +34,9 @@ export class DecomposeProjectContextLoader
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
-    @inject(DI_TYPES.ProcessEnv) @optional() env?: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
   ) {
-    this.env = env ?? {};
+    this.env = env;
   }
   async load(): Promise<DecomposeProjectContextDto> {
     const repo = this.configSource.repo(),

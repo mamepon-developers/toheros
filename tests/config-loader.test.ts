@@ -1169,7 +1169,20 @@ describe("guardrails.gate3 normalization", () => {
       riskMatrix: onlyLowLow,
       maxChangedFiles: 12,
       maxChangedLines: 400,
+      excludeProjectChildPr: false,
     });
+  });
+
+  it("excludeProjectChildPr は未指定・非 boolean で false、true 指定で true", () => {
+    assert.equal(g3({}).excludeProjectChildPr, false);
+    assert.equal(
+      g3({ excludeProjectChildPr: "yes" }).excludeProjectChildPr,
+      false,
+    );
+    assert.equal(
+      g3({ excludeProjectChildPr: true }).excludeProjectChildPr,
+      true,
+    );
   });
 
   it("指定した値で上書きされ、riskMatrix は指定セルのみ上書きされる", () => {

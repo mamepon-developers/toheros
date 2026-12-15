@@ -171,6 +171,8 @@ export const jaMessages: MessageCatalog = {
   gate3ReasonReleaseCandidatePr:
     "リリース候補 PR（feature/tag-* → develop）は人間が判断するため自動マージできません。",
   gate3ReasonParentProjectPr: "親 Project 統合 PR です。",
+  gate3ReasonProjectChildPr:
+    "Project 子 PR（統合ブランチ向け）は自動マージ対象外に設定されています。",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} を自動マージしました。**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -191,4 +193,6 @@ export const jaMessages: MessageCatalog = {
     `🔄 **PR #${pr} を \`${base}\` 最新コミットへ自動リベースし、品質ゲート＆ガードレール再検証を通過したため自動マージしました**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
     `🔀 **統合 PR を作成しました**: 全子 Issue が \`Release\` に到達したため、統合 PR ${prRef}（\`${head}\` → \`${base}\`）を作成しました。人間のレビュー・マージ後に本 Project Issue は自動でクローズされ \`Done\` へ移動します。`,
+  decisionRiskElevatedComment: (changes, detail): string =>
+    `⬆️ **判断モデルの見積もりに基づきリスクラベルを引き上げました**（${changes}）${detail ? `\n\n${detail}` : ""}`,
 };

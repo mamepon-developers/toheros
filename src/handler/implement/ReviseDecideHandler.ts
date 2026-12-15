@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS_TOOLLESS,
@@ -19,8 +19,13 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
   PositiveIntVo,
+  RISK_LEVEL_VALUES,
+  RiskImpact,
+  type RiskLevelValue,
+  RiskSeverity,
   TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -32,6 +37,7 @@ import type {
   IPrMergeLogic,
   RevisionDecisionEvaluationDto,
 } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { DecideOutcome } from "../interfaces/IImplementDecideHandler.ts";
@@ -46,9 +52,30 @@ type ParsedReviseDeciderJson = {
   readonly canRevise: boolean;
   readonly shouldWait: boolean;
   readonly touchesProtectedPaths: boolean;
+  readonly estimatedImpact: RiskLevelValue | null;
+  readonly estimatedSeverity: RiskLevelValue | null;
   readonly candidatePaths: readonly string[];
   readonly reason: string;
 };
+
+const parseOptionalRiskLevel = (v: unknown): RiskLevelValue | null => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") {
+    throw new Error(
+      "revise-decider estimated_impact / estimated_severity must be a string.",
+    );
+  }
+  const lower = v.trim().toLowerCase();
+  if (lower === "low") return "Low";
+  if (lower === "medium") return "Medium";
+  if (lower === "high") return "High";
+  throw new Error(
+    "revise-decider output has invalid estimated_impact / estimated_severity.",
+  );
+};
+
+const mergeUpward = (a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue =>
+  RISK_LEVEL_VALUES.indexOf(a) >= RISK_LEVEL_VALUES.indexOf(b) ? a : b;
 
 function parseReviseDeciderJson(raw: unknown): ParsedReviseDeciderJson {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -64,10 +91,14 @@ function parseReviseDeciderJson(raw: unknown): ParsedReviseDeciderJson {
   ) {
     throw new Error("revise-decider output failed schema validation.");
   }
+  const rawImpact = obj.estimated_impact ?? obj.impact,
+    rawSeverity = obj.estimated_severity ?? obj.severity;
   return {
     canRevise: obj.can_revise,
     shouldWait: obj.should_wait,
     touchesProtectedPaths: obj.touches_protected_paths,
+    estimatedImpact: parseOptionalRiskLevel(rawImpact),
+    estimatedSeverity: parseOptionalRiskLevel(rawSeverity),
     candidatePaths: obj.candidate_paths.map((p) => p.trim()).filter(Boolean),
     reason: obj.reason.trim(),
   };
@@ -84,8 +115,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ActionOutputPresenter)
-    @optional()
-    private readonly actionOutputs?: IActionOutputPresenter,
+    private readonly actionOutputs: IActionOutputPresenter,
+    @inject(DI_TYPES.RiskLogic)
+    private readonly riskLogic: IRiskLogic,
   ) {}
 
   async decide(
@@ -180,8 +212,60 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         ),
         touchesProtected =
           parsed.touchesProtectedPaths || protectedMatches.length > 0,
-        needsHuman = !parsed.canRevise || parsed.shouldWait || touchesProtected,
-        reason =
+        labelRisk =
+          this.riskLogic && linkedIssue
+            ? this.riskLogic.extractRiskFromLabels(linkedIssue.labels)
+            : {
+                impact: linkedIssue?.impact ?? null,
+                severity: linkedIssue?.severity ?? null,
+              },
+        mergedImpact: RiskLevelValue | null =
+          parsed.estimatedImpact && labelRisk.impact
+            ? mergeUpward(labelRisk.impact.getValue(), parsed.estimatedImpact)
+            : (parsed.estimatedImpact ?? labelRisk.impact?.getValue() ?? null),
+        mergedSeverity: RiskLevelValue | null =
+          parsed.estimatedSeverity && labelRisk.severity
+            ? mergeUpward(
+                labelRisk.severity.getValue(),
+                parsed.estimatedSeverity,
+              )
+            : (parsed.estimatedSeverity ??
+              labelRisk.severity?.getValue() ??
+              null),
+        hasDeciderRisk =
+          parsed.estimatedImpact !== null || parsed.estimatedSeverity !== null,
+        riskOutsideMatrix =
+          hasDeciderRisk &&
+          config.guardrails.gate1.enabled.getValue() &&
+          mergedImpact !== null &&
+          mergedSeverity !== null &&
+          !(this.riskLogic
+            ? this.riskLogic.isAllowedInMatrix(
+                new RiskImpact(mergedImpact),
+                new RiskSeverity(mergedSeverity),
+                config.guardrails.gate1.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO,
+              )
+            : (
+                config.guardrails.gate1.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO
+              ).isAllowed(mergedImpact, mergedSeverity)),
+        needsHuman = !parsed.canRevise || parsed.shouldWait || touchesProtected;
+      if (riskOutsideMatrix) {
+        return this.finalize(
+          ctx,
+          {
+            action: "wait",
+            waitReason: WaitReasonCategory.GateRejected,
+            reason: "Merged risk is outside the allowed risk matrix.",
+          },
+          parsed.candidatePaths,
+          protectedMatches,
+          false,
+          mergedImpact,
+          mergedSeverity,
+          parsed.reason,
+        );
+      }
+      const reason =
           parsed.reason ||
           (touchesProtected
             ? "Decision model reported protected paths would be touched."
@@ -200,6 +284,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         parsed.candidatePaths,
         protectedMatches,
         false,
+        hasDeciderRisk ? mergedImpact : null,
+        hasDeciderRisk ? mergedSeverity : null,
+        parsed.reason,
       );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err),
@@ -218,6 +305,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     candidatePaths: readonly string[],
     protectedCandidatePaths: readonly string[],
     bypassed: boolean,
+    estimatedImpact: RiskLevelValue | null = null,
+    estimatedSeverity: RiskLevelValue | null = null,
+    deciderReason = "",
   ): LogicResult<ReviseDecideOutput> {
     const proceed = evaluation.action === "think",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
@@ -235,6 +325,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
           reason,
         },
         waitReason: evaluation.waitReason,
+        estimatedImpact,
+        estimatedSeverity,
+        ...(deciderReason ? { deciderReason } : {}),
         candidatePaths,
         protectedCandidatePaths,
         bypassed,

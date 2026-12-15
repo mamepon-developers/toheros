@@ -33,6 +33,7 @@ import type {
   Gate1EstimatedFileInput,
   ImplementDecisionEvaluationDto,
   IRiskLogic,
+  RiskElevationResolution,
   RiskMatrixInput,
   SpecDecisionEvaluationDto,
   SpecWriteEligibilityDto,
@@ -249,6 +250,71 @@ export class RiskLogic implements IRiskLogic {
   }
   mergeRiskLevels(a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue {
     return RISK_LEVEL_VALUES.indexOf(a) >= RISK_LEVEL_VALUES.indexOf(b) ? a : b;
+  }
+
+  resolveRiskElevation({
+    currentLabels,
+    decidedImpact,
+    decidedSeverity,
+    reason,
+    candidatePaths,
+    locale = DEFAULT_LOCALE,
+  }: Parameters<
+    IRiskLogic["resolveRiskElevation"]
+  >[0]): RiskElevationResolution {
+    const msg = getMessages(locale),
+      current = this.extractRiskFromLabels(currentLabels),
+      nextImpact =
+        decidedImpact &&
+        (!current.impact ||
+          this.mergeRiskLevels(
+            current.impact.getValue(),
+            decidedImpact.getValue(),
+          ) !== current.impact.getValue())
+          ? decidedImpact
+          : null,
+      nextSeverity =
+        decidedSeverity &&
+        (!current.severity ||
+          this.mergeRiskLevels(
+            current.severity.getValue(),
+            decidedSeverity.getValue(),
+          ) !== current.severity.getValue())
+          ? decidedSeverity
+          : null;
+    if (!nextImpact && !nextSeverity) {
+      return { elevated: false, impact: null, severity: null, comment: null };
+    }
+    const changeParts: string[] = [];
+    if (nextImpact) {
+      const from = current.impact?.getValue() ?? msg.none;
+      changeParts.push(`Impact: \`${from}\` → \`${nextImpact.getValue()}\``);
+    }
+    if (nextSeverity) {
+      const from = current.severity?.getValue() ?? msg.none;
+      changeParts.push(
+        `Severity: \`${from}\` → \`${nextSeverity.getValue()}\``,
+      );
+    }
+    const reasonStr = (
+        reason instanceof TextVo ? reason.getValue() : String(reason ?? "")
+      ).trim(),
+      paths = (candidatePaths ?? [])
+        .map((p) => (p instanceof TextVo ? p.getValue() : String(p)).trim())
+        .filter(Boolean),
+      detailLines: string[] = [];
+    if (reasonStr) detailLines.push(reasonStr);
+    if (paths.length > 0)
+      detailLines.push(paths.map((p) => `\`${p}\``).join(", "));
+    return {
+      elevated: true,
+      impact: nextImpact,
+      severity: nextSeverity,
+      comment: msg.decisionRiskElevatedComment(
+        changeParts.join(" / "),
+        detailLines.join("\n"),
+      ),
+    };
   }
 
   evaluateSpecDecision(

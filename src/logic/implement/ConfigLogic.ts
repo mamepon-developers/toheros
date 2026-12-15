@@ -233,6 +233,9 @@ export class ConfigLogic implements IConfigLogic {
         ),
         maxChangedFiles: toLimitVo(g3Files),
         maxChangedLines: toLimitVo(g3Lines),
+        excludeProjectChildPr: new FlagVo(
+          bool(g3.excludeProjectChildPr, false),
+        ),
       }),
       maxChangedFiles: toLimitVo(files.gate2),
       maxChangedLines: toLimitVo(lines.gate2),

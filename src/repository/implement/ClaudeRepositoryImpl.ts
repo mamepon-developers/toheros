@@ -1,8 +1,12 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_MAX_TURNS,
   CLAUDE_TOOLS_AGENT_WRITE,
+  CLAUDE_TOOLS_NONE,
   CLAUDE_TOOLS_READONLY,
 } from "../../../core/entities/constants/index.ts";
 import type {
@@ -232,7 +236,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     defaultAllowed: string,
   ): string[] {
     const tools = req.tools?.getValue();
-    if (tools === "") return ["--tools", ""];
+    if (tools === CLAUDE_TOOLS_NONE) return ["--tools", CLAUDE_TOOLS_NONE];
     const allowed = req.allowedTools?.getValue() ?? tools ?? defaultAllowed;
     const args: string[] = [];
     if (tools !== undefined) args.push("--tools", tools);
@@ -245,10 +249,17 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
   ): Promise<T> {
     const prompt = this.resolvePromptText(req);
     const maxTurns = req.maxTurns?.getValue() ?? CLAUDE_MAX_TURNS.DEFAULT_JSON;
-    const cwd = req.cwd?.getValue() ?? process.cwd();
+    const isToolless = req.tools?.getValue() === CLAUDE_TOOLS_NONE;
     this.ensureCliReady();
     const auth = await this.oidcAuth.prepareAuthEnv(req.oidcConfig);
+    let isolatedCwd: string | null = null;
     try {
+      // ツール無効（Layer 3 / 1 ターン JSON 判定）時は空の一時ディレクトリを cwd にし、
+      // リポジトリルートの CLAUDE.md / .claude 設定の自動注入トークンを遮断する。
+      if (isToolless) {
+        isolatedCwd = mkdtempSync(join(tmpdir(), "toheros-claude-"));
+      }
+      const cwd = isolatedCwd ?? req.cwd?.getValue() ?? process.cwd();
       const res = await this.runProcess(
         "claude",
         [
@@ -273,7 +284,13 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
         req.promptFileName?.getValue() ?? "inline",
       );
     } finally {
-      auth.cleanup();
+      try {
+        if (isolatedCwd !== null) {
+          rmSync(isolatedCwd, { recursive: true, force: true });
+        }
+      } finally {
+        auth.cleanup();
+      }
     }
   }
 
