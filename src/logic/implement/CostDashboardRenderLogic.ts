@@ -26,10 +26,14 @@ const CSV_HEADER = [
   "cache_read_rate",
 ] as const;
 
-const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
+const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-hit:#0d9488;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
 body{font-family:system-ui,-apple-system,sans-serif;margin:20px 24px;color:var(--fg);background:#fff}
 .topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.title-grp{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .topbar h1{margin:0;font-size:22px}
+.period-pill{font-size:13px;padding:3px 10px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--fg)}
+.period-lbl{color:var(--muted);font-family:system-ui,-apple-system,sans-serif;margin-right:6px}
+.diff-sub{font-size:11px;color:var(--muted);margin-left:3px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:18px}
 .kpi{border:1px solid var(--border);border-radius:8px;padding:9px 13px;background:var(--card);min-width:0}
 .kpi-lbl{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -79,9 +83,11 @@ document.querySelectorAll("tr.p").forEach(function(r){r.onclick=function(){
 var id=r.getAttribute("data-id");document.querySelectorAll('tr.c[data-parent="'+id+'"]').forEach(function(c){c.hidden=!c.hidden;});};});
 document.querySelectorAll("th.s").forEach(function(h){h.onclick=function(){
 var t=h.closest("table"),i=Array.prototype.indexOf.call(h.parentNode.children,h),dir=h.getAttribute("data-dir")==="asc"?-1:1;
-h.setAttribute("data-dir",dir===1?"asc":"desc");var b=t.tBodies[0],rows=Array.prototype.slice.call(b.rows);
-rows.sort(function(x,y){var a=x.cells[i].getAttribute("data-v"),c=y.cells[i].getAttribute("data-v"),n=Number(a),m=Number(c);
-return (isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});rows.forEach(function(r){b.appendChild(r);});};});
+h.setAttribute("data-dir",dir===1?"asc":"desc");var b=t.tBodies[0],allRows=Array.prototype.slice.call(b.rows);
+var parents=allRows.filter(function(r){return !r.classList.contains("c");});
+parents.sort(function(x,y){var a=x.cells[i].getAttribute("data-v")||"",c=y.cells[i].getAttribute("data-v")||"",n=Number(a),m=Number(c);
+return (a===""||c===""||isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});
+parents.forEach(function(r){b.appendChild(r);var pid=r.getAttribute("data-id");if(pid){allRows.forEach(function(cr){if(cr.classList.contains("c")&&cr.getAttribute("data-parent")===pid)b.appendChild(cr);});}});};});
 
 var raw=Array.isArray(d.dailyActivity)?d.dailyActivity:[];
 var basisState={basis:"est"};
@@ -93,6 +99,22 @@ function fmtShort(n){
   if(n>=1e3)return (n/1e3).toFixed(n%1e3===0?0:1)+"k";
   return String(Math.round(n));
 }
+function fmtDur(sec){
+  var s=Math.max(0,Math.round(sec));
+  if(s===0)return "0秒";
+  if(s<60)return s+"秒";
+  if(s<3600){var m=Math.floor(s/60),r=s%60;return r>0?m+"分"+r+"秒":m+"分";}
+  var h=Math.floor(s/3600),mm=Math.round((s%3600)/60);
+  if(mm===60){h+=1;mm=0;}
+  return mm>0?h+"時間"+mm+"分":h+"時間";
+}
+function fmtDurAxis(sec){
+  var s=Math.round(sec);
+  if(s<=0)return "0";
+  if(s>=3600){var h=s/3600;return (Number.isInteger(h)?h:h.toFixed(1))+"h";}
+  if(s>=60){var m=s/60;return (Number.isInteger(m)?m:m.toFixed(1))+"m";}
+  return s+"s";
+}
 function niceCeil(maxV,isFloat){
   if(!(maxV>0))return 4;
   var stepRaw=maxV/4,mag=Math.pow(10,Math.floor(Math.log10(stepRaw))),norm=stepRaw/mag;
@@ -100,6 +122,12 @@ function niceCeil(maxV,isFloat){
   var step=mult*mag;
   if(!isFloat&&step<1)step=1;
   return step*4;
+}
+function niceTimeCeil(maxSec){
+  if(!(maxSec>0))return 240;
+  var steps=[15,30,60,120,300,600,900,1800,3600,7200,10800,14400,21600,28800,43200,86400];
+  for(var i=0;i<steps.length;i++){if(steps[i]*4>=maxSec)return steps[i]*4;}
+  return niceCeil(maxSec,false);
 }
 function swatchHtml(shape,color,on){
   var op=on?1:0.3;
@@ -128,6 +156,12 @@ function pickRow(r){
     stRev:m?(r.measuredStageReviewUsd??r.stageReviewUsd??0):(r.stageReviewUsd||0),
     stRevis:m?(r.measuredStageReviseUsd??r.stageReviseUsd??0):(r.stageReviseUsd||0),
     stOth:m?(r.measuredStageOtherUsd??r.stageOtherUsd??0):(r.stageOtherUsd||0),
+    ltDec:m?(r.measuredStageDecomposeSec??r.stageDecomposeSec??0):(r.stageDecomposeSec||0),
+    ltSpec:m?(r.measuredStageSpecSec??r.stageSpecSec??0):(r.stageSpecSec||0),
+    ltImpl:m?(r.measuredStageImplementSec??r.stageImplementSec??0):(r.stageImplementSec||0),
+    ltRev:m?(r.measuredStageReviewSec??r.stageReviewSec??0):(r.stageReviewSec||0),
+    ltRevis:m?(r.measuredStageReviseSec??r.stageReviseSec??0):(r.stageReviseSec||0),
+    ltOth:m?(r.measuredStageOtherSec??r.stageOtherSec??0):(r.stageOtherSec||0),
     prAiOnlyCount:r.prAiOnlyCount||0,
     prAiDevHumanReviewCount:r.prAiDevHumanReviewCount||0,
     prAiAndHumanDevCount:r.prAiAndHumanDevCount||0,
@@ -237,7 +271,8 @@ function mountActivityChart(cfg){
       wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var maxMetric=niceCeil(Math.max.apply(null,rows.map(function(r){return r.metric;})),cfg.isFloat);
+    var rawMax=cfg.scaleKeys?Math.max.apply(null,rows.map(function(r){return Math.max.apply(null,cfg.scaleKeys.map(function(k){return r[k]||0;}));})):Math.max.apply(null,rows.map(function(r){return r.metric;}));
+    var maxMetric=niceCeil(rawMax,cfg.isFloat);
     var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
     var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
     var n=rows.length,stepX=plotW/n;
@@ -366,7 +401,7 @@ function mountShareChart(cfg){
       return;
     }
     var dayTotals=list.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
-    var maxAbs=niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
+    var maxAbs=cfg.niceMax?cfg.niceMax(Math.max.apply(null,dayTotals)):niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
     var n=list.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
     svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":cfg.absUnit)+'</text>';
@@ -421,6 +456,139 @@ function mountShareChart(cfg){
   draw();
 }
 
+function mountCacheHitChart(id){
+  var root=document.getElementById(id);
+  if(!root)return;
+  var st={mode:"daily",active:null,pinned:null,vis:{rate:true,cread:true,ccreate:true}};
+  var series=[
+    {key:"rate",label:"ヒット率",color:"var(--c-hit)",shape:"bar"},
+    {key:"cread",label:"キャッシュ読取",color:"var(--c-cached)",shape:"circle"},
+    {key:"ccreate",label:"キャッシュ生成",color:"var(--c-cost)",shape:"square"}
+  ];
+  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">日次キャッシュヒット率</span><div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div></div><div class="cleg"></div></div>'
+    +'<div class="ckpis">'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar","var(--c-hit)",true)+' キャッシュヒット率</span></div><div class="ckpi-val mono" data-k="rate">—</div><div class="ckpi-sub mono" data-k="rate-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("circle","var(--c-cached)",true)+' キャッシュ読取</span></div><div class="ckpi-val mono" data-k="cread">—</div><div class="ckpi-sub mono">cache_read</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-cost)",true)+' キャッシュ生成</span></div><div class="ckpi-val mono" data-k="ccreate">—</div><div class="ckpi-sub mono">cache_creation</div></div>'
+    +'<div><div class="ckpi-lbl"><span>非キャッシュ入力</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="inp">—</div><div class="ckpi-sub mono">input_tokens</div></div>'
+    +'</div><div class="cwrap"></div>';
+
+  var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
+  root.querySelectorAll("button[data-m]").forEach(function(b){
+    b.onclick=function(){st.mode=b.getAttribute("data-m");draw();};
+  });
+
+  function buildRows(){
+    var c={inp:0,cread:0,ccreate:0};
+    return raw.map(function(rawItem){
+      var r=pickRow(rawItem);
+      c.inp+=r.inp;c.cread+=r.cread;c.ccreate+=r.ccreate;
+      var src=st.mode==="daily"?r:{inp:c.inp,cread:c.cread,ccreate:c.ccreate};
+      var dm=src.inp+src.cread+src.ccreate;
+      return {date:rawItem.date.slice(5).replace("-","/"),inp:src.inp,cread:src.cread,ccreate:src.ccreate,denom:dm,rate:dm>0?(src.cread/dm)*100:0};
+    });
+  }
+  function totalsRow(){
+    var c={inp:0,cread:0,ccreate:0};
+    raw.forEach(function(rawItem){var r=pickRow(rawItem);c.inp+=r.inp;c.cread+=r.cread;c.ccreate+=r.ccreate;});
+    c.denom=c.inp+c.cread+c.ccreate;
+    c.rate=c.denom>0?(c.cread/c.denom)*100:0;
+    return c;
+  }
+
+  function draw(){
+    root.querySelectorAll("button[data-m]").forEach(function(b){
+      b.className="tbtn"+(b.getAttribute("data-m")===st.mode?" on":"");
+    });
+    legEl.innerHTML=series.map(function(s){
+      var on=st.vis[s.key];
+      return '<button type="button" data-s="'+s.key+'" class="lbtn'+(on?"":" off")+'">'+swatchHtml(s.shape,s.color,on)+'<span>'+s.label+'</span></button>';
+    }).join("");
+    legEl.querySelectorAll("button[data-s]").forEach(function(b){
+      b.onclick=function(){var k=b.getAttribute("data-s");st.vis[k]=!st.vis[k];draw();};
+    });
+
+    var rows=buildRows(),idx=st.active!==null?st.active:st.pinned;
+    var cur=idx!==null&&rows[idx]?rows[idx]:totalsRow();
+    var badge=idx!==null&&rows[idx]?(st.mode==="cum"?"〜"+rows[idx].date+"累計":rows[idx].date):"全期間計";
+    root.querySelector('[data-k="badge"]').textContent=badge;
+    root.querySelector('[data-k="rate"]').textContent=cur.rate.toFixed(1)+"%";
+    root.querySelector('[data-k="rate-sub"]').textContent="総入力 "+fmtShort(cur.denom)+" tok";
+    root.querySelector('[data-k="cread"]').textContent=fmtInt(cur.cread)+" tok";
+    root.querySelector('[data-k="ccreate"]').textContent=fmtInt(cur.ccreate)+" tok";
+    root.querySelector('[data-k="inp"]').textContent=fmtInt(cur.inp)+" tok";
+
+    var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
+    var padL=compact?46:54,padR=compact?54:68,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    if(rows.length===0){
+      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
+      return;
+    }
+    var maxTok=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.cread,r.ccreate);})),false);
+    var n=rows.length,stepX=plotW/n;
+    var xAt=function(i){return padL+stepX*(i+0.5);};
+    var yOf=function(v,m){return padT+plotH*(1-Math.min(v,m)/m);};
+
+    var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--c-hit)">ヒット率</text>';
+    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">Tok</text>';
+    for(var s=0;s<=4;s++){
+      var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
+      var lStr=Math.round(frac*100)+"%",rStr=fmtShort(maxTok*frac);
+      svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
+      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lStr+'</text>';
+      svg+='<text x="'+(W-padR+6)+'" y="'+(+y+4)+'" text-anchor="start" font-size="11" fill="var(--muted)" class="mono">'+rStr+'</text>';
+    }
+    if(idx!==null&&rows[idx]){
+      svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
+    }
+    if(st.vis.rate){
+      var barW=Math.max(6,Math.min(26,stepX*0.56));
+      rows.forEach(function(r,i){
+        if(r.rate<=0)return;
+        var x=xAt(i)-barW/2,yy=yOf(r.rate,100),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
+        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="var(--c-hit)" fill-opacity="'+(hi?0.52:0.28)+'" stroke="var(--c-hit)" stroke-width="'+(hi?1.6:1.1)+'"/>';
+      });
+    }
+    function poly(pts,col,w){
+      var dStr=pts.map(function(p,i){return (i===0?"M":"L")+p[0].toFixed(1)+","+p[1].toFixed(1);}).join(" ");
+      return '<path d="'+dStr+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+    if(st.vis.cread){
+      var p1=rows.map(function(r,i){return [xAt(i),yOf(r.cread,maxTok)];});
+      svg+=poly(p1,"var(--c-cached)",2);
+      p1.forEach(function(p,i){svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(idx===i?4.6:3.1)+'" fill="var(--c-cached)" stroke="#fff" stroke-width="1.2"/>';});
+    }
+    if(st.vis.ccreate){
+      var p2=rows.map(function(r,i){return [xAt(i),yOf(r.ccreate,maxTok)];});
+      svg+=poly(p2,"var(--c-cost)",2);
+      p2.forEach(function(p,i){var sz=idx===i?7.6:5.4;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" rx="1" fill="var(--c-cost)" stroke="#fff" stroke-width="1.1"/>';});
+    }
+    var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
+    rows.forEach(function(r,i){
+      var hi=idx===i;
+      if(i%stride!==0&&!hi&&i!==n-1)return;
+      svg+='<text x="'+xAt(i).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" font-weight="'+(hi?"600":"400")+'" fill="'+(hi?"var(--fg)":"var(--muted)")+'" class="mono">'+r.date+'</text>';
+    });
+    rows.forEach(function(_,i){
+      svg+='<rect data-idx="'+i+'" x="'+(padL+stepX*i).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+(plotH+padB)+'" fill="transparent" style="cursor:pointer"/>';
+    });
+    svg+='</svg>';
+    wrap.innerHTML=svg;
+    wrap.querySelectorAll("rect[data-idx]").forEach(function(el){
+      var i=Number(el.getAttribute("data-idx"));
+      el.addEventListener("pointerenter",function(e){if(e.pointerType==="mouse"){st.active=i;draw();}});
+      el.addEventListener("click",function(){st.pinned=st.pinned===i?null:i;st.active=null;draw();});
+    });
+    wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
+  }
+  redrawFns.push(draw);
+  if(typeof ResizeObserver!=="undefined"){
+    var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
+  }
+  draw();
+}
+
 mountActivityChart({
   id:"chart-act-cost",
   title:"日次アクティビティ × AI コスト",
@@ -433,6 +601,7 @@ mountActivityChart({
   fmtKpi:function(v){return "$"+v.toFixed(2);},
   fmtSub:function(r){return fmtInt(r.runs)+" 実行";}
 });
+mountCacheHitChart("chart-cache-hit");
 mountActivityChart({
   id:"chart-act-uncached",
   title:"日次アクティビティ × キャッシュなしトークン消費",
@@ -440,6 +609,7 @@ mountActivityChart({
   metricColor:"var(--c-uncached)",
   unitLabel:"非キャッシュTok",
   isFloat:false,
+  scaleKeys:["uncached","cached"],
   getVal:function(r){return r.uncached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
@@ -452,6 +622,7 @@ mountActivityChart({
   metricColor:"var(--c-cached)",
   unitLabel:"キャッシュTok",
   isFloat:false,
+  scaleKeys:["uncached","cached"],
   getVal:function(r){return r.cached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
@@ -490,6 +661,25 @@ mountShareChart({
   fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
   fmtTotal:function(v){return "$"+v.toFixed(2);},
   fmtSub:function(v){return "$"+v.toFixed(2);}
+});
+mountShareChart({
+  id:"chart-stage-leadtime",
+  title:"工程別リードタイム — 日次時間割合（100% 積み上げ）",
+  absLabel:"時間",
+  absUnit:"リードタイム",
+  isFloat:false,
+  niceMax:niceTimeCeil,
+  cats:[
+    {key:"ltDec",label:"Decompose",color:"var(--c-st-dec)"},
+    {key:"ltSpec",label:"Spec",color:"var(--c-st-spec)"},
+    {key:"ltImpl",label:"Implement",color:"var(--c-st-impl)"},
+    {key:"ltRev",label:"Review",color:"var(--c-st-rev)"},
+    {key:"ltRevis",label:"Revise",color:"var(--c-st-revis)"},
+    {key:"ltOth",label:"Other",color:"var(--c-st-oth)"}
+  ],
+  fmtAxis:fmtDurAxis,
+  fmtTotal:fmtDur,
+  fmtSub:function(v){return fmtDur(v);}
 });
 })();`;
 
@@ -564,7 +754,6 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         : `${t.runCount.getValue().toLocaleString("ja-JP")} 実行`;
 
     const kpis = [
-      kpi("集計期間", periodLabel),
       kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
         sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
       }),
@@ -618,9 +807,9 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
 <style>${STYLE}</style></head><body>
-<div class="topbar"><h1>Cost Dashboard</h1><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
+<div class="topbar"><div class="title-grp"><h1>Cost Dashboard</h1><span id="period-badge" class="period-pill mono"><span class="period-lbl">集計期間</span>${this.esc(periodLabel)}</span></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
 <section id="kpis" class="kpis">${kpis}</section>
-<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div><div id="stages" class="ccard"></div></div></section>
+<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-cache-hit" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="stages" class="ccard"></div><div id="chart-stage-leadtime" class="ccard"></div><div id="chart-pr-share" class="ccard"></div></div></section>
 <div class="tgrid"><section id="projects" class="tcard"><h2><span>Project</span><span class="badge mono">${result.projects.length} 件</span></h2><div class="tscroll">${this.projectTable(result, titles, repoSlug)}</div></section><section id="issues" class="tcard"><h2><span>単体 Issue</span><span class="badge mono">${result.standaloneIssues.length} 件</span></h2><div class="tscroll">${this.issueTable(result.standaloneIssues, titles, repoSlug)}</div></section></div>
 <script id="data" type="application/json">${embedded}</script>
 <script>${SCRIPT}</script>
@@ -658,6 +847,12 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         stageReviewUsd: 0,
         stageReviseUsd: 0,
         stageOtherUsd: 0,
+        stageDecomposeSec: 0,
+        stageSpecSec: 0,
+        stageImplementSec: 0,
+        stageReviewSec: 0,
+        stageReviseSec: 0,
+        stageOtherSec: 0,
       }));
     }
     const src: readonly CostDashboardDailyActivityDto[] = result.dailyActivity;
@@ -688,6 +883,12 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
       stageReviewUsd: a.stageReviewUsd?.getValue() ?? 0,
       stageReviseUsd: a.stageReviseUsd?.getValue() ?? 0,
       stageOtherUsd: a.stageOtherUsd?.getValue() ?? 0,
+      stageDecomposeSec: a.stageDecomposeSec?.getValue() ?? 0,
+      stageSpecSec: a.stageSpecSec?.getValue() ?? 0,
+      stageImplementSec: a.stageImplementSec?.getValue() ?? 0,
+      stageReviewSec: a.stageReviewSec?.getValue() ?? 0,
+      stageReviseSec: a.stageReviseSec?.getValue() ?? 0,
+      stageOtherSec: a.stageOtherSec?.getValue() ?? 0,
       measuredCostUsd:
         a.measuredCostUsd?.getValue() ?? a.totalCostUsd.getValue(),
       measuredRunCount: a.measuredRunCount?.getValue() ?? a.runCount.getValue(),
@@ -725,6 +926,26 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         0,
       measuredStageOtherUsd:
         a.measuredStageOtherUsd?.getValue() ?? a.stageOtherUsd?.getValue() ?? 0,
+      measuredStageDecomposeSec:
+        a.measuredStageDecomposeSec?.getValue() ??
+        a.stageDecomposeSec?.getValue() ??
+        0,
+      measuredStageSpecSec:
+        a.measuredStageSpecSec?.getValue() ?? a.stageSpecSec?.getValue() ?? 0,
+      measuredStageImplementSec:
+        a.measuredStageImplementSec?.getValue() ??
+        a.stageImplementSec?.getValue() ??
+        0,
+      measuredStageReviewSec:
+        a.measuredStageReviewSec?.getValue() ??
+        a.stageReviewSec?.getValue() ??
+        0,
+      measuredStageReviseSec:
+        a.measuredStageReviseSec?.getValue() ??
+        a.stageReviseSec?.getValue() ??
+        0,
+      measuredStageOtherSec:
+        a.measuredStageOtherSec?.getValue() ?? a.stageOtherSec?.getValue() ?? 0,
     }));
   }
 
@@ -752,6 +973,8 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     const head = this.head([
       "Project / 行",
       "USD",
+      "変更行数",
+      "コミット",
       "Run",
       "ターン",
       "トークン",
@@ -759,32 +982,66 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     const body = result.projects
       .map((p) => {
         const n = p.projectNumber.getValue();
+        const pAdd = p.additions?.getValue() ?? 0;
+        const pDel = p.deletions?.getValue() ?? 0;
+        const pLines = p.changedLines?.getValue() ?? pAdd + pDel;
+        const pCommits = p.commitCount?.getValue() ?? 0;
         const sum = p.issues.reduce(
-          (a, i) => ({
-            cost: a.cost + i.totals.totalCostUsd.getValue(),
-            runs: a.runs + i.totals.runCount.getValue(),
-            turns: a.turns + i.totals.numTurns.getValue(),
-            tokens: a.tokens + this.totalTokens(i.totals),
-          }),
-          { cost: 0, runs: 0, turns: 0, tokens: 0 },
+          (a, i) => {
+            const iAdd = i.additions?.getValue() ?? 0;
+            const iDel = i.deletions?.getValue() ?? 0;
+            const iLines = i.changedLines?.getValue() ?? iAdd + iDel;
+            return {
+              cost: a.cost + i.totals.totalCostUsd.getValue(),
+              add: a.add + iAdd,
+              del: a.del + iDel,
+              lines: a.lines + iLines,
+              commits: a.commits + (i.commitCount?.getValue() ?? 0),
+              runs: a.runs + i.totals.runCount.getValue(),
+              turns: a.turns + i.totals.numTurns.getValue(),
+              tokens: a.tokens + this.totalTokens(i.totals),
+            };
+          },
+          {
+            cost: 0,
+            add: 0,
+            del: 0,
+            lines: 0,
+            commits: 0,
+            runs: 0,
+            turns: 0,
+            tokens: 0,
+          },
         );
         const own = {
           cost: Math.max(0, p.totals.totalCostUsd.getValue() - sum.cost),
+          add: Math.max(0, pAdd - sum.add),
+          del: Math.max(0, pDel - sum.del),
+          lines: Math.max(0, pLines - sum.lines),
+          commits: Math.max(0, pCommits - sum.commits),
           runs: Math.max(0, p.totals.runCount.getValue() - sum.runs),
           turns: Math.max(0, p.totals.numTurns.getValue() - sum.turns),
           tokens: Math.max(0, this.totalTokens(p.totals) - sum.tokens),
         };
+        const plainProj = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
         const child = (labelHtml: string, c: typeof own) =>
-          `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${this.cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
+          `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${this.cells(c.cost, c.lines, c.add, c.del, c.commits, c.runs, c.turns, c.tokens)}</tr>`;
         return [
-          `<tr class="p" data-id="${n}"><td>▶ ${this.issueRefHtml(n, repoSlug, true)}${this.titleSuffix(n, titles)}</td>${this.cells(p.totals.totalCostUsd.getValue(), p.totals.runCount.getValue(), p.totals.numTurns.getValue(), this.totalTokens(p.totals))}</tr>`,
+          `<tr class="p" data-id="${n}"><td data-v="${this.esc(plainProj)}">▶ ${this.issueRefHtml(n, repoSlug, true)}${this.titleSuffix(n, titles)}</td>${this.cells(p.totals.totalCostUsd.getValue(), pLines, pAdd, pDel, pCommits, p.totals.runCount.getValue(), p.totals.numTurns.getValue(), this.totalTokens(p.totals), true)}</tr>`,
           child("親自身・統合 PR", own),
           ...p.issues.map((i) => {
             const cn = i.issueNumber.getValue();
+            const cAdd = i.additions?.getValue() ?? 0;
+            const cDel = i.deletions?.getValue() ?? 0;
+            const cLines = i.changedLines?.getValue() ?? cAdd + cDel;
             return child(
               `子 ${this.issueRefHtml(cn, repoSlug)}${this.titleSuffix(cn, titles)}`,
               {
                 cost: i.totals.totalCostUsd.getValue(),
+                add: cAdd,
+                del: cDel,
+                lines: cLines,
+                commits: i.commitCount?.getValue() ?? 0,
                 runs: i.totals.runCount.getValue(),
                 turns: i.totals.numTurns.getValue(),
                 tokens: this.totalTokens(i.totals),
@@ -802,13 +1059,20 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     titles?: CostDashboardTitles,
     repoSlug?: string,
   ): string {
-    const head = this.head(["Issue", "USD", "Run", "ターン", "トークン"], true);
+    const head = this.head(
+      ["Issue", "USD", "変更行数", "コミット", "Run", "ターン", "トークン"],
+      true,
+    );
     const body = issues
       .map((i) => {
         const n = i.issueNumber.getValue();
+        const iAdd = i.additions?.getValue() ?? 0;
+        const iDel = i.deletions?.getValue() ?? 0;
+        const iLines = i.changedLines?.getValue() ?? iAdd + iDel;
+        const iCommits = i.commitCount?.getValue() ?? 0;
         const plainLabel = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
         const htmlLabel = `${this.issueRefHtml(n, repoSlug)}${this.titleSuffix(n, titles)}`;
-        return `<tr><td data-v="${this.esc(plainLabel)}">${htmlLabel}</td>${this.cells(i.totals.totalCostUsd.getValue(), i.totals.runCount.getValue(), i.totals.numTurns.getValue(), this.totalTokens(i.totals), true)}</tr>`;
+        return `<tr><td data-v="${this.esc(plainLabel)}">${htmlLabel}</td>${this.cells(i.totals.totalCostUsd.getValue(), iLines, iAdd, iDel, iCommits, i.totals.runCount.getValue(), i.totals.numTurns.getValue(), this.totalTokens(i.totals), true)}</tr>`;
       })
       .join("");
     return `<table id="issue-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
@@ -818,8 +1082,17 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
     return `<tr>${cols.map((c) => `<th${sortable ? ' class="s"' : ""}>${this.esc(c)}</th>`).join("")}</tr>`;
   }
 
+  private diffHtml(lines: number, add: number, del: number): string {
+    if (lines === 0 && add === 0 && del === 0) return "0";
+    return `${lines.toLocaleString("ja-JP")}<span class="diff-sub">(<span class="pos">+${add.toLocaleString("ja-JP")}</span>/<span class="neg">-${del.toLocaleString("ja-JP")}</span>)</span>`;
+  }
+
   private cells(
     cost: number,
+    lines: number,
+    add: number,
+    del: number,
+    commits: number,
     runs: number,
     turns: number,
     tokens: number,
@@ -829,6 +1102,8 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
       `<td${sortable ? ` data-v="${v}"` : ""}>${shown}</td>`;
     return [
       td(this.usd(cost), cost),
+      td(this.diffHtml(lines, add, del), lines),
+      td(String(commits), commits),
       td(String(runs), runs),
       td(String(turns), turns),
       td(String(tokens), tokens),

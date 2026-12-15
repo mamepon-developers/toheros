@@ -206,4 +206,116 @@ describe("CostDashboardRenderLogic", () => {
     assert.equal(payload.dailyActivity[0].cachedTokens, 310);
     assert.equal(payload.dailyActivity[0].stageImplementUsd, 1.5);
   });
+
+  it("集計期間をタイトル横に表示し、トークン縦軸統一・変更行数/コミット列・工程別リードタイム図・キャッシュヒット率図を出力する", () => {
+    const rich: CostDashboardResultDto = {
+      ...result,
+      projects: [
+        {
+          projectNumber: new IssueNumber(10),
+          totals: totals(2),
+          stages: [],
+          commitCount: new CountVo(3),
+          additions: new CountVo(120),
+          deletions: new CountVo(30),
+          changedLines: new CountVo(150),
+          issues: [
+            {
+              issueNumber: new IssueNumber(11),
+              totals: totals(1),
+              commitCount: new CountVo(2),
+              additions: new CountVo(120),
+              deletions: new CountVo(30),
+              changedLines: new CountVo(150),
+            },
+          ],
+        },
+      ],
+      standaloneIssues: [
+        {
+          issueNumber: new IssueNumber(20),
+          totals: totals(1),
+          commitCount: new CountVo(1),
+          additions: new CountVo(45),
+          deletions: new CountVo(5),
+          changedLines: new CountVo(50),
+        },
+      ],
+      dailyActivity: [
+        {
+          date: new TextVo("2026-01-01"),
+          totalCostUsd: new UsdCostVo(3),
+          runCount: new CountVo(2),
+          uncachedTokens: new CountVo(150),
+          inputTokens: new CountVo(100),
+          outputTokens: new CountVo(50),
+          cachedTokens: new CountVo(310),
+          cacheReadInputTokens: new CountVo(300),
+          cacheCreationInputTokens: new CountVo(10),
+          pullRequestCount: new CountVo(2),
+          leafPullRequestCount: new CountVo(2),
+          projectPullRequestCount: new CountVo(0),
+          commitCount: new CountVo(3),
+          additions: new CountVo(165),
+          deletions: new CountVo(35),
+          changedLines: new CountVo(200),
+          prAiOnlyCount: new CountVo(1),
+          prAiDevHumanReviewCount: new CountVo(1),
+          prAiAndHumanDevCount: new CountVo(0),
+          prHumanOnlyCount: new CountVo(0),
+          stageDecomposeSec: new CountVo(300),
+          stageSpecSec: new CountVo(600),
+          stageImplementSec: new CountVo(1200),
+          stageReviewSec: new CountVo(900),
+          stageReviseSec: new CountVo(300),
+          stageOtherSec: new CountVo(0),
+        },
+      ],
+      summary: {
+        periodLabel: new TextVo("2026-01-01 〜 2026-01-01"),
+        completedProjectCount: new CountVo(1),
+        completedIssueCount: new CountVo(2),
+        totalAdditions: new CountVo(165),
+        totalDeletions: new CountVo(35),
+        predictedRecordCount: new CountVo(0),
+        usedAnthropicApi: new FlagVo(false),
+        measuredTotals: totals(3),
+      },
+    };
+    const html = logic.renderHtml(rich);
+    // 1. 集計期間が Cost Dashboard (<h1>) の右横（.title-grp 内）に配置され、#kpis 内には無い
+    assert.match(
+      html,
+      /<div class="title-grp"><h1>Cost Dashboard<\/h1><span id="period-badge"[^>]*><span class="period-lbl">集計期間<\/span>2026-01-01 〜 2026-01-01<\/span><\/div>/,
+    );
+    const kpiSection = /<section id="kpis"[^>]*>([\s\S]*?)<\/section>/.exec(
+      html,
+    )?.[1];
+    assert.ok(kpiSection && !kpiSection.includes("集計期間"));
+
+    // 2. キャッシュなし・キャッシュあり双方が共通スケールキー scaleKeys:["uncached","cached"] を共有
+    assert.equal(html.match(/scaleKeys:\["uncached","cached"\]/g)?.length, 2);
+
+    // 3. Project と単体 Issue テーブルに変更行数・コミット列とデータが出力される
+    assert.ok(
+      html.includes('<th class="s">変更行数</th><th class="s">コミット</th>'),
+    );
+    assert.ok(html.includes('data-v="150">150<span class="diff-sub">'));
+    assert.ok(html.includes('data-v="50">50<span class="diff-sub">'));
+    assert.ok(html.includes('data-v="3">3</td>'));
+
+    // 4. 工程別リードタイム図（割合 (100%) / 時間）と日次キャッシュヒット率図が含まれる
+    assert.ok(html.includes('id="chart-stage-leadtime"'));
+    assert.ok(html.includes("工程別リードタイム — 日次時間割合"));
+    assert.ok(html.includes('id="chart-cache-hit"'));
+    assert.ok(html.includes("日次キャッシュヒット率"));
+
+    const dataMatch = html.match(
+      /<script id="data" type="application\/json">([\s\S]*?)<\/script>/,
+    );
+    assert.ok(dataMatch);
+    const payload = JSON.parse(dataMatch[1]);
+    assert.equal(payload.dailyActivity[0].stageImplementSec, 1200);
+    assert.equal(payload.dailyActivity[0].stageReviewSec, 900);
+  });
 });

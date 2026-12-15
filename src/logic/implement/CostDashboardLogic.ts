@@ -57,8 +57,8 @@ const STAGE_BY_WORKFLOW: readonly (readonly [RegExp, CostDashboardStage])[] = [
   [/decompos/i, "Decompose"],
   [/spec/i, "Spec"],
   [/revis/i, "Revise"],
-  [/review/i, "Review"],
   [/implement/i, "Implement"],
+  [/review/i, "Review"],
 ];
 
 interface Resolved {
@@ -122,6 +122,36 @@ const emptyStages = (): Record<CostDashboardStage, number> => ({
   Other: 0,
 });
 
+interface GitAcc {
+  commits: Set<string>;
+  fallbackCommitCount: number;
+  leafAdditions: number;
+  leafDeletions: number;
+  leafPrCount: number;
+  projAdditions: number;
+  projDeletions: number;
+}
+
+const newGitAcc = (): GitAcc => ({
+  commits: new Set(),
+  fallbackCommitCount: 0,
+  leafAdditions: 0,
+  leafDeletions: 0,
+  leafPrCount: 0,
+  projAdditions: 0,
+  projDeletions: 0,
+});
+
+const DEFAULT_STAGE_DURATION_SEC: Readonly<Record<CostDashboardStage, number>> =
+  {
+    Decompose: 120,
+    Spec: 75,
+    Implement: 180,
+    Review: 60,
+    Revise: 150,
+    Other: 60,
+  };
+
 interface DayAct {
   cost: number;
   runs: Set<number>;
@@ -130,6 +160,7 @@ interface DayAct {
   cacheRead: number;
   cacheCreate: number;
   stages: Record<CostDashboardStage, number>;
+  stageLeadSec: Record<CostDashboardStage, number>;
   measuredCost: number;
   measuredRuns: Set<number>;
   measuredInput: number;
@@ -137,6 +168,7 @@ interface DayAct {
   measuredCacheRead: number;
   measuredCacheCreate: number;
   measuredStages: Record<CostDashboardStage, number>;
+  measuredStageLeadSec: Record<CostDashboardStage, number>;
   prs: number;
   prsLeaf: number;
   prsProj: number;
@@ -157,6 +189,7 @@ const newDayAct = (): DayAct => ({
   cacheRead: 0,
   cacheCreate: 0,
   stages: emptyStages(),
+  stageLeadSec: emptyStages(),
   measuredCost: 0,
   measuredRuns: new Set(),
   measuredInput: 0,
@@ -164,6 +197,7 @@ const newDayAct = (): DayAct => ({
   measuredCacheRead: 0,
   measuredCacheCreate: 0,
   measuredStages: emptyStages(),
+  measuredStageLeadSec: emptyStages(),
   prs: 0,
   prsLeaf: 0,
   prsProj: 0,
@@ -474,6 +508,18 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     const seenCommits = new Set<string>();
     const completedProjects = new Set<number>();
     const completedIssues = new Set<number>();
+    const projectGit = new Map<number, GitAcc>();
+    const issueGit = new Map<number, GitAcc>();
+    const getProjectGit = (n: number): GitAcc => {
+      const cur = projectGit.get(n) ?? newGitAcc();
+      projectGit.set(n, cur);
+      return cur;
+    };
+    const getIssueGit = (n: number): GitAcc => {
+      const cur = issueGit.get(n) ?? newGitAcc();
+      issueGit.set(n, cur);
+      return cur;
+    };
 
     for (const st of input.issueStates ?? []) {
       if (!st.isClosed.getValue()) continue;
@@ -512,23 +558,49 @@ export class CostDashboardLogic implements ICostDashboardLogic {
           else completedIssues.add(prTarget.issue);
         }
       }
+      const head = pr.headBranch.getValue();
+      const isProj =
+        this.branchLogic.isProjectIntegrationBranch(
+          input.branchPatterns.projectBase.getValue(),
+          head,
+        ) || /^feature\/tag-/.test(head);
       const prInRange =
         lifecycle || ((!from || prDate >= from) && (!to || prDate <= to));
       if (prInRange) {
         const da = getAct(prDate);
-        const head = pr.headBranch.getValue();
-        const isProj =
-          this.branchLogic.isProjectIntegrationBranch(
-            input.branchPatterns.projectBase.getValue(),
-            head,
-          ) || /^feature\/tag-/.test(head);
+        const prAdd = pr.additions.getValue();
+        const prDel = pr.deletions.getValue();
         da.prs += 1;
         if (isProj) {
           da.prsProj += 1;
         } else {
           da.prsLeaf += 1;
-          da.additions += pr.additions.getValue();
-          da.deletions += pr.deletions.getValue();
+          da.additions += prAdd;
+          da.deletions += prDel;
+        }
+        if (prTarget) {
+          if (!prTarget.isProjectLevel) {
+            const ig = getIssueGit(prTarget.issue);
+            if (isProj) {
+              ig.projAdditions += prAdd;
+              ig.projDeletions += prDel;
+            } else {
+              ig.leafAdditions += prAdd;
+              ig.leafDeletions += prDel;
+              ig.leafPrCount += 1;
+            }
+          }
+          if (prTarget.project !== null) {
+            const pg = getProjectGit(prTarget.project);
+            if (isProj) {
+              pg.projAdditions += prAdd;
+              pg.projDeletions += prDel;
+            } else {
+              pg.leafAdditions += prAdd;
+              pg.leafDeletions += prDel;
+              pg.leafPrCount += 1;
+            }
+          }
         }
         const hasAi =
           pr.hasAiCommit.getValue() ||
@@ -545,20 +617,87 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       }
       for (const c of pr.commits) {
         const oid = c.oid.getValue();
+        const cDate = runDate(c.committedAt.getValue()) ?? prDate;
+        const cInRange =
+          lifecycle || ((!from || cDate >= from) && (!to || cDate <= to));
+        if (cInRange && prTarget) {
+          if (!prTarget.isProjectLevel) {
+            const ig = getIssueGit(prTarget.issue);
+            if (oid) ig.commits.add(oid);
+            else ig.fallbackCommitCount += 1;
+          }
+          if (prTarget.project !== null) {
+            const pg = getProjectGit(prTarget.project);
+            if (oid) pg.commits.add(oid);
+            else pg.fallbackCommitCount += 1;
+          }
+        }
         if (oid && seenCommits.has(oid)) continue;
         if (oid) seenCommits.add(oid);
-        const cDate = runDate(c.committedAt.getValue()) ?? prDate;
-        if (!lifecycle) {
-          if (from && cDate < from) continue;
-          if (to && cDate > to) continue;
-        }
+        if (!cInRange) continue;
         getAct(cDate).commits += 1;
       }
     }
 
+    this.accumulateStageLeadTimes(
+      input,
+      parentOf,
+      projectSet,
+      false,
+      lifecycle,
+      from,
+      to,
+      fProject,
+      fIssue,
+      (date, stage, sec) => {
+        const da = getAct(date);
+        da.measuredStageLeadSec[stage] += sec;
+        if (!enablePrediction) {
+          da.stageLeadSec[stage] += sec;
+        }
+      },
+    );
+    if (enablePrediction) {
+      this.accumulateStageLeadTimes(
+        input,
+        parentOf,
+        projectSet,
+        true,
+        lifecycle,
+        from,
+        to,
+        fProject,
+        fIssue,
+        (date, stage, sec) => {
+          getAct(date).stageLeadSec[stage] += sec;
+        },
+      );
+    }
+
+    const toGitFields = (g: GitAcc | undefined) => {
+      const add = g
+        ? g.leafPrCount > 0
+          ? g.leafAdditions
+          : g.projAdditions
+        : 0;
+      const del = g
+        ? g.leafPrCount > 0
+          ? g.leafDeletions
+          : g.projDeletions
+        : 0;
+      const cnt = g ? g.commits.size + g.fallbackCommitCount : 0;
+      return {
+        commitCount: new CountVo(cnt),
+        additions: new CountVo(add),
+        deletions: new CountVo(del),
+        changedLines: new CountVo(add + del),
+      };
+    };
+
     const issueDto = (n: number, a: Acc): CostDashboardIssueDto => ({
       issueNumber: new IssueNumber(n),
       totals: toTotals(a),
+      ...toGitFields(issueGit.get(n)),
     });
     const projectDtos: CostDashboardProjectDto[] = [...projects.entries()]
       .sort((a, b) => a[0] - b[0])
@@ -570,6 +709,7 @@ export class CostDashboardLogic implements ICostDashboardLogic {
           .filter(([, i]) => i.project === n)
           .sort((a, b) => a[0] - b[0])
           .map(([num, i]) => issueDto(num, i.acc)),
+        ...toGitFields(projectGit.get(n)),
       }));
     const standalone = [...issues.entries()]
       .filter(([, i]) => i.project === null)
@@ -1011,6 +1151,12 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         stageReviewUsd: u(a.stages.Review),
         stageReviseUsd: u(a.stages.Revise),
         stageOtherUsd: u(a.stages.Other),
+        stageDecomposeSec: c(a.stageLeadSec.Decompose),
+        stageSpecSec: c(a.stageLeadSec.Spec),
+        stageImplementSec: c(a.stageLeadSec.Implement),
+        stageReviewSec: c(a.stageLeadSec.Review),
+        stageReviseSec: c(a.stageLeadSec.Revise),
+        stageOtherSec: c(a.stageLeadSec.Other),
         measuredCostUsd: u(a.measuredCost),
         measuredRunCount: c(a.measuredRuns.size),
         measuredUncachedTokens: c(a.measuredInput + a.measuredOutput),
@@ -1025,8 +1171,417 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         measuredStageReviewUsd: u(a.measuredStages.Review),
         measuredStageReviseUsd: u(a.measuredStages.Revise),
         measuredStageOtherUsd: u(a.measuredStages.Other),
+        measuredStageDecomposeSec: c(a.measuredStageLeadSec.Decompose),
+        measuredStageSpecSec: c(a.measuredStageLeadSec.Spec),
+        measuredStageImplementSec: c(a.measuredStageLeadSec.Implement),
+        measuredStageReviewSec: c(a.measuredStageLeadSec.Review),
+        measuredStageReviseSec: c(a.measuredStageLeadSec.Revise),
+        measuredStageOtherSec: c(a.measuredStageLeadSec.Other),
       };
     });
+  }
+
+  private accumulateStageLeadTimes(
+    input: CostDashboardInputDto,
+    parentOf: ReadonlyMap<number, number>,
+    projectSet: ReadonlySet<number>,
+    includePredicted: boolean,
+    lifecycle: boolean,
+    from: string | undefined,
+    to: string | undefined,
+    fProject: number | undefined,
+    fIssue: number | undefined,
+    emit: (date: string, stage: CostDashboardStage, sec: number) => void,
+  ): void {
+    const durSamples: Record<CostDashboardStage, number[]> = {
+      Decompose: [],
+      Spec: [],
+      Implement: [],
+      Review: [],
+      Revise: [],
+      Other: [],
+    };
+    for (const run of input.runs) {
+      if (this.isExcluded(run.workflowName.getValue())) continue;
+      const runStageTotals = new Map<CostDashboardStage, number>();
+      for (const rec of run.records) {
+        const ms = rec.durationMs?.getValue();
+        if (ms === undefined || ms <= 0) continue;
+        const st = this.resolveStage(rec, run.workflowName.getValue());
+        runStageTotals.set(st, (runStageTotals.get(st) ?? 0) + ms / 1000);
+      }
+      for (const [st, sec] of runStageTotals) {
+        if (sec > 0) durSamples[st].push(sec);
+      }
+    }
+    const meanStageDurSec: Record<CostDashboardStage, number> = {
+      Decompose: DEFAULT_STAGE_DURATION_SEC.Decompose,
+      Spec: DEFAULT_STAGE_DURATION_SEC.Spec,
+      Implement: DEFAULT_STAGE_DURATION_SEC.Implement,
+      Review: DEFAULT_STAGE_DURATION_SEC.Review,
+      Revise: DEFAULT_STAGE_DURATION_SEC.Revise,
+      Other: DEFAULT_STAGE_DURATION_SEC.Other,
+    };
+    for (const st of STAGES) {
+      const xs = durSamples[st];
+      if (xs.length > 0) {
+        meanStageDurSec[st] = Math.max(
+          1,
+          Math.round(xs.reduce((a, b) => a + b, 0) / xs.length),
+        );
+      }
+    }
+
+    interface LeadEvent {
+      readonly startMs: number;
+      readonly date: string;
+      readonly resolved: Resolved;
+      readonly stage: CostDashboardStage;
+      readonly fallbackSec: number;
+    }
+    const events: LeadEvent[] = [];
+    for (const run of input.runs) {
+      if (this.isExcluded(run.workflowName.getValue())) continue;
+      const startMs = Date.parse(run.createdAt.getValue());
+      const date = runDate(run.createdAt.getValue());
+      if (Number.isNaN(startMs) || date === null) continue;
+      if (run.records.length > 0) {
+        const grouped = new Map<
+          string,
+          { resolved: Resolved; stage: CostDashboardStage; durMs: number }
+        >();
+        for (const rec of run.records) {
+          const resolved = this.resolve(
+            rec,
+            run.headBranch.getValue(),
+            input,
+            parentOf,
+            projectSet,
+          );
+          if (!resolved) continue;
+          const stage = this.resolveStage(rec, run.workflowName.getValue());
+          const key = `${resolved.issue}:${stage}`;
+          const prev = grouped.get(key);
+          grouped.set(key, {
+            resolved,
+            stage,
+            durMs: (prev?.durMs ?? 0) + (rec.durationMs?.getValue() ?? 0),
+          });
+        }
+        for (const g of grouped.values()) {
+          events.push({
+            startMs,
+            date,
+            resolved: g.resolved,
+            stage: g.stage,
+            fallbackSec:
+              g.durMs > 0
+                ? Math.max(1, Math.round(g.durMs / 1000))
+                : meanStageDurSec[g.stage],
+          });
+        }
+      } else if (includePredicted) {
+        const resolved = this.resolve(
+          { prompt: new TextVo("run") },
+          run.headBranch.getValue(),
+          input,
+          parentOf,
+          projectSet,
+        );
+        if (!resolved) continue;
+        const stage = this.resolveStage(
+          { prompt: new TextVo("run") },
+          run.workflowName.getValue(),
+        );
+        events.push({
+          startMs,
+          date,
+          resolved,
+          stage,
+          fallbackSec: meanStageDurSec[stage],
+        });
+      }
+    }
+
+    interface PrInfo {
+      readonly resolved: Resolved;
+      readonly createdMs: number;
+      readonly createdDate: string;
+      readonly mergedMs: number | null;
+      readonly firstCommitMs: number | null;
+      readonly hasAi: boolean;
+      readonly lines: number;
+    }
+    const prsByIssue = new Map<number, PrInfo[]>();
+    const leafLineSamples: number[] = [];
+    for (const pr of input.pullRequests ?? []) {
+      const createdMs = Date.parse(pr.createdAt.getValue());
+      const createdDate = runDate(pr.createdAt.getValue());
+      if (Number.isNaN(createdMs) || createdDate === null) continue;
+      const resolved = this.resolvePrTarget(pr, input, parentOf, projectSet);
+      if (!resolved) continue;
+      const mergedRaw = pr.mergedAt ? Date.parse(pr.mergedAt.getValue()) : NaN;
+      const mergedMs = Number.isNaN(mergedRaw) ? null : mergedRaw;
+      let firstCommitMs: number | null = null;
+      for (const c of pr.commits) {
+        const cm = Date.parse(c.committedAt.getValue());
+        if (!Number.isNaN(cm) && (firstCommitMs === null || cm < firstCommitMs))
+          firstCommitMs = cm;
+      }
+      const hasAi =
+        pr.hasAiCommit.getValue() ||
+        (pr.commits.length === 0 && pr.isAiAuthor.getValue());
+      const lines = pr.additions.getValue() + pr.deletions.getValue();
+      if (!resolved.isProjectLevel && lines > 0) leafLineSamples.push(lines);
+      const arr = prsByIssue.get(resolved.issue) ?? [];
+      arr.push({
+        resolved,
+        createdMs,
+        createdDate,
+        mergedMs,
+        firstCommitMs,
+        hasAi,
+        lines,
+      });
+      prsByIssue.set(resolved.issue, arr);
+    }
+    leafLineSamples.sort((a, b) => a - b);
+    const medianLines =
+      leafLineSamples.length > 0
+        ? (leafLineSamples[Math.floor(leafLineSamples.length / 2)] ?? 250)
+        : 250;
+    const lineFactor = (lines: number): number => {
+      if (lines <= 0 || medianLines <= 0) return 1;
+      return Math.min(2.2, Math.max(0.55, Math.sqrt(lines / medianLines)));
+    };
+
+    const record = (
+      date: string,
+      resolved: Resolved,
+      stage: CostDashboardStage,
+      sec: number,
+    ): void => {
+      if (!(sec > 0)) return;
+      if (!lifecycle) {
+        if (from && date < from) return;
+        if (to && date > to) return;
+      }
+      if (fProject !== undefined && resolved.project !== fProject) return;
+      if (fIssue !== undefined && resolved.issue !== fIssue) return;
+      emit(date, stage, Math.min(86_400, sec));
+    };
+
+    const decomposeByProj = new Map<number, LeadEvent[]>();
+    const nonDecByIssue = new Map<number, LeadEvent[]>();
+    const projFollowUps = new Map<number, number[]>();
+    const pushFollowUp = (proj: number | null, ms: number | null): void => {
+      if (proj === null || ms === null || !Number.isFinite(ms)) return;
+      const arr = projFollowUps.get(proj) ?? [];
+      arr.push(ms);
+      projFollowUps.set(proj, arr);
+    };
+
+    for (const e of events) {
+      if (e.stage === "Decompose") {
+        const key = e.resolved.project ?? e.resolved.issue;
+        const arr = decomposeByProj.get(key) ?? [];
+        arr.push(e);
+        decomposeByProj.set(key, arr);
+      } else {
+        const arr = nonDecByIssue.get(e.resolved.issue) ?? [];
+        arr.push(e);
+        nonDecByIssue.set(e.resolved.issue, arr);
+        pushFollowUp(e.resolved.project, e.startMs);
+      }
+    }
+    for (const prs of prsByIssue.values()) {
+      for (const p of prs) {
+        pushFollowUp(p.resolved.project, p.firstCommitMs ?? p.createdMs);
+      }
+    }
+    for (const arr of projFollowUps.values()) arr.sort((a, b) => a - b);
+
+    for (const [proj, decs] of decomposeByProj) {
+      decs.sort((a, b) => a.startMs - b.startMs);
+      const follows = projFollowUps.get(proj) ?? [];
+      for (let k = 0; k < decs.length; k++) {
+        const cur = decs[k];
+        if (!cur) continue;
+        const nextDecMs = decs[k + 1]?.startMs ?? Number.POSITIVE_INFINITY;
+        const nextFollowMs =
+          follows.find((ms) => ms > cur.startMs) ?? Number.POSITIVE_INFINITY;
+        const endMs = Math.min(nextDecMs, nextFollowMs);
+        const rawSec =
+          Number.isFinite(endMs) && endMs > cur.startMs
+            ? (endMs - cur.startMs) / 1000
+            : cur.fallbackSec;
+        const sec = rawSec <= 900 ? rawSec : cur.fallbackSec + 30;
+        record(cur.date, cur.resolved, "Decompose", sec);
+      }
+    }
+
+    if (includePredicted) {
+      const earliestAiProjPr = new Map<number, PrInfo>();
+      for (const prs of prsByIssue.values()) {
+        for (const p of prs) {
+          if (!p.hasAi || p.resolved.project === null) continue;
+          const prev = earliestAiProjPr.get(p.resolved.project);
+          if (!prev || p.createdMs < prev.createdMs) {
+            earliestAiProjPr.set(p.resolved.project, p);
+          }
+        }
+      }
+      for (const [proj, firstPr] of earliestAiProjPr) {
+        if (decomposeByProj.has(proj)) continue;
+        record(
+          firstPr.createdDate,
+          { issue: proj, project: proj, isProjectLevel: true },
+          "Decompose",
+          meanStageDurSec.Decompose,
+        );
+      }
+    }
+
+    const allIssueIds = new Set<number>([
+      ...nonDecByIssue.keys(),
+      ...prsByIssue.keys(),
+    ]);
+    for (const iss of allIssueIds) {
+      const evts = (nonDecByIssue.get(iss) ?? []).sort(
+        (a, b) => a.startMs - b.startMs,
+      );
+      const prs = (prsByIssue.get(iss) ?? []).sort(
+        (a, b) => a.createdMs - b.createdMs,
+      );
+      if (prs.length === 0) {
+        for (let k = 0; k < evts.length; k++) {
+          const cur = evts[k];
+          if (!cur) continue;
+          const next = evts[k + 1];
+          const sec =
+            next &&
+            next.startMs > cur.startMs &&
+            next.startMs - cur.startMs <= 86_400_000
+              ? (next.startMs - cur.startMs) / 1000
+              : cur.fallbackSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+        continue;
+      }
+
+      const pr0 = prs[0];
+      if (!pr0) continue;
+      const prCreatedMs = pr0.createdMs;
+      const prDate = pr0.createdDate;
+      const resolved = pr0.resolved;
+      let prMergedMs: number | null = null;
+      for (const p of prs) {
+        if (
+          p.mergedMs !== null &&
+          p.mergedMs >= prCreatedMs &&
+          (prMergedMs === null || p.mergedMs > prMergedMs)
+        ) {
+          prMergedMs = p.mergedMs;
+        }
+      }
+      const hasAiPr = prs.some((p) => p.hasAi);
+      const pre = evts.filter((e) => e.startMs < prCreatedMs);
+      const post = evts.filter((e) => e.startMs >= prCreatedMs);
+
+      if (pre.length > 0) {
+        for (let k = 0; k < pre.length; k++) {
+          const cur = pre[k];
+          if (!cur) continue;
+          const endMs =
+            k + 1 < pre.length
+              ? (pre[k + 1]?.startMs ?? prCreatedMs)
+              : prCreatedMs;
+          const rawSec =
+            endMs > cur.startMs
+              ? (endMs - cur.startMs) / 1000
+              : cur.fallbackSec;
+          const sec =
+            cur.stage === "Spec" && rawSec > 900
+              ? cur.fallbackSec + 30
+              : rawSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+      } else if (includePredicted && !resolved.isProjectLevel && hasAiPr) {
+        const implBase = meanStageDurSec.Implement * lineFactor(pr0.lines);
+        const commitSpan =
+          pr0.firstCommitMs !== null && pr0.firstCommitMs < prCreatedMs
+            ? Math.min(7200, (prCreatedMs - pr0.firstCommitMs) / 1000)
+            : 0;
+        record(prDate, resolved, "Spec", meanStageDurSec.Spec);
+        record(
+          prDate,
+          resolved,
+          "Implement",
+          Math.max(implBase, commitSpan + implBase * 0.5),
+        );
+      }
+
+      if (prMergedMs !== null && prMergedMs > prCreatedMs) {
+        const inWin = post.filter((e) => e.startMs <= prMergedMs);
+        const afterWin = post.filter((e) => e.startMs > prMergedMs);
+        if (inWin.length > 0) {
+          const first = inWin[0];
+          if (first && first.startMs > prCreatedMs) {
+            record(
+              prDate,
+              resolved,
+              first.stage,
+              (first.startMs - prCreatedMs) / 1000,
+            );
+          }
+          for (let j = 0; j < inWin.length; j++) {
+            const cur = inWin[j];
+            if (!cur) continue;
+            const endMs =
+              j + 1 < inWin.length
+                ? (inWin[j + 1]?.startMs ?? prMergedMs)
+                : prMergedMs;
+            record(
+              cur.date,
+              cur.resolved,
+              cur.stage,
+              Math.max(1, (endMs - cur.startMs) / 1000),
+            );
+          }
+        } else if (
+          evts.length > 0 ||
+          decomposeByProj.has(iss) ||
+          (includePredicted && hasAiPr)
+        ) {
+          record(prDate, resolved, "Review", (prMergedMs - prCreatedMs) / 1000);
+        }
+        for (const e of afterWin) {
+          record(e.date, e.resolved, e.stage, e.fallbackSec);
+        }
+      } else if (post.length > 0) {
+        const first = post[0];
+        if (first && first.startMs > prCreatedMs) {
+          record(
+            prDate,
+            resolved,
+            first.stage,
+            (first.startMs - prCreatedMs) / 1000,
+          );
+        }
+        for (let j = 0; j < post.length; j++) {
+          const cur = post[j];
+          if (!cur) continue;
+          const next = post[j + 1];
+          const sec =
+            next && next.startMs > cur.startMs
+              ? (next.startMs - cur.startMs) / 1000
+              : cur.fallbackSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+      } else if (includePredicted && !resolved.isProjectLevel && hasAiPr) {
+        record(prDate, resolved, "Review", meanStageDurSec.Review);
+      }
+    }
   }
 
   private resolvePrTarget(

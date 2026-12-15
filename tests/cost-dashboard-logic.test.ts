@@ -543,4 +543,178 @@ describe("CostDashboardLogic", () => {
     assert.equal(act[2]?.uncachedTokens.getValue(), 5100);
     assert.equal(act[2]?.cachedTokens.getValue(), 220000);
   });
+
+  it("Project / Issue ごとの変更行数・重複排除コミット数と、滞留時間込みの工程別実経過リードタイムを集計する", () => {
+    const r = logic.aggregate(
+      mk(
+        [
+          run(
+            1,
+            "2026-03-01T10:00:00Z",
+            "develop",
+            "Reusable - AI Project Decomposer",
+            [
+              "[claude-usage] prompt=project-decomposer.md total_cost_usd=0.1 num_turns=2 duration_ms=40000 stage=Decompose issue=10",
+            ],
+          ),
+          run(
+            2,
+            "2026-03-01T10:05:00Z",
+            "develop",
+            "Reusable - AI Spec Writer",
+            [
+              "[claude-usage] prompt=spec-writer.md total_cost_usd=0.05 num_turns=2 duration_ms=30000 stage=Spec issue=11 parent_issue=10",
+            ],
+          ),
+          run(
+            3,
+            "2026-03-01T10:15:00Z",
+            "develop",
+            "Reusable - AI Implementer",
+            [
+              "[claude-usage] prompt=implementer.md total_cost_usd=0.3 num_turns=6 duration_ms=90000 stage=Implement issue=11 parent_issue=10",
+            ],
+          ),
+          run(
+            4,
+            "2026-03-01T10:26:00Z",
+            "feature/issue-11",
+            "Reusable - AI Review Gate",
+            [
+              "[claude-usage] prompt=review-judge.md total_cost_usd=0.03 num_turns=1 duration_ms=10000 stage=Review issue=11 parent_issue=10",
+            ],
+          ),
+          run(
+            5,
+            "2026-03-01T10:35:00Z",
+            "feature/issue-11",
+            "Reusable - AI PR Reviser",
+            [
+              "[claude-usage] prompt=pr-reviser.md total_cost_usd=0.2 num_turns=4 duration_ms=60000 stage=Revise issue=11 parent_issue=10",
+            ],
+          ),
+          run(
+            6,
+            "2026-03-01T11:00:00Z",
+            "feature/issue-50",
+            "Reusable - AI Implementer",
+            [
+              "[claude-usage] prompt=implementer.md total_cost_usd=0.25 num_turns=5 duration_ms=70000 stage=Implement issue=50",
+            ],
+          ),
+        ],
+        {
+          filter: {
+            from: new TextVo("2026-03-01"),
+            to: new TextVo("2026-03-01"),
+          },
+          pullRequests: [
+            {
+              number: new PullRequestNumber(11),
+              createdAt: new TextVo("2026-03-01T10:25:00Z"),
+              mergedAt: new TextVo("2026-03-01T10:45:00Z"),
+              headBranch: new TextVo("feature/issue-11"),
+              additions: new CountVo(120),
+              deletions: new CountVo(30),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(false),
+              hasHumanReview: new FlagVo(false),
+              commits: [
+                {
+                  oid: new TextVo("sha-c1"),
+                  committedAt: new TextVo("2026-03-01T10:24:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+                {
+                  oid: new TextVo("sha-c2"),
+                  committedAt: new TextVo("2026-03-01T10:39:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+              ],
+            },
+            {
+              number: new PullRequestNumber(12),
+              createdAt: new TextVo("2026-03-01T10:50:00Z"),
+              mergedAt: new TextVo("2026-03-01T11:00:00Z"),
+              headBranch: new TextVo("feature/base-issue-10"),
+              additions: new CountVo(120),
+              deletions: new CountVo(30),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(true),
+              hasHumanReview: new FlagVo(true),
+              commits: [
+                {
+                  oid: new TextVo("sha-c1"),
+                  committedAt: new TextVo("2026-03-01T10:24:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+                {
+                  oid: new TextVo("sha-c2"),
+                  committedAt: new TextVo("2026-03-01T10:39:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+                {
+                  oid: new TextVo("sha-p1"),
+                  committedAt: new TextVo("2026-03-01T10:49:00Z"),
+                  isAiAuthor: new FlagVo(false),
+                },
+              ],
+            },
+            {
+              number: new PullRequestNumber(50),
+              createdAt: new TextVo("2026-03-01T11:10:00Z"),
+              mergedAt: new TextVo("2026-03-01T11:20:00Z"),
+              headBranch: new TextVo("feature/issue-50"),
+              additions: new CountVo(40),
+              deletions: new CountVo(10),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(false),
+              hasHumanReview: new FlagVo(true),
+              commits: [
+                {
+                  oid: new TextVo("sha-s1"),
+                  committedAt: new TextVo("2026-03-01T11:09:00Z"),
+                  isAiAuthor: new FlagVo(true),
+                },
+              ],
+            },
+          ],
+        },
+      ),
+    );
+
+    const proj = r.projects[0];
+    assert.ok(proj);
+    // Project #10: leaf PR lines (120+30=150, not double-counted with integration PR), 3 deduplicated commits (sha-c1, sha-c2, sha-p1)
+    assert.equal(proj.additions?.getValue(), 120);
+    assert.equal(proj.deletions?.getValue(), 30);
+    assert.equal(proj.changedLines?.getValue(), 150);
+    assert.equal(proj.commitCount?.getValue(), 3);
+    // Child Issue #11: 150 lines, 2 commits
+    assert.equal(proj.issues[0]?.changedLines?.getValue(), 150);
+    assert.equal(proj.issues[0]?.commitCount?.getValue(), 2);
+    // Standalone Issue #50: 50 lines (+40/-10), 1 commit
+    assert.equal(r.standaloneIssues[0]?.additions?.getValue(), 40);
+    assert.equal(r.standaloneIssues[0]?.deletions?.getValue(), 10);
+    assert.equal(r.standaloneIssues[0]?.changedLines?.getValue(), 50);
+    assert.equal(r.standaloneIssues[0]?.commitCount?.getValue(), 1);
+
+    // Wall-clock elapsed lead time on 2026-03-01:
+    // Decompose: 10:00 -> 10:05 = 300s
+    // Spec (#11): 10:05 -> 10:15 = 600s
+    // Implement (#11: 10:15->10:25=600s, #50: 11:00->11:10=600s) = 1200s
+    // Review (#11: 10:25->10:26 + 10:26->10:35 = 600s, #10 PR12: 10:50->11:00 = 600s, #50: 11:10->11:20 = 600s) = 1800s
+    // Revise (#11: 10:35->10:45 = 600s) = 600s
+    const day = r.dailyActivity?.[0];
+    assert.ok(day);
+    assert.equal(day.stageDecomposeSec?.getValue(), 300);
+    assert.equal(day.stageSpecSec?.getValue(), 600);
+    assert.equal(day.stageImplementSec?.getValue(), 1200);
+    assert.equal(day.stageReviewSec?.getValue(), 1800);
+    assert.equal(day.stageReviseSec?.getValue(), 600);
+    assert.equal(day.stageOtherSec?.getValue(), 0);
+  });
 });

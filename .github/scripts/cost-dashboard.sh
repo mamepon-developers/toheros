@@ -166,8 +166,8 @@ const STAGE_BY_WORKFLOW = [
   [/decompos/i, "Decompose"],
   [/spec/i, "Spec"],
   [/revis/i, "Revise"],
-  [/review/i, "Review"],
   [/implement/i, "Implement"],
+  [/review/i, "Review"],
 ];
 const CSV_HEADER = [
   "kind",
@@ -226,10 +226,23 @@ const DEFAULT_BASELINES = {
   },
 };
 
-const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
+const DEFAULT_STAGE_DURATION_SEC = {
+  Decompose: 120,
+  Spec: 75,
+  Implement: 180,
+  Review: 60,
+  Revise: 150,
+  Other: 60,
+};
+
+const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-hit:#0d9488;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
 body{font-family:system-ui,-apple-system,sans-serif;margin:20px 24px;color:var(--fg);background:#fff}
 .topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.title-grp{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .topbar h1{margin:0;font-size:22px}
+.period-pill{font-size:13px;padding:3px 10px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--fg)}
+.period-lbl{color:var(--muted);font-family:system-ui,-apple-system,sans-serif;margin-right:6px}
+.diff-sub{font-size:11px;color:var(--muted);margin-left:3px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:18px}
 .kpi{border:1px solid var(--border);border-radius:8px;padding:9px 13px;background:var(--card);min-width:0}
 .kpi-lbl{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -279,9 +292,11 @@ document.querySelectorAll("tr.p").forEach(function(r){r.onclick=function(){
 var id=r.getAttribute("data-id");document.querySelectorAll('tr.c[data-parent="'+id+'"]').forEach(function(c){c.hidden=!c.hidden;});};});
 document.querySelectorAll("th.s").forEach(function(h){h.onclick=function(){
 var t=h.closest("table"),i=Array.prototype.indexOf.call(h.parentNode.children,h),dir=h.getAttribute("data-dir")==="asc"?-1:1;
-h.setAttribute("data-dir",dir===1?"asc":"desc");var b=t.tBodies[0],rows=Array.prototype.slice.call(b.rows);
-rows.sort(function(x,y){var a=x.cells[i].getAttribute("data-v"),c=y.cells[i].getAttribute("data-v"),n=Number(a),m=Number(c);
-return (isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});rows.forEach(function(r){b.appendChild(r);});};});
+h.setAttribute("data-dir",dir===1?"asc":"desc");var b=t.tBodies[0],allRows=Array.prototype.slice.call(b.rows);
+var parents=allRows.filter(function(r){return !r.classList.contains("c");});
+parents.sort(function(x,y){var a=x.cells[i].getAttribute("data-v")||"",c=y.cells[i].getAttribute("data-v")||"",n=Number(a),m=Number(c);
+return (a===""||c===""||isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});
+parents.forEach(function(r){b.appendChild(r);var pid=r.getAttribute("data-id");if(pid){allRows.forEach(function(cr){if(cr.classList.contains("c")&&cr.getAttribute("data-parent")===pid)b.appendChild(cr);});}});};});
 
 var raw=Array.isArray(d.dailyActivity)?d.dailyActivity:[];
 var basisState={basis:"est"};
@@ -293,6 +308,22 @@ function fmtShort(n){
   if(n>=1e3)return (n/1e3).toFixed(n%1e3===0?0:1)+"k";
   return String(Math.round(n));
 }
+function fmtDur(sec){
+  var s=Math.max(0,Math.round(sec));
+  if(s===0)return "0秒";
+  if(s<60)return s+"秒";
+  if(s<3600){var m=Math.floor(s/60),r=s%60;return r>0?m+"分"+r+"秒":m+"分";}
+  var h=Math.floor(s/3600),mm=Math.round((s%3600)/60);
+  if(mm===60){h+=1;mm=0;}
+  return mm>0?h+"時間"+mm+"分":h+"時間";
+}
+function fmtDurAxis(sec){
+  var s=Math.round(sec);
+  if(s<=0)return "0";
+  if(s>=3600){var h=s/3600;return (Number.isInteger(h)?h:h.toFixed(1))+"h";}
+  if(s>=60){var m=s/60;return (Number.isInteger(m)?m:m.toFixed(1))+"m";}
+  return s+"s";
+}
 function niceCeil(maxV,isFloat){
   if(!(maxV>0))return 4;
   var stepRaw=maxV/4,mag=Math.pow(10,Math.floor(Math.log10(stepRaw))),norm=stepRaw/mag;
@@ -300,6 +331,12 @@ function niceCeil(maxV,isFloat){
   var step=mult*mag;
   if(!isFloat&&step<1)step=1;
   return step*4;
+}
+function niceTimeCeil(maxSec){
+  if(!(maxSec>0))return 240;
+  var steps=[15,30,60,120,300,600,900,1800,3600,7200,10800,14400,21600,28800,43200,86400];
+  for(var i=0;i<steps.length;i++){if(steps[i]*4>=maxSec)return steps[i]*4;}
+  return niceCeil(maxSec,false);
 }
 function swatchHtml(shape,color,on){
   var op=on?1:0.3;
@@ -328,6 +365,12 @@ function pickRow(r){
     stRev:m?(r.measuredStageReviewUsd??r.stageReviewUsd??0):(r.stageReviewUsd||0),
     stRevis:m?(r.measuredStageReviseUsd??r.stageReviseUsd??0):(r.stageReviseUsd||0),
     stOth:m?(r.measuredStageOtherUsd??r.stageOtherUsd??0):(r.stageOtherUsd||0),
+    ltDec:m?(r.measuredStageDecomposeSec??r.stageDecomposeSec??0):(r.stageDecomposeSec||0),
+    ltSpec:m?(r.measuredStageSpecSec??r.stageSpecSec??0):(r.stageSpecSec||0),
+    ltImpl:m?(r.measuredStageImplementSec??r.stageImplementSec??0):(r.stageImplementSec||0),
+    ltRev:m?(r.measuredStageReviewSec??r.stageReviewSec??0):(r.stageReviewSec||0),
+    ltRevis:m?(r.measuredStageReviseSec??r.stageReviseSec??0):(r.stageReviseSec||0),
+    ltOth:m?(r.measuredStageOtherSec??r.stageOtherSec??0):(r.stageOtherSec||0),
     prAiOnlyCount:r.prAiOnlyCount||0,
     prAiDevHumanReviewCount:r.prAiDevHumanReviewCount||0,
     prAiAndHumanDevCount:r.prAiAndHumanDevCount||0,
@@ -437,7 +480,8 @@ function mountActivityChart(cfg){
       wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var maxMetric=niceCeil(Math.max.apply(null,rows.map(function(r){return r.metric;})),cfg.isFloat);
+    var rawMax=cfg.scaleKeys?Math.max.apply(null,rows.map(function(r){return Math.max.apply(null,cfg.scaleKeys.map(function(k){return r[k]||0;}));})):Math.max.apply(null,rows.map(function(r){return r.metric;}));
+    var maxMetric=niceCeil(rawMax,cfg.isFloat);
     var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
     var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
     var n=rows.length,stepX=plotW/n;
@@ -566,7 +610,7 @@ function mountShareChart(cfg){
       return;
     }
     var dayTotals=list.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
-    var maxAbs=niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
+    var maxAbs=cfg.niceMax?cfg.niceMax(Math.max.apply(null,dayTotals)):niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
     var n=list.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
     svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":cfg.absUnit)+'</text>';
@@ -621,6 +665,139 @@ function mountShareChart(cfg){
   draw();
 }
 
+function mountCacheHitChart(id){
+  var root=document.getElementById(id);
+  if(!root)return;
+  var st={mode:"daily",active:null,pinned:null,vis:{rate:true,cread:true,ccreate:true}};
+  var series=[
+    {key:"rate",label:"ヒット率",color:"var(--c-hit)",shape:"bar"},
+    {key:"cread",label:"キャッシュ読取",color:"var(--c-cached)",shape:"circle"},
+    {key:"ccreate",label:"キャッシュ生成",color:"var(--c-cost)",shape:"square"}
+  ];
+  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">日次キャッシュヒット率</span><div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div></div><div class="cleg"></div></div>'
+    +'<div class="ckpis">'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar","var(--c-hit)",true)+' キャッシュヒット率</span></div><div class="ckpi-val mono" data-k="rate">—</div><div class="ckpi-sub mono" data-k="rate-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("circle","var(--c-cached)",true)+' キャッシュ読取</span></div><div class="ckpi-val mono" data-k="cread">—</div><div class="ckpi-sub mono">cache_read</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-cost)",true)+' キャッシュ生成</span></div><div class="ckpi-val mono" data-k="ccreate">—</div><div class="ckpi-sub mono">cache_creation</div></div>'
+    +'<div><div class="ckpi-lbl"><span>非キャッシュ入力</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="inp">—</div><div class="ckpi-sub mono">input_tokens</div></div>'
+    +'</div><div class="cwrap"></div>';
+
+  var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
+  root.querySelectorAll("button[data-m]").forEach(function(b){
+    b.onclick=function(){st.mode=b.getAttribute("data-m");draw();};
+  });
+
+  function buildRows(){
+    var c={inp:0,cread:0,ccreate:0};
+    return raw.map(function(rawItem){
+      var r=pickRow(rawItem);
+      c.inp+=r.inp;c.cread+=r.cread;c.ccreate+=r.ccreate;
+      var src=st.mode==="daily"?r:{inp:c.inp,cread:c.cread,ccreate:c.ccreate};
+      var dm=src.inp+src.cread+src.ccreate;
+      return {date:rawItem.date.slice(5).replace("-","/"),inp:src.inp,cread:src.cread,ccreate:src.ccreate,denom:dm,rate:dm>0?(src.cread/dm)*100:0};
+    });
+  }
+  function totalsRow(){
+    var c={inp:0,cread:0,ccreate:0};
+    raw.forEach(function(rawItem){var r=pickRow(rawItem);c.inp+=r.inp;c.cread+=r.cread;c.ccreate+=r.ccreate;});
+    c.denom=c.inp+c.cread+c.ccreate;
+    c.rate=c.denom>0?(c.cread/c.denom)*100:0;
+    return c;
+  }
+
+  function draw(){
+    root.querySelectorAll("button[data-m]").forEach(function(b){
+      b.className="tbtn"+(b.getAttribute("data-m")===st.mode?" on":"");
+    });
+    legEl.innerHTML=series.map(function(s){
+      var on=st.vis[s.key];
+      return '<button type="button" data-s="'+s.key+'" class="lbtn'+(on?"":" off")+'">'+swatchHtml(s.shape,s.color,on)+'<span>'+s.label+'</span></button>';
+    }).join("");
+    legEl.querySelectorAll("button[data-s]").forEach(function(b){
+      b.onclick=function(){var k=b.getAttribute("data-s");st.vis[k]=!st.vis[k];draw();};
+    });
+
+    var rows=buildRows(),idx=st.active!==null?st.active:st.pinned;
+    var cur=idx!==null&&rows[idx]?rows[idx]:totalsRow();
+    var badge=idx!==null&&rows[idx]?(st.mode==="cum"?"〜"+rows[idx].date+"累計":rows[idx].date):"全期間計";
+    root.querySelector('[data-k="badge"]').textContent=badge;
+    root.querySelector('[data-k="rate"]').textContent=cur.rate.toFixed(1)+"%";
+    root.querySelector('[data-k="rate-sub"]').textContent="総入力 "+fmtShort(cur.denom)+" tok";
+    root.querySelector('[data-k="cread"]').textContent=fmtInt(cur.cread)+" tok";
+    root.querySelector('[data-k="ccreate"]').textContent=fmtInt(cur.ccreate)+" tok";
+    root.querySelector('[data-k="inp"]').textContent=fmtInt(cur.inp)+" tok";
+
+    var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
+    var padL=compact?46:54,padR=compact?54:68,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    if(rows.length===0){
+      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
+      return;
+    }
+    var maxTok=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.cread,r.ccreate);})),false);
+    var n=rows.length,stepX=plotW/n;
+    var xAt=function(i){return padL+stepX*(i+0.5);};
+    var yOf=function(v,m){return padT+plotH*(1-Math.min(v,m)/m);};
+
+    var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--c-hit)">ヒット率</text>';
+    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">Tok</text>';
+    for(var s=0;s<=4;s++){
+      var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
+      var lStr=Math.round(frac*100)+"%",rStr=fmtShort(maxTok*frac);
+      svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
+      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lStr+'</text>';
+      svg+='<text x="'+(W-padR+6)+'" y="'+(+y+4)+'" text-anchor="start" font-size="11" fill="var(--muted)" class="mono">'+rStr+'</text>';
+    }
+    if(idx!==null&&rows[idx]){
+      svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
+    }
+    if(st.vis.rate){
+      var barW=Math.max(6,Math.min(26,stepX*0.56));
+      rows.forEach(function(r,i){
+        if(r.rate<=0)return;
+        var x=xAt(i)-barW/2,yy=yOf(r.rate,100),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
+        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="var(--c-hit)" fill-opacity="'+(hi?0.52:0.28)+'" stroke="var(--c-hit)" stroke-width="'+(hi?1.6:1.1)+'"/>';
+      });
+    }
+    function poly(pts,col,w){
+      var dStr=pts.map(function(p,i){return (i===0?"M":"L")+p[0].toFixed(1)+","+p[1].toFixed(1);}).join(" ");
+      return '<path d="'+dStr+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+    if(st.vis.cread){
+      var p1=rows.map(function(r,i){return [xAt(i),yOf(r.cread,maxTok)];});
+      svg+=poly(p1,"var(--c-cached)",2);
+      p1.forEach(function(p,i){svg+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(idx===i?4.6:3.1)+'" fill="var(--c-cached)" stroke="#fff" stroke-width="1.2"/>';});
+    }
+    if(st.vis.ccreate){
+      var p2=rows.map(function(r,i){return [xAt(i),yOf(r.ccreate,maxTok)];});
+      svg+=poly(p2,"var(--c-cost)",2);
+      p2.forEach(function(p,i){var sz=idx===i?7.6:5.4;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" rx="1" fill="var(--c-cost)" stroke="#fff" stroke-width="1.1"/>';});
+    }
+    var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
+    rows.forEach(function(r,i){
+      var hi=idx===i;
+      if(i%stride!==0&&!hi&&i!==n-1)return;
+      svg+='<text x="'+xAt(i).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" font-weight="'+(hi?"600":"400")+'" fill="'+(hi?"var(--fg)":"var(--muted)")+'" class="mono">'+r.date+'</text>';
+    });
+    rows.forEach(function(_,i){
+      svg+='<rect data-idx="'+i+'" x="'+(padL+stepX*i).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+(plotH+padB)+'" fill="transparent" style="cursor:pointer"/>';
+    });
+    svg+='</svg>';
+    wrap.innerHTML=svg;
+    wrap.querySelectorAll("rect[data-idx]").forEach(function(el){
+      var i=Number(el.getAttribute("data-idx"));
+      el.addEventListener("pointerenter",function(e){if(e.pointerType==="mouse"){st.active=i;draw();}});
+      el.addEventListener("click",function(){st.pinned=st.pinned===i?null:i;st.active=null;draw();});
+    });
+    wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
+  }
+  redrawFns.push(draw);
+  if(typeof ResizeObserver!=="undefined"){
+    var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
+  }
+  draw();
+}
+
 mountActivityChart({
   id:"chart-act-cost",
   title:"日次アクティビティ × AI コスト",
@@ -633,6 +810,7 @@ mountActivityChart({
   fmtKpi:function(v){return "$"+v.toFixed(2);},
   fmtSub:function(r){return fmtInt(r.runs)+" 実行";}
 });
+mountCacheHitChart("chart-cache-hit");
 mountActivityChart({
   id:"chart-act-uncached",
   title:"日次アクティビティ × キャッシュなしトークン消費",
@@ -640,6 +818,7 @@ mountActivityChart({
   metricColor:"var(--c-uncached)",
   unitLabel:"非キャッシュTok",
   isFloat:false,
+  scaleKeys:["uncached","cached"],
   getVal:function(r){return r.uncached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
@@ -652,6 +831,7 @@ mountActivityChart({
   metricColor:"var(--c-cached)",
   unitLabel:"キャッシュTok",
   isFloat:false,
+  scaleKeys:["uncached","cached"],
   getVal:function(r){return r.cached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
@@ -690,6 +870,25 @@ mountShareChart({
   fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
   fmtTotal:function(v){return "$"+v.toFixed(2);},
   fmtSub:function(v){return "$"+v.toFixed(2);}
+});
+mountShareChart({
+  id:"chart-stage-leadtime",
+  title:"工程別リードタイム — 日次時間割合（100% 積み上げ）",
+  absLabel:"時間",
+  absUnit:"リードタイム",
+  isFloat:false,
+  niceMax:niceTimeCeil,
+  cats:[
+    {key:"ltDec",label:"Decompose",color:"var(--c-st-dec)"},
+    {key:"ltSpec",label:"Spec",color:"var(--c-st-spec)"},
+    {key:"ltImpl",label:"Implement",color:"var(--c-st-impl)"},
+    {key:"ltRev",label:"Review",color:"var(--c-st-rev)"},
+    {key:"ltRevis",label:"Revise",color:"var(--c-st-revis)"},
+    {key:"ltOth",label:"Other",color:"var(--c-st-oth)"}
+  ],
+  fmtAxis:fmtDurAxis,
+  fmtTotal:fmtDur,
+  fmtSub:function(v){return fmtDur(v);}
 });
 })();`;
 
@@ -1122,6 +1321,15 @@ function aggregate({
     Revise: 0,
     Other: 0,
   });
+  const newGitAcc = () => ({
+    commits: new Set(),
+    fallbackCommitCount: 0,
+    leafAdditions: 0,
+    leafDeletions: 0,
+    leafPrCount: 0,
+    projAdditions: 0,
+    projDeletions: 0,
+  });
   const newDayAct = () => ({
     cost: 0,
     runs: new Set(),
@@ -1130,6 +1338,7 @@ function aggregate({
     cacheRead: 0,
     cacheCreate: 0,
     stages: emptyStages(),
+    stageLeadSec: emptyStages(),
     measuredCost: 0,
     measuredRuns: new Set(),
     measuredInput: 0,
@@ -1137,6 +1346,7 @@ function aggregate({
     measuredCacheRead: 0,
     measuredCacheCreate: 0,
     measuredStages: emptyStages(),
+    measuredStageLeadSec: emptyStages(),
     prs: 0,
     prsLeaf: 0,
     prsProj: 0,
@@ -1534,6 +1744,18 @@ function aggregate({
   const seenCommits = new Set();
   const completedProjects = new Set();
   const completedIssues = new Set();
+  const projectGit = new Map();
+  const issueGit = new Map();
+  const getProjectGit = (n) => {
+    const cur = projectGit.get(n) ?? newGitAcc();
+    projectGit.set(n, cur);
+    return cur;
+  };
+  const getIssueGit = (n) => {
+    const cur = issueGit.get(n) ?? newGitAcc();
+    issueGit.set(n, cur);
+    return cur;
+  };
 
   for (const st of issueStates ?? []) {
     if (!st.isClosed) continue;
@@ -1575,21 +1797,46 @@ function aggregate({
         else completedIssues.add(prTarget.issue);
       }
     }
+    const isProj =
+      patternToRegex(branchPatterns.projectBase, "\\d+").test(pr.headBranch) ||
+      /^feature\/tag-/.test(pr.headBranch);
     const prInRange =
       isLifecycle || ((!fFrom || prDate >= fFrom) && (!fTo || prDate <= fTo));
     if (prInRange) {
       const da = getAct(prDate);
-      const isProj =
-        patternToRegex(branchPatterns.projectBase, "\\d+").test(
-          pr.headBranch,
-        ) || /^feature\/tag-/.test(pr.headBranch);
+      const prAdd = pr.additions ?? 0;
+      const prDel = pr.deletions ?? 0;
       da.prs += 1;
       if (isProj) {
         da.prsProj += 1;
       } else {
         da.prsLeaf += 1;
-        da.additions += pr.additions ?? 0;
-        da.deletions += pr.deletions ?? 0;
+        da.additions += prAdd;
+        da.deletions += prDel;
+      }
+      if (prTarget) {
+        if (!prTarget.isProjectLevel) {
+          const ig = getIssueGit(prTarget.issue);
+          if (isProj) {
+            ig.projAdditions += prAdd;
+            ig.projDeletions += prDel;
+          } else {
+            ig.leafAdditions += prAdd;
+            ig.leafDeletions += prDel;
+            ig.leafPrCount += 1;
+          }
+        }
+        if (prTarget.project !== null) {
+          const pg = getProjectGit(prTarget.project);
+          if (isProj) {
+            pg.projAdditions += prAdd;
+            pg.projDeletions += prDel;
+          } else {
+            pg.leafAdditions += prAdd;
+            pg.leafDeletions += prDel;
+            pg.leafPrCount += 1;
+          }
+        }
       }
       const hasAi =
         Boolean(pr.hasAiCommit) ||
@@ -1606,16 +1853,406 @@ function aggregate({
     }
     for (const c of pr.commits ?? []) {
       const oid = c.oid || "";
+      const cDate = runDate(c.committedAt) ?? prDate;
+      const cInRange =
+        isLifecycle || ((!fFrom || cDate >= fFrom) && (!fTo || cDate <= fTo));
+      if (cInRange && prTarget) {
+        if (!prTarget.isProjectLevel) {
+          const ig = getIssueGit(prTarget.issue);
+          if (oid) ig.commits.add(oid);
+          else ig.fallbackCommitCount += 1;
+        }
+        if (prTarget.project !== null) {
+          const pg = getProjectGit(prTarget.project);
+          if (oid) pg.commits.add(oid);
+          else pg.fallbackCommitCount += 1;
+        }
+      }
       if (oid && seenCommits.has(oid)) continue;
       if (oid) seenCommits.add(oid);
-      const cDate = runDate(c.committedAt) ?? prDate;
-      if (!isLifecycle) {
-        if (fFrom && cDate < fFrom) continue;
-        if (fTo && cDate > fTo) continue;
-      }
+      if (!cInRange) continue;
       getAct(cDate).commits += 1;
     }
   }
+
+  const accumulateStageLeadTimes = (includePredicted, emit) => {
+    const durSamples = {
+      Decompose: [],
+      Spec: [],
+      Implement: [],
+      Review: [],
+      Revise: [],
+      Other: [],
+    };
+    for (const run of runs) {
+      if (isExcludedWorkflow(run.workflowName)) continue;
+      const runStageTotals = new Map();
+      for (const rec of run.records) {
+        const ms = rec.durationMs;
+        if (ms === undefined || ms <= 0) continue;
+        const st = resolveStage(rec, run.workflowName);
+        runStageTotals.set(st, (runStageTotals.get(st) ?? 0) + ms / 1000);
+      }
+      for (const [st, sec] of runStageTotals) {
+        if (sec > 0) durSamples[st].push(sec);
+      }
+    }
+    const meanStageDurSec = { ...DEFAULT_STAGE_DURATION_SEC };
+    for (const st of STAGES) {
+      const xs = durSamples[st];
+      if (xs.length > 0) {
+        meanStageDurSec[st] = Math.max(
+          1,
+          Math.round(xs.reduce((a, b) => a + b, 0) / xs.length),
+        );
+      }
+    }
+
+    const events = [];
+    for (const run of runs) {
+      if (isExcludedWorkflow(run.workflowName)) continue;
+      const startMs = Date.parse(run.createdAt);
+      const date = runDate(run.createdAt);
+      if (Number.isNaN(startMs) || date === null) continue;
+      if (run.records.length > 0) {
+        const grouped = new Map();
+        for (const rec of run.records) {
+          const resolved = resolveTarget(rec, run.headBranch);
+          if (!resolved) continue;
+          const stage = resolveStage(rec, run.workflowName);
+          const key = `${resolved.issue}:${stage}`;
+          const prev = grouped.get(key);
+          grouped.set(key, {
+            resolved,
+            stage,
+            durMs: (prev?.durMs ?? 0) + (rec.durationMs ?? 0),
+          });
+        }
+        for (const g of grouped.values()) {
+          events.push({
+            startMs,
+            date,
+            resolved: g.resolved,
+            stage: g.stage,
+            fallbackSec:
+              g.durMs > 0
+                ? Math.max(1, Math.round(g.durMs / 1000))
+                : meanStageDurSec[g.stage],
+          });
+        }
+      } else if (includePredicted) {
+        const resolved = resolveTarget({}, run.headBranch);
+        if (!resolved) continue;
+        const stage = resolveStage({}, run.workflowName);
+        events.push({
+          startMs,
+          date,
+          resolved,
+          stage,
+          fallbackSec: meanStageDurSec[stage],
+        });
+      }
+    }
+
+    const prsByIssue = new Map();
+    const leafSamples = [];
+    for (const pr of pullRequests ?? []) {
+      const createdMs = Date.parse(pr.createdAt);
+      const createdDate = runDate(pr.createdAt);
+      if (Number.isNaN(createdMs) || createdDate === null) continue;
+      const resolved = resolveTarget(
+        { issueNumber: pr.linkedIssueNumber },
+        pr.headBranch,
+      );
+      if (!resolved) continue;
+      const mergedRaw = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+      const mergedMs = Number.isNaN(mergedRaw) ? null : mergedRaw;
+      let firstCommitMs = null;
+      for (const c of pr.commits ?? []) {
+        const cm = Date.parse(c.committedAt);
+        if (!Number.isNaN(cm) && (firstCommitMs === null || cm < firstCommitMs))
+          firstCommitMs = cm;
+      }
+      const hasAi =
+        Boolean(pr.hasAiCommit) ||
+        ((pr.commits?.length ?? 0) === 0 && Boolean(pr.isAiAuthor));
+      const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
+      if (!resolved.isProjectLevel && lines > 0) leafSamples.push(lines);
+      const arr = prsByIssue.get(resolved.issue) ?? [];
+      arr.push({
+        resolved,
+        createdMs,
+        createdDate,
+        mergedMs,
+        firstCommitMs,
+        hasAi,
+        lines,
+      });
+      prsByIssue.set(resolved.issue, arr);
+    }
+    leafSamples.sort((a, b) => a - b);
+    const medLines =
+      leafSamples.length > 0
+        ? (leafSamples[Math.floor(leafSamples.length / 2)] ?? 250)
+        : 250;
+    const lFactor = (lines) => {
+      if (lines <= 0 || medLines <= 0) return 1;
+      return Math.min(2.2, Math.max(0.55, Math.sqrt(lines / medLines)));
+    };
+
+    const record = (date, resolved, stage, sec) => {
+      if (!(sec > 0)) return;
+      if (!isLifecycle) {
+        if (fFrom && date < fFrom) return;
+        if (fTo && date > fTo) return;
+      }
+      if (fProject !== undefined && resolved.project !== fProject) return;
+      if (fIssue !== undefined && resolved.issue !== fIssue) return;
+      emit(date, stage, Math.min(86_400, sec));
+    };
+
+    const decomposeByProj = new Map();
+    const nonDecByIssue = new Map();
+    const projFollowUps = new Map();
+    const pushFollowUp = (proj, ms) => {
+      if (proj === null || ms === null || !Number.isFinite(ms)) return;
+      const arr = projFollowUps.get(proj) ?? [];
+      arr.push(ms);
+      projFollowUps.set(proj, arr);
+    };
+
+    for (const e of events) {
+      if (e.stage === "Decompose") {
+        const key = e.resolved.project ?? e.resolved.issue;
+        const arr = decomposeByProj.get(key) ?? [];
+        arr.push(e);
+        decomposeByProj.set(key, arr);
+      } else {
+        const arr = nonDecByIssue.get(e.resolved.issue) ?? [];
+        arr.push(e);
+        nonDecByIssue.set(e.resolved.issue, arr);
+        pushFollowUp(e.resolved.project, e.startMs);
+      }
+    }
+    for (const prs of prsByIssue.values()) {
+      for (const p of prs) {
+        pushFollowUp(p.resolved.project, p.firstCommitMs ?? p.createdMs);
+      }
+    }
+    for (const arr of projFollowUps.values()) arr.sort((a, b) => a - b);
+
+    for (const [proj, decs] of decomposeByProj) {
+      decs.sort((a, b) => a.startMs - b.startMs);
+      const follows = projFollowUps.get(proj) ?? [];
+      for (let k = 0; k < decs.length; k++) {
+        const cur = decs[k];
+        const nextDecMs = decs[k + 1]?.startMs ?? Number.POSITIVE_INFINITY;
+        const nextFollowMs =
+          follows.find((ms) => ms > cur.startMs) ?? Number.POSITIVE_INFINITY;
+        const endMs = Math.min(nextDecMs, nextFollowMs);
+        const rawSec =
+          Number.isFinite(endMs) && endMs > cur.startMs
+            ? (endMs - cur.startMs) / 1000
+            : cur.fallbackSec;
+        const sec = rawSec <= 900 ? rawSec : cur.fallbackSec + 30;
+        record(cur.date, cur.resolved, "Decompose", sec);
+      }
+    }
+
+    if (includePredicted) {
+      const earliestAiProjPr = new Map();
+      for (const prs of prsByIssue.values()) {
+        for (const p of prs) {
+          if (!p.hasAi || p.resolved.project === null) continue;
+          const prev = earliestAiProjPr.get(p.resolved.project);
+          if (!prev || p.createdMs < prev.createdMs) {
+            earliestAiProjPr.set(p.resolved.project, p);
+          }
+        }
+      }
+      for (const [proj, firstPr] of earliestAiProjPr) {
+        if (decomposeByProj.has(proj)) continue;
+        record(
+          firstPr.createdDate,
+          { issue: proj, project: proj, isProjectLevel: true },
+          "Decompose",
+          meanStageDurSec.Decompose,
+        );
+      }
+    }
+
+    const allIssueIds = new Set([
+      ...nonDecByIssue.keys(),
+      ...prsByIssue.keys(),
+    ]);
+    for (const iss of allIssueIds) {
+      const evts = (nonDecByIssue.get(iss) ?? []).sort(
+        (a, b) => a.startMs - b.startMs,
+      );
+      const prs = (prsByIssue.get(iss) ?? []).sort(
+        (a, b) => a.createdMs - b.createdMs,
+      );
+      if (prs.length === 0) {
+        for (let k = 0; k < evts.length; k++) {
+          const cur = evts[k];
+          const next = evts[k + 1];
+          const sec =
+            next &&
+            next.startMs > cur.startMs &&
+            next.startMs - cur.startMs <= 86_400_000
+              ? (next.startMs - cur.startMs) / 1000
+              : cur.fallbackSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+        continue;
+      }
+
+      const pr0 = prs[0];
+      const prCreatedMs = pr0.createdMs;
+      const prDate = pr0.createdDate;
+      const resolved = pr0.resolved;
+      let prMergedMs = null;
+      for (const p of prs) {
+        if (
+          p.mergedMs !== null &&
+          p.mergedMs >= prCreatedMs &&
+          (prMergedMs === null || p.mergedMs > prMergedMs)
+        ) {
+          prMergedMs = p.mergedMs;
+        }
+      }
+      const hasAiPr = prs.some((p) => p.hasAi);
+      const pre = evts.filter((e) => e.startMs < prCreatedMs);
+      const post = evts.filter((e) => e.startMs >= prCreatedMs);
+
+      if (pre.length > 0) {
+        for (let k = 0; k < pre.length; k++) {
+          const cur = pre[k];
+          const endMs =
+            k + 1 < pre.length
+              ? (pre[k + 1]?.startMs ?? prCreatedMs)
+              : prCreatedMs;
+          const rawSec =
+            endMs > cur.startMs ? (endMs - cur.startMs) / 1000 : cur.fallbackSec;
+          const sec =
+            cur.stage === "Spec" && rawSec > 900
+              ? cur.fallbackSec + 30
+              : rawSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+      } else if (includePredicted && !resolved.isProjectLevel && hasAiPr) {
+        const implBase = meanStageDurSec.Implement * lFactor(pr0.lines);
+        const commitSpan =
+          pr0.firstCommitMs !== null && pr0.firstCommitMs < prCreatedMs
+            ? Math.min(7200, (prCreatedMs - pr0.firstCommitMs) / 1000)
+            : 0;
+        record(prDate, resolved, "Spec", meanStageDurSec.Spec);
+        record(
+          prDate,
+          resolved,
+          "Implement",
+          Math.max(implBase, commitSpan + implBase * 0.5),
+        );
+      }
+
+      if (prMergedMs !== null && prMergedMs > prCreatedMs) {
+        const inWin = post.filter((e) => e.startMs <= prMergedMs);
+        const afterWin = post.filter((e) => e.startMs > prMergedMs);
+        if (inWin.length > 0) {
+          const first = inWin[0];
+          if (first.startMs > prCreatedMs) {
+            record(
+              prDate,
+              resolved,
+              first.stage,
+              (first.startMs - prCreatedMs) / 1000,
+            );
+          }
+          for (let j = 0; j < inWin.length; j++) {
+            const cur = inWin[j];
+            const endMs =
+              j + 1 < inWin.length
+                ? (inWin[j + 1]?.startMs ?? prMergedMs)
+                : prMergedMs;
+            record(
+              cur.date,
+              cur.resolved,
+              cur.stage,
+              Math.max(1, (endMs - cur.startMs) / 1000),
+            );
+          }
+        } else if (
+          evts.length > 0 ||
+          decomposeByProj.has(iss) ||
+          (includePredicted && hasAiPr)
+        ) {
+          record(
+            prDate,
+            resolved,
+            "Review",
+            (prMergedMs - prCreatedMs) / 1000,
+          );
+        }
+        for (const e of afterWin) {
+          record(e.date, e.resolved, e.stage, e.fallbackSec);
+        }
+      } else if (post.length > 0) {
+        const first = post[0];
+        if (first.startMs > prCreatedMs) {
+          record(
+            prDate,
+            resolved,
+            first.stage,
+            (first.startMs - prCreatedMs) / 1000,
+          );
+        }
+        for (let j = 0; j < post.length; j++) {
+          const cur = post[j];
+          const next = post[j + 1];
+          const sec =
+            next && next.startMs > cur.startMs
+              ? (next.startMs - cur.startMs) / 1000
+              : cur.fallbackSec;
+          record(cur.date, cur.resolved, cur.stage, sec);
+        }
+      } else if (includePredicted && !resolved.isProjectLevel && hasAiPr) {
+        record(prDate, resolved, "Review", meanStageDurSec.Review);
+      }
+    }
+  };
+
+  accumulateStageLeadTimes(false, (date, stage, sec) => {
+    const da = getAct(date);
+    da.measuredStageLeadSec[stage] += sec;
+    if (!predEnabled) {
+      da.stageLeadSec[stage] += sec;
+    }
+  });
+  if (predEnabled) {
+    accumulateStageLeadTimes(true, (date, stage, sec) => {
+      getAct(date).stageLeadSec[stage] += sec;
+    });
+  }
+
+  const toGitFields = (g) => {
+    const add = g
+      ? g.leafPrCount > 0
+        ? g.leafAdditions
+        : g.projAdditions
+      : 0;
+    const del = g
+      ? g.leafPrCount > 0
+        ? g.leafDeletions
+        : g.projDeletions
+      : 0;
+    const cnt = g ? g.commits.size + g.fallbackCommitCount : 0;
+    return {
+      commitCount: cnt,
+      additions: add,
+      deletions: del,
+      changedLines: add + del,
+    };
+  };
 
   const projectDtos = [...projects.entries()]
     .sort((a, b) => a[0] - b[0])
@@ -1626,12 +2263,21 @@ function aggregate({
       issues: [...issues.entries()]
         .filter(([, i]) => i.project === n)
         .sort((a, b) => a[0] - b[0])
-        .map(([num, i]) => ({ issueNumber: num, totals: toTotals(i.acc) })),
+        .map(([num, i]) => ({
+          issueNumber: num,
+          totals: toTotals(i.acc),
+          ...toGitFields(issueGit.get(num)),
+        })),
+      ...toGitFields(projectGit.get(n)),
     }));
   const standalone = [...issues.entries()]
     .filter(([, i]) => i.project === null)
     .sort((a, b) => a[0] - b[0])
-    .map(([num, i]) => ({ issueNumber: num, totals: toTotals(i.acc) }));
+    .map(([num, i]) => ({
+      issueNumber: num,
+      totals: toTotals(i.acc),
+      ...toGitFields(issueGit.get(num)),
+    }));
   const daily = [...dailyMap.entries()]
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([date, d]) => ({
@@ -1691,6 +2337,12 @@ function aggregate({
       stageReviewUsd: pos(a.stages.Review),
       stageReviseUsd: pos(a.stages.Revise),
       stageOtherUsd: pos(a.stages.Other),
+      stageDecomposeSec: rnd(a.stageLeadSec.Decompose),
+      stageSpecSec: rnd(a.stageLeadSec.Spec),
+      stageImplementSec: rnd(a.stageLeadSec.Implement),
+      stageReviewSec: rnd(a.stageLeadSec.Review),
+      stageReviseSec: rnd(a.stageLeadSec.Revise),
+      stageOtherSec: rnd(a.stageLeadSec.Other),
       measuredCostUsd: pos(a.measuredCost),
       measuredRunCount: rnd(a.measuredRuns.size),
       measuredUncachedTokens: rnd(a.measuredInput + a.measuredOutput),
@@ -1705,6 +2357,12 @@ function aggregate({
       measuredStageReviewUsd: pos(a.measuredStages.Review),
       measuredStageReviseUsd: pos(a.measuredStages.Revise),
       measuredStageOtherUsd: pos(a.measuredStages.Other),
+      measuredStageDecomposeSec: rnd(a.measuredStageLeadSec.Decompose),
+      measuredStageSpecSec: rnd(a.measuredStageLeadSec.Spec),
+      measuredStageImplementSec: rnd(a.measuredStageLeadSec.Implement),
+      measuredStageReviewSec: rnd(a.measuredStageLeadSec.Review),
+      measuredStageReviseSec: rnd(a.measuredStageLeadSec.Revise),
+      measuredStageOtherSec: rnd(a.measuredStageLeadSec.Other),
     };
   });
 
@@ -1844,7 +2502,6 @@ function renderHtml(result, titles, targetRepoSlug) {
       : `${t.runCount.toLocaleString("ja-JP")} 実行`;
 
   const kpis = [
-    kpi("集計期間", periodLabel),
     kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
       sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
     }),
@@ -1868,11 +2525,27 @@ function renderHtml(result, titles, targetRepoSlug) {
 
   const head = (cols) =>
     `<tr>${cols.map((c) => `<th class="s">${esc(c)}</th>`).join("")}</tr>`;
-  const cells = (cost, runs, turns, tokens, sortable = false) => {
+  const diffHtml = (lines, add, del) => {
+    if (lines === 0 && add === 0 && del === 0) return "0";
+    return `${lines.toLocaleString("ja-JP")}<span class="diff-sub">(<span class="pos">+${add.toLocaleString("ja-JP")}</span>/<span class="neg">-${del.toLocaleString("ja-JP")}</span>)</span>`;
+  };
+  const cells = (
+    cost,
+    lines,
+    add,
+    del,
+    commits,
+    runs,
+    turns,
+    tokens,
+    sortable = false,
+  ) => {
     const td = (shown, v) =>
       `<td${sortable ? ` data-v="${v}"` : ""}>${shown}</td>`;
     return [
       td(usd(cost), cost),
+      td(diffHtml(lines, add, del), lines),
+      td(String(commits), commits),
       td(String(runs), runs),
       td(String(turns), turns),
       td(String(tokens), tokens),
@@ -1886,51 +2559,89 @@ function renderHtml(result, titles, targetRepoSlug) {
   const pBody = result.projects
     .map((p) => {
       const n = p.projectNumber;
+      const pAdd = p.additions ?? 0;
+      const pDel = p.deletions ?? 0;
+      const pLines = p.changedLines ?? pAdd + pDel;
+      const pCommits = p.commitCount ?? 0;
       const pSum = p.issues.reduce(
-        (a, i) => ({
-          cost: a.cost + i.totals.totalCostUsd,
-          runs: a.runs + i.totals.runCount,
-          turns: a.turns + i.totals.numTurns,
-          tokens: a.tokens + totalTokens(i.totals),
-        }),
-        { cost: 0, runs: 0, turns: 0, tokens: 0 },
+        (a, i) => {
+          const iAdd = i.additions ?? 0;
+          const iDel = i.deletions ?? 0;
+          const iLines = i.changedLines ?? iAdd + iDel;
+          return {
+            cost: a.cost + i.totals.totalCostUsd,
+            add: a.add + iAdd,
+            del: a.del + iDel,
+            lines: a.lines + iLines,
+            commits: a.commits + (i.commitCount ?? 0),
+            runs: a.runs + i.totals.runCount,
+            turns: a.turns + i.totals.numTurns,
+            tokens: a.tokens + totalTokens(i.totals),
+          };
+        },
+        {
+          cost: 0,
+          add: 0,
+          del: 0,
+          lines: 0,
+          commits: 0,
+          runs: 0,
+          turns: 0,
+          tokens: 0,
+        },
       );
       const own = {
         cost: Math.max(0, p.totals.totalCostUsd - pSum.cost),
+        add: Math.max(0, pAdd - pSum.add),
+        del: Math.max(0, pDel - pSum.del),
+        lines: Math.max(0, pLines - pSum.lines),
+        commits: Math.max(0, pCommits - pSum.commits),
         runs: Math.max(0, p.totals.runCount - pSum.runs),
         turns: Math.max(0, p.totals.numTurns - pSum.turns),
         tokens: Math.max(0, totalTokens(p.totals) - pSum.tokens),
       };
+      const plainProj = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
       const child = (labelHtml, c) =>
-        `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
+        `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${cells(c.cost, c.lines, c.add, c.del, c.commits, c.runs, c.turns, c.tokens)}</tr>`;
       return [
-        `<tr class="p" data-id="${n}"><td>▶ ${issueRefHtml(n, targetRepoSlug, true)}${titleSuffix(n)}</td>${cells(p.totals.totalCostUsd, p.totals.runCount, p.totals.numTurns, totalTokens(p.totals))}</tr>`,
+        `<tr class="p" data-id="${n}"><td data-v="${esc(plainProj)}">▶ ${issueRefHtml(n, targetRepoSlug, true)}${titleSuffix(n)}</td>${cells(p.totals.totalCostUsd, pLines, pAdd, pDel, pCommits, p.totals.runCount, p.totals.numTurns, totalTokens(p.totals), true)}</tr>`,
         child("親自身・統合 PR", own),
-        ...p.issues.map((i) =>
-          child(
+        ...p.issues.map((i) => {
+          const cAdd = i.additions ?? 0;
+          const cDel = i.deletions ?? 0;
+          const cLines = i.changedLines ?? cAdd + cDel;
+          return child(
             `子 ${issueRefHtml(i.issueNumber, targetRepoSlug)}${titleSuffix(i.issueNumber)}`,
             {
               cost: i.totals.totalCostUsd,
+              add: cAdd,
+              del: cDel,
+              lines: cLines,
+              commits: i.commitCount ?? 0,
               runs: i.totals.runCount,
               turns: i.totals.numTurns,
               tokens: totalTokens(i.totals),
             },
-          ),
-        ),
+          );
+        }),
       ].join("");
     })
     .join("");
-  const projectTable = `<table id="project-table"><thead>${head(["Project / 行", "USD", "Run", "ターン", "トークン"])}</thead><tbody>${pBody}</tbody></table>`;
+  const projectTable = `<table id="project-table"><thead>${head(["Project / 行", "USD", "変更行数", "コミット", "Run", "ターン", "トークン"])}</thead><tbody>${pBody}</tbody></table>`;
 
   const iBody = result.standaloneIssues
     .map((i) => {
       const n = i.issueNumber;
+      const iAdd = i.additions ?? 0;
+      const iDel = i.deletions ?? 0;
+      const iLines = i.changedLines ?? iAdd + iDel;
+      const iCommits = i.commitCount ?? 0;
       const plainLabel = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
       const htmlLabel = `${issueRefHtml(n, targetRepoSlug)}${titleSuffix(n)}`;
-      return `<tr><td data-v="${esc(plainLabel)}">${htmlLabel}</td>${cells(i.totals.totalCostUsd, i.totals.runCount, i.totals.numTurns, totalTokens(i.totals), true)}</tr>`;
+      return `<tr><td data-v="${esc(plainLabel)}">${htmlLabel}</td>${cells(i.totals.totalCostUsd, iLines, iAdd, iDel, iCommits, i.totals.runCount, i.totals.numTurns, totalTokens(i.totals), true)}</tr>`;
     })
     .join("");
-  const issueTable = `<table id="issue-table"><thead>${head(["Issue", "USD", "Run", "ターン", "トークン"])}</thead><tbody>${iBody}</tbody></table>`;
+  const issueTable = `<table id="issue-table"><thead>${head(["Issue", "USD", "変更行数", "コミット", "Run", "ターン", "トークン"])}</thead><tbody>${iBody}</tbody></table>`;
 
   const basisToggle =
     predCnt > 0 || usedApi
@@ -1957,9 +2668,9 @@ function renderHtml(result, titles, targetRepoSlug) {
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
 <style>${STYLE}</style></head><body>
-<div class="topbar"><h1>Cost Dashboard</h1><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
+<div class="topbar"><div class="title-grp"><h1>Cost Dashboard</h1><span id="period-badge" class="period-pill mono"><span class="period-lbl">集計期間</span>${esc(periodLabel)}</span></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
 <section id="kpis" class="kpis">${kpis}</section>
-<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div><div id="stages" class="ccard"></div></div></section>
+<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-cache-hit" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="stages" class="ccard"></div><div id="chart-stage-leadtime" class="ccard"></div><div id="chart-pr-share" class="ccard"></div></div></section>
 <div class="tgrid"><section id="projects" class="tcard"><h2><span>Project</span><span class="badge mono">${result.projects.length} 件</span></h2><div class="tscroll">${projectTable}</div></section><section id="issues" class="tcard"><h2><span>単体 Issue</span><span class="badge mono">${result.standaloneIssues.length} 件</span></h2><div class="tscroll">${issueTable}</div></section></div>
 <script id="data" type="application/json">${embedded}</script>
 <script>${SCRIPT}</script>
@@ -2679,7 +3390,6 @@ for (const entry of cachedRuns.values()) {
   const records = (entry.lines ?? [])
     .map((l) => parseClaudeUsageLine(l))
     .filter(Boolean);
-  if (records.length === 0) continue;
   allParsedRuns.push({
     runId: entry.runId,
     createdAt: entry.createdAt,
@@ -2687,6 +3397,7 @@ for (const entry of cachedRuns.values()) {
     workflowName: entry.workflowName,
     records,
   });
+  if (records.length === 0) continue;
   const d = runDate(entry.createdAt);
   const inWindow =
     lifecycle ||
