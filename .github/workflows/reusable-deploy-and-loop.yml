@@ -119,7 +119,6 @@ jobs:
               if (owner && repo && owner.toLowerCase() === (process.env.CALLER_OWNER || "").toLowerCase()) out.push(`repo=${repo}`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
             '
-
       - name: Generate Engine GitHub App Installation Token
         id: engine-app-token
         if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
@@ -131,7 +130,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.engine-repo.outputs.repo }}
           permission-contents: read
-
       - name: Checkout AI Loop Engine Modules
         env:
           ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
@@ -157,11 +155,9 @@ jobs:
             echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
-
       - name: Prepare Trusted Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-trusted-stage
@@ -174,7 +170,6 @@ jobs:
           config-path: ${{ inputs.config-path }}
           cache-mode: read-write
           cache-pm: ${{ !inputs.discover-only }}
-
       - name: Run Deploy Verification & Autonomous Loop UseCase
         id: run-deploy-loop
         uses: ./.toheros/.github/actions/run-stage
@@ -198,7 +193,6 @@ jobs:
           anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
-
   deploy-verify-and-loop-protected:
     name: "Smoke Verification (Release / Wait) & Loop Discovery [${{ inputs.deploy-environment }}]"
     if: ${{ inputs.deploy-environment != '' }}

@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -812,9 +813,9 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
 describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693)", () => {
   const ghaExpr = (inner: string) => `${"$"}{{ ${inner} }}`;
 
-  it("defines app-token, checkout-target, setup-engine, and run-stage composite actions with required inputs and outputs", () => {
+  it("defines prepare-trusted-stage, prepare-isolated-stage, archive-engine, and run-stage composite actions with required inputs and outputs", () => {
     const keys = (s: string) => (s ? s.split(" ") : []);
-    const newSpecs = [
+    const specs = [
       {
         name: "prepare-trusted-stage",
         inputs: keys(
@@ -833,43 +834,6 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
         name: "archive-engine",
         inputs: keys("artifact-name engine-repo engine-ref engine-sha"),
         outputs: keys(""),
-      },
-    ];
-    const specs = [
-      {
-        name: "app-token",
-        inputs: [
-          "app-id",
-          "private-key",
-          "repositories",
-          "contents",
-          "issues",
-          "pull-requests",
-          "organization-projects",
-        ],
-        outputs: ["token", "app-slug"],
-      },
-      {
-        name: "checkout-target",
-        inputs: [
-          "path",
-          "token",
-          "fetch-depth",
-          "sparse-checkout",
-          "configure-credential-helper",
-        ],
-        outputs: ["target-dir"],
-      },
-      {
-        name: "setup-engine",
-        inputs: [
-          "target-dir",
-          "config-path",
-          "cache-mode",
-          "cache-pm",
-          "cache-claude",
-        ],
-        outputs: ["claude-prefix"],
       },
       {
         name: "run-stage",
@@ -897,12 +861,17 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
       },
     ] as const;
 
-    const legacyNames = new Set(
-      "app-token checkout-target setup-engine".split(" "),
+    assert.deepEqual(
+      readdirSync(join(REPO_ROOT, ".github", "actions")).sort(),
+      [
+        "archive-engine",
+        "prepare-isolated-stage",
+        "prepare-trusted-stage",
+        "run-stage",
+      ],
     );
-    for (const s of [...newSpecs, ...specs]) {
+    for (const s of specs) {
       const p = join(REPO_ROOT, ".github", "actions", s.name, "action.yml");
-      if (legacyNames.has(s.name) && !existsSync(p)) continue;
       assert.equal(existsSync(p), true, `${p} must exist`);
       const parsed = parseWorkflowYaml(readFileSync(p, "utf8")) as YamlObject;
       assert.equal(
@@ -931,27 +900,37 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
     }
   });
 
-  it("preserves exact setup-engine / run-stage input-output schemas and token/secret isolation boundaries with bundled path enabled (#1005)", () => {
-    const setupPath = join(
-      REPO_ROOT,
-      ".github",
-      "actions",
-      "setup-engine",
-      "action.yml",
+  it("preserves exact prepare-isolated-stage / run-stage input-output schemas and token/secret isolation boundaries with bundled path enabled (#1005)", () => {
+    const isoDoc = parseWorkflowYaml(
+      readFileSync(
+        join(
+          REPO_ROOT,
+          ".github",
+          "actions",
+          "prepare-isolated-stage",
+          "action.yml",
+        ),
+        "utf8",
+      ),
+    ) as YamlObject;
+    assert.deepEqual(
+      Object.keys((isoDoc.inputs as YamlObject | undefined) ?? {}).sort(),
+      [
+        "cache-claude",
+        "cache-pm",
+        "checkout-caller",
+        "config-path",
+        "context-artifact-dir",
+        "context-artifact-name",
+        "fetch-depth",
+        "sparse-checkout",
+        "target-dir",
+      ],
     );
-    if (existsSync(setupPath)) {
-      const setupDoc = parseWorkflowYaml(
-        readFileSync(setupPath, "utf8"),
-      ) as YamlObject;
-      assert.deepEqual(
-        Object.keys((setupDoc.inputs as YamlObject | undefined) ?? {}).sort(),
-        ["cache-claude", "cache-mode", "cache-pm", "config-path", "target-dir"],
-      );
-      assert.deepEqual(
-        Object.keys((setupDoc.outputs as YamlObject | undefined) ?? {}),
-        ["claude-prefix"],
-      );
-    }
+    assert.deepEqual(
+      Object.keys((isoDoc.outputs as YamlObject | undefined) ?? {}),
+      ["claude-prefix"],
+    );
 
     const runDoc = parseWorkflowYaml(
       readFileSync(
@@ -1722,7 +1701,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       readFileSync(join(REPO_ROOT, ".github", "workflows", file), "utf8"),
     );
 
-  // エンジン自身の依存導入（setup-engine composite）は対象リポジトリの品質ゲートではないため、展開せず workflow 直下の step のみ検査する。
+  // エンジン自身の依存導入（prepare-trusted-stage / prepare-isolated-stage composite）は対象リポジトリの品質ゲートではないため、展開せず workflow 直下の step のみ検査する。
   const qualityGateSteps = (
     job: NonNullable<ReturnType<typeof loadDoc>["jobs"]>[string],
   ) =>
@@ -1994,7 +1973,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       assert.match(tarEntries, /^templates\/github\/pull-request\/body\.md$/m);
       assert.doesNotMatch(tarEntries, /node_modules|pnpm-lock\.yaml|^src\//m);
 
-      // Downstream job extraction + setup-engine with poison shims for npm / corepack / pnpm / tsx
+      // Downstream job extraction + prepare-isolated-stage with poison shims for npm / corepack / pnpm / tsx
       const downTemp = join(sandbox, "down-temp");
       const downWorkspace = join(sandbox, "down-ws");
       const callerDir = join(downWorkspace, "caller");
@@ -2384,5 +2363,69 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       const perms = (jobs[id]?.permissions ?? {}) as Record<string, string>;
       if (id !== "think") assert.equal("id-token" in perms, false, id);
     }
+  });
+
+  it("確定した 4 composite action 構成・旧 3 action 参照ゼロ・全 9 reusable 先頭のみ fetch・合計 2,503 行以下（30% 以上削減）を満たす (#998)", () => {
+    assert.deepEqual(
+      readdirSync(join(REPO_ROOT, ".github", "actions")).sort(),
+      [
+        "archive-engine",
+        "prepare-isolated-stage",
+        "prepare-trusted-stage",
+        "run-stage",
+      ],
+    );
+
+    const wfDir = join(REPO_ROOT, ".github", "workflows");
+    const reusableFiles = readdirSync(wfDir)
+      .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
+      .sort();
+    assert.equal(reusableFiles.length, 9);
+
+    let totalLines = 0;
+    const legacyActionPath =
+      /(?:\.\/\.toheros\/)?\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/;
+    for (const file of reusableFiles) {
+      const src = readFileSync(join(wfDir, file), "utf8");
+      const nlCount = (src.match(/\n/g) ?? []).length;
+      totalLines += src.endsWith("\n") ? nlCount : nlCount + 1;
+      assert.doesNotMatch(src, legacyActionPath, file);
+
+      const doc = parseWorkflowYaml(src);
+      const jobEntries = Object.entries(doc.jobs ?? {});
+      assert.ok(jobEntries.length >= 1, file);
+      for (const [i, [jobId, job]] of jobEntries.entries()) {
+        const steps = job.steps ?? [];
+        const hasOidc = steps.some((s) => s.id === "engine-repo");
+        const hasFetch = steps.some(
+          (s) => s.name === "Checkout AI Loop Engine Modules",
+        );
+        // deploy-and-loop shares one YAML-anchored step list across two mutually exclusive 1-job variants
+        const isFirstEntrypoint =
+          i === 0 ||
+          (file === "reusable-deploy-and-loop.yml" &&
+            jobId === "deploy-verify-and-loop-protected");
+        assert.equal(hasOidc, isFirstEntrypoint, `${file} ${jobId} OIDC`);
+        assert.equal(hasFetch, isFirstEntrypoint, `${file} ${jobId} fetch`);
+        if (!isFirstEntrypoint) {
+          assert.ok(
+            steps.some(
+              (s) => s.name === "Extract Prepared AI Loop Engine Modules",
+            ),
+            `${file} ${jobId} must extract engine tarball`,
+          );
+        }
+      }
+    }
+    assert.ok(
+      totalLines <= 2503,
+      `expected 9 reusable-*.yml total <= 2503 lines (30%+ reduction from 3577), got ${totalLines}`,
+    );
+
+    const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");
+    assert.doesNotMatch(
+      readme,
+      /\b(?:checkout-target|setup-engine)\b|Composite Actions（app-token/,
+    );
   });
 });

@@ -98,7 +98,6 @@ jobs:
               if (owner && repo && owner.toLowerCase() === (process.env.CALLER_OWNER || "").toLowerCase()) out.push(`repo=${repo}`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
             '
-
       - name: Generate Engine GitHub App Installation Token
         id: engine-app-token
         if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
@@ -110,7 +109,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.engine-repo.outputs.repo }}
           permission-contents: read
-
       - name: Checkout AI Loop Engine Modules
         env:
           ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
@@ -136,11 +134,9 @@ jobs:
             echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
-
       - name: Prepare Trusted Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-trusted-stage
@@ -151,7 +147,6 @@ jobs:
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
           fetch-depth: "0"
           config-path: ${{ inputs.config-path }}
-
       - name: Run Implementer Prepare Stage
         id: run-prepare
         uses: ./.toheros/.github/actions/run-stage
@@ -163,7 +158,6 @@ jobs:
           issue-number: ${{ inputs.issue-number }}
           config-path: ${{ inputs.config-path }}
           artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
-
       - name: Upload Prepare Context Artifact
         if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -172,7 +166,6 @@ jobs:
           path: ${{ runner.temp }}/toheros-artifacts/prepare/implement-context.json
           retention-days: 1
           if-no-files-found: error
-
       - name: Archive & Upload Prepared Engine Modules
         if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
         uses: ./.toheros/.github/actions/archive-engine
@@ -181,7 +174,6 @@ jobs:
           engine-repo: ${{ steps.engine-repo.outputs.engine_repo }}
           engine-ref: ${{ steps.engine-repo.outputs.engine_ref }}
           engine-sha: ${{ steps.engine-repo.outputs.engine_sha }}
-
   decide:
     name: "Decide (Layer 3 Decision Gate)"
     needs: [prepare]
@@ -202,7 +194,6 @@ jobs:
         with:
           name: implement-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
-
       - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
@@ -218,11 +209,9 @@ jobs:
             echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REV}"
-
       - name: Prepare Isolated Decide Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-isolated-stage
@@ -231,7 +220,6 @@ jobs:
           config-path: ${{ inputs.config-path }}
           cache-pm: "false"
           context-artifact-name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
-
       - name: Run Implementer Decide Stage
         id: run-decide
         uses: ./.toheros/.github/actions/run-stage
@@ -247,7 +235,6 @@ jobs:
           anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
-
       - name: Upload Decide Result Artifact
         if: ${{ steps.run-decide.outputs.outcome == 'proceed' || steps.run-decide.outputs.outcome == 'wait' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -256,7 +243,6 @@ jobs:
           path: ${{ runner.temp }}/toheros-artifacts/decision-result.json
           retention-days: 1
           if-no-files-found: error
-
   think:
     name: "Think (Claude Agent & Quality Gates)"
     needs: [prepare, decide]
@@ -275,7 +261,6 @@ jobs:
         with:
           name: implement-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
-
       - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
@@ -291,18 +276,15 @@ jobs:
             echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REV}"
-
       - name: Prepare Isolated Think Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-isolated-stage
         with:
           config-path: ${{ inputs.config-path }}
           context-artifact-name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
-
       - name: Run Implementer Think Stage
         uses: ./.toheros/.github/actions/run-stage
         with:
@@ -317,7 +299,6 @@ jobs:
           anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
-
       - name: Upload Think Patch & Result Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -327,7 +308,6 @@ jobs:
             ${{ runner.temp }}/toheros-artifacts/implement-think-result.json
           retention-days: 1
           if-no-files-found: error
-
   apply:
     name: "Apply (Verify Patch, Push & Open PR)"
     needs: [prepare, decide, think]
@@ -345,7 +325,6 @@ jobs:
         with:
           name: implement-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
-
       - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
@@ -361,11 +340,9 @@ jobs:
             echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REV}"
-
       - name: Prepare Trusted Apply Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-trusted-stage
@@ -376,27 +353,23 @@ jobs:
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
           fetch-depth: "0"
           config-path: ${{ inputs.config-path }}
-
       - name: Download Prepare Context Artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: implement-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
-
       - name: Download Decide Result Artifact
         if: ${{ needs.decide.result == 'success' && (needs.decide.outputs.outcome == 'proceed' || needs.decide.outputs.outcome == 'wait') }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: implement-decide-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
-
       - name: Download Think Patch & Result Artifact
         if: ${{ needs.think.result == 'success' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: implement-think-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
-
       - name: Run Implementer Apply Stage
         uses: ./.toheros/.github/actions/run-stage
         with:

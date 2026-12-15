@@ -160,7 +160,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage|prepare-isolated-stage)\b/,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:prepare-trusted-stage|prepare-isolated-stage)\b/,
         `${file} must delegate dependency setup to a stage-preparation composite action`,
       );
       const doc = parseWorkflowYaml(content);
@@ -228,10 +228,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
     const actionNames = [
       "prepare-trusted-stage",
       "prepare-isolated-stage",
-      ...(existsSync(join(REPO_ROOT, ".github/actions/setup-engine/action.yml"))
-        ? ["setup-engine"]
-        : []),
-    ];
+    ] as const;
     let installRun = "";
     let cacheRun = "";
     for (const actionName of actionNames) {
@@ -263,7 +260,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       }
     }
 
-    const sandbox = mkdtempSync(join(tmpdir(), "setup-engine-test-"));
+    const sandbox = mkdtempSync(join(tmpdir(), "prepare-stage-test-"));
     try {
       const runnerTemp = join(sandbox, "runner-temp");
       const engineDir = join(runnerTemp, "toheros-engine");
@@ -336,7 +333,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       assert.doesNotMatch(content, /bundle-engine\.mjs/, file);
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage)\b/,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/prepare-trusted-stage\b/,
         file,
       );
     }

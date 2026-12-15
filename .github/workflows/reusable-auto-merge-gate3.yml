@@ -74,7 +74,6 @@ jobs:
               if (owner && repo && owner.toLowerCase() === (process.env.CALLER_OWNER || "").toLowerCase()) out.push(`repo=${repo}`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
             '
-
       - name: Generate Engine GitHub App Installation Token
         id: engine-app-token
         if: ${{ inputs.gh-app-id != '' && steps.engine-repo.outputs.repo != '' }}
@@ -86,7 +85,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.engine-repo.outputs.repo }}
           permission-contents: read
-
       - name: Checkout AI Loop Engine Modules
         env:
           ENGINE_REPO: ${{ steps.engine-repo.outputs.engine_repo }}
@@ -112,11 +110,9 @@ jobs:
             echo "::error::Fetched engine HEAD (${RESOLVED_SHA}) does not match OIDC job_workflow_sha (${ENGINE_SHA})." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REPO}@${ENGINE_REF} (${RESOLVED_SHA})"
-
       - name: Prepare Read-Only Trusted Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-trusted-stage
@@ -130,7 +126,6 @@ jobs:
           organization-projects: ""
           sparse-checkout: .github
           config-path: ${{ inputs.config-path }}
-
       - name: Resolve Concurrency Lock Key
         id: run-resolve-lock
         uses: ./.toheros/.github/actions/run-stage
@@ -141,7 +136,6 @@ jobs:
           github-token: ${{ steps.stage-env.outputs.github-token || github.token }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
-
       - name: Archive & Upload Prepared Engine Modules
         if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
         uses: ./.toheros/.github/actions/archive-engine
@@ -150,7 +144,6 @@ jobs:
           engine-repo: ${{ steps.engine-repo.outputs.engine_repo }}
           engine-ref: ${{ steps.engine-repo.outputs.engine_ref }}
           engine-sha: ${{ steps.engine-repo.outputs.engine_sha }}
-
   auto-merge-gate3:
     name: "Gate 3 Auto-Merge"
     needs: [resolve-lock]
@@ -173,7 +166,6 @@ jobs:
         with:
           name: auto-merge-gate3-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
-
       - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
@@ -189,11 +181,9 @@ jobs:
             echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REV}"
-
       # セキュリティ: ここでチェックアウトされるのはベースブランチ（デフォルト ref）であり、PR ヘッドのコードは取得も実行もしない。
       - name: Prepare Trusted Gate 3 Stage
         id: stage-env
@@ -205,7 +195,6 @@ jobs:
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
           fetch-depth: "0"
           config-path: ${{ inputs.config-path }}
-
       # invokes src/stages/auto-merge-gate3.ts via run-stage
       - name: Run Gate 3 Auto-Merge UseCase
         id: run-gate3
@@ -217,7 +206,6 @@ jobs:
           app-slug: ${{ steps.stage-env.outputs.app-slug }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
-
   advance-parent:
     name: "Advance Parent Project Integration"
     needs: [auto-merge-gate3]
@@ -235,7 +223,6 @@ jobs:
         with:
           name: auto-merge-gate3-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
-
       - name: Extract Prepared AI Loop Engine Modules
         run: |
           DEST="${RUNNER_TEMP}/toheros-engine"
@@ -251,11 +238,9 @@ jobs:
             echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules." && exit 1
           fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then chmod -R u+w "${GITHUB_WORKSPACE}/.toheros" && rm -rf "${GITHUB_WORKSPACE}/.toheros"; fi
-          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github"
-          cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
+          mkdir -p "${GITHUB_WORKSPACE}/.toheros/.github" && cp -R "${DEST}/.github/actions" "${GITHUB_WORKSPACE}/.toheros/.github/actions"
           chmod -R a-w "${GITHUB_WORKSPACE}/.toheros"
           echo "AI Loop Engine: ${ENGINE_REV}"
-
       - name: Prepare Trusted Advance Parent Stage
         id: stage-env
         uses: ./.toheros/.github/actions/prepare-trusted-stage
@@ -267,7 +252,6 @@ jobs:
           sparse-checkout: .github
           configure-credential-helper: "false"
           config-path: ${{ inputs.config-path }}
-
       - name: Run Advance Parent Project Stage
         uses: ./.toheros/.github/actions/run-stage
         with:
