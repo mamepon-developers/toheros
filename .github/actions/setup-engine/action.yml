@@ -41,7 +41,9 @@ runs:
       env:
         COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       run: |
-        if [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
+        if [ -d "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages" ] && [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs" ]; then
+          echo "[setup-engine] Pre-bundled engine detected; skipping corepack / pnpm install."
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/pnpm-lock.yaml" ]; then
           npm install -g corepack@latest
           corepack enable
           corepack prepare "pnpm@10.11.0" --activate
@@ -59,7 +61,9 @@ runs:
       env:
         STAGE_CONFIG_PATH: ${{ inputs.config-path }}
       run: |
-        if [ -f "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts" ]; then
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-cache.mjs"
+        elif [ -f "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts" ]; then
           if [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
             "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-cache.ts"
           else

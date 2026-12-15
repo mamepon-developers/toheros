@@ -1,6 +1,9 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import type { PatchArtifactDto } from "../core/entities/dto/index.ts";
 import {
@@ -910,6 +913,83 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
     }
   });
 
+  it("preserves exact setup-engine / run-stage input-output schemas and token/secret isolation boundaries with bundled path enabled (#1005)", () => {
+    const setupDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "setup-engine", "action.yml"),
+        "utf8",
+      ),
+    ) as YamlObject;
+    assert.deepEqual(
+      Object.keys((setupDoc.inputs as YamlObject | undefined) ?? {}).sort(),
+      ["cache-claude", "cache-mode", "cache-pm", "config-path", "target-dir"],
+    );
+    assert.deepEqual(
+      Object.keys((setupDoc.outputs as YamlObject | undefined) ?? {}),
+      ["claude-prefix"],
+    );
+
+    const runDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "run-stage", "action.yml"),
+        "utf8",
+      ),
+    ) as YamlObject;
+    assert.deepEqual(
+      Object.keys((runDoc.outputs as YamlObject | undefined) ?? {}).sort(),
+      ["lock-key", "outcome", "parent-issue-number"],
+    );
+    const runSteps = ((runDoc.runs as YamlObject | undefined)?.steps ??
+      []) as Array<{
+      id?: string;
+      env?: Record<string, unknown>;
+    }>;
+    const detEnv = JSON.stringify(
+      runSteps.find((s) => s.id === "run-deterministic")?.env ?? {},
+    );
+    const thinkEnv = JSON.stringify(
+      runSteps.find((s) => s.id === "run-think")?.env ?? {},
+    );
+    assert.doesNotMatch(detEnv, /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/);
+    assert.doesNotMatch(thinkEnv, /GH_TOKEN|PROJECT_PAT|GH_APP_SLUG/);
+    assert.doesNotMatch(JSON.stringify(runDoc), /\bANTHROPIC_API_KEY\b/);
+
+    const badDoc = parseWorkflowYaml(
+      [
+        "name: bad",
+        "jobs:",
+        "  prepare:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    steps:",
+        "      - name: Leak bundled think in write job",
+        "        run: node dist/bundled/stages/implement-think.mjs",
+        "  think:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: read",
+        "      id-token: write",
+        "    steps:",
+        "      - run: echo ok",
+        "  apply:",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    steps:",
+        "      - uses: actions/download-artifact@v4",
+        "        with:",
+        "          name: patch",
+      ].join("\n"),
+    );
+    const violations = validateThreeJobWorkflowIsolation(badDoc);
+    assert.ok(
+      violations.some((v) =>
+        v.includes("must not execute Claude or Think/monolithic stages"),
+      ),
+    );
+  });
+
   it("shares Prepare OIDC engine tarball across Think & Apply, isolates ./caller from read-only ./.toheros, and removes legacy orchestrator-* inputs", () => {
     const workflows = [
       { file: "reusable-implementer.yml", prefix: "implement" },
@@ -1688,5 +1768,265 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       contents: "read",
       "id-token": "write",
     });
+  });
+
+  it("4 つの複数ジョブ reusable が初段で 1 回だけ esbuild バンドルを生成し node_modules 非同梱 artifact を配布して後続の pnpm install / tsx を廃止する (#1006)", () => {
+    const specs = [
+      {
+        file: "reusable-review-gate.yml",
+        initJob: "resolve-lock",
+        downstream: ["think", "apply"],
+      },
+      {
+        file: "reusable-implementer.yml",
+        initJob: "prepare",
+        downstream: ["decide", "think", "apply"],
+      },
+      {
+        file: "reusable-revise-pr.yml",
+        initJob: "prepare",
+        downstream: ["decide", "think", "apply"],
+      },
+      {
+        file: "reusable-approve-release.yml",
+        initJob: "prepare",
+        downstream: ["think", "apply", "advance-parent"],
+      },
+    ] as const;
+
+    for (const spec of specs) {
+      const doc = loadDoc(spec.file);
+      assert.deepEqual(
+        validateThreeJobWorkflowIsolation(doc, {
+          repoRoot: REPO_ROOT,
+          prepareJobId: spec.initJob,
+          allowOidcInThink: true,
+          allowPrepareEngineOidc: true,
+        }),
+        [],
+        spec.file,
+      );
+      const initSteps = doc.jobs?.[spec.initJob]?.steps ?? [];
+      const archiveSteps = initSteps.filter((s) =>
+        (s.run ?? "").includes("scripts/bundle-engine.mjs"),
+      );
+      assert.equal(
+        archiveSteps.length,
+        1,
+        `${spec.file} must bundle once in ${spec.initJob}`,
+      );
+      const archiveRun = archiveSteps[0]?.run ?? "";
+      assert.doesNotMatch(archiveRun, /git\s+.*\barchive\b/, spec.file);
+      assert.match(
+        archiveRun,
+        /dist\/bundled\s+\.github\/actions\s+prompts\s+templates/,
+        spec.file,
+      );
+      assert.doesNotMatch(archiveRun, /node_modules/, spec.file);
+
+      for (const jobId of spec.downstream) {
+        const job = doc.jobs?.[jobId];
+        assert.ok(job, `${spec.file} missing ${jobId}`);
+        assert.equal(
+          (job.steps ?? []).some((s) =>
+            (s.run ?? "").includes("scripts/bundle-engine.mjs"),
+          ),
+          false,
+          `${spec.file} ${jobId} must not re-bundle`,
+        );
+        const extractStep = (job.steps ?? []).find(
+          (s) => s.name === "Extract Prepared AI Loop Engine Modules",
+        );
+        assert.ok(extractStep?.run, `${spec.file} ${jobId} extract step`);
+        assert.match(extractStep.run, /dist\/bundled\/ENGINE_SHA/);
+        assert.match(extractStep.run, /\[ -d "\$\{DEST\}\/node_modules" \]/);
+      }
+    }
+
+    // End-to-end bash simulation: initial archive -> downstream extract -> setup-engine & resolve-cache without corepack / pnpm / tsx
+    const rgDoc = loadDoc("reusable-review-gate.yml");
+    const archiveRun =
+      (rgDoc.jobs?.["resolve-lock"]?.steps ?? []).find(
+        (s) => s.name === "Archive Prepared Engine Modules",
+      )?.run ?? "";
+    const extractRun =
+      (rgDoc.jobs?.think?.steps ?? []).find(
+        (s) => s.name === "Extract Prepared AI Loop Engine Modules",
+      )?.run ?? "";
+    const setupDoc = parseWorkflowYaml(
+      readFileSync(
+        join(REPO_ROOT, ".github", "actions", "setup-engine", "action.yml"),
+        "utf8",
+      ),
+    ) as {
+      runs?: { steps?: Array<{ name?: string; id?: string; run?: string }> };
+    };
+    const installRun =
+      (setupDoc.runs?.steps ?? []).find(
+        (s) => s.name === "Install AI Loop Engine Dependencies",
+      )?.run ?? "";
+    const cacheRun =
+      (setupDoc.runs?.steps ?? []).find((s) => s.id === "cache-config")?.run ??
+      "";
+
+    const sandbox = mkdtempSync(join(tmpdir(), "wf-bundle-e2e-"));
+    try {
+      const initTemp = join(sandbox, "init-temp");
+      const initEngine = join(initTemp, "toheros-engine");
+      mkdirSync(initEngine, { recursive: true });
+      for (const entry of [
+        ".github",
+        "core",
+        "prompts",
+        "scripts",
+        "src",
+        "templates",
+        "package.json",
+        "pnpm-lock.yaml",
+        "tsconfig.json",
+      ]) {
+        cpSync(join(REPO_ROOT, entry), join(initEngine, entry), {
+          recursive: true,
+        });
+      }
+      execFileSync("git", ["init", "-q"], { cwd: initEngine });
+      execFileSync("git", ["add", "."], { cwd: initEngine });
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "-qm",
+          "engine",
+        ],
+        { cwd: initEngine },
+      );
+      const engineSha = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: initEngine,
+        encoding: "utf8",
+      }).trim();
+      cpSync(
+        join(REPO_ROOT, "node_modules"),
+        join(initEngine, "node_modules"),
+        {
+          recursive: true,
+          verbatimSymlinks: true,
+        },
+      );
+
+      execFileSync("bash", ["-euo", "pipefail", "-c", archiveRun], {
+        env: {
+          ...process.env,
+          RUNNER_TEMP: initTemp,
+          ENGINE_REPO: "mamepon-developers/toheros",
+          ENGINE_REF: "refs/tags/v2.9.0",
+          ENGINE_SHA: engineSha,
+        },
+      });
+      const tarPath = join(
+        initTemp,
+        "toheros-artifacts",
+        "engine",
+        "toheros-engine.tar",
+      );
+      const tarEntries = execFileSync("tar", ["-tf", tarPath], {
+        encoding: "utf8",
+      });
+      assert.match(tarEntries, /^dist\/bundled\/stages\/resolve-cache\.mjs$/m);
+      assert.match(tarEntries, /^dist\/bundled\/ENGINE_SHA$/m);
+      assert.match(
+        tarEntries,
+        /^\.github\/actions\/setup-engine\/action\.yml$/m,
+      );
+      assert.match(tarEntries, /^prompts\/implementer\.md$/m);
+      assert.match(tarEntries, /^templates\/github\/pull-request\/body\.md$/m);
+      assert.doesNotMatch(tarEntries, /node_modules|pnpm-lock\.yaml|^src\//m);
+
+      // Downstream job extraction + setup-engine with poison shims for npm / corepack / pnpm / tsx
+      const downTemp = join(sandbox, "down-temp");
+      const downWorkspace = join(sandbox, "down-ws");
+      const callerDir = join(downWorkspace, "caller");
+      const fakeBin = join(sandbox, "poison-bin");
+      mkdirSync(join(downTemp, "toheros-artifacts", "engine"), {
+        recursive: true,
+      });
+      mkdirSync(join(callerDir, ".github"), { recursive: true });
+      mkdirSync(fakeBin, { recursive: true });
+      cpSync(
+        join(initTemp, "toheros-artifacts", "engine"),
+        join(downTemp, "toheros-artifacts", "engine"),
+        { recursive: true },
+      );
+      writeFileSync(
+        join(callerDir, ".github", "toheros.config.json"),
+        JSON.stringify({ packageManager: "pnpm@10.11.0" }),
+      );
+      writeFileSync(
+        join(callerDir, "pnpm-lock.yaml"),
+        "lockfileVersion: '9.0'\n",
+      );
+      for (const tool of ["npm", "corepack", "pnpm", "tsx"]) {
+        const shim = join(fakeBin, tool);
+        writeFileSync(shim, "#!/usr/bin/env bash\nexit 99\n");
+        chmodSync(shim, 0o755);
+      }
+
+      const downOut = join(sandbox, "github-output.txt");
+      writeFileSync(downOut, "");
+      const downEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        RUNNER_TEMP: downTemp,
+        GITHUB_WORKSPACE: downWorkspace,
+        GITHUB_OUTPUT: downOut,
+        STAGE_CONFIG_PATH: ".github/toheros.config.json",
+        PATH: `${fakeBin}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+      };
+      execFileSync("bash", ["-euo", "pipefail", "-c", extractRun], {
+        env: downEnv,
+      });
+      assert.equal(
+        existsSync(join(downTemp, "toheros-engine", "node_modules")),
+        false,
+      );
+      execFileSync("bash", ["-euo", "pipefail", "-c", installRun], {
+        cwd: callerDir,
+        env: downEnv,
+      });
+      execFileSync("bash", ["-euo", "pipefail", "-c", cacheRun], {
+        cwd: callerDir,
+        env: downEnv,
+      });
+      assert.match(readFileSync(downOut, "utf8"), /^pm-enabled=true$/m);
+
+      // Tampered revision SHA in downstream job must fail closed
+      const tamperTemp = join(sandbox, "tamper-temp");
+      mkdirSync(join(tamperTemp, "toheros-artifacts", "engine"), {
+        recursive: true,
+      });
+      cpSync(
+        tarPath,
+        join(tamperTemp, "toheros-artifacts", "engine", "toheros-engine.tar"),
+      );
+      writeFileSync(
+        join(tamperTemp, "toheros-artifacts", "engine", "toheros-engine.rev"),
+        `mamepon-developers/toheros@refs/tags/v2.9.0 (${"0".repeat(40)})\n`,
+      );
+      assert.throws(() =>
+        execFileSync("bash", ["-euo", "pipefail", "-c", extractRun], {
+          env: {
+            ...downEnv,
+            RUNNER_TEMP: tamperTemp,
+            GITHUB_WORKSPACE: join(sandbox, "tamper-ws"),
+          },
+          stdio: "pipe",
+        }),
+      );
+    } finally {
+      execFileSync("chmod", ["-R", "u+w", sandbox]);
+      rmSync(sandbox, { recursive: true, force: true });
+    }
   });
 });

@@ -47,9 +47,15 @@ const buildRepoContainer = (
   } as unknown as IOidcAuthProvider);
   const runner: ClaudeProcessRunnerFn = async (_cmd, _args, opts) => {
     order.push("spawn");
+    const envelope = JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: '{"ok":true}',
+    });
     return {
       code: new ExitCodeVo(0),
-      stdout: new TextVo(opts.inheritStdio ? "" : '{"ok":true}'),
+      stdout: new TextVo(opts.inheritStdio ? "" : envelope),
       stderr: new TextVo(""),
     };
   };
