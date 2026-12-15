@@ -57,6 +57,7 @@ import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateRea
 import { BranchLogic } from "./logic/implement/BranchLogic.ts";
 import { CacheLogic } from "./logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "./logic/implement/ConfigLogic.ts";
+import { CostDashboardLogic } from "./logic/implement/CostDashboardLogic.ts";
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
 import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
@@ -190,6 +191,7 @@ export function buildBaseContainer(
   });
   for (const [token, impl] of [
     [DI_TYPES.BranchLogic, BranchLogic],
+    [DI_TYPES.CostDashboardLogic, CostDashboardLogic],
     [DI_TYPES.ReadmeTranslationLogic, ReadmeTranslationLogic],
     [DI_TYPES.CacheLogic, CacheLogic],
     [DI_TYPES.EngineOriginLogic, EngineOriginLogic],

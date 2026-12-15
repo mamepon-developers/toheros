@@ -171,7 +171,7 @@ export {
   WriteSpecOutcomeVo,
 } from "./HandlerOutcomeVo.ts";
 export type { Nullable } from "./NullableVo.ts";
-export { CountVo, UsdCostVo } from "./NumericVo.ts";
+export { CountVo, RateVo, UsdCostVo } from "./NumericVo.ts";
 export type { ReadmeLineRangePlain } from "./ReadmeVo.ts";
 export { ReadmeLineRangeVo } from "./ReadmeVo.ts";
 export { SemVerVo } from "./SemVerVo.ts";
