@@ -128,7 +128,7 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage|prepare-isolated-stage)\b/,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:prepare-trusted-stage|prepare-isolated-stage)\b/,
         `${file} must use a stage-preparation composite action`,
       );
       assert.match(

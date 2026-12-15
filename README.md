@@ -851,7 +851,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 ```text
 toheros/
-├── .github/                           # 内部 Composite Actions（app-token / checkout-target / setup-engine / run-stage）を含む
+├── .github/                           # 内部 Composite Actions（prepare-trusted-stage / prepare-isolated-stage / archive-engine / run-stage）を含む
 │   ├── toheros.config.json            # このリポジトリ自身のドッグフーディング設定
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・スモークテスト
