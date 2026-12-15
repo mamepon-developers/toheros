@@ -55,6 +55,9 @@ import {
   PullRequestTemplatesVo,
   type RepoCommandsPlain,
   RepoCommandsVo,
+  RISK_LEVEL_VALUES,
+  RiskFloorVo,
+  type RiskLevelValue,
   type RiskMatrixPlain,
   RiskMatrixVo,
   StatusOptionMapVo,
@@ -186,6 +189,27 @@ export class ConfigLogic implements IConfigLogic {
     return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_REVIEW_ITERATIONS;
   }
 
+  /** `riskFloors` を正規化する。globs が空のエントリは除外し、不正な impact / severity は Low にする。 */
+  private normalizeRiskFloors(raw: unknown): readonly RiskFloorVo[] {
+    if (!Array.isArray(raw)) return [];
+    const level = (v: unknown): RiskLevelValue =>
+      RISK_LEVEL_VALUES.find((l) => l === v) ?? "Low";
+    return raw.flatMap((entry): RiskFloorVo[] => {
+      const e = rec(entry);
+      const globs = strArr(e.globs, [])
+        .map((g) => g.trim())
+        .filter((g) => g !== "");
+      if (globs.length === 0) return [];
+      return [
+        RiskFloorVo.fromPlain({
+          globs,
+          impact: level(e.impact),
+          severity: level(e.severity),
+        }),
+      ];
+    });
+  }
+
   normalizeGuardrails(
     raw?: Readonly<Record<string, unknown>>,
   ): GuardrailsConfigDto {
@@ -252,6 +276,7 @@ export class ConfigLogic implements IConfigLogic {
         .map((d) => d.trim())
         .filter((d) => d !== "")
         .map((d) => new TextVo(d)),
+      riskFloors: this.normalizeRiskFloors(s.riskFloors),
       forbidTestDeletion: new FlagVo(bool(s.forbidTestDeletion, true)),
       decision: { enabled: new FlagVo(bool(rec(s.decision).enabled, true)) },
     };

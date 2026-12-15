@@ -113,6 +113,8 @@ export type {
   Gate3ConfigMembers,
   Gate3ConfigPlain,
   GuardrailsPlain,
+  RiskFloorMembers,
+  RiskFloorPlain,
   RiskMatrixPlain,
   RiskMatrixRowPlain,
 } from "./GuardrailsVo.ts";
@@ -124,6 +126,7 @@ export {
   Gate3ConfigVo,
   guardrailsToPlain,
   PositiveIntVo,
+  RiskFloorVo,
   RiskMatrixRowVo,
   RiskMatrixVo,
 } from "./GuardrailsVo.ts";
