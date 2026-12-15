@@ -2353,4 +2353,36 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       );
     }
   });
+
+  it("reusable-approve-release.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#997)", () => {
+    const src = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "reusable-approve-release.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 503, `expected < 503 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    const hasAction = (id: string, name: string) =>
+      (jobs[id]?.steps ?? []).some(
+        (s) => s.uses === `./.toheros/.github/actions/${name}`,
+      );
+    assert.ok(hasAction("prepare", "prepare-trusted-stage"));
+    assert.ok(hasAction("prepare", "archive-engine"));
+    assert.ok(hasAction("think", "prepare-isolated-stage"));
+    assert.ok(hasAction("apply", "prepare-trusted-stage"));
+    assert.ok(hasAction("advance-parent", "prepare-trusted-stage"));
+    for (const id of ["think", "apply", "advance-parent"]) {
+      assert.equal(
+        (jobs[id]?.steps ?? []).some((s) => s.id === "engine-repo"),
+        false,
+        id,
+      );
+      const perms = (jobs[id]?.permissions ?? {}) as Record<string, string>;
+      if (id !== "think") assert.equal("id-token" in perms, false, id);
+    }
+  });
 });
