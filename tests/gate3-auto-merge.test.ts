@@ -372,3 +372,48 @@ describe("evaluateGate3AutoMerge with guardrails.testDirs (#825)", () => {
     assert.equal(tooManyLines.reasonCode.getValue(), "too_many_lines");
   });
 });
+
+describe("evaluateGate3AutoMerge: riskFloors のパス下限 (#1053)", () => {
+  const riskFloors = [
+    { globs: ["core/**"], impact: "Medium", severity: "Low" },
+  ] as const;
+  const stats = (filename: string) => [
+    { filename, additions: 1, deletions: 1 },
+  ];
+  it("一致パスあり: Low×Low でも risk_not_allowed", () => {
+    const d = logic.evaluateGate3AutoMerge({
+      ...base,
+      riskFloors,
+      changedFileStats: stats("core/a.ts"),
+    });
+    assert.equal(d.shouldMerge.getValue(), false);
+    assert.equal(d.reasonCode.getValue(), "risk_not_allowed");
+  });
+  it("一致パスなしは従来どおり許可", () => {
+    const d = logic.evaluateGate3AutoMerge({
+      ...base,
+      riskFloors,
+      changedFileStats: stats("docs/a.md"),
+    });
+    assert.equal(d.shouldMerge.getValue(), true);
+  });
+  it("riskFloors 空・未指定は changedFileStats の有無に依らず従来どおり", () => {
+    for (const rf of [undefined, []] as const) {
+      const d = logic.evaluateGate3AutoMerge({ ...base, riskFloors: rf });
+      assert.equal(d.shouldMerge.getValue(), true);
+    }
+  });
+  it("riskFloors 有効で changedFileStats 未指定は risk_not_allowed", () => {
+    const d = logic.evaluateGate3AutoMerge({ ...base, riskFloors });
+    assert.equal(d.reasonCode.getValue(), "risk_not_allowed");
+  });
+  it("testDirs 一致ファイルも floors 判定の対象", () => {
+    const d = logic.evaluateGate3AutoMerge({
+      ...base,
+      riskFloors: [{ globs: ["tests/**"], impact: "High", severity: "Low" }],
+      changedFileStats: stats("tests/a.test.ts"),
+      testDirs: ["tests"],
+    });
+    assert.equal(d.reasonCode.getValue(), "risk_not_allowed");
+  });
+});

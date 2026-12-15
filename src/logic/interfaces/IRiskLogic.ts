@@ -18,12 +18,16 @@ import type {
   KanbanStatus,
   LabelName,
   PositiveIntVo,
+  RiskFloorPlain,
+  RiskFloorVo,
   RiskImpact,
   RiskLevelValue,
   RiskMatrixPlain,
   RiskSeverity,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
+/** パス下限ルール入力（VO / プレーン）。 */
+export type RiskFloorInput = RiskFloorVo | RiskFloorPlain;
 export type RiskMatrixInput = RiskMatrixDto | RiskMatrixPlain;
 export type Gate1EstimatedFileInput =
   | TextVo
@@ -151,8 +155,16 @@ export interface IRiskLogic {
       >;
     readonly maxChangedFiles?: PositiveIntVo | number | null;
     readonly maxChangedLines?: PositiveIntVo | number | null;
+    readonly changedPaths?: readonly (TextVo | string)[];
+    readonly riskFloors?: readonly RiskFloorInput[];
   }): RiskImpact;
+  /** 変更パスに一致する riskFloors の最大 Severity（一致なしは Low）。 */
+  deriveMinimumSeverity(input: {
+    readonly changedPaths?: readonly (TextVo | string)[];
+    readonly riskFloors?: readonly RiskFloorInput[];
+  }): RiskSeverity;
   maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact;
+  maxSeverity(a: RiskSeverity, b: RiskSeverity): RiskSeverity;
   hasLabel(
     labels: readonly (LabelName | string)[],
     target: LabelName | string,
@@ -207,7 +219,7 @@ export interface IRiskLogic {
         Partial<
           Pick<
             GuardrailEvaluationDto,
-            "changedFilesCount" | "totalLinesChanged"
+            "changedFilesCount" | "totalLinesChanged" | "changedFiles"
           >
         >;
       readonly aiJudgeResult: AiJudgeResultInputDto;
@@ -215,6 +227,7 @@ export interface IRiskLogic {
         readonly gate2?: Gate2GuardrailInput;
         readonly maxChangedFiles?: PositiveIntVo | number | null;
         readonly maxChangedLines?: PositiveIntVo | number | null;
+        readonly riskFloors?: readonly RiskFloorInput[];
       };
       readonly locale?: SupportedLocale;
     },

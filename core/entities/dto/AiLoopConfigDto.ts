@@ -19,6 +19,7 @@ import type {
   PullRequestTemplatesVo,
   PullRequestTemplateVo,
   RepoCommandsVo,
+  RiskFloorVo,
   RiskMatrixVo,
   StatusOptionMapVo,
   TagBranchPatternVo,
@@ -65,6 +66,7 @@ export interface GuardrailsConfigDto {
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
   readonly testDirs: readonly TextVo[];
+  readonly riskFloors: readonly RiskFloorVo[];
   readonly forbidTestDeletion: FlagVo;
   readonly decision: DecisionGuardrailsConfigDto;
 }
