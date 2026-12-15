@@ -707,6 +707,9 @@ ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh 
 
 出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。
 
+> [!NOTE]
+> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh` と `templates/caller-repo/.github/scripts/cost-dashboard.sh` は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（`node scripts/build-cost-dashboard.mjs`）を実行して両 `.sh` ファイルを再生成してください（CI の `tests/cost-dashboard-generate.test.ts` が再生成結果との完全一致を検査します）。
+
 ### ワークフローの 4 段階（prepare → decide → think → apply）
 
 `reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` は、次の段階を `./.toheros/.github/actions/run-stage` 経由で `src/stages/*.ts` として起動します（ロックの設計は「信頼性」の「Issue 単位の単一ロックと `decide` / `think` / `apply` 分離」を参照）。
@@ -1795,6 +1798,7 @@ pnpm test                                             # 単体テスト (node --
 bash .github/scripts/smoke-test.sh                    # スモークテスト一括実行
 bash .github/scripts/setup-board.sh --check-workflows # カンバンのビルトイン Workflows 設定監査
 bash .github/scripts/cost-dashboard.sh --days 14      # 直近 14 日の Claude コスト集計ダッシュボード生成
+pnpm build:cost-dashboard                             # TypeScript (Logic層 + CLI) から cost-dashboard.sh 2本を再生成
 ```
 
 - **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。
