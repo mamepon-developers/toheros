@@ -20,6 +20,10 @@ export type {
   ClaudeProcessRunOptions,
   PreparedClaudeAuthEnv,
 } from "./ClaudeProcess.ts";
+export {
+  formatClaudeUsageLine,
+  parseClaudeUsageLine,
+} from "./ClaudeUsageLine.ts";
 export type {
   GitHubHttpClientOptions,
   IGitHubHttpClient,
