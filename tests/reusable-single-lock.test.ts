@@ -430,4 +430,54 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       assert.equal(expUpload.with?.["if-no-files-found"], "error", file);
     }
   });
+
+  it("reusable-auto-merge-gate3.yml が先頭 resolve-lock のみ fetch し後続 2 ジョブは tarball 展開のみで id-token 権限を持たない (#995)", () => {
+    const src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 515, `expected < 515 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    assert.deepEqual(jobs["resolve-lock"]?.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+    const archive = (jobs["resolve-lock"]?.steps ?? []).find(
+      (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+    );
+    assert.ok(archive?.if?.includes("skipped_untrusted"));
+    assert.ok(archive?.if?.includes("skipped_unmatched"));
+
+    for (const id of ["auto-merge-gate3", "advance-parent"] as const) {
+      const job = jobs[id];
+      assert.ok(job, id);
+      const perms = (job.permissions ?? {}) as Record<string, string>;
+      assert.equal("id-token" in perms, false, `${id} must not have id-token`);
+      const steps = job.steps ?? [];
+      assert.equal(
+        steps.some(
+          (s) => s.id === "engine-repo" || s.id === "engine-app-token",
+        ),
+        false,
+        `${id} must not resolve OIDC or re-fetch engine`,
+      );
+      assert.ok(
+        steps.some((s) =>
+          (s.uses ?? "").startsWith("actions/download-artifact@"),
+        ),
+        `${id} must download engine artifact`,
+      );
+      assert.ok(
+        steps.some(
+          (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+        ),
+        `${id} must use prepare-trusted-stage`,
+      );
+    }
+  });
 });
