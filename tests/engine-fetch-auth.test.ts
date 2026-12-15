@@ -330,4 +330,45 @@ describe("reusable workflow のエンジン取得認証", () => {
       }
     }
   });
+
+  it("reusable-spec-writer.yml / reusable-project-decomposer.yml が旧 3 action を直接呼ばず prepare-trusted-stage を使用し合計行数が削減されている (#991)", () => {
+    let totalLines = 0;
+    for (const [file, jobId, expectedContentsPerm] of [
+      ["reusable-spec-writer.yml", "write-spec", "read"],
+      ["reusable-project-decomposer.yml", "decompose-project", "write"],
+    ] as const) {
+      const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+      totalLines += src.trimEnd().split("\n").length;
+      assert.doesNotMatch(
+        src,
+        /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+        file,
+      );
+      const doc = parseWorkflowYaml(src);
+      const job = doc.jobs?.[jobId];
+      assert.ok(job, `${file} ${jobId}`);
+      assert.equal(
+        (job.steps ?? []).filter((s) => s.id === "engine-repo").length,
+        1,
+        `${file} must resolve OIDC once`,
+      );
+      const prepStep = (job.steps ?? []).find(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      );
+      assert.ok(prepStep, `${file} must use prepare-trusted-stage`);
+      assert.equal(prepStep.with?.["cache-mode"], "read-write", file);
+      assert.equal(prepStep.with?.["cache-pm"], "false", file);
+      const expanded = expandLocalCompositeSteps(job, REPO_ROOT);
+      const minted = (expanded.steps ?? []).find((s) => s.id === "app-token");
+      assert.equal(
+        minted?.with?.["permission-contents"],
+        expectedContentsPerm,
+        file,
+      );
+    }
+    assert.ok(
+      totalLines < 457,
+      `combined line count (${totalLines}) must be reduced from 457`,
+    );
+  });
 });
