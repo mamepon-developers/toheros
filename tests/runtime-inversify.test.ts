@@ -128,8 +128,8 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       const content = readFileSync(join(workflowsDir, file), "utf8");
       assert.match(
         content,
-        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
-        `${file} must use setup-engine composite action`,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/(?:setup-engine|prepare-trusted-stage|prepare-isolated-stage)\b/,
+        `${file} must use a stage-preparation composite action`,
       );
       assert.match(
         content,
@@ -399,6 +399,32 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       }
     } finally {
       rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps prepare-trusted-stage, prepare-isolated-stage, and archive-engine flat with bundled resolve-cache + tsx fallback (#990)", () => {
+    for (const name of "prepare-trusted-stage prepare-isolated-stage archive-engine".split(
+      " ",
+    )) {
+      const p = join(REPO_ROOT, ".github", "actions", name, "action.yml");
+      const doc = parseWorkflowYaml(readFileSync(p, "utf8")) as {
+        runs?: {
+          using?: string;
+          steps?: Array<{ id?: string; uses?: string; run?: string }>;
+        };
+      };
+      assert.equal(doc.runs?.using, "composite", name);
+      const steps = doc.runs?.steps ?? [];
+      assert.equal(
+        steps.some((s) => (s.uses ?? "").startsWith("./.toheros/")),
+        false,
+        name,
+      );
+      if (name !== "archive-engine") {
+        const run = steps.find((s) => s.id === "cache-config")?.run ?? "";
+        assert.match(run, /dist\/bundled\/stages\/resolve-cache\.mjs/, name);
+        assert.match(run, /node_modules\/\.bin\/tsx/, name);
+      }
     }
   });
 });
