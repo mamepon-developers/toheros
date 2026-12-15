@@ -29,7 +29,9 @@ import {
   TitleVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
+import { ImplementApplyHandler } from "../src/handler/implement/ImplementApplyHandler.ts";
 import { ImplementHandler } from "../src/handler/implement/ImplementHandler.ts";
+import { ImplementThinkHandler } from "../src/handler/implement/ImplementThinkHandler.ts";
 import type {
   IImplementHandler,
   ImplementContextDto,
@@ -39,6 +41,7 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
+import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -49,8 +52,11 @@ import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresente
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { GitPublisher } from "../src/workspace/implement/GitPublisher.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
+import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 
 type Scenario = {
   checklist: boolean;
@@ -193,8 +199,11 @@ const runImplement = async (scenario: Scenario) => {
   const realShell = new ShellExecutor();
   const mockShell = new ShellExecutor({
     runFn: (cmd, opts) => {
-      if (cmd.includes("git commit")) {
-        calls.push("commit");
+      if (cmd === "git add -N .") return void calls.push("exportPatch");
+      if (cmd.includes("git commit")) return void calls.push("commit");
+      if (cmd.startsWith("git push")) {
+        calls.push("pushBranch");
+        if (scenario.pushFail) throw new Error("push failed");
         return;
       }
       if (scenario.useRealShellRunForGates && cmd.startsWith("gate-real:")) {
@@ -209,9 +218,13 @@ const runImplement = async (scenario: Scenario) => {
         ? scenario.noChanges
           ? ""
           : "M src/a.ts"
-        : cmd.includes("diff --name-only") && scenario.changedFilesOutput
-          ? scenario.changedFilesOutput
-          : "abc1234",
+        : cmd.includes("diff --binary")
+          ? makeTestPatch()
+          : cmd.includes("diff --name-only") && scenario.changedFilesOutput
+            ? scenario.changedFilesOutput
+            : cmd.includes("rev-parse --verify")
+              ? ""
+              : "a".repeat(40),
   });
   const c = new Container();
   for (const [t, impl] of [
@@ -225,6 +238,9 @@ const runImplement = async (scenario: Scenario) => {
     [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.ProjectLogic, ProjectLogic],
     [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
+    [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
+    [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
     [DI_TYPES.ImplementHandler, ImplementHandler],
   ] as const)
     c.bind(t)
@@ -249,6 +265,9 @@ const runImplement = async (scenario: Scenario) => {
   c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(mockShell);
   c.bind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue(
     new GitWorkspace(mockShell),
+  );
+  c.bind<IGitPublisher>(DI_TYPES.GitPublisher).toConstantValue(
+    new GitPublisher(mockShell),
   );
   const repo = new RepositorySlug("mamepon-developers/toheros");
   const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
@@ -309,9 +328,10 @@ const runImplement = async (scenario: Scenario) => {
         }
       : {}),
   };
-  const res = await c
-    .get<IImplementHandler>(DI_TYPES.ImplementHandler)
-    .handle(ctx);
+  const res = await runImplementFlow(
+    c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
+    ctx,
+  );
   return { res, calls, bodies, prComments, waitReasons, jsonRequests };
 };
 
@@ -327,8 +347,8 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     const idx = (n: string) => calls.indexOf(n);
     const check = idx("runJson:acceptance-checker.md");
-    assert.ok(idx("commit") >= 0 && idx("commit") < check);
-    assert.ok(check < idx("pushBranch"));
+    assert.ok(idx("exportPatch") >= 0 && idx("exportPatch") < check);
+    assert.ok(check < idx("commit") && idx("commit") < idx("pushBranch"));
     assert.ok(idx("pushBranch") < idx("createOrUpdatePullRequest"));
     assert.ok(idx("createOrUpdatePullRequest") < idx("addLabels"));
     assert.ok(idx("addLabels") < idx("updateIssueBody"));

@@ -140,8 +140,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
             prepared: {},
             thought: {},
           }) as never,
-        loadEvaluateGateContext: async () =>
-          ({ tag: "evaluate-gate" }) as never,
         loadEvaluateGateThinkInput: async () =>
           ({ tag: "evaluate-gate-think" }) as never,
         loadEvaluateGateApplyInput: async () =>

@@ -19,7 +19,6 @@ export const STAGE_HANDLER_REQUIREMENTS: Readonly<
   "implement-decide": [DI_TYPES.ImplementDecideHandler],
   "implement-think": [DI_TYPES.ImplementHandler],
   "implement-apply": [DI_TYPES.ImplementHandler],
-  "evaluate-gate": [DI_TYPES.EvaluateGateHandler],
   "evaluate-gate-think": [DI_TYPES.EvaluateGateHandler],
   "evaluate-gate-apply": [DI_TYPES.EvaluateGateHandler],
   "revise-pr-prepare": [DI_TYPES.RevisePrHandler],

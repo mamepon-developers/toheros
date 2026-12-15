@@ -27,8 +27,6 @@ const routerPath = "src/router/implement/WorkflowRouter.ts";
 const UNREFERENCED_IN_WORKFLOWS_ALLOWLIST: Readonly<Record<string, string>> = {
   "resolve-cache":
     "キャッシュ解決は composite action / 内部処理から利用され、reusable の run-stage には現れない",
-  "evaluate-gate":
-    "resolve-lock/think/apply に分割済みの旧一括ステージ（Router 互換のため維持）",
 };
 
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();
@@ -152,7 +150,11 @@ describe("stage 配線整合性", () => {
     const router = createContainer(
       {} as NodeJS.ProcessEnv,
     ).get<IWorkflowRouter>(DI_TYPES.WorkflowRouter);
-    for (const stage of ["non-existent-stage", TRANSLATE_README_STAGE]) {
+    for (const stage of [
+      "non-existent-stage",
+      TRANSLATE_README_STAGE,
+      "evaluate-gate",
+    ]) {
       const res = await router.run(stage);
       assert.equal(
         !res.success && res.code === ErrorCode.ValidationError,
@@ -160,5 +162,11 @@ describe("stage 配線整合性", () => {
         `${stage} が ValidationError にならない`,
       );
     }
+  });
+
+  it("UNREFERENCED_IN_WORKFLOWS_ALLOWLIST は resolve-cache のみである", () => {
+    assert.deepEqual(Object.keys(UNREFERENCED_IN_WORKFLOWS_ALLOWLIST), [
+      "resolve-cache",
+    ]);
   });
 });

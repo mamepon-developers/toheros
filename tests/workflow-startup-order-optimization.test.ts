@@ -58,6 +58,7 @@ import { PullRequestPresenter } from "../src/presenter/implement/PullRequestPres
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { buildBoardConfig } from "./helpers/di-policy-adapters.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -580,7 +581,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       new StateTransitionLogic(),
       new EvaluateGateThinkResultLogic(),
     );
-    await gate.handle({
+    await runEvaluateGate(gate, {
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(10),

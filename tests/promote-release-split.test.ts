@@ -26,6 +26,7 @@ import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHa
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const dataOf = <T>(r: { success: boolean; data?: T }) => r.data;
 const A = "a".repeat(40);
@@ -296,14 +297,14 @@ describe("PromoteReleaseHandler prepare / think / apply", () => {
   });
   it("handle（互換パス）は競合解消後に merged を返す", async () => {
     const { h } = build({ rebaseFails: true });
-    const res = await h.handle(ctx);
+    const res = await runPromoteFlow(h, ctx);
     // 非 artifact 経路の Apply は拒否されるため、安全側（Wait 退避）で終了する。
     assert.equal(dataOf(res)?.outcome.getValue(), "escalated_wait");
     assert.equal(dataOf(res)?.rebased.getValue(), false);
   });
   it("handle（互換パス）は AI 解消不可なら escalated_wait を返す", async () => {
     const { h } = build({ rebaseFails: true, allow: false });
-    const res = await h.handle(ctx);
+    const res = await runPromoteFlow(h, ctx);
     assert.equal(dataOf(res)?.outcome.getValue(), "escalated_wait");
   });
 
