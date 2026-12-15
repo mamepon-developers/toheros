@@ -30,7 +30,7 @@ jobs:
         github.event.label.name == 'AI' &&
         !startsWith(github.head_ref, 'ai/issue-')
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@74acf4da265259070a42888b7624d0633787e19c # v2.11.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-review-gate.yml@e8d259e5f3e3970f40270e072232a4be424bdc9e # v2.12.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
