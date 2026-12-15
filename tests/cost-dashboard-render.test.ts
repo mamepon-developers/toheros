@@ -169,8 +169,7 @@ describe("CostDashboardRenderLogic", () => {
     for (const id of [
       "daily",
       "chart-act-cost",
-      "chart-act-uncached",
-      "chart-act-cached",
+      "chart-act-tokens",
       "chart-pr-share",
       "stages",
     ]) {
@@ -207,7 +206,7 @@ describe("CostDashboardRenderLogic", () => {
     assert.equal(payload.dailyActivity[0].stageImplementUsd, 1.5);
   });
 
-  it("集計期間をタイトル横に表示し、トークン縦軸統一・変更行数/コミット列・工程別リードタイム図・キャッシュヒット率図を出力する", () => {
+  it("集計期間をタイトル横に表示し、コスト右隣の統合トークン図（別目盛り）・赤色変更行数・末尾日重なり防止・変更行数/コミット列・工程別リードタイム図・キャッシュヒット率図を出力する", () => {
     const rich: CostDashboardResultDto = {
       ...result,
       projects: [
@@ -293,8 +292,17 @@ describe("CostDashboardRenderLogic", () => {
     )?.[1];
     assert.ok(kpiSection && !kpiSection.includes("集計期間"));
 
-    // 2. キャッシュなし・キャッシュあり双方が共通スケールキー scaleKeys:["uncached","cached"] を共有
-    assert.equal(html.match(/scaleKeys:\["uncached","cached"\]/g)?.length, 2);
+    // 2. AI コストの右隣に統合トークン消費グラフ (chart-act-tokens) が並び、別目盛り (maxUncached / maxCached) と赤色の変更行数 (--c-lines:#dc2626) を持つ
+    assert.ok(
+      html.includes(
+        '<div id="chart-act-cost" class="ccard"></div><div id="chart-act-tokens" class="ccard"></div>',
+      ),
+    );
+    assert.ok(html.includes("--c-lines:#dc2626"));
+    assert.ok(html.includes("maxUncached=") && html.includes("maxCached="));
+    // 末尾日 (i===n-1) の強制描画を廃止し renderDateTicks で重なりを防止している
+    assert.ok(html.includes("function renderDateTicks("));
+    assert.ok(!html.includes("i!==n-1"));
 
     // 3. Project と単体 Issue テーブルに変更行数・コミット列とデータが出力される
     assert.ok(
@@ -317,5 +325,11 @@ describe("CostDashboardRenderLogic", () => {
     const payload = JSON.parse(dataMatch[1]);
     assert.equal(payload.dailyActivity[0].stageImplementSec, 1200);
     assert.equal(payload.dailyActivity[0].stageReviewSec, 900);
+    // 5. ダウンロード用 JSON (payload.json) が改行・2スペースインデントで構造化されている
+    assert.ok(payload.json.includes('\n  "totals": {\n    "totalCostUsd":'));
+    assert.deepEqual(
+      JSON.parse(payload.json),
+      JSON.parse(logic.renderJson(rich)),
+    );
   });
 });

@@ -663,7 +663,7 @@ process.exit(2);
 
       assert.equal(
         readFileSync(join(cacheDir, "cost-dashboard.json"), "utf8"),
-        tsRender.renderJson(expectedResult),
+        `${JSON.stringify(JSON.parse(tsRender.renderJson(expectedResult)), null, 2)}\n`,
       );
       assert.equal(
         readFileSync(join(cacheDir, "cost-dashboard.csv"), "utf8"),
