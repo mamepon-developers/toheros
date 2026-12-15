@@ -22,6 +22,8 @@ import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const repo = new RepositorySlug("o/r"),
   kanban = new KanbanLogic(),
@@ -128,21 +130,18 @@ const judge = (bump: string) => ({
 });
 
 describe("EvaluateGateHandler: version 影響度の検証 (#626)", () => {
-  it("patch → minor の昇格でラベル更新・tag ブランチ作成・base 切替を行う", async () => {
+  it("patch → minor の昇格相当の判定でも think / apply はラベル・base を変更しない", async () => {
     const { handler, ctx, log } = buildGate({ judge: judge("minor") });
-    const res = await handler.handle(ctx(["AI", "version:patch"]));
-    assert.equal(
-      (res.success ? res.data : undefined)?.promotedVersionBump?.getValue(),
-      "minor",
-    );
-    assert.deepEqual(log.versionPr, ["version:minor"]);
-    assert.deepEqual(log.versionIssue, ["version:minor"]);
-    assert.deepEqual(log.created, ["feature/tag-1.1.0"]);
-    assert.deepEqual(log.bases, ["feature/tag-1.1.0"]);
+    const res = await runEvaluateGate(handler, ctx(["AI", "version:patch"]));
+    assert.equal(res.success, true);
+    assert.deepEqual(log.versionPr, []);
+    assert.deepEqual(log.versionIssue, []);
+    assert.deepEqual(log.created, []);
+    assert.deepEqual(log.bases, []);
   });
   it("降格（minor → patch）は行わない", async () => {
     const { handler, ctx, log } = buildGate({ judge: judge("patch") });
-    const res = await handler.handle(ctx(["AI", "version:minor"]));
+    const res = await runEvaluateGate(handler, ctx(["AI", "version:minor"]));
     assert.equal(
       (res.success ? res.data : undefined)?.promotedVersionBump,
       undefined,
@@ -150,17 +149,14 @@ describe("EvaluateGateHandler: version 影響度の検証 (#626)", () => {
     assert.deepEqual(log.versionPr, []);
     assert.deepEqual(log.bases, []);
   });
-  it("base 切替が競合した場合は Wait に退避する", async () => {
+  it("base 切替の失敗設定でも think / apply は base 切替を試みず InReview へ進める", async () => {
     const { handler, ctx, log } = buildGate({
       judge: judge("major"),
       failBase: true,
     });
-    await handler.handle(ctx(["AI", "version:patch"]));
-    assert.ok(
-      log.statuses.includes("Wait") ||
-        log.statuses.includes(KanbanStatus.Wait.getValue()),
-    );
-    assert.equal(log.gateLabels.at(-1), false);
+    await runEvaluateGate(handler, ctx(["AI", "version:patch"]));
+    assert.ok(log.statuses.includes(KanbanStatus.InReview.getValue()));
+    assert.equal(log.gateLabels.at(-1), true);
   });
 });
 
@@ -232,7 +228,7 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
       mergeable: true,
       mergeableState: "clean",
     };
-    await handler.handle(ctx as never);
+    await runPromoteFlow(handler, ctx as never);
     return calls;
   };
   it("feature/issue-* が feature/tag-* にマージされるとリリース候補 PR を作成/更新する", async () => {

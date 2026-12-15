@@ -35,13 +35,21 @@ import { DecomposeProjectHandler } from "./handler/implement/DecomposeProjectHan
 import { DeployAndDiscoverHandler } from "./handler/implement/DeployAndDiscoverHandler.ts";
 import { EvaluateGateHandler } from "./handler/implement/EvaluateGateHandler.ts";
 import { ImplementApplyHandler } from "./handler/implement/ImplementApplyHandler.ts";
+import { ImplementApplySupport } from "./handler/implement/ImplementApplySupport.ts";
 import { ImplementDecideHandler } from "./handler/implement/ImplementDecideHandler.ts";
 import { ImplementHandler } from "./handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler.ts";
+import { PromoteReleaseApplyHandler } from "./handler/implement/PromoteReleaseApplyHandler.ts";
+import { PromoteReleaseEffects } from "./handler/implement/PromoteReleaseEffects.ts";
 import { PromoteReleaseHandler } from "./handler/implement/PromoteReleaseHandler.ts";
+import { PromoteReleasePrepareHandler } from "./handler/implement/PromoteReleasePrepareHandler.ts";
+import { PromoteReleaseSupport } from "./handler/implement/PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "./handler/implement/PromoteReleaseThinkHandler.ts";
 import { ResolveCacheHandler } from "./handler/implement/ResolveCacheHandler.ts";
 import { ReviseDecideHandler } from "./handler/implement/ReviseDecideHandler.ts";
+import { RevisePrApplySupport } from "./handler/implement/RevisePrApplySupport.ts";
 import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
+import { RevisePrThinkHandler } from "./handler/implement/RevisePrThinkHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
@@ -325,6 +333,12 @@ export function buildThinkContainer(
     [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
     [DI_TYPES.ImplementHandler, ImplementHandler],
     [DI_TYPES.RevisePrHandler, RevisePrHandler],
+    [DI_TYPES.RevisePrThinkHandler, RevisePrThinkHandler],
+    [DI_TYPES.RevisePrApplySupport, RevisePrApplySupport],
+    [DI_TYPES.PromoteReleaseSupport, PromoteReleaseSupport],
+    [DI_TYPES.PromoteReleaseEffects, PromoteReleaseEffects],
+    [DI_TYPES.PromoteReleasePrepareHandler, PromoteReleasePrepareHandler],
+    [DI_TYPES.PromoteReleaseThinkHandler, PromoteReleaseThinkHandler],
     [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
   ]);
@@ -345,7 +359,9 @@ export function buildApplyContainer(
   return bindSingletons(buildThinkContainer(env), [
     [DI_TYPES.GitPublisher, GitPublisher],
     [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
+    [DI_TYPES.ImplementApplySupport, ImplementApplySupport],
     [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
+    [DI_TYPES.PromoteReleaseApplyHandler, PromoteReleaseApplyHandler],
   ]);
 }
 

@@ -39,6 +39,7 @@ import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresente
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
 
 describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () => {
   it("normalizes gate1.maxChangedLines <= gate2.maxChangedLines (#176) and keeps maxTurns=50 (#183)", () => {
@@ -270,9 +271,11 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
         captureFn: (cmd) =>
           cmd.includes("status --porcelain")
             ? "M src/x.ts"
-            : cmd.includes("--name-only")
-              ? "src/x.ts"
-              : "deadbeef",
+            : cmd.includes("diff --binary")
+              ? makeTestPatch("src/x.ts")
+              : cmd.includes("--name-only")
+                ? "src/x.ts"
+                : "a".repeat(40),
       }),
     );
 
@@ -313,9 +316,9 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       impact: RiskImpact.Low,
       severity: RiskSeverity.Low,
     };
-    const implRes = await c
-      .get<IImplementHandler>(DI_TYPES.ImplementHandler)
-      .handle({
+    const implRes = await runImplementFlow(
+      c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
+      {
         issue: readyIssue,
         config,
         defaultBranch: new BranchName("develop"),
@@ -339,7 +342,8 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           reviewFeedbackMarkdown: new TextVo("### 指摘\nPlease handle null"),
           iteration: new CountVo(2),
         }),
-      });
+      },
+    );
     assert.equal(
       implRes.success && implRes.data?.resumedFromWait?.getValue(),
       true,

@@ -8,7 +8,7 @@ import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContex
 import type { IPrBundleLoader } from "../../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 
-/** evaluate-gate ステージのコンテキストを組み立てる。`reloadLatestState` は呼ばれた時のみ API を叩く。 */
+/** review-gate（evaluate-gate-think / evaluate-gate-apply）のコンテキストを組み立てる。`reloadLatestState` は呼ばれた時のみ API を叩く。 */
 @injectable()
 export class EvaluateGateContextLoader
   implements IStageContextLoader<EvaluateGateReloadableContext>

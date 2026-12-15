@@ -43,6 +43,10 @@ import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresen
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
+import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
+import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 describe("Handler Claude model and effort routing (#381)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -140,17 +144,20 @@ describe("Handler Claude model and effort routing (#381)", () => {
         captureFn: (cmd) =>
           cmd.includes("status --porcelain")
             ? "M src/a.ts"
-            : cmd.includes("--diff-filter=U")
-              ? "src/a.ts"
-              : cmd.includes("--numstat")
-                ? "3\t1\tsrc/a.ts"
-                : "a".repeat(40),
+            : cmd.includes("diff --binary")
+              ? makeTestPatch("src/a.ts")
+              : cmd.includes("--diff-filter=U")
+                ? "src/a.ts"
+                : cmd.includes("--numstat")
+                  ? "3\t1\tsrc/a.ts"
+                  : "a".repeat(40),
       }),
     );
 
     return {
       c,
       calls,
+      implement: c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
       setJson: (v: unknown) => {
         nextJson = v;
       },
@@ -218,7 +225,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
       });
 
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue: ready,
       config,
       defaultBranch: baseBranch,
@@ -240,19 +247,22 @@ describe("Handler Claude model and effort routing (#381)", () => {
     });
 
     h.setJson({ impact: "Low", severity: "Low", spec_aligned: true });
-    await h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler).handle({
-      pullRequest: prCtx,
-      linkedIssue: ready,
-      config,
-      numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    await runEvaluateGate(
+      h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
+      {
+        pullRequest: prCtx,
+        linkedIssue: ready,
+        config,
+        numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      },
+    );
 
     h.setJson({ summary: "Revised" });
-    await h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler).handle({
+    await runRevisePrFlow(h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler), {
       pullRequest: prCtx,
       prState: ItemStateVo.Open,
-      linkedIssue: ready,
+      linkedIssue: { ...ready, status: KanbanStatus.InReview },
       config,
       reviews: [
         {
@@ -269,9 +279,9 @@ describe("Handler Claude model and effort routing (#381)", () => {
     });
 
     h.setConflict(true);
-    await h.c
-      .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .handle({
+    await runPromoteFlow(
+      h.c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
+      {
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
         linkedIssue: ready,
@@ -280,7 +290,8 @@ describe("Handler Claude model and effort routing (#381)", () => {
         mergeable: false,
         mergeableState: "dirty",
         readWorkspaceFile: () => "resolved",
-      });
+      },
+    );
 
     h.setJson({ title: "chore: next improvement" });
     await h.c
@@ -357,7 +368,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     ]);
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
 
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue,
       config: customConfig,
       defaultBranch: baseBranch,
@@ -378,7 +389,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
       ...customConfig,
       anthropic: { oidc: customConfig.anthropic.oidc },
     } as unknown as AiLoopConfigDto;
-    await h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler).handle({
+    await runImplementFlow(h.implement, {
       issue,
       config: partialConfig,
       defaultBranch: baseBranch,

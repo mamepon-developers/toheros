@@ -12,9 +12,6 @@ export type EvaluateGateReloadableContext = EvaluateGateContextDto & {
 };
 
 export interface IEvaluateGateHandler {
-  handle(
-    context: EvaluateGateReloadableContext,
-  ): Promise<LogicResult<EvaluateGateResultDto>>;
   /** 品質ゲート + Claude 評価のみ（書き込みなし）。評価対象外は data=null。 */
   think(
     context: EvaluateGateReloadableContext,

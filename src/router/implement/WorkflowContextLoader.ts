@@ -41,8 +41,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly resolveCacheLoader: IStageContextLoader<dto.ResolveCacheContextDto>,
     @inject(DI_TYPES.SyncKanbanContextLoader)
     private readonly syncKanbanLoader: IStageContextLoader<SyncKanbanContextDto>,
-    @inject(DI_TYPES.EvaluateGateContextLoader)
-    private readonly evaluateGateLoader: IStageContextLoader<EvaluateGateReloadableContext>,
     @inject(DI_TYPES.EvaluateGateBundleLoader)
     private readonly evaluateGateBundleLoader: IEvaluateGateBundleLoader,
     @inject(DI_TYPES.WriteSpecContextLoader)
@@ -111,9 +109,6 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
   }
   loadImplementDecideInput(): Promise<dto.ImplementThinkStageInputDto> {
     return this.implementBundleLoader.loadThinkInput();
-  }
-  loadEvaluateGateContext(): Promise<EvaluateGateReloadableContext> {
-    return this.evaluateGateLoader.load();
   }
   loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext> {
     return this.evaluateGateBundleLoader.loadThinkInput();

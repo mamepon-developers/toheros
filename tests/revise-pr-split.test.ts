@@ -269,21 +269,49 @@ describe("RevisePrHandler prepare / think / apply", () => {
   });
 
   it("handle は品質ゲート失敗時も非保護変更を push し、PR コメントと Wait コメントに失敗末尾を残す", async () => {
-    const gateError = new Error(
-      `Command failed (exit 1): pnpm test\n--- output (tail) ---\nHEAD_${"x".repeat(3200)}_AssertionError: boom`,
-    );
-    const { h, calls, waits, prComments, statuses } = build({ gateError });
-    const res = await h.handle(ctx(true));
-    assert.equal(res.success, false);
-    assert.ok(calls.includes("commit"));
-    assert.ok(calls.includes("pushBranch"));
-    assert.equal(statuses.includes(KanbanStatus.InReview.getValue()), false);
-    assert.equal(statuses.at(-1), KanbanStatus.Wait.getValue());
-    assert.equal(prComments.length, 1);
-    assert.ok(prComments[0]?.includes("AssertionError: boom"));
-    assert.equal(prComments[0]?.includes("HEAD_"), false);
-    assert.ok(waits[0]?.includes("AssertionError: boom"));
-    assert.equal(waits[0]?.includes("HEAD_"), false);
+    const dir = mkdtempSync(join(tmpdir(), "revise-gate-tail-"));
+    try {
+      const gateError = new Error(
+        `Command failed (exit 1): pnpm test\n--- output (tail) ---\nHEAD_${"x".repeat(3200)}_AssertionError: boom`,
+      );
+      const { h, calls, waits, prComments, statuses } = build({ gateError });
+      const thinkRes = await h.think(
+        ctx(true, { artifactDir: new TextVo(dir) }),
+        prepared,
+      );
+      assert.equal(thinkRes.success, true);
+      const paths = resolveRevisePrArtifactPaths(dir);
+      const rawPatch = JSON.parse(readFileSync(paths.patchPath, "utf8")) as {
+        qualityGateErrorMessage?: string | null;
+      };
+      const parsedThink = parseThinkResult(
+        JSON.parse(readFileSync(paths.thinkResultPath, "utf8")),
+      );
+      assert.ok(parsedThink.success && parsedThink.data);
+      const res = await h.apply(
+        ctx(true, {
+          artifactDir: new TextVo(dir),
+          thinkResult: parsedThink.data,
+          qualityGateErrorMessage: rawPatch.qualityGateErrorMessage
+            ? new TextVo(rawPatch.qualityGateErrorMessage)
+            : null,
+        }),
+        prepared,
+        patch,
+      );
+      assert.equal(res.success, false);
+      assert.ok(calls.includes("applyVerified"));
+      assert.ok(calls.includes(`push:${A}`));
+      assert.equal(statuses.includes(KanbanStatus.InReview.getValue()), false);
+      assert.equal(statuses.at(-1), KanbanStatus.Wait.getValue());
+      assert.equal(prComments.length, 1);
+      assert.ok(prComments[0]?.includes("AssertionError: boom"));
+      assert.equal(prComments[0]?.includes("HEAD_"), false);
+      assert.ok(waits[0]?.includes("AssertionError: boom"));
+      assert.equal(waits[0]?.includes("HEAD_"), false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("3-job think -> apply でも品質ゲート失敗出力を引き継ぎ、push して PR コメントと Wait コメントに残す", async () => {

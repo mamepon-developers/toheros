@@ -428,11 +428,6 @@ export class WorkflowRouter implements IWorkflowRouter {
         }
         return res;
       }
-      // 後方互換維持: 単一ジョブ版 evaluate-gate は廃止せず残す。標準の 3 ジョブ経路は resolve-lock -> evaluate-gate-think -> evaluate-gate-apply を使用する。
-      case "evaluate-gate":
-        return this.evaluateGate.handle(
-          await this.loader.loadEvaluateGateContext(),
-        );
       case "evaluate-gate-think": {
         const context = await this.loader.loadEvaluateGateThinkInput();
         const pr = context?.pullRequest;
