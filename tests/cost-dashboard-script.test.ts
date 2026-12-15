@@ -25,6 +25,10 @@ import {
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import {
+  COST_DASHBOARD_SCRIPT,
+  COST_DASHBOARD_STYLE,
+} from "../src/logic/implement/CostDashboardClientAssets.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 import { CostDashboardRenderLogic } from "../src/logic/implement/CostDashboardRenderLogic.ts";
 
@@ -780,5 +784,17 @@ process.exit(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("keeps client CSS/JS assets (COST_DASHBOARD_STYLE & COST_DASHBOARD_SCRIPT) in sync with standalone cost-dashboard.sh", () => {
+    const selfSrc = readFileSync(SELF_SCRIPT_PATH, "utf8");
+    assert.ok(
+      selfSrc.includes(`const STYLE = \`${COST_DASHBOARD_STYLE}\`;`),
+      "STYLE in cost-dashboard.sh must match COST_DASHBOARD_STYLE",
+    );
+    assert.ok(
+      selfSrc.includes(`const SCRIPT = \`${COST_DASHBOARD_SCRIPT}\`;`),
+      "SCRIPT in cost-dashboard.sh must match COST_DASHBOARD_SCRIPT",
+    );
   });
 });
