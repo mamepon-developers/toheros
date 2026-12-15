@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import type {
   ClientEventPayloadDto,
   ClientIssueCommentDto,
@@ -64,6 +64,7 @@ export class PrBundleLoader implements IPrBundleLoader {
       evHead = evPr?.headBranch ?? null,
       evBase = evPr?.baseBranch ?? null,
       canUseEventPr =
+        !opts.forceLivePr &&
         evPr !== null &&
         evHead !== null &&
         evBase !== null &&

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import type * as dto from "../../../../core/entities/dto/index.ts";
 import { resolvePromoteReleaseArtifactPaths } from "../../../../core/entities/utility/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
@@ -23,7 +23,16 @@ import {
 
 type Ctx = PromoteReleaseContextDto & PromoteReleaseReloadableContext;
 type Rec = Record<string, unknown>;
+type RawLinked = {
+  issueNumber?: number;
+  state?: string;
+  title?: string;
+  body?: string;
+  labels?: string[];
+} | null;
 const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb);
+const flag = (v: unknown): vo.FlagVo | null =>
+  typeof v === "boolean" ? new vo.FlagVo(v) : null;
 
 /** promote-release の Think / Apply 入力の読み込みと直行 Apply バンドルの永続化。 */
 @injectable()
@@ -75,13 +84,7 @@ export class PromoteReleaseBundleLoader
       config = this.configLogic.normalizeConfig((raw.config ?? {}) as Rec),
       defaultBranch = new vo.BranchName(String(raw.defaultBranch || "main")),
       prBody = str(raw.prBody),
-      rl = raw.linkedIssue as {
-        issueNumber?: number;
-        state?: string;
-        title?: string;
-        body?: string;
-        labels?: readonly string[];
-      } | null,
+      rl = raw.linkedIssue as RawLinked,
       linkedIssue =
         rl && typeof rl.issueNumber === "number"
           ? this.iss.toIssueDto(repo, {
@@ -97,11 +100,7 @@ export class PromoteReleaseBundleLoader
         this.pm.extractLinkedIssueNumber(
           prBody,
           config.issueKeyPrefix.getValue(),
-        ),
-      commitAuthor =
-        vo.GitAuthorVo.fromPlain(
-          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
-        ) ?? undefined;
+        );
     const context: dto.PromoteReleaseStageContextDto &
       PromoteReleaseReloadableContext & {
         readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
@@ -124,17 +123,16 @@ export class PromoteReleaseBundleLoader
       linkedIssue,
       config,
       defaultBranch,
-      mergeable:
-        typeof raw.mergeable === "boolean"
-          ? new vo.FlagVo(raw.mergeable)
-          : null,
-      mergeableState:
-        typeof raw.mergeableState === "string"
-          ? vo.PullRequestMergeableStateVo.fromNullable(raw.mergeableState)
-          : null,
-      prMerged:
-        typeof raw.prMerged === "boolean" ? new vo.FlagVo(raw.prMerged) : null,
-      commitAuthor,
+      mergeable: flag(raw.mergeable),
+      mergeableState: vo.PullRequestMergeableStateVo.fromNullable(
+        str(raw.mergeableState) || null,
+      ),
+      prMerged: flag(raw.prMerged),
+      headCiState: vo.HeadCiStateVo.fromNullable(str(raw.headCiState) || null),
+      commitAuthor:
+        vo.GitAuthorVo.fromPlain(
+          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
+        ) ?? undefined,
       runUrl: new vo.TextVo(str(raw.runUrl) || this.cfg.runUrl(repo)),
       artifactDir: new vo.TextVo(artifactDir),
       reloadLatestState: this.ctx.createReloader(repo, prNum, linkedNum),
@@ -152,8 +150,7 @@ export class PromoteReleaseBundleLoader
           }
         : {}),
     };
-    const prepared = parsePromoteReleasePrepared(raw);
-    return { context, prepared };
+    return { context, prepared: parsePromoteReleasePrepared(raw) };
   }
   async loadThinkInput(): Promise<dto.PromoteReleaseThinkStageInputDto> {
     return this.readBundle(this.dir("promote-release-think"), false);

@@ -76,6 +76,7 @@ export const serializePromoteReleaseBundle = (
     mergeable: c.mergeable ?? null,
     mergeableState: c.mergeableState ?? null,
     prMerged: c.prMerged ?? null,
+    headCiState: c.headCiState ?? null,
     commitAuthor: c.commitAuthor ?? null,
     runUrl: c.runUrl ?? null,
     directMergeError: p.directMergeError.getValue(),

@@ -279,7 +279,8 @@ flowchart LR
     IR -->|"review-gate<br/>revise-pr"| IR
     IR -->|"approve-release<br/>auto-merge-gate3<br/>kanban-sync"| REL
     REL -->|"deploy-and-loop<br/>kanban-sync"| REL
-    W -->|"kanban-sync"| REL
+    W -->|"review-gate"| IR
+    W -->|"approve-release<br/>kanban-sync"| REL
     PRJ -.->|"approve-release<br/>project-decomposer"| W
     RD -.->|"implementer"| W
     IR -.->|"approve-release<br/>auto-merge-gate3<br/>review-gate<br/>revise-pr"| W

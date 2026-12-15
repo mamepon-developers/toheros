@@ -150,6 +150,10 @@ export const jaMessages: MessageCatalog = {
     "決定論的判定のため AI 判定を省略しました（ハード制約違反により `Wait` が確定）。",
   gate2SkipAiChecksDisabledReason:
     "決定論的判定のため AI 判定を省略しました（`gate2.checkRiskMatrix` / `gate2.checkSpecAlignment` がいずれも無効）。",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `gate2.riskMatrix で \`${impact} × ${severity}\` は不許可です（許可: ${allowedCells}）。`,
+  gate2SpecAlignmentDisallowedReason:
+    "gate2.checkSpecAlignment で仕様不整合（`spec_aligned: false`）と判定されました。",
   gate3ReasonOk: "Gate 3 の全条件を満たしています。",
   gate3ReasonDisabled: "Gate 3 自動マージは無効です。",
   gate3ReasonMissingAiLabel: "`AI` ラベルがありません。",

@@ -1,5 +1,8 @@
 import { inject, injectable } from "inversify";
-import { LABEL_AUTO_RELEASE_ELIGIBLE } from "../../../../core/entities/constants/index.ts";
+import {
+  LABEL_AUTO_RELEASE_ELIGIBLE,
+  LABEL_HUMAN_DECISION_REQUIRED,
+} from "../../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
   WorkflowAcceptanceDto,
@@ -23,6 +26,20 @@ import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContex
 import type { IPrBundleLoader } from "../../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { ITrustPolicy } from "../../interfaces/shared/ITrustPolicy.ts";
+
+const skip = (
+  o: "skipped_unmatched" | "skipped_untrusted",
+  lockKey = new TextVo(""),
+): WorkflowAcceptanceDto => ({
+  lockKey,
+  outcome: new TransitionEvaluationOutcomeVo(o),
+});
+const hasLabelCI = (list: readonly (LabelName | string)[], t: string) =>
+  list.some(
+    (l) =>
+      (typeof l === "string" ? l : l.getValue()).trim().toLowerCase() ===
+      t.toLowerCase(),
+  );
 
 /** resolve-lock ステージの lockKey 解決と事前受付判定（Read-Only）。 */
 @injectable()
@@ -73,12 +90,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
         ev,
         this.prApi,
       );
-      if (rejected) {
-        return {
-          lockKey: new TextVo(""),
-          outcome: new TransitionEvaluationOutcomeVo("skipped_untrusted"),
-        };
-      }
+      if (rejected) return skip("skipped_untrusted");
     }
     let prNumRaw = Number(
       this.env.STAGE_PR_NUMBER ||
@@ -102,12 +114,8 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
     if (
       isWorkflowRunCompleted &&
       (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0)
-    ) {
-      return {
-        lockKey: new TextVo(""),
-        outcome: new TransitionEvaluationOutcomeVo("skipped_unmatched"),
-      };
-    }
+    )
+      return skip("skipped_unmatched");
     let issueNum: IssueNumber | null = null,
       prNum: number | null = null,
       labels: readonly (LabelName | string)[] = [];
@@ -121,20 +129,14 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
           { includeLinkedComments: false },
         );
       if (isWorkflowRunCompleted && input.stage === "auto-merge-gate3") {
-        const aiLabelLower = config.aiLabel.getValue().toLowerCase(),
-          hasEligible = b.pr.labels.some(
+        const hasEligible = b.pr.labels.some(
             (l) => l.getValue() === LABEL_AUTO_RELEASE_ELIGIBLE,
           ),
           isAiPr =
-            b.pr.labels.some(
-              (l) => l.getValue().toLowerCase() === aiLabelLower,
-            ) || b.pr.headBranch.getValue().startsWith("ai/issue-");
-        if (!b.prState.equals(ItemStateVo.Open) || !hasEligible || !isAiPr) {
-          return {
-            lockKey: new TextVo(""),
-            outcome: new TransitionEvaluationOutcomeVo("skipped_unmatched"),
-          };
-        }
+            hasLabelCI(b.pr.labels, config.aiLabel.getValue()) ||
+            b.pr.headBranch.getValue().startsWith("ai/issue-");
+        if (!b.prState.equals(ItemStateVo.Open) || !hasEligible || !isAiPr)
+          return skip("skipped_unmatched");
       }
       issueNum =
         b.linkedIssue?.issueNumber ??
@@ -179,6 +181,12 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
       [],
       triggerLabel,
     );
+    if (
+      input.stage === "review-gate" &&
+      resolvedStatus?.equals(KanbanStatus.Wait) &&
+      hasLabelCI(labels, LABEL_HUMAN_DECISION_REQUIRED)
+    )
+      return skip("skipped_unmatched", lockKey);
     const result = this.stateTransitionLogic.evaluateTransition({
       stage: input.stage,
       event: input.event,

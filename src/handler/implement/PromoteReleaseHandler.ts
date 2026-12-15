@@ -5,6 +5,7 @@ import {
   CLAUDE_MAX_TURNS,
   CLAUDE_TOOLS_AGENT_WRITE,
   getMessages,
+  LABEL_AUTO_RELEASE_BLOCKED,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -219,6 +220,13 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       ctx.pullRequest.pullRequestNumber,
       false,
     );
+    const locale = ctx.config.locale.getValue(),
+      m = getMessages(locale),
+      holdBody = m.promoteHoldWaitReason(
+        ctx.pullRequest.pullRequestNumber.getValue(),
+        reason,
+        m.runLogSuffix(optStr(ctx.runUrl)),
+      );
     if (ctx.linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: ctx.pullRequest.repository,
@@ -226,19 +234,19 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         ...configuredBoardOption(ctx.config.board),
         status: this.failureStatus(),
       });
-      const locale = ctx.config.locale.getValue(),
-        m = getMessages(locale);
       await this.issuePresenter.postWaitComment(
         ctx.pullRequest.repository,
         ctx.linkedIssue.issueNumber,
-        m.promoteHoldWaitReason(
-          ctx.pullRequest.pullRequestNumber.getValue(),
-          reason,
-          m.runLogSuffix(optStr(ctx.runUrl)),
-        ),
+        holdBody,
         locale,
         WaitReasonCategory.ReleaseHold,
         ctx.config.aiLabel,
+      );
+    } else {
+      await this.prPresenter.postComment?.(
+        ctx.pullRequest.repository,
+        ctx.pullRequest.pullRequestNumber,
+        holdBody,
       );
     }
     return ok(ErrorCode.Success, {
@@ -256,6 +264,19 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     const { pullRequest: pr, linkedIssue } = ctx,
       repo = pr.repository;
     let explicitlyClosedIssue = false;
+    if (
+      pr.labels.some(
+        (l) =>
+          l.getValue().trim().toLowerCase() ===
+          LABEL_AUTO_RELEASE_BLOCKED.toLowerCase(),
+      )
+    ) {
+      await this.prPresenter.setAutoReleaseGateLabel(
+        repo,
+        pr.pullRequestNumber,
+        true,
+      );
+    }
     await this.upsertReleaseCandidatePr(ctx);
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
@@ -541,6 +562,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         mergeable: ctx.mergeable ?? null,
         mergeableState: ctx.mergeableState ?? null,
         prMerged: ctx.prMerged ?? null,
+        headCiState: ctx.headCiState ?? null,
         commitAuthor: ctx.commitAuthor ?? null,
         runUrl: ctx.runUrl ?? null,
         directMergeError,
@@ -632,13 +654,17 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       prLabels: pr.labels,
       linkedIssueLabels: linkedIssue?.labels,
       aiLabel: config.aiLabel,
+      headCiState: ctx.headCiState ?? null,
       locale,
     });
     if (!promo.shouldPromote.getValue()) {
-      const escalate = promo.escalateToWait.getValue() && Boolean(linkedIssue);
+      const deferPendingCi =
+          ctx.headCiState?.getValue() === "pending" &&
+          promo.reason.getValue() !== "Skipped.",
+        routeToApply = promo.escalateToWait.getValue() || deferPendingCi;
       return this.terminal(
         {
-          outcome: promo.escalateToWait.getValue()
+          outcome: routeToApply
             ? PromoteReleaseOutcomeVo.EscalatedWait
             : PromoteReleaseOutcomeVo.Skipped,
           rebased: new FlagVo(false),
@@ -647,7 +673,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
         },
         {
           ...this.keysOf(ctx),
-          escalationReason: escalate ? promo.reason : null,
+          escalationReason: routeToApply ? promo.reason : null,
         },
       );
     }
@@ -679,6 +705,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       prLabels: pr.labels,
       linkedIssueLabels: linkedIssue?.labels,
       aiLabel: config.aiLabel,
+      headCiState: ctx.headCiState ?? null,
       locale,
     });
     if (!promo.shouldPromote.getValue()) {
@@ -979,21 +1006,76 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     if (!reason) return this.resultOrFail(prepared);
     const latest = await this.reloadLatest(ctx);
     if (this.isStale(latest)) return this.staleResult(ctx);
-    if (latest?.prLabels) {
-      const linked = latest.linkedIssue ?? ctx.linkedIssue,
+    const initialPromo = this.prMergeLogic.evaluateReleasePromotion({
+      issueNumber:
+        ctx.linkedIssue?.issueNumber ??
+        new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
+      prState: ctx.prState,
+      prLabels: ctx.pullRequest.labels,
+      linkedIssueLabels: ctx.linkedIssue?.labels,
+      aiLabel: ctx.config.aiLabel,
+      headCiState: ctx.headCiState ?? null,
+      locale: ctx.config.locale.getValue(),
+    });
+    // prepare 時点で既に昇格条件を満たしていた場合（競合解消不可・autoRebase 無効等での hold）は直接マージへバイパスしない。
+    if (
+      !initialPromo.shouldPromote.getValue() &&
+      (latest?.prLabels !== undefined ||
+        latest?.headCiState !== undefined ||
+        ctx.headCiState !== undefined)
+    ) {
+      const effectiveLabels = latest?.prLabels ?? ctx.pullRequest.labels,
+        linked = latest?.linkedIssue ?? ctx.linkedIssue,
+        effectiveCiState =
+          latest?.headCiState !== undefined
+            ? latest.headCiState
+            : (ctx.headCiState ?? null),
         promo = this.prMergeLogic.evaluateReleasePromotion({
           issueNumber:
             linked?.issueNumber ??
             new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
-          prState: latest.prState,
-          prLabels: latest.prLabels,
+          prState: latest?.prState ?? ctx.prState,
+          prLabels: effectiveLabels,
           linkedIssueLabels: linked?.labels,
           aiLabel: ctx.config.aiLabel,
+          headCiState: effectiveCiState,
           locale: ctx.config.locale.getValue(),
         });
       if (promo.shouldPromote.getValue()) {
-        return this.applyDirect(ctx);
+        return this.applyDirect({
+          ...ctx,
+          pullRequest: { ...ctx.pullRequest, labels: effectiveLabels },
+        });
       }
+      if (!promo.escalateToWait.getValue()) {
+        const locale = ctx.config.locale.getValue(),
+          m = getMessages(locale),
+          holdBody = m.promoteHoldWaitReason(
+            ctx.pullRequest.pullRequestNumber.getValue(),
+            promo.reason.getValue() || reason,
+            m.runLogSuffix(optStr(ctx.runUrl)),
+          );
+        if (linked) {
+          await this.issuePresenter.postComment(
+            ctx.pullRequest.repository,
+            linked.issueNumber,
+            holdBody,
+          );
+        } else {
+          await this.prPresenter.postComment?.(
+            ctx.pullRequest.repository,
+            ctx.pullRequest.pullRequestNumber,
+            holdBody,
+          );
+        }
+        return ok(ErrorCode.Success, {
+          outcome: PromoteReleaseOutcomeVo.Skipped,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        });
+      }
+      return this.escalateWait(ctx, promo.reason.getValue() || reason);
     }
     return this.escalateWait(ctx, reason);
   }

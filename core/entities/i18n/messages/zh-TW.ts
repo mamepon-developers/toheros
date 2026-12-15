@@ -146,6 +146,10 @@ export const zhTWMessages: MessageCatalog = {
     "因確定性判定（已確認硬性防護規則違規而轉為 `Wait`），略過 AI 判斷。",
   gate2SkipAiChecksDisabledReason:
     "因確定性判定（`gate2.checkRiskMatrix` 與 `gate2.checkSpecAlignment` 皆已停用），略過 AI 判斷。",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `gate2.riskMatrix 不允許 \`${impact} × ${severity}\`（允許：${allowedCells}）。`,
+  gate2SpecAlignmentDisallowedReason:
+    "經 gate2.checkSpecAlignment 判定為與規格不一致（`spec_aligned: false`）。",
   gate3ReasonOk: "已滿足 Gate 3 的所有條件。",
   gate3ReasonDisabled: "Gate 3 自動合併已停用。",
   gate3ReasonMissingAiLabel: "缺少 `AI` 標籤。",

@@ -10,6 +10,7 @@ import type {
   FlagVo,
   Gate3ReasonCodeVo,
   GitAuthorVo,
+  HeadCiStateVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   IssueNumber,
@@ -86,6 +87,7 @@ export interface PromoteReleaseLatestStateDto {
   readonly linkedIssue: Nullable<IssueContextDto>;
   readonly prLabels?: readonly LabelName[];
   readonly prMerged?: Nullable<FlagVo>;
+  readonly headCiState?: Nullable<HeadCiStateVo>;
 }
 
 /** PromoteReleaseHandler.prepare のステージ結果。 */
@@ -119,6 +121,7 @@ export interface PromoteReleaseStageContextDto {
   readonly mergeable?: Nullable<FlagVo>;
   readonly mergeableState?: Nullable<PullRequestMergeableStateVo>;
   readonly prMerged?: Nullable<FlagVo>;
+  readonly headCiState?: Nullable<HeadCiStateVo>;
   readonly hasAnthropicAuth?: FlagVo;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;

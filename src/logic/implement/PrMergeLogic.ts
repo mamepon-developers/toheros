@@ -44,6 +44,7 @@ import {
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
+  HeadCiStateVo,
   IssueNumber,
   MergeConflictActionVo,
   PositiveIntVo,
@@ -563,6 +564,8 @@ export class PrMergeLogic implements IPrMergeLogic {
     prLabels,
     linkedIssueLabels = [],
     aiLabel = DEFAULT_AI_LABEL,
+    headCiState,
+    locale = DEFAULT_LOCALE,
   }: Parameters<
     IPrMergeLogic["evaluateReleasePromotion"]
   >[0]): ReleasePromotionDecisionDto {
@@ -577,22 +580,47 @@ export class PrMergeLogic implements IPrMergeLogic {
         escalateToWait: new FlagVo(false),
         reason: new TextVo("Skipped."),
       };
-    const blocked = this.riskLogic.hasLabel(
-        prLabels,
-        LABEL_AUTO_RELEASE_BLOCKED,
-      ),
+    const msg = getMessages(locale),
+      blocked = this.riskLogic.hasLabel(prLabels, LABEL_AUTO_RELEASE_BLOCKED),
       eligible = this.riskLogic.hasLabel(prLabels, LABEL_AUTO_RELEASE_ELIGIBLE),
-      ok = !blocked && eligible;
+      ciState =
+        headCiState instanceof HeadCiStateVo
+          ? headCiState.getValue()
+          : (headCiState ?? null);
+    if (!blocked && eligible)
+      return {
+        issueNumber,
+        shouldPromote: new FlagVo(true),
+        escalateToWait: new FlagVo(false),
+        reason: new TextVo("Eligible for auto-release."),
+      };
+    // 案 A: 信頼済みコラボレータの APPROVED は人間のリリース判断とみなし、純粋 CI 成功時は blocked / eligible 未付与でも昇格を許可する。
+    if (ciState === "succeeded")
+      return {
+        issueNumber,
+        shouldPromote: new FlagVo(true),
+        escalateToWait: new FlagVo(false),
+        reason: new TextVo("Approved by trusted reviewer with passing CI."),
+      };
+    const baseReason = blocked
+      ? `Label \`${LABEL_AUTO_RELEASE_BLOCKED}\` is set on the PR.`
+      : `Label \`${LABEL_AUTO_RELEASE_ELIGIBLE}\` is missing on the PR (Gate 2 may not have completed or re-run after the latest push).`;
+    // Gate 2 / CI 実行中（blocked 未付与かつ CI pending）の早期 Approve では Wait 退避せず InReview を維持する。
+    if (!blocked && ciState === "pending")
+      return {
+        issueNumber,
+        shouldPromote: new FlagVo(false),
+        escalateToWait: new FlagVo(false),
+        reason: new TextVo(`${baseReason} (${msg.gate3ReasonCiNotSuccess})`),
+      };
     return {
       issueNumber,
-      shouldPromote: new FlagVo(ok),
-      escalateToWait: new FlagVo(!ok),
+      shouldPromote: new FlagVo(false),
+      escalateToWait: new FlagVo(true),
       reason: new TextVo(
-        ok
-          ? "Eligible for auto-release."
-          : blocked
-            ? `Label \`${LABEL_AUTO_RELEASE_BLOCKED}\` is set on the PR.`
-            : `Label \`${LABEL_AUTO_RELEASE_ELIGIBLE}\` is missing on the PR (Gate 2 may not have completed or re-run after the latest push).`,
+        ciState === "failed" || ciState === "pending"
+          ? `${baseReason} (${msg.gate3ReasonCiNotSuccess})`
+          : baseReason,
       ),
     };
   }
