@@ -407,7 +407,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `gate3.riskMatrix` | `Low × Low` のみ許可 | 自動マージを許可する `Impact × Severity` のセル。`gate1` / `gate2` と同じ形式ですが、既定はより厳しい表です |
 | `gate3.maxChangedFiles` | `12` | 変更ファイル数の上限（`null` または `0` で無制限） |
 | `gate3.maxChangedLines` | `400` | 変更行数（追加 + 削除）の上限（`null` または `0` で無制限） |
-| `gate3.excludeProjectChildPr` | `false` | `true` にすると、base が親 `Project` 統合ブランチ（`feature/base-issue-<親Issue番号>`）の PR（Project 子 PR）を自動マージ対象から除外し、人間レビューに回します |
+| `gate3.excludeProjectChildPr` | `false` | `true` にすると、base が親 `Project` 統合ブランチ（既定 `ai/project-<親Issue番号>`）の PR（Project 子 PR）を自動マージ対象から除外し、人間レビューに回します |
 
 **起動方式**: PR に `auto-release:eligible` ラベルが付与された（`pull_request: [labeled]`）とき、または CI ワークフローが完了した（`workflow_run: [completed]`）ときに、別ワークフロー `auto-merge-gate3.yml`（`reusable-auto-merge-gate3.yml`）が起動して Gate 3 を評価・再評価します（CI 実行中は見送りコメントを出さず完了を待ち、CI が失敗で完了した場合や他条件不成立時のみ PR に理由をコメントします）。
 
@@ -871,7 +871,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 ## 5. ディレクトリ構成
 
 - **ビルド不要の直接実行**: TypeScript は `tsx`（InversifyJS デコレータ対応）で直接実行するため、事前トランスパイルは不要です。
-- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 23 本）で構成されています。
+- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 22 本）で構成されています。
 - **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 22 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（3本）が共存しています。
 
 ### ディレクトリツリー
@@ -913,25 +913,25 @@ toheros/
 │   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
 │   │   └── implement/                 # WorkflowContextLoader（各ローダーへの委譲）, WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/*（ステージ別 *ContextLoader / *BundleLoader / *BundleSerializer）
 │   ├── handler/                       # ワークフロー進行制御層（全体オーケストレーション）
-│   │   ├── interfaces/                # IAdvanceParentProjectHandler ほか（IImplementDecideHandler / IReviseDecideHandler / IImplementThinkHandler / IImplementApplyHandler を含む全 16 Handler インターフェース）
-│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementDecide / ImplementThink / ImplementApply / EvaluateGate / RevisePr / ReviseDecide / PromoteRelease / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject（全 16 Handler ＋ TagBaseBranchResolver・configuredBoardOption）
+│   │   ├── interfaces/                # IAdvanceParentProjectHandler ほか（IImplementDecideHandler / IReviseDecideHandler / IPromoteRelease{Prepare,Think,Apply}Handler / IRevisePrThinkHandler を含む全 18 Handler インターフェース。`I*Support` / `IPromoteReleaseEffects` は別掲）
+│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementDecide / ImplementThink / ImplementApply / EvaluateGate / RevisePr / RevisePrThink / ReviseDecide / PromoteRelease / PromoteRelease{Prepare,Think,Apply} / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject（全 20 Handler ＋ 補助クラス *Support / PromoteReleaseEffects・TagBaseBranchResolver・configuredBoardOption）
 │   ├── presenter/                     # 外部変更・表示整形層（テンプレート整形 ＋ IClient* 経由の Issue / PR / カンバン / 出力更新）
 │   │   ├── interfaces/                # IIssuePresenter, IPullRequestPresenter, IKanbanPresenter, IActionOutputPresenter
 │   │   └── implement/                 # IssuePresenter, PullRequestPresenter, KanbanPresenter, ActionOutputPresenter
 │   ├── client/                        # 外部トラッカー・実行基盤接続層（IClient* 抽象と GitHub* 具象に API / GraphQL / GITHUB_* 環境変数を隔離）
-│   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
-│   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
+│   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientCheckRunApi, IClientRunContext
+│   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubCheckRunApi, GitHubActionsRunContext
 │   ├── repository/                    # AI エージェント実行・認証層（Anthropic OIDC / Claude Code CLI）
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
-│   ├── logic/                         # 純粋ドメイン判定層（外部 I/O 非依存・全 14 Logic）
-│   │   ├── interfaces/                # IBranchLogic, ICacheLogic, IConfigLogic, IDiffGuardrailLogic, IEngineOriginLogic, IKanbanLogic, IPatchVerificationLogic, IPrMergeLogic, IProjectLogic, IReadmeTranslationLogic, IRiskLogic, IStateTransitionLogic, IVersionLogic, IWorkflowPinLogic
-│   │   └── implement/                 # ブランチ命名・キャッシュ計画・設定正規化・差分ガードレール・エンジン出自検証・カンバン・パッチ検証・PRマージ／Gate 3 判定・Project・README 翻訳補助・リスク Gate・状態遷移表＆ロック解決・SemVer 算出・ワークフロー SHA ピン検証
+│   ├── logic/                         # 純粋ドメイン判定層（外部 I/O 非依存・全 17 Logic）
+│   │   ├── interfaces/                # IBranchLogic, ICacheLogic, IConfigLogic, ICostDashboardLogic, ICostDashboardRenderLogic, IDiffGuardrailLogic, IEngineOriginLogic, IEvaluateGateThinkResultLogic, IKanbanLogic, IPatchVerificationLogic, IPrMergeLogic, IProjectLogic, IReadmeTranslationLogic, IRiskLogic, IStateTransitionLogic, IVersionLogic, IWorkflowPinLogic
+│   │   └── implement/                 # ブランチ命名・キャッシュ計画・設定正規化・コストダッシュボード集計／描画・差分ガードレール・エンジン出自検証・Think 結果検証・カンバン・パッチ検証・PRマージ／Gate 3 判定・Project・README 翻訳補助・リスク Gate・状態遷移表＆ロック解決・SemVer 算出・ワークフロー SHA ピン検証
 │   ├── workspace/                     # Git 作業領域・公開層（3 ジョブ分離の Think / Apply で読み取りと push 権限を分離）
 │   │   ├── interfaces/                # IGitWorkspace, IGitPublisher
 │   │   └── implement/                 # GitWorkspace（読み取り・パッチ出力）, GitPublisher（検証済みパッチ適用・Push・Rebase。Think コンテナ非バインド）
-│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 23 本）
-│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│   └── stages/                        # Reusable Workflows から呼ばれる薄い起動シム（di.config.ts の runWorkflowStage に委譲・全 22 本）
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
 │       └── {implement-prepare,implement-decide,implement-think,implement-apply,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Claude Code へのプロンプト（13本）
@@ -989,15 +989,15 @@ block-beta
 
     WF["reusable-*.yml"] space GH[("GitHub API / Actions Env")]
     space:3
-    STAGES["src/stages/*.ts<br/>(薄い起動シム・23本)"] space CLIENT["client<br/>IClient* / GitHub*"]
+    STAGES["src/stages/*.ts<br/>(薄い起動シム・22本)"] space CLIENT["client<br/>IClient* / GitHub*"]
     space:3
     DI["src/di.config.ts<br/>(Composition Root)"] space:2
     space:3
     ROUTER["router<br/>WorkflowRouter / WorkflowContextLoader<br/>RouterConfigSource / TrustPolicy"] space PRESENTER["presenter<br/>Issue / PullRequest / Kanban / ActionOutput"]
     space:3
-    space HANDLER["handler<br/>*Handler (16)"] space
+    space HANDLER["handler<br/>*Handler (20)"] space
     space:3
-    WORKSPACE["workspace<br/>GitWorkspace / GitPublisher"] REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] LOGIC["logic<br/>*Logic (14・純粋関数・I/O なし)"]
+    WORKSPACE["workspace<br/>GitWorkspace / GitPublisher"] REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] LOGIC["logic<br/>*Logic (17・純粋関数・I/O なし)"]
     space:3
     space CLAUDE[("Claude Code CLI / Anthropic OIDC")] space
 
@@ -1017,7 +1017,7 @@ block-beta
 
 ### 実行シーケンス（例: `write-spec`）
 
-全 23 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 22 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
+全 22 本の stage は `runWorkflowStage` から起動します（`translate-readme` を除く 21 本は同一の `WorkflowRouter` パイプラインで動作）。`WorkflowRouter.run()` が `WorkflowContextLoader` で Context DTO を組み立てて対応する Handler へ委譲する流れを、空本文 Issue に `AI` ラベルが付与された際の `write-spec`（`WriteSpecHandler`）を例に示します（エラー時はコメント投稿・`human-decision-required` 付与・`AI` ラベル削除を行い `Backlog` のまま停止します）。
 
 ```mermaid
 sequenceDiagram
@@ -1692,7 +1692,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | パッチ<br>(`patch`) | `version:patch` | `x.y.(z+1)` | 後方互換のある非破壊的変更<br>・バグ修正<br>・内部リファクタリング<br>・ドキュメント、テスト、文言のみの変更 |
 | マイナー<br>(`minor`)<br>※既定値 | `version:minor` | `x.(y+1).0` | 後方互換のある機能追加 / サービス内部の非互換変更<br>・新機能の追加、公開仕様（設定項目・出力）の後方互換な追加<br>・サービス外部に影響しない内部構造や内部 IF / DTO のシグネチャ変更 |
 | メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
-- **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン） ← `feature/base-issue-<親>`（`branches.projectBase`） ← `feature/issue-<子>`（`branches.childIssue`）。
+- **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン。既定 `feature/tag-{{VERSION}}`） ← 統合ブランチ（`branches.projectBase`、既定 `ai/project-<親>`） ← 子Issue の作業ブランチ（`branches.childIssue`、既定 `ai/issue-<子>`）。なお `feature/base-issue-<親>` / `feature/issue-<子>` は既定値ではなく、後述の設定例で指定するブランチ名の一例です。
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
 - **`develop` への直接マージ禁止**: 統合ブランチは tag ブランチ経由でのみ `develop` に取り込みます。
 - **リリース PR は人間が判断**: tag ブランチ → `develop` のリリース PR は人間がレビューしてマージします。
@@ -1717,6 +1717,8 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **PR タイトル・本文のカスタマイズ対象**: `pullRequest.issue.titleTemplate` / `pullRequest.issue.bodyTemplatePath`、および `pullRequest.projectIntegration.titleTemplate` / `pullRequest.projectIntegration.bodyTemplatePath` で個別に設定できます。
 
 #### 設定例: `feature/` 系のブランチ名にする
+
+既定値は `ai/project-*` / `ai/issue-*` です。以下は `feature/` 系の名前に変更する場合の**例**です（既定値ではありません）。
 
 ```json
 {
