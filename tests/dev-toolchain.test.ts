@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -303,6 +304,57 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       assert.match(fallbackLog, /^tsx:.*src\/stages\/resolve-cache\.ts$/m);
     } finally {
       rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it("bundles engine cleanly under pnpm install --prod and keeps the remaining 5 reusable workflows on the traditional checkout path (#1006)", () => {
+    for (const file of [
+      "reusable-spec-writer.yml",
+      "reusable-project-decomposer.yml",
+      "reusable-deploy-and-loop.yml",
+      "reusable-kanban-sync.yml",
+      "reusable-auto-merge-gate3.yml",
+    ] as const) {
+      const content = readText(".github", "workflows", file);
+      assert.doesNotMatch(content, /bundle-engine\.mjs/, file);
+      assert.match(
+        content,
+        /uses:\s+\.\/\.toheros\/\.github\/actions\/setup-engine/,
+        file,
+      );
+    }
+
+    const prodDir = mkdtempSync(join(tmpdir(), "toheros-prod-bundle-"));
+    try {
+      for (const entry of [
+        "package.json",
+        "pnpm-lock.yaml",
+        "tsconfig.json",
+        "core",
+        "src",
+        "scripts",
+      ]) {
+        cpSync(join(REPO_ROOT, entry), join(prodDir, entry), {
+          recursive: true,
+        });
+      }
+      execFileSync("pnpm", ["install", "--frozen-lockfile", "--prod"], {
+        cwd: prodDir,
+        stdio: "pipe",
+      });
+      assert.equal(existsSync(join(prodDir, "node_modules", "esbuild")), false);
+      execFileSync(process.execPath, ["scripts/bundle-engine.mjs"], {
+        cwd: prodDir,
+        stdio: "pipe",
+      });
+      assert.equal(
+        existsSync(
+          join(prodDir, "dist", "bundled", "stages", "resolve-cache.mjs"),
+        ),
+        true,
+      );
+    } finally {
+      rmSync(prodDir, { recursive: true, force: true });
     }
   });
 });
