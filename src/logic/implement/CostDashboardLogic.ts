@@ -6,12 +6,27 @@ import type {
   CostDashboardIssueDto,
   CostDashboardProjectDto,
   CostDashboardResultDto,
-  CostDashboardStage,
+  CostDashboardStageCostDto,
   CostDashboardTotalsDto,
 } from "../../../core/entities/dto/index.ts";
+import {
+  CountVo,
+  IssueNumber,
+  RateVo,
+  TextVo,
+  UsdCostVo,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../interfaces/IBranchLogic.ts";
 import type { ICostDashboardLogic } from "../interfaces/ICostDashboardLogic.ts";
+
+type CostDashboardStage =
+  | "Decompose"
+  | "Spec"
+  | "Implement"
+  | "Review"
+  | "Revise"
+  | "Other";
 
 const STAGES: readonly CostDashboardStage[] = [
   "Decompose",
@@ -82,16 +97,24 @@ const emptyStages = (): Record<CostDashboardStage, number> => ({
 const toTotals = (a: Acc): CostDashboardTotalsDto => {
   const denom = a.input + a.cacheRead + a.cacheCreate;
   return {
-    totalCostUsd: a.cost,
-    runCount: a.runs.size,
-    numTurns: a.turns,
-    inputTokens: a.input,
-    outputTokens: a.output,
-    cacheReadInputTokens: a.cacheRead,
-    cacheCreationInputTokens: a.cacheCreate,
-    cacheReadRate: denom > 0 ? a.cacheRead / denom : 0,
+    totalCostUsd: new UsdCostVo(a.cost),
+    runCount: new CountVo(a.runs.size),
+    numTurns: new CountVo(a.turns),
+    inputTokens: new CountVo(a.input),
+    outputTokens: new CountVo(a.output),
+    cacheReadInputTokens: new CountVo(a.cacheRead),
+    cacheCreationInputTokens: new CountVo(a.cacheCreate),
+    cacheReadRate: new RateVo(denom > 0 ? a.cacheRead / denom : 0),
   };
 };
+
+const toStageCosts = (
+  m: Readonly<Record<CostDashboardStage, number>>,
+): readonly CostDashboardStageCostDto[] =>
+  STAGES.map((s) => ({
+    stage: new TextVo(s),
+    totalCostUsd: new UsdCostVo(m[s]),
+  }));
 
 const runDate = (createdAt: string): string | null => {
   const t = Date.parse(createdAt);
@@ -108,10 +131,14 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     const parentOf = new Map<number, number>();
     for (const r of input.relations)
       if (r.parentIssueNumber !== null)
-        parentOf.set(r.issueNumber, r.parentIssueNumber);
+        parentOf.set(r.issueNumber.getValue(), r.parentIssueNumber.getValue());
     const projectSet = new Set(parentOf.values());
     const f = input.filter;
-    const lifecycle = f?.project !== undefined || f?.issue !== undefined;
+    const from = f?.from?.getValue();
+    const to = f?.to?.getValue();
+    const fProject = f?.project?.getValue();
+    const fIssue = f?.issue?.getValue();
+    const lifecycle = fProject !== undefined || fIssue !== undefined;
 
     const total = newAcc();
     const stages = emptyStages();
@@ -123,31 +150,31 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     const issues = new Map<number, { acc: Acc; project: number | null }>();
 
     for (const run of input.runs) {
-      if (this.isExcluded(run.workflowName)) continue;
-      const date = runDate(run.createdAt);
+      if (this.isExcluded(run.workflowName.getValue())) continue;
+      const date = runDate(run.createdAt.getValue());
       if (date === null) continue;
       if (!lifecycle) {
-        if (f?.from && date < f.from) continue;
-        if (f?.to && date > f.to) continue;
+        if (from && date < from) continue;
+        if (to && date > to) continue;
       }
       for (const rec of run.records) {
         const r = this.resolve(
           rec,
-          run.headBranch,
+          run.headBranch.getValue(),
           input,
           parentOf,
           projectSet,
         );
         if (!r) continue;
-        if (f?.project !== undefined && r.project !== f.project) continue;
-        if (f?.issue !== undefined && r.issue !== f.issue) continue;
+        if (fProject !== undefined && r.project !== fProject) continue;
+        if (fIssue !== undefined && r.issue !== fIssue) continue;
 
-        const stage = this.resolveStage(rec, run.workflowName);
+        const stage = this.resolveStage(rec, run.workflowName.getValue());
         const cost = rec.totalCostUsd?.getValue() ?? 0;
         const targets: Acc[] = [total];
         const add = (a: Acc): void => {
           a.cost += cost;
-          a.runs.add(run.runId);
+          a.runs.add(run.runId.getValue());
           a.turns += rec.numTurns?.getValue() ?? 0;
           a.input += rec.inputTokens?.getValue() ?? 0;
           a.output += rec.outputTokens?.getValue() ?? 0;
@@ -175,21 +202,21 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         for (const a of targets) add(a);
         const d = dailyMap.get(date) ?? { cost: 0, runs: new Set<number>() };
         d.cost += cost;
-        d.runs.add(run.runId);
+        d.runs.add(run.runId.getValue());
         dailyMap.set(date, d);
       }
     }
 
     const issueDto = (n: number, a: Acc): CostDashboardIssueDto => ({
-      issueNumber: n,
+      issueNumber: new IssueNumber(n),
       totals: toTotals(a),
     });
     const projectDtos: CostDashboardProjectDto[] = [...projects.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([n, p]) => ({
-        projectNumber: n,
+        projectNumber: new IssueNumber(n),
         totals: toTotals(p.acc),
-        stages: p.stages,
+        stages: toStageCosts(p.stages),
         issues: [...issues.entries()]
           .filter(([, i]) => i.project === n)
           .sort((a, b) => a[0] - b[0])
@@ -202,20 +229,26 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     const daily: CostDashboardDailyDto[] = [...dailyMap.entries()]
       .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([date, d]) => ({
-        date,
-        totalCostUsd: d.cost,
-        runCount: d.runs.size,
+        date: new TextVo(date),
+        totalCostUsd: new UsdCostVo(d.cost),
+        runCount: new CountVo(d.runs.size),
       }));
 
-    const avg = (xs: readonly { totals: CostDashboardTotalsDto }[]): number =>
+    const avg = (
+      xs: readonly { totals: CostDashboardTotalsDto }[],
+    ): UsdCostVo => new UsdCostVo(avgNum(xs));
+    const avgNum = (
+      xs: readonly { totals: CostDashboardTotalsDto }[],
+    ): number =>
       xs.length === 0
         ? 0
-        : xs.reduce((s, x) => s + x.totals.totalCostUsd, 0) / xs.length;
+        : xs.reduce((s, x) => s + x.totals.totalCostUsd.getValue(), 0) /
+          xs.length;
     const allIssues = [...projectDtos.flatMap((p) => p.issues), ...standalone];
 
     return {
       totals: toTotals(total),
-      stages,
+      stages: toStageCosts(stages),
       daily,
       projects: projectDtos,
       standaloneIssues: standalone,
@@ -254,11 +287,11 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       // 旧形式: head_branch から補完する
       const p = input.branchPatterns;
       const base = this.branchLogic.isProjectIntegrationBranch(
-        p.projectBase,
+        p.projectBase.getValue(),
         headBranch,
       )
         ? this.branchLogic.extractIssueNumberFromBranch(headBranch, [
-            p.projectBase,
+            p.projectBase.getValue(),
           ])
         : null;
       if (base) {
@@ -268,7 +301,9 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         issue = this.branchLogic
           .extractIssueNumberFromBranch(
             headBranch,
-            [p.issue, p.childIssue].filter((x): x is string => !!x),
+            [p.issue.getValue(), p.childIssue?.getValue()].filter(
+              (x): x is string => !!x,
+            ),
           )
           ?.getValue();
       }

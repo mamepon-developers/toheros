@@ -5,15 +5,21 @@ import type {
   CostDashboardRunDto,
 } from "../core/entities/dto/index.ts";
 import { parseClaudeUsageLine } from "../core/entities/utility/ClaudeUsageLine.ts";
+import { CountVo, IssueNumber, TextVo } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 
 const logic = new CostDashboardLogic(new BranchLogic());
 const patterns = {
-  projectBase: "feature/base-issue-{{ISSUE_NUMBER}}",
-  issue: "feature/issue-{{ISSUE_NUMBER}}",
-  childIssue: "feature/issue-{{ISSUE_NUMBER}}",
+  projectBase: new TextVo("feature/base-issue-{{ISSUE_NUMBER}}"),
+  issue: new TextVo("feature/issue-{{ISSUE_NUMBER}}"),
+  childIssue: new TextVo("feature/issue-{{ISSUE_NUMBER}}"),
 };
+const stageCost = (
+  stages: readonly { stage: TextVo; totalCostUsd: { getValue(): number } }[],
+  name: string,
+): number | undefined =>
+  stages.find((x) => x.stage.getValue() === name)?.totalCostUsd.getValue();
 
 const run = (
   runId: number,
@@ -22,10 +28,10 @@ const run = (
   workflowName: string,
   lines: string[],
 ): CostDashboardRunDto => ({
-  runId,
-  createdAt,
-  headBranch,
-  workflowName,
+  runId: new CountVo(runId),
+  createdAt: new TextVo(createdAt),
+  headBranch: new TextVo(headBranch),
+  workflowName: new TextVo(workflowName),
   records: lines.map((l) => {
     const r = parseClaudeUsageLine(l);
     assert.ok(r);
@@ -38,7 +44,12 @@ const mk = (
   extra: Partial<CostDashboardInputDto> = {},
 ): CostDashboardInputDto => ({
   runs,
-  relations: [{ issueNumber: 11, parentIssueNumber: 10 }],
+  relations: [
+    {
+      issueNumber: new IssueNumber(11),
+      parentIssueNumber: new IssueNumber(10),
+    },
+  ],
   branchPatterns: patterns,
   ...extra,
 });
@@ -48,11 +59,11 @@ const U = "[claude-usage] prompt=x total_cost_usd=1 num_turns=2";
 describe("CostDashboardLogic", () => {
   it("0 件は 0 値の空結果を返す", () => {
     const r = logic.aggregate(mk([]));
-    assert.equal(r.totals.totalCostUsd, 0);
-    assert.equal(r.totals.cacheReadRate, 0);
+    assert.equal(r.totals.totalCostUsd.getValue(), 0);
+    assert.equal(r.totals.cacheReadRate.getValue(), 0);
     assert.equal(r.projects.length, 0);
-    assert.equal(r.projectAverageCostUsd, 0);
-    assert.equal(r.issueAverageCostUsd, 0);
+    assert.equal(r.projectAverageCostUsd.getValue(), 0);
+    assert.equal(r.issueAverageCostUsd.getValue(), 0);
   });
 
   it("新形式の行は issue / parent_issue で厳密に紐付く", () => {
@@ -63,9 +74,9 @@ describe("CostDashboardLogic", () => {
         ]),
       ]),
     );
-    assert.equal(r.projects[0]?.projectNumber, 10);
-    assert.equal(r.projects[0]?.issues[0]?.issueNumber, 11);
-    assert.equal(r.stages.Implement, 1);
+    assert.equal(r.projects[0]?.projectNumber.getValue(), 10);
+    assert.equal(r.projects[0]?.issues[0]?.issueNumber.getValue(), 11);
+    assert.equal(stageCost(r.stages, "Implement"), 1);
   });
 
   it("旧形式は head_branch から補完し、親子マップで親へロールアップする", () => {
@@ -95,15 +106,15 @@ describe("CostDashboardLogic", () => {
       ]),
     );
     assert.equal(r.projects.length, 1);
-    assert.equal(r.projects[0]?.totals.totalCostUsd, 2);
+    assert.equal(r.projects[0]?.totals.totalCostUsd.getValue(), 2);
     assert.equal(r.projects[0]?.issues.length, 1);
-    assert.equal(r.projects[0]?.stages.Revise, 1);
-    assert.equal(r.projects[0]?.stages.Review, 1);
+    assert.equal(stageCost(r.projects[0]?.stages ?? [], "Revise"), 1);
+    assert.equal(stageCost(r.projects[0]?.stages ?? [], "Review"), 1);
     assert.deepEqual(
-      r.standaloneIssues.map((i) => i.issueNumber),
+      r.standaloneIssues.map((i) => i.issueNumber.getValue()),
       [99],
     );
-    assert.equal(r.totals.runCount, 3);
+    assert.equal(r.totals.runCount.getValue(), 3);
   });
 
   it("除外ワークフローと紐付け不能な実行は含まれない", () => {
@@ -131,8 +142,8 @@ describe("CostDashboardLogic", () => {
         ]),
       ]),
     );
-    assert.equal(r.totals.totalCostUsd, 0);
-    assert.equal(r.totals.runCount, 0);
+    assert.equal(r.totals.totalCostUsd.getValue(), 0);
+    assert.equal(r.totals.runCount.getValue(), 0);
   });
 
   it("期間フィルタは境界日を含む", () => {
@@ -167,11 +178,16 @@ describe("CostDashboardLogic", () => {
       ),
     ];
     const r = logic.aggregate(
-      mk(runs, { filter: { from: "2026-01-02", to: "2026-01-03" } }),
+      mk(runs, {
+        filter: {
+          from: new TextVo("2026-01-02"),
+          to: new TextVo("2026-01-03"),
+        },
+      }),
     );
-    assert.equal(r.totals.runCount, 2);
+    assert.equal(r.totals.runCount.getValue(), 2);
     assert.deepEqual(
-      r.daily.map((d) => d.date),
+      r.daily.map((d) => d.date.getValue()),
       ["2026-01-02", "2026-01-03"],
     );
   });
@@ -193,15 +209,17 @@ describe("CostDashboardLogic", () => {
         [U],
       ),
     ];
-    const f = { from: "2026-01-01", to: "2026-01-31" };
+    const f = { from: new TextVo("2026-01-01"), to: new TextVo("2026-01-31") };
     assert.equal(
-      logic.aggregate(mk(runs, { filter: { ...f, project: 10 } })).totals
-        .totalCostUsd,
+      logic
+        .aggregate(mk(runs, { filter: { ...f, project: new IssueNumber(10) } }))
+        .totals.totalCostUsd.getValue(),
       2,
     );
     assert.equal(
-      logic.aggregate(mk(runs, { filter: { ...f, issue: 11 } })).totals
-        .totalCostUsd,
+      logic
+        .aggregate(mk(runs, { filter: { ...f, issue: new IssueNumber(11) } }))
+        .totals.totalCostUsd.getValue(),
       1,
     );
   });
@@ -226,9 +244,9 @@ describe("CostDashboardLogic", () => {
         run(3, "2026-01-02T00:00:00Z", "feature/issue-5", "something", [U]),
       ]),
     );
-    assert.equal(r.stages.Spec, 1);
-    assert.equal(r.stages.Decompose, 1);
-    assert.equal(r.stages.Other, 1);
+    assert.equal(stageCost(r.stages, "Spec"), 1);
+    assert.equal(stageCost(r.stages, "Decompose"), 1);
+    assert.equal(stageCost(r.stages, "Other"), 1);
   });
 
   it("トークン・キャッシュ読取率・平均を算出する", () => {
@@ -252,10 +270,10 @@ describe("CostDashboardLogic", () => {
         ),
       ]),
     );
-    assert.equal(r.totals.cacheReadRate, 0.6);
-    assert.equal(r.totals.numTurns, 6);
-    assert.equal(r.totals.outputTokens, 50);
-    assert.equal(r.issueAverageCostUsd, 2);
-    assert.equal(r.projectAverageCostUsd, 0);
+    assert.equal(r.totals.cacheReadRate.getValue(), 0.6);
+    assert.equal(r.totals.numTurns.getValue(), 6);
+    assert.equal(r.totals.outputTokens.getValue(), 50);
+    assert.equal(r.issueAverageCostUsd.getValue(), 2);
+    assert.equal(r.projectAverageCostUsd.getValue(), 0);
   });
 });
