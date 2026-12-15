@@ -31,7 +31,9 @@ import {
   AnthropicAuthModeVo,
   AnthropicOidcVo,
   ExitCodeVo,
+  IssueNumber,
   PositiveIntVo,
+  PullRequestNumber,
   TemplateVariablesVo,
   TextVo,
   UsdBudgetVo,
@@ -1101,6 +1103,200 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       console.log = originalLog;
       console.warn = originalWarn;
       rmSync(wsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("runJson / runAgent で model / effort / usageContext を [claude-usage] 行へ出力し、未指定時は現行形式を保つ (#1066)", async () => {
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return { env: {}, cleanup: () => {} };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const envelopeObj = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: '{"ok":true}',
+      total_cost_usd: 0.25,
+      num_turns: 3,
+      duration_ms: 1500,
+      usage: { input_tokens: 100, output_tokens: 50 },
+    };
+
+    const runner: ClaudeProcessRunnerFn = async (_cmd, _args, options) => {
+      const serialized = JSON.stringify(envelopeObj);
+      if (options.onStdoutLine) {
+        options.onStdoutLine(serialized);
+        return {
+          code: new ExitCodeVo(0),
+          stdout: new TextVo(""),
+          stderr: new TextVo(""),
+        };
+      }
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo(serialized),
+        stderr: new TextVo(""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      // 1. runJson: usageContext 全項目 + model / effort 指定
+      await repo.runJson({
+        prompt: new TextVo("Spec JSON"),
+        model: new TextVo(" sonnet "),
+        effort: new TextVo(" high "),
+        usageContext: {
+          stage: new TextVo("Spec"),
+          issueNumber: new IssueNumber(1066),
+          parentIssueNumber: new IssueNumber(811),
+          pullRequestNumber: new PullRequestNumber(1070),
+        },
+      });
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50 stage=Spec model=sonnet effort=high issue=1066 parent_issue=811 pr=1070",
+      ]);
+
+      // 2. runAgent: usageContext 全項目 + model / effort 指定
+      logs.length = 0;
+      await repo.runAgent({
+        promptFileName: new TextVo("review-judge.md"),
+        variables: TemplateVariablesVo.fromPlain({
+          OUTPUT_LANGUAGE: "Japanese",
+        }),
+        model: new TextVo("opus"),
+        effort: new TextVo("medium"),
+        usageContext: {
+          stage: new TextVo("Review"),
+          issueNumber: new IssueNumber(1066),
+          parentIssueNumber: new IssueNumber(811),
+          pullRequestNumber: new PullRequestNumber(1075),
+        },
+      });
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=review-judge.md total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50 stage=Review model=opus effort=medium issue=1066 parent_issue=811 pr=1075",
+      ]);
+
+      // 3. 部分指定 + 空白のみの model / effort は省略、全未指定時は現行形式と完全一致
+      logs.length = 0;
+      await repo.runJson({
+        prompt: new TextVo("Partial context"),
+        model: new TextVo("   "),
+        effort: new TextVo(""),
+        usageContext: {
+          stage: new TextVo("Implement"),
+          issueNumber: new IssueNumber(42),
+        },
+      });
+      await repo.runJson({ prompt: new TextVo("Legacy JSON") });
+      await repo.runAgent({ prompt: new TextVo("Legacy Agent") });
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50 stage=Implement issue=42",
+        "[claude-usage] prompt=inline total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50",
+        "[claude-usage] prompt=inline total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50",
+      ]);
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  it("runJson / runAgent で envelope.modelUsage がある場合は全モデルトークンを合算し過小単価を補正して [claude-usage] に出力する", async () => {
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return { env: {}, cleanup: () => {} };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const multiModelEnvelope = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: '{"ok":true}',
+      total_cost_usd: 0.188,
+      num_turns: 10,
+      duration_ms: 32000,
+      usage: {
+        input_tokens: 18,
+        output_tokens: 4000,
+        cache_creation_input_tokens: 20000,
+        cache_read_input_tokens: 300000,
+      },
+      modelUsage: {
+        "claude-sonnet-4-6": {
+          inputTokens: 18,
+          outputTokens: 4000,
+          cacheCreationInputTokens: 20000,
+          cacheReadInputTokens: 300000,
+          costUSD: 0.225054,
+        },
+        "claude-haiku-4-5-20251001": {
+          inputTokens: 4,
+          outputTokens: 600,
+          cacheCreationInputTokens: 8000,
+          cacheReadInputTokens: 40000,
+          costUSD: 0.0017004,
+        },
+      },
+    };
+
+    const runner: ClaudeProcessRunnerFn = async (_cmd, _args, options) => {
+      const serialized = JSON.stringify(multiModelEnvelope);
+      if (options.onStdoutLine) {
+        options.onStdoutLine(serialized);
+        return {
+          code: new ExitCodeVo(0),
+          stdout: new TextVo(""),
+          stderr: new TextVo(""),
+        };
+      }
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo(serialized),
+        stderr: new TextVo(""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      await repo.runAgent({
+        prompt: new TextVo("Implement with subagent"),
+        model: new TextVo("sonnet"),
+        usageContext: {
+          stage: new TextVo("Implement"),
+          issueNumber: new IssueNumber(1067),
+        },
+      });
+      await repo.runJson({
+        prompt: new TextVo("Decide with Haiku"),
+        model: new TextVo("haiku"),
+      });
+      // Sonnet ($0.225054) + Haiku 補正値 ((4*1 + 600*5 + 8000*1.25 + 40000*0.1)/1e6 = $0.017004) = $0.242058
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.242058 num_turns=10 duration_ms=32000 input_tokens=22 output_tokens=4600 cache_creation_input_tokens=28000 cache_read_input_tokens=340000 stage=Implement model=sonnet issue=1067",
+        "[claude-usage] prompt=inline total_cost_usd=0.242058 num_turns=10 duration_ms=32000 input_tokens=22 output_tokens=4600 cache_creation_input_tokens=28000 cache_read_input_tokens=340000 model=haiku",
+      ]);
+    } finally {
+      console.log = originalLog;
     }
   });
 });

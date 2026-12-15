@@ -81,6 +81,13 @@
       "src/repository/**",
       "src/router/implement/WorkflowRouter.ts"
     ],
+    "riskFloors": [
+      {
+        "globs": [".github/**", "src/repository/**"],
+        "impact": "High",
+        "severity": "Medium"
+      }
+    ],
     "forbidTestDeletion": true
   },
   "reviewers": ["mamepone"],

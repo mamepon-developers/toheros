@@ -8,6 +8,7 @@ import type {
   TextVo,
   UsdBudgetVo,
 } from "../vo/index.ts";
+import type { ClaudeUsageContextDto } from "./ClaudeUsageDto.ts";
 
 export type OidcConfigDto = AnthropicOidcVo;
 
@@ -36,4 +37,6 @@ export interface ClaudeInvocationRequestDto {
   readonly effort?: TextVo;
   readonly cwd?: TextVo;
   readonly oidcConfig?: Nullable<OidcConfigDto>;
+  /** [claude-usage] に付与する開発単位コンテキスト。 */
+  readonly usageContext?: ClaudeUsageContextDto;
 }

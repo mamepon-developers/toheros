@@ -34,6 +34,7 @@ import type {
   ImplementDecisionEvaluationDto,
   IRiskLogic,
   RiskElevationResolution,
+  RiskFloorInput,
   RiskMatrixInput,
   SpecDecisionEvaluationDto,
   SpecWriteEligibilityDto,
@@ -131,6 +132,8 @@ export class RiskLogic implements IRiskLogic {
     guardrailResult,
     maxChangedFiles,
     maxChangedLines,
+    changedPaths,
+    riskFloors,
   }: Parameters<IRiskLogic["deriveMinimumImpact"]>[0]): RiskImpact {
     const maxFiles = toLimit(maxChangedFiles),
       maxLines = toLimit(maxChangedLines),
@@ -141,9 +144,53 @@ export class RiskLogic implements IRiskLogic {
         maxFiles !== null && typeof files === "number" && files > maxFiles,
       overLines =
         maxLines !== null && typeof lines === "number" && lines > maxLines;
-    return new RiskImpact(violated || overFiles || overLines ? "High" : "Low");
+    const base = new RiskImpact(
+      violated || overFiles || overLines ? "High" : "Low",
+    );
+    return this.maxImpact(
+      base,
+      new RiskImpact(this.floorLevel("impact", changedPaths, riskFloors)),
+    );
+  }
+  deriveMinimumSeverity({
+    changedPaths,
+    riskFloors,
+  }: Parameters<IRiskLogic["deriveMinimumSeverity"]>[0]): RiskSeverity {
+    return new RiskSeverity(
+      this.floorLevel("severity", changedPaths, riskFloors),
+    );
+  }
+  /** 変更パスに一致する riskFloors の指定軸の最大値（一致なしは Low）。 */
+  private floorLevel(
+    axis: "impact" | "severity",
+    changedPaths: readonly (TextVo | string)[] | undefined,
+    riskFloors: readonly RiskFloorInput[] | undefined,
+  ): RiskLevelValue {
+    let level: RiskLevelValue = "Low";
+    if (!riskFloors?.length || !changedPaths?.length) return level;
+    const paths = changedPaths.map((p) =>
+      p instanceof TextVo ? p.getValue() : String(p ?? ""),
+    );
+    for (const floor of riskFloors) {
+      const globs = floor.globs;
+      const value = floor[axis];
+      if (
+        paths.some(
+          (p) => this.diffGuardrailLogic.matchesAnyGlob(p, globs).length > 0,
+        )
+      ) {
+        level = this.mergeRiskLevels(level, value);
+      }
+    }
+    return level;
   }
   maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact {
+    return RISK_LEVEL_VALUES.indexOf(b.getValue()) >
+      RISK_LEVEL_VALUES.indexOf(a.getValue())
+      ? b
+      : a;
+  }
+  maxSeverity(a: RiskSeverity, b: RiskSeverity): RiskSeverity {
     return RISK_LEVEL_VALUES.indexOf(b.getValue()) >
       RISK_LEVEL_VALUES.indexOf(a.getValue())
       ? b
@@ -535,9 +582,18 @@ export class RiskLogic implements IRiskLogic {
           g2?.maxChangedLines !== undefined
             ? g2.maxChangedLines
             : guardrails?.maxChangedLines,
+        changedPaths: guardrailResult?.changedFiles,
+        riskFloors: guardrails?.riskFloors,
+      }),
+      floorSeverity = this.deriveMinimumSeverity({
+        changedPaths: guardrailResult?.changedFiles,
+        riskFloors: guardrails?.riskFloors,
       }),
       impact = this.maxImpact(aiImpact, floorImpact),
-      severity = this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
+      severity = this.maxSeverity(
+        this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
+        floorSeverity,
+      ),
       specAligned = aiJudgeResult?.spec_aligned === true,
       hardPassed = guardrailResult?.passed?.getValue() === true;
     const riskPassed =

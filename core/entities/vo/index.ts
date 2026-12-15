@@ -113,6 +113,8 @@ export type {
   Gate3ConfigMembers,
   Gate3ConfigPlain,
   GuardrailsPlain,
+  RiskFloorMembers,
+  RiskFloorPlain,
   RiskMatrixPlain,
   RiskMatrixRowPlain,
 } from "./GuardrailsVo.ts";
@@ -124,6 +126,7 @@ export {
   Gate3ConfigVo,
   guardrailsToPlain,
   PositiveIntVo,
+  RiskFloorVo,
   RiskMatrixRowVo,
   RiskMatrixVo,
 } from "./GuardrailsVo.ts";
@@ -171,7 +174,7 @@ export {
   WriteSpecOutcomeVo,
 } from "./HandlerOutcomeVo.ts";
 export type { Nullable } from "./NullableVo.ts";
-export { CountVo } from "./NumericVo.ts";
+export { CountVo, RateVo, UsdCostVo } from "./NumericVo.ts";
 export type { ReadmeLineRangePlain } from "./ReadmeVo.ts";
 export { ReadmeLineRangeVo } from "./ReadmeVo.ts";
 export { SemVerVo } from "./SemVerVo.ts";

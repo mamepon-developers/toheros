@@ -1,7 +1,7 @@
 import { FlagVo } from "./FlagVo.ts";
 import type { Nullable } from "./NullableVo.ts";
 import { StructVo } from "./StructVo.ts";
-import type { TextVo } from "./TextVo.ts";
+import { TextVo } from "./TextVo.ts";
 import { ValueObject } from "./ValueObject.ts";
 import { RISK_LEVEL_VALUES, type RiskLevelValue } from "./WorkflowDomainVo.ts";
 
@@ -427,6 +427,84 @@ export class Gate3ConfigVo extends ValueObject<Gate3ConfigMembers> {
   }
 }
 
+export type RiskFloorPlain = {
+  readonly globs: readonly string[];
+  readonly impact: RiskLevelValue;
+  readonly severity: RiskLevelValue;
+};
+
+export type RiskFloorMembers = {
+  readonly globs: readonly TextVo[];
+  readonly impact: RiskLevelValue;
+  readonly severity: RiskLevelValue;
+};
+
+/** 指定 globs に一致する変更へ適用する最低 Impact / Severity を表す不変 VO。 */
+export class RiskFloorVo extends ValueObject<RiskFloorMembers> {
+  constructor(members: RiskFloorMembers) {
+    super(
+      (typeof members === "object" && members !== null
+        ? Object.freeze({
+            ...members,
+            globs: Object.freeze([...members.globs]),
+          })
+        : members) as RiskFloorMembers,
+    );
+  }
+
+  static fromPlain(plain: RiskFloorPlain): RiskFloorVo {
+    return new RiskFloorVo({
+      globs: plain.globs.map((g) => new TextVo(g)),
+      impact: plain.impact,
+      severity: plain.severity,
+    });
+  }
+
+  protected validator(m: RiskFloorMembers): boolean {
+    if (typeof m !== "object" || m === null || Array.isArray(m)) return false;
+    return (
+      Array.isArray(m.globs) &&
+      m.globs.length > 0 &&
+      m.globs.every((g) => g instanceof TextVo && g.isValid()) &&
+      RISK_LEVEL_VALUES.includes(m.impact) &&
+      RISK_LEVEL_VALUES.includes(m.severity)
+    );
+  }
+
+  override equals(
+    other: ValueObject<RiskFloorMembers> | null | undefined,
+  ): boolean {
+    if (other === null || other === undefined) return false;
+    if (other.constructor !== this.constructor) return false;
+    const a = this.value,
+      b = other.getValue();
+    return (
+      a.impact === b.impact &&
+      a.severity === b.severity &&
+      a.globs.length === b.globs.length &&
+      a.globs.every((g, i) => g.equals(b.globs[i]))
+    );
+  }
+
+  get globs(): readonly TextVo[] {
+    return this.value.globs;
+  }
+  get impact(): RiskLevelValue {
+    return this.value.impact;
+  }
+  get severity(): RiskLevelValue {
+    return this.value.severity;
+  }
+
+  toPlain(): RiskFloorPlain {
+    return {
+      globs: this.globs.map((g) => g.getValue()),
+      impact: this.impact,
+      severity: this.severity,
+    };
+  }
+}
+
 export type GuardrailsPlain = {
   readonly gate1: Gate1ConfigPlain;
   readonly gate2: Gate2ConfigPlain;
@@ -437,6 +515,7 @@ export type GuardrailsPlain = {
   readonly autoRebaseOnConflict: boolean;
   readonly protectedGlobs: readonly string[];
   readonly testDirs: readonly string[];
+  readonly riskFloors: readonly RiskFloorPlain[];
   readonly forbidTestDeletion: boolean;
   readonly decision: { readonly enabled: boolean };
 };
@@ -452,6 +531,7 @@ export const guardrailsToPlain = (g: {
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
   readonly testDirs: readonly TextVo[];
+  readonly riskFloors: readonly RiskFloorVo[];
   readonly forbidTestDeletion: FlagVo;
   readonly decision: { readonly enabled: FlagVo };
 }): GuardrailsPlain => ({
@@ -464,6 +544,7 @@ export const guardrailsToPlain = (g: {
   autoRebaseOnConflict: g.autoRebaseOnConflict.getValue(),
   protectedGlobs: g.protectedGlobs.map((p) => p.getValue()),
   testDirs: g.testDirs.map((d) => d.getValue()),
+  riskFloors: g.riskFloors.map((f) => f.toPlain()),
   forbidTestDeletion: g.forbidTestDeletion.getValue(),
   decision: { enabled: g.decision.enabled.getValue() },
 });
