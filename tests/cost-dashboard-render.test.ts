@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type {
+  CostDashboardResultDto,
+  CostDashboardTotalsDto,
+} from "../core/entities/dto/index.ts";
+import {
+  CountVo,
+  IssueNumber,
+  RateVo,
+  TextVo,
+  UsdCostVo,
+} from "../core/entities/vo/index.ts";
+import { CostDashboardRenderLogic } from "../src/logic/implement/CostDashboardRenderLogic.ts";
+
+const logic = new CostDashboardRenderLogic();
+const totals = (cost: number): CostDashboardTotalsDto => ({
+  totalCostUsd: new UsdCostVo(cost),
+  runCount: new CountVo(2),
+  numTurns: new CountVo(5),
+  inputTokens: new CountVo(100),
+  outputTokens: new CountVo(50),
+  cacheReadInputTokens: new CountVo(300),
+  cacheCreationInputTokens: new CountVo(10),
+  cacheReadRate: new RateVo(0.7),
+});
+const result: CostDashboardResultDto = {
+  totals: totals(3),
+  stages: [
+    { stage: new TextVo("Spec"), totalCostUsd: new UsdCostVo(1) },
+    { stage: new TextVo("Implement"), totalCostUsd: new UsdCostVo(2) },
+  ],
+  daily: [
+    {
+      date: new TextVo("2026-01-01"),
+      totalCostUsd: new UsdCostVo(3),
+      runCount: new CountVo(2),
+    },
+  ],
+  projects: [
+    {
+      projectNumber: new IssueNumber(10),
+      totals: totals(2),
+      stages: [],
+      issues: [{ issueNumber: new IssueNumber(11), totals: totals(1) }],
+    },
+  ],
+  standaloneIssues: [{ issueNumber: new IssueNumber(20), totals: totals(1) }],
+  projectAverageCostUsd: new UsdCostVo(2),
+  issueAverageCostUsd: new UsdCostVo(1),
+};
+const empty: CostDashboardResultDto = {
+  ...result,
+  totals: { ...totals(0), runCount: new CountVo(0) },
+  stages: [],
+  daily: [],
+  projects: [],
+  standaloneIssues: [],
+  projectAverageCostUsd: new UsdCostVo(0),
+  issueAverageCostUsd: new UsdCostVo(0),
+};
+
+describe("CostDashboardRenderLogic", () => {
+  it("主要セクションとダウンロードボタンを含み外部参照がない", () => {
+    const html = logic.renderHtml(result);
+    for (const id of ["kpis", "daily", "stages", "projects", "issues"])
+      assert.ok(html.includes(`id="${id}"`), id);
+    assert.ok(html.includes("<svg"));
+    assert.ok(html.includes('id="dl-csv"') && html.includes('id="dl-json"'));
+    assert.ok(html.includes('class="s"'));
+    assert.ok(html.includes('class="c" data-parent="10"'));
+    assert.ok(!/(src|href)=["']https?:/.test(html));
+  });
+
+  it("Issue タイトルをエスケープし script を閉じさせない", () => {
+    const evil = `<script>alert("x")</script> & "q"`;
+    const html = logic.renderHtml(
+      result,
+      new Map([
+        [20, evil],
+        [11, evil],
+      ]),
+    );
+    assert.ok(!html.includes("<script>alert"));
+    assert.ok(html.includes("&lt;script&gt;alert(&quot;x&quot;)"));
+    assert.equal(html.match(/<\/script>/g)?.length, 2);
+    assert.ok(!html.includes("</script>alert"));
+  });
+
+  it("CSV はカラム数が一致し特殊文字をクォートする", () => {
+    const csv = logic.renderCsv(result, new Map([[20, 'a,"b"\nc']]));
+    assert.ok(csv.includes('"a,""b""\nc"'));
+    const header = csv.split("\r\n")[0].split(",").length;
+    assert.equal(header, 12);
+    const plain = logic.renderCsv(result).split("\r\n");
+    assert.equal(plain.length, 4);
+    for (const l of plain) assert.equal(l.split(",").length, header);
+  });
+
+  it("JSON は往復で等価", () => {
+    const parsed = JSON.parse(logic.renderJson(result));
+    assert.equal(parsed.totals.totalCostUsd, 3);
+    assert.equal(parsed.projects[0].projectNumber, 10);
+    assert.equal(JSON.stringify(parsed), logic.renderJson(result));
+  });
+
+  it("0 件でも壊れない", () => {
+    const html = logic.renderHtml(empty);
+    assert.ok(html.includes("</html>") && html.includes("<svg"));
+    assert.equal(logic.renderCsv(empty).split("\r\n").length, 1);
+    assert.doesNotThrow(() => JSON.parse(logic.renderJson(empty)));
+  });
+});
