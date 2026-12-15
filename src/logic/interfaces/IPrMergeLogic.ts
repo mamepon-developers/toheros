@@ -30,6 +30,7 @@ import type {
   TagBranchPatternVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
+import type { RiskFloorInput } from "./IRiskLogic.ts";
 export type ReviewRevisionDecisionDto = {
   readonly shouldRevise: boolean;
   readonly escalateToWait: boolean;
@@ -73,6 +74,8 @@ export type Gate3AutoMergeInputDto = {
       }
   >;
   readonly testDirs?: readonly (TextVo | string)[];
+  /** パス下限。1 件以上ある場合、変更パスとの一致でラベル由来の Impact / Severity を引き上げる（`changedFileStats` 未指定は拒否）。 */
+  readonly riskFloors?: readonly RiskFloorInput[];
   readonly protectedPathChanged: boolean;
   readonly mergeable: boolean | null;
   readonly mergeableState?: string | null;

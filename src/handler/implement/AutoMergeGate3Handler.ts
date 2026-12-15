@@ -110,6 +110,7 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       changedLines: ctx.changedLines,
       changedFileStats: ctx.changedFileStats,
       testDirs: config.guardrails.testDirs,
+      riskFloors: config.guardrails.riskFloors,
       protectedPathChanged: ctx.protectedPathChanged,
       mergeable: ctx.mergeable ?? null,
       mergeableState: ctx.mergeableState,

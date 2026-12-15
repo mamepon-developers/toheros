@@ -672,10 +672,30 @@ export class PrMergeLogic implements IPrMergeLogic {
     const { impact, severity } =
       this.riskLogic.extractRiskFromLabels(issueLabels);
     if (!impact || !severity) return no("missing_risk_labels");
+    // riskFloors 有効時は変更パス（testDirs 除外前の全 filename）の下限とラベル値の最大値で判定する。
+    const riskFloors = input.riskFloors ?? [];
+    let effImpact = impact,
+      effSeverity = severity;
+    if (riskFloors.length > 0) {
+      if (!Array.isArray(input.changedFileStats)) return no("risk_not_allowed");
+      const changedPaths = input.changedFileStats.map((f) => f.filename);
+      effImpact = this.riskLogic.maxImpact(
+        impact,
+        this.riskLogic.deriveMinimumImpact({
+          guardrailResult: { passed: new FlagVo(true) },
+          changedPaths,
+          riskFloors,
+        }),
+      );
+      effSeverity = this.riskLogic.maxSeverity(
+        severity,
+        this.riskLogic.deriveMinimumSeverity({ changedPaths, riskFloors }),
+      );
+    }
     if (
       !this.riskLogic.isAllowedInMatrix(
-        impact,
-        severity,
+        effImpact,
+        effSeverity,
         gate3.riskMatrix ?? DEFAULT_GATE3_RISK_MATRIX_DTO,
       )
     )
