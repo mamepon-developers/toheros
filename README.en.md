@@ -669,6 +669,8 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | :--- | :--- |
 | **Not starting Claude on paths settled by deterministic code** | Cases such as a Gate 1 failure, a hard violation, exceeding `maxReviewIterations`, or a protected-path conflict fall back to `Wait` without starting Claude. |
 | **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 12 judgment, reasoning, and editing tasks. |
+| **Measured usage log `[claude-usage]`** | Both `runJson()` (`--output-format json`) and `runAgent()` (`--output-format stream-json --verbose`) record `total_cost_usd`, `num_turns`, `duration_ms`, token usage (`input_tokens`, `output_tokens`, cache creation / read), and development-unit metadata (`stage`, `model`, `effort`, `issue`, `parent_issue`, `pr`) from the final `result` event as a single `[claude-usage] prompt=<name> ...` log line. |
+| **Cost dashboard (`cost-dashboard.sh`)** | `.github/scripts/cost-dashboard.sh` (also bundled in the starter template; runs standalone with only `gh` and `node`) collects `[claude-usage]` lines from completed Workflow Runs and Issue parent relations (`Issue.parent`), incrementally caches them under `.cache/toheros-cost/`, and generates a single-file HTML dashboard (`cost-dashboard.html`) plus CSV / JSON aggregated by Project, child Issue, standalone Issue, stage (`Decompose` / `Spec` / `Implement` / `Review` / `Revise`), and daily trend. |
 | **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` use `sonnet`, and the lightweight `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
 | **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
 | **Truncating input diffs and logs** | The diff passed to Claude is limited to 35,000 characters. Quality-gate failure logs are truncated to the last 3,000 characters, and human comments to 4,000 characters each. |
@@ -676,6 +678,28 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | **Early stopping via Gate 1 / Gate 2 / revision-count limit** | Gate 1 at the spec stage, Gate 2 on the actual diff, and `maxReviewIterations` (default 3) stop wasteful runs early for oversized changes, risk violations, and revisions that do not converge. |
 | **Ensuring accuracy via acceptance-criteria checking and quality gates** | Using the spec, `CLAUDE.md`, and human comments as input, the acceptance-criteria check by `acceptance-checker` and a self-correction loop that uses the failure logs of the quality gates (lint / typecheck / test, etc.) reduce rework. Diffs in files the AI did not edit are also reverted. |
 | **Cap on autonomous Issue filing** | `loop.maxOpenAiBacklogIssues` (default 2) limits the number of unstarted AI-filed Issues, preventing usage from growing through a chain of filing and implementing. |
+
+#### Using the Cost Dashboard (`cost-dashboard.sh`)
+
+In either an adopting repository or this repository, the script runs with only `gh` (authenticated with `repo` read access) and `node`—no external database or extra packages required. Extracted records for completed Runs are persisted in `.cache/toheros-cost/runs.jsonl`, so subsequent runs fetch only uncached Runs incrementally (add `.cache/` to `.gitignore`).
+
+```bash
+# Aggregate the past 30 days (default) or past 14 days by execution date and open in a browser
+bash .github/scripts/cost-dashboard.sh
+bash .github/scripts/cost-dashboard.sh --days 14
+
+# Aggregate an explicit UTC execution-date range (YYYY-MM-DD)
+bash .github/scripts/cost-dashboard.sh --from 2026-12-01 --to 2026-12-31
+
+# Aggregate lifecycle cumulative cost for a specific parent Project or Issue
+bash .github/scripts/cost-dashboard.sh --project 811
+bash .github/scripts/cost-dashboard.sh --issue 1066
+
+# Generate HTML / CSV / JSON without opening a browser automatically
+bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+```
+
+Output files (`cost-dashboard.html`, `cost-dashboard.csv`, and `cost-dashboard.json`) are written under `.cache/toheros-cost/`, and CSV / JSON can also be downloaded directly from buttons in the HTML dashboard.
 
 ### The four workflow stages (prepare → decide → think → apply)
 
@@ -827,7 +851,7 @@ Only the **12 judgment, reasoning, and editing tasks (`prompts/*.md`)** that det
 toheros/
 ├── .github/
 │   ├── toheros.config.json            # Dogfooding configuration for this repository itself
-│   ├── scripts/                       # Labels, Kanban, and smoke test for this repository itself
+│   ├── scripts/                       # Labels, Kanban, cost dashboard, and smoke test for this repository itself
 │   ├── ISSUE_TEMPLATE/                # Issue templates for this repository itself
 │   └── workflows/                     # Reusable workflows (8) + self-calling (8) + CI (3)
 │       ├── reusable-kanban-sync.yml       # Label change / Close → reflect on the Kanban board
@@ -899,6 +923,7 @@ toheros/
 │       ├── .github/workflows/*.yml    # Calling workflows (8)
 │       ├── .github/scripts/setup-board.sh   # Create the Kanban board (8 statuses)
 │       ├── .github/scripts/setup-labels.sh  # Create labels (19)
+│       ├── .github/scripts/cost-dashboard.sh # Aggregate Claude cost & generate HTML dashboard
 │       ├── .github/scripts/smoke-test.sh    # Smoke test template
 │       └── CLAUDE.md                  # Template of development rules for Claude Code
 ├── CLAUDE.md                          # Claude Code development rules for this repository itself
@@ -1711,6 +1736,7 @@ pnpm typecheck                                        # Type check (tsc --noEmit
 pnpm test                                             # Unit tests (node --import tsx --test)
 bash .github/scripts/smoke-test.sh                    # Run all smoke tests
 bash .github/scripts/setup-board.sh --check-workflows # Audit the Kanban built-in Workflows settings
+bash .github/scripts/cost-dashboard.sh --days 14      # Generate Claude cost dashboard for the past 14 days
 ```
 
 - **Parallel CI workflows**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) run automatically in parallel.
