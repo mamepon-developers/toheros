@@ -268,4 +268,53 @@ describe("reusable workflow のエンジン取得認証", () => {
       }
     }
   });
+
+  it("4 つの複数ジョブ reusable がバンドル生成前の ENGINE_SHA 再検証と後続ジョブでの ENGINE_SHA 一致検証を維持する (#1006)", () => {
+    for (const [file, initJobId] of [
+      ["reusable-review-gate.yml", "resolve-lock"],
+      ["reusable-implementer.yml", "prepare"],
+      ["reusable-revise-pr.yml", "prepare"],
+      ["reusable-approve-release.yml", "prepare"],
+    ] as const) {
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const jobs = doc.jobs ?? {};
+      const initJob = jobs[initJobId];
+      assert.ok(initJob, `${file} ${initJobId}`);
+      const archiveStep = (initJob.steps ?? []).find(
+        (s) => s.name === "Archive Prepared Engine Modules",
+      );
+      assert.ok(archiveStep?.run, `${file} archive step`);
+      assert.equal(
+        archiveStep.env?.ENGINE_SHA,
+        `${"$"}{{ steps.engine-repo.outputs.engine_sha }}`,
+        file,
+      );
+      assert.match(archiveStep.run, /git -C "\$\{DEST\}" rev-parse HEAD/, file);
+      assert.match(
+        archiveStep.run,
+        /git -C "\$\{DEST\}" status --porcelain --untracked-files=no/,
+        file,
+      );
+
+      for (const [jobId, job] of Object.entries(jobs)) {
+        if (jobId === initJobId) continue;
+        const extractStep = (job.steps ?? []).find(
+          (s) => s.name === "Extract Prepared AI Loop Engine Modules",
+        );
+        assert.ok(extractStep?.run, `${file} ${jobId} extract step`);
+        assert.match(
+          extractStep.run,
+          /BUNDLED_SHA="\$\(tr -d '\\r\\n' < "\$\{DEST\}\/dist\/bundled\/ENGINE_SHA"/,
+          `${file} ${jobId}`,
+        );
+        assert.match(
+          extractStep.run,
+          /\$\{ENGINE_REV\}" != \*"\(\$\{BUNDLED_SHA\}\)"/,
+          `${file} ${jobId}`,
+        );
+      }
+    }
+  });
 });

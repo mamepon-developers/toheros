@@ -365,4 +365,27 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     assert.equal(repoConfig.commands?.typecheck, "pnpm typecheck");
     assert.equal(repoConfig.commands?.build, "");
   });
+
+  it("複数ジョブ 4 reusable でバンドル生成ステップが成果物アップロードと同じ進行条件でガードされ skipped 時は実行されない (#1006)", () => {
+    for (const [file, initJobId] of [
+      ["reusable-review-gate.yml", "resolve-lock"],
+      ["reusable-implementer.yml", "prepare"],
+      ["reusable-revise-pr.yml", "prepare"],
+      ["reusable-approve-release.yml", "prepare"],
+    ] as const) {
+      const doc = parseWorkflowYaml(
+        readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
+      );
+      const steps = doc.jobs?.[initJobId]?.steps ?? [];
+      const archiveStep = steps.find(
+        (s) => s.name === "Archive Prepared Engine Modules",
+      );
+      const uploadStep = steps.find(
+        (s) => s.name === "Upload Prepared Engine Modules Artifact",
+      );
+      assert.ok(archiveStep && uploadStep, file);
+      assert.equal(archiveStep.if, uploadStep.if, file);
+      assert.match(archiveStep.run ?? "", /scripts\/bundle-engine\.mjs/, file);
+    }
+  });
 });

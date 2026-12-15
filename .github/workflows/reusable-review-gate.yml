@@ -239,8 +239,17 @@ jobs:
           ENGINE_REF: ${{ steps.engine-repo.outputs.engine_ref }}
           ENGINE_SHA: ${{ steps.engine-repo.outputs.engine_sha }}
         run: |
+          DEST="${RUNNER_TEMP}/toheros-engine"
+          RESOLVED_SHA="$(git -C "${DEST}" rev-parse HEAD)"
+          if [ "${RESOLVED_SHA}" != "${ENGINE_SHA}" ] || [ -n "$(git -C "${DEST}" status --porcelain --untracked-files=no)" ]; then
+            echo "::error::Engine working tree (${RESOLVED_SHA}) does not cleanly match OIDC job_workflow_sha (${ENGINE_SHA})."
+            exit 1
+          fi
+          node "${DEST}/scripts/bundle-engine.mjs"
+          printf '%s\n' "${ENGINE_SHA}" > "${DEST}/dist/bundled/ENGINE_SHA"
           mkdir -p "${RUNNER_TEMP}/toheros-artifacts/engine"
-          git -C "${RUNNER_TEMP}/toheros-engine" archive --format=tar HEAD -o "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar"
+          tar -cf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}" \
+            dist/bundled .github/actions prompts templates
           printf '%s@%s (%s)\n' "${ENGINE_REPO}" "${ENGINE_REF}" "${ENGINE_SHA}" > "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.rev"
 
       - name: Upload Prepared Engine Modules Artifact
@@ -287,6 +296,15 @@ jobs:
           mkdir -p "${DEST}"
           tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
           rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          BUNDLED_SHA="$(tr -d '\r\n' < "${DEST}/dist/bundled/ENGINE_SHA" 2>/dev/null || true)"
+          if [[ ! "${BUNDLED_SHA}" =~ ^[0-9a-f]{40}$ ]] || [[ "${ENGINE_REV}" != *"(${BUNDLED_SHA})" ]]; then
+            echo "::error::Bundled engine SHA (${BUNDLED_SHA}) does not match engine revision (${ENGINE_REV})."
+            exit 1
+          fi
+          if [ ! -f "${DEST}/dist/bundled/stages/resolve-cache.mjs" ] || [ -d "${DEST}/node_modules" ]; then
+            echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules."
+            exit 1
+          fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
             chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
             rm -rf "${GITHUB_WORKSPACE}/.toheros"
@@ -375,6 +393,15 @@ jobs:
           mkdir -p "${DEST}"
           tar -xf "${RUNNER_TEMP}/toheros-artifacts/engine/toheros-engine.tar" -C "${DEST}"
           rm -rf "${RUNNER_TEMP}/toheros-artifacts/engine"
+          BUNDLED_SHA="$(tr -d '\r\n' < "${DEST}/dist/bundled/ENGINE_SHA" 2>/dev/null || true)"
+          if [[ ! "${BUNDLED_SHA}" =~ ^[0-9a-f]{40}$ ]] || [[ "${ENGINE_REV}" != *"(${BUNDLED_SHA})" ]]; then
+            echo "::error::Bundled engine SHA (${BUNDLED_SHA}) does not match engine revision (${ENGINE_REV})."
+            exit 1
+          fi
+          if [ ! -f "${DEST}/dist/bundled/stages/resolve-cache.mjs" ] || [ -d "${DEST}/node_modules" ]; then
+            echo "::error::Prepared engine bundle is incomplete or unexpectedly contains node_modules."
+            exit 1
+          fi
           if [ -d "${GITHUB_WORKSPACE}/.toheros" ]; then
             chmod -R u+w "${GITHUB_WORKSPACE}/.toheros"
             rm -rf "${GITHUB_WORKSPACE}/.toheros"

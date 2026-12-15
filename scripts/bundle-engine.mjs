@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_BUNDLE_OUTDIR = resolve(REPO_ROOT, "dist", "bundled");
+
+async function loadEsbuildBuild() {
+  try {
+    const mod = await import("esbuild");
+    return mod.build;
+  } catch {
+    const req = createRequire(import.meta.url);
+    const tsxReq = createRequire(req.resolve("tsx/package.json"));
+    return tsxReq("esbuild").build;
+  }
+}
 
 const NODE_EXTERNALS = [
   ...new Set([
@@ -45,6 +55,7 @@ export async function bundleEngine(options = {}) {
     ),
   };
 
+  const build = await loadEsbuildBuild();
   rmSync(outdir, { recursive: true, force: true });
   await build({
     entryPoints,
