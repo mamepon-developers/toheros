@@ -348,11 +348,18 @@ export function buildApplyContainer(
   ]);
 }
 
+/** 全バインド統合コンテナ（1 ジョブ構成の全バインド）。 */
+export function buildFullContainer(
+  env: NodeJS.ProcessEnv = process.env,
+): Container {
+  return buildApplyContainer(env);
+}
+
 /** 互換用: 従来の 1 ジョブ構成（Think + Apply の全バインド）。 */
 export function buildLegacyContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return buildApplyContainer(env);
+  return buildFullContainer(env);
 }
 
 /** 既存呼び出し互換: 統合コンテナを返す。 */
