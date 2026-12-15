@@ -176,7 +176,10 @@ function collectPrLeadInfos(
       createdDate,
       mergedMs,
       firstCommitMs,
-      hasAi: isAiPullRequest(pr),
+      hasAi:
+        isAiPullRequest(pr) ||
+        (resolver.isProjectPrBranch(pr.headBranch.getValue()) &&
+          pr.isAiAuthor.getValue()),
       lines: pr.additions.getValue() + pr.deletions.getValue(),
     });
     prsByIssue.set(resolved.issue, arr);
@@ -254,6 +257,7 @@ export function accumulateStageLeadTimes(params: {
   }
   for (const prs of prsByIssue.values()) {
     for (const p of prs) {
+      if (!p.hasAi) continue;
       pushFollowUp(p.resolved.project, p.firstCommitMs ?? p.createdMs);
     }
   }
@@ -408,9 +412,10 @@ export function accumulateStageLeadTimes(params: {
           );
         }
       } else if (
-        evts.length > 0 ||
-        decomposeByProj.has(iss) ||
-        (includePredicted && hasAiPr)
+        (hasAiPr || resolved.isProjectLevel) &&
+        (evts.length > 0 ||
+          decomposeByProj.has(iss) ||
+          (includePredicted && hasAiPr))
       ) {
         record(prDate, resolved, "Review", (prMergedMs - prCreatedMs) / 1000);
       }

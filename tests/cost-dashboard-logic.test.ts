@@ -419,12 +419,14 @@ describe("CostDashboardLogic", () => {
     assert.equal(act[1]?.pullRequestCount.getValue(), 0);
     assert.equal(act[1]?.totalCostUsd.getValue(), 0);
 
-    // Day 3: 1 project integration PR (AI+Human) + 1 leaf human PR; commits & changedLines count leaf PRs only (1 commit, 45 lines)
-    assert.equal(act[2]?.pullRequestCount.getValue(), 2);
-    assert.equal(act[2]?.leafPullRequestCount.getValue(), 1);
+    // Day 3: 1 project integration PR (AI+Human) + 1 leaf human PR
+    // Toheros-only dailyActivity counts only PR 3 (integration PR: 1 PR, 0 leaf commits, 0 leaf lines),
+    // while PR share breakdown counts both PR 3 (AI+Human) and PR 4 (Human-only)
+    assert.equal(act[2]?.pullRequestCount.getValue(), 1);
+    assert.equal(act[2]?.leafPullRequestCount.getValue(), 0);
     assert.equal(act[2]?.projectPullRequestCount.getValue(), 1);
-    assert.equal(act[2]?.commitCount.getValue(), 1);
-    assert.equal(act[2]?.changedLines.getValue(), 45);
+    assert.equal(act[2]?.commitCount.getValue(), 0);
+    assert.equal(act[2]?.changedLines.getValue(), 0);
     assert.equal(act[2]?.uncachedTokens.getValue(), 50);
     assert.equal(act[2]?.cachedTokens.getValue(), 150);
     assert.equal(act[2]?.prAiOnlyCount.getValue(), 0);
@@ -433,6 +435,10 @@ describe("CostDashboardLogic", () => {
     assert.equal(act[2]?.prHumanOnlyCount.getValue(), 1);
     assert.equal(act[0]?.stageImplementUsd?.getValue(), 1.5);
     assert.equal(act[2]?.stageReviewUsd?.getValue(), 0.25);
+    assert.equal(r.summary?.aiAdditions?.getValue(), 150);
+    assert.equal(r.summary?.aiDeletions?.getValue(), 30);
+    assert.equal(r.summary?.humanAdditions?.getValue(), 40);
+    assert.equal(r.summary?.humanDeletions?.getValue(), 5);
     assert.equal(r.summary?.totalAdditions.getValue(), 190);
     assert.equal(r.summary?.totalDeletions.getValue(), 35);
     assert.equal(
@@ -718,7 +724,7 @@ describe("CostDashboardLogic", () => {
     assert.equal(day.stageOtherSec?.getValue(), 0);
   });
 
-  it("旧ブランチ命名・pr番号逆引き・未マージPR差分除外・人間実装の子Issue行表示・実測平均算出に対応する", () => {
+  it("旧ブランチ命名・pr番号逆引き・未マージPR差分除外・人間/AI差分の分離・実測平均算出に対応する", () => {
     const r = logic.aggregate({
       runs: [
         // develop 上で起動した PR Reviser（issue 無し・pr=201 からの逆引き）
@@ -860,26 +866,31 @@ describe("CostDashboardLogic", () => {
     assert.equal(solo90.totals.totalCostUsd.getValue(), 0.6);
     assert.equal(solo90.measuredTotals?.totalCostUsd.getValue(), 0.6);
 
-    // Project #45 が旧ブランチ ai/issue-49 / ai/project-45 から復元され、人間実装の子 #50 も子リストに含まれる
+    // Project #45 が旧ブランチ ai/issue-49 / ai/project-45 から復元され、Toheros 開発の子 #49 のみが集計対象となる（人間実装 #50 は人間差分へ分離）
     const proj45 = r.projects.find((p) => p.projectNumber.getValue() === 45);
     assert.ok(proj45);
     assert.deepEqual(
       proj45.issues.map((i) => i.issueNumber.getValue()),
-      [49, 50],
+      [49],
     );
-    const child50 = proj45.issues.find((i) => i.issueNumber.getValue() === 50);
-    assert.equal(child50?.totals.totalCostUsd.getValue(), 0);
-    assert.equal(child50?.changedLines?.getValue(), 350);
-    // Project #45 の行数は子 #49 (200) + 子 #50 (350) = 550、コミット数も子 PR の 2 件のみ（統合 PR #203 の Squash コミット 2 件は二重計上しない）
-    assert.equal(proj45.changedLines?.getValue(), 550);
-    assert.equal(proj45.commitCount?.getValue(), 2);
+    // Project #45 の行数は AI 子 #49 (200) のみ、コミット数も AI 子 PR の 1 件のみ（人間 PR #202 や統合 PR #203 の Squash コミットは含めない）
+    assert.equal(proj45.changedLines?.getValue(), 200);
+    assert.equal(proj45.commitCount?.getValue(), 1);
 
-    // 未マージ PR #204 (+9999/-8888, unmerged-sha-91) と統合 PR #203 の Squash コミットは日次合計に含まれない
+    // 未マージ PR #204 (+9999/-8888, unmerged-sha-91) と統合 PR #203 の Squash コミットは除外され、人間差分と AI 差分が分離集計される
+    assert.equal(r.summary?.aiAdditions?.getValue(), 240);
+    assert.equal(r.summary?.aiDeletions?.getValue(), 30);
+    assert.equal(r.summary?.humanAdditions?.getValue(), 300);
+    assert.equal(r.summary?.humanDeletions?.getValue(), 50);
     assert.equal(r.summary?.totalAdditions.getValue(), 540);
     assert.equal(r.summary?.totalDeletions.getValue(), 80);
     assert.deepEqual(
       (r.dailyActivity ?? []).map((d) => d.commitCount.getValue()),
-      [2, 1],
+      [1, 1],
+    );
+    assert.deepEqual(
+      (r.dailyActivity ?? []).map((d) => d.prHumanOnlyCount.getValue()),
+      [1, 1],
     );
 
     // 実測のみの平均は実測が存在する Issue (#90: $0.60) のみで算出される

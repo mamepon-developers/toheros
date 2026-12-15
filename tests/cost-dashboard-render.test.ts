@@ -149,8 +149,12 @@ describe("CostDashboardRenderLogic", () => {
         periodLabel: new TextVo("2026-01-01"),
         completedProjectCount: new CountVo(1),
         completedIssueCount: new CountVo(2),
-        totalAdditions: new CountVo(200),
-        totalDeletions: new CountVo(40),
+        totalAdditions: new CountVo(290),
+        totalDeletions: new CountVo(55),
+        humanAdditions: new CountVo(90),
+        humanDeletions: new CountVo(15),
+        aiAdditions: new CountVo(200),
+        aiDeletions: new CountVo(40),
         predictedRecordCount: new CountVo(1),
         usedAnthropicApi: new FlagVo(false),
         measuredTotals: totals(2),
@@ -175,15 +179,24 @@ describe("CostDashboardRenderLogic", () => {
     ]) {
       assert.ok(html.includes(`id="${id}"`), id);
     }
-    for (const label of [
-      "集計期間",
-      "Project 達成数",
-      "Issue 消化数",
-      "プラス差分",
-      "行数マイナス差分",
-      "+200 行",
-      "-40 行",
-    ]) {
+    const expectedKpiOrder = [
+      "合計 (USD)",
+      "総トークン数",
+      "キャッシュヒット率",
+      "Project 達成数（全て）",
+      "Issue 消化数（全て）",
+      "プラス差分（人間）",
+      "行数マイナス差分（人間）",
+      "プラス差分（AI）",
+      "行数マイナス差分（AI）",
+    ];
+    const kpiSectionHtml =
+      /<section id="kpis"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? "";
+    const renderedLabels = [
+      ...kpiSectionHtml.matchAll(/<div class="kpi-lbl">([^<]+)<\/div>/g),
+    ].map((m) => m[1]);
+    assert.deepEqual(renderedLabels, expectedKpiOrder);
+    for (const label of ["集計期間", "+90 行", "-15 行", "+200 行", "-40 行"]) {
       assert.ok(html.includes(label), label);
     }
     assert.ok(html.includes('class="tgrid"'));
@@ -389,8 +402,11 @@ describe("CostDashboardRenderLogic", () => {
       },
     };
     const html = logic.renderHtml(dual);
-    assert.ok(html.includes('id="top-kpi-proj-avg"'));
-    assert.ok(html.includes('id="top-kpi-issue-avg"'));
+    assert.ok(html.includes('id="top-kpi-cost"'));
+    assert.ok(html.includes('id="top-kpi-tokens"'));
+    assert.ok(html.includes('id="top-kpi-rate"'));
+    assert.ok(!html.includes('id="top-kpi-proj-avg"'));
+    assert.ok(!html.includes('id="top-kpi-issue-avg"'));
     assert.ok(html.includes('data-row="p:10"'));
     assert.ok(html.includes('data-row="o:10"'));
     assert.ok(html.includes('data-row="c:10:11"'));

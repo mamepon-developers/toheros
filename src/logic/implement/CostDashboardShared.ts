@@ -448,6 +448,7 @@ export class CostDashboardTargetResolver {
     const samples: number[] = [];
     for (const pr of this.input.pullRequests ?? []) {
       if (this.isProjectPrBranch(pr.headBranch.getValue())) continue;
+      if (!isAiPullRequest(pr)) continue;
       const lines = pr.additions.getValue() + pr.deletions.getValue();
       if (lines > 0) samples.push(lines);
       const t = this.resolvePrTarget(pr);

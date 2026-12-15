@@ -144,7 +144,7 @@ import { join, resolve } from "node:path";
 
 const PLACEHOLDER = "{{ISSUE_NUMBER}}";
 const PREFIX = "[claude-usage]";
-const PULLS_SCHEMA_VERSION = 3;
+const PULLS_SCHEMA_VERSION = 4;
 const ACTIVE_PREP_TRANSITION_CAP_SEC = 900;
 const SINGLE_STAGE_CAP_SEC = 86_400;
 const STAGES = ["Decompose", "Spec", "Implement", "Review", "Revise", "Other"];
@@ -1076,7 +1076,14 @@ const isAiActor = (actor) => {
   if (!actor) return false;
   const t = String(actor.__typename || actor.type || "").toLowerCase();
   const login = String(actor.login || "").toLowerCase();
-  if (login === "dependabot" || login.startsWith("dependabot[")) return false;
+  if (
+    login === "dependabot" ||
+    login.startsWith("dependabot[") ||
+    login === "github-actions" ||
+    login.startsWith("github-actions[")
+  ) {
+    return false;
+  }
   return (
     t === "bot" ||
     login.endsWith("[bot]") ||
@@ -1094,7 +1101,10 @@ const isAiCommitAuthor = (ca) => {
   if (
     name === "dependabot" ||
     name.startsWith("dependabot[") ||
-    email.includes("dependabot[bot]@")
+    email.includes("dependabot[bot]@") ||
+    name === "github-actions" ||
+    name.startsWith("github-actions[") ||
+    email.includes("github-actions[bot]@")
   ) {
     return false;
   }
@@ -1286,6 +1296,7 @@ function createTargetResolver({ relations, issueStates, branchPatterns, pullRequ
     const samples = [];
     for (const pr of pullRequests ?? []) {
       if (isProjectPrBranch(pr.headBranch)) continue;
+      if (!isAiPullRequest(pr)) continue;
       const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
       if (lines > 0) samples.push(lines);
       const t = resolvePrTarget(pr);
@@ -1662,7 +1673,9 @@ function accumulateStageLeadTimes({
       createdDate,
       mergedMs,
       firstCommitMs,
-      hasAi: isAiPullRequest(pr),
+      hasAi:
+        isAiPullRequest(pr) ||
+        (resolver.isProjectPrBranch(pr.headBranch) && Boolean(pr.isAiAuthor)),
       lines: (pr.additions ?? 0) + (pr.deletions ?? 0),
     });
     prsByIssue.set(resolved.issue, arr);
@@ -1701,6 +1714,7 @@ function accumulateStageLeadTimes({
   }
   for (const prs of prsByIssue.values()) {
     for (const p of prs) {
+      if (!p.hasAi) continue;
       pushFollowUp(p.resolved.project, p.firstCommitMs ?? p.createdMs);
     }
   }
@@ -1845,9 +1859,10 @@ function accumulateStageLeadTimes({
           );
         }
       } else if (
-        evts.length > 0 ||
-        decomposeByProj.has(iss) ||
-        (includePredicted && hasAiPr)
+        (hasAiPr || resolved.isProjectLevel) &&
+        (evts.length > 0 ||
+          decomposeByProj.has(iss) ||
+          (includePredicted && hasAiPr))
       ) {
         record(prDate, resolved, "Review", (prMergedMs - prCreatedMs) / 1000);
       }
@@ -2127,6 +2142,8 @@ function aggregate({
   const seenCommits = new Set();
   const completedProjects = new Set();
   const completedIssues = new Set();
+  let humanAdditions = 0;
+  let humanDeletions = 0;
   const projectGit = new Map();
   const issueGit = new Map();
   const ensureGit = (map, key) => {
@@ -2187,21 +2204,28 @@ function aggregate({
     }
     const isProjPr = resolver.isProjectPrBranch(pr.headBranch);
     const countDiff = pr.mergedAt !== null;
+    const hasAi = isAiPullRequest(pr);
+    const isToherosPr = isProjPr ? hasAi || Boolean(pr.isAiAuthor) : hasAi;
     if (isDateInRange(prDate, isLifecycle, fFrom, fTo)) {
       const da = getAct(prDate);
       const prAdd = pr.additions ?? 0;
       const prDel = pr.deletions ?? 0;
-      da.prs += 1;
-      if (isProjPr) {
-        da.prsProj += 1;
-      } else {
-        da.prsLeaf += 1;
-        if (countDiff) {
-          da.additions += prAdd;
-          da.deletions += prDel;
+      if (isToherosPr) {
+        da.prs += 1;
+        if (isProjPr) {
+          da.prsProj += 1;
+        } else {
+          da.prsLeaf += 1;
+          if (countDiff) {
+            da.additions += prAdd;
+            da.deletions += prDel;
+          }
         }
+      } else if (!isProjPr && countDiff) {
+        humanAdditions += prAdd;
+        humanDeletions += prDel;
       }
-      if (prTarget && countDiff) {
+      if (isToherosPr && prTarget && countDiff) {
         if (!prTarget.isProjectLevel) {
           recordPrDiff(ensureGit(issueGit, prTarget.issue), isProjPr, prAdd, prDel);
         }
@@ -2209,7 +2233,6 @@ function aggregate({
           recordPrDiff(ensureGit(projectGit, prTarget.project), isProjPr, prAdd, prDel);
         }
       }
-      const hasAi = isAiPullRequest(pr);
       const hasHuman = Boolean(pr.hasHumanCommit) || !hasAi;
       if (hasAi && hasHuman) da.prAiAndHumanDev += 1;
       else if (hasAi) {
@@ -2217,8 +2240,9 @@ function aggregate({
         else da.prAiOnly += 1;
       } else da.prHumanOnly += 1;
     }
-    if (countDiff) {
+    if (countDiff && isToherosPr) {
       for (const c of pr.commits ?? []) {
+        if (!c.isAiAuthor) continue;
         const oid = c.oid || "";
         const cDate = runDate(c.committedAt) ?? prDate;
         const cInRange = isDateInRange(cDate, isLifecycle, fFrom, fTo);
@@ -2450,12 +2474,20 @@ function aggregate({
   } else if (fFrom || fTo) {
     periodLabel = `${fFrom ?? "*"} 〜 ${fTo ?? "*"}`;
   }
+  const aiAdditions = dailyActivity.reduce((s, d) => s + d.additions, 0);
+  const aiDeletions = dailyActivity.reduce((s, d) => s + d.deletions, 0);
+  const huAdd = rnd(humanAdditions);
+  const huDel = rnd(humanDeletions);
   const summary = {
     periodLabel,
     completedProjectCount: completedProjects.size,
     completedIssueCount: completedIssues.size,
-    totalAdditions: dailyActivity.reduce((s, d) => s + d.additions, 0),
-    totalDeletions: dailyActivity.reduce((s, d) => s + d.deletions, 0),
+    totalAdditions: aiAdditions + huAdd,
+    totalDeletions: aiDeletions + huDel,
+    humanAdditions: huAdd,
+    humanDeletions: huDel,
+    aiAdditions,
+    aiDeletions,
     predictedRecordCount,
     usedAnthropicApi,
     measuredTotals: toTotals(measuredTotal),
@@ -2558,8 +2590,10 @@ function renderHtml(result, titles, targetRepoSlug) {
       : "データなし");
   const compProj = sum?.completedProjectCount ?? 0;
   const compIssue = sum?.completedIssueCount ?? 0;
-  const addLines = sum?.totalAdditions ?? 0;
-  const delLines = sum?.totalDeletions ?? 0;
+  const humanAddLines = sum?.humanAdditions ?? 0;
+  const humanDelLines = sum?.humanDeletions ?? 0;
+  const aiAddLines = sum?.aiAdditions ?? sum?.totalAdditions ?? 0;
+  const aiDelLines = sum?.aiDeletions ?? sum?.totalDeletions ?? 0;
   const predCnt = sum?.predictedRecordCount ?? 0;
   const usedApi = sum?.usedAnthropicApi ?? false;
 
@@ -2573,28 +2607,32 @@ function renderHtml(result, titles, targetRepoSlug) {
       : `${t.runCount.toLocaleString("ja-JP")} 実行`;
 
   const kpis = [
-    kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
-      sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
-    }),
-    kpi("Issue 消化数", `${compIssue.toLocaleString("ja-JP")} 件`, {
-      sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
-    }),
-    kpi("プラス差分", `+${addLines.toLocaleString("ja-JP")} 行`, { cls: "pos" }),
-    kpi("行数マイナス差分", `-${delLines.toLocaleString("ja-JP")} 行`, {
-      cls: "neg",
-    }),
     kpi("合計 (USD)", usd(t.totalCostUsd), { id: "top-kpi-cost", sub: costSub }),
-    kpi("Project 平均", usd(result.projectAverageCostUsd), {
-      id: "top-kpi-proj-avg",
-    }),
-    kpi("Issue 平均", usd(result.issueAverageCostUsd), {
-      id: "top-kpi-issue-avg",
-    }),
-    kpi("総トークン", totalTokens(t).toLocaleString("ja-JP"), {
+    kpi("総トークン数", totalTokens(t).toLocaleString("ja-JP"), {
       id: "top-kpi-tokens",
     }),
-    kpi("キャッシュ読取率", `${(t.cacheReadRate * 100).toFixed(1)}%`, {
+    kpi("キャッシュヒット率", `${(t.cacheReadRate * 100).toFixed(1)}%`, {
       id: "top-kpi-rate",
+    }),
+    kpi("Project 達成数（全て）", `${compProj.toLocaleString("ja-JP")} 件`, {
+      sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
+    }),
+    kpi("Issue 消化数（全て）", `${compIssue.toLocaleString("ja-JP")} 件`, {
+      sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
+    }),
+    kpi("プラス差分（人間）", `+${humanAddLines.toLocaleString("ja-JP")} 行`, {
+      cls: "pos",
+    }),
+    kpi(
+      "行数マイナス差分（人間）",
+      `-${humanDelLines.toLocaleString("ja-JP")} 行`,
+      { cls: "neg" },
+    ),
+    kpi("プラス差分（AI）", `+${aiAddLines.toLocaleString("ja-JP")} 行`, {
+      cls: "pos",
+    }),
+    kpi("行数マイナス差分（AI）", `-${aiDelLines.toLocaleString("ja-JP")} 行`, {
+      cls: "neg",
     }),
   ].join("");
 

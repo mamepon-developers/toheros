@@ -164,17 +164,23 @@ export class CostDashboardLogic implements ICostDashboardLogic {
           )
         : false;
 
-    const { completedProjects, completedIssues, projectGit, issueGit } =
-      this.collectGitAndCompletions(
-        input,
-        resolver,
-        lifecycle,
-        from,
-        to,
-        fProject,
-        fIssue,
-        getAct,
-      );
+    const {
+      completedProjects,
+      completedIssues,
+      humanAdditions,
+      humanDeletions,
+      projectGit,
+      issueGit,
+    } = this.collectGitAndCompletions(
+      input,
+      resolver,
+      lifecycle,
+      from,
+      to,
+      fProject,
+      fIssue,
+      getAct,
+    );
 
     const baseLeadParams = {
       input,
@@ -299,6 +305,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       to,
       completedProjects: completedProjects.size,
       completedIssues: completedIssues.size,
+      humanAdditions,
+      humanDeletions,
       predictedRecordCount,
       usedAnthropicApi,
       measuredTotal,
@@ -363,12 +371,16 @@ export class CostDashboardLogic implements ICostDashboardLogic {
   ): {
     readonly completedProjects: ReadonlySet<number>;
     readonly completedIssues: ReadonlySet<number>;
+    readonly humanAdditions: number;
+    readonly humanDeletions: number;
     readonly projectGit: ReadonlyMap<number, GitAcc>;
     readonly issueGit: ReadonlyMap<number, GitAcc>;
   } {
     const seenCommits = new Set<string>();
     const completedProjects = new Set<number>();
     const completedIssues = new Set<number>();
+    let humanAdditions = 0;
+    let humanDeletions = 0;
     const projectGit = new Map<number, GitAcc>();
     const issueGit = new Map<number, GitAcc>();
     const ensureGit = (map: Map<number, GitAcc>, key: number): GitAcc => {
@@ -436,21 +448,28 @@ export class CostDashboardLogic implements ICostDashboardLogic {
 
       const isProjPr = resolver.isProjectPrBranch(pr.headBranch.getValue());
       const countDiff = pr.mergedAt !== null;
+      const hasAi = isAiPullRequest(pr);
+      const isToherosPr = isProjPr ? hasAi || pr.isAiAuthor.getValue() : hasAi;
       if (isDateInRange(prDate, lifecycle, from, to)) {
         const da = getAct(prDate);
         const prAdd = pr.additions.getValue();
         const prDel = pr.deletions.getValue();
-        da.prs += 1;
-        if (isProjPr) {
-          da.prsProj += 1;
-        } else {
-          da.prsLeaf += 1;
-          if (countDiff) {
-            da.additions += prAdd;
-            da.deletions += prDel;
+        if (isToherosPr) {
+          da.prs += 1;
+          if (isProjPr) {
+            da.prsProj += 1;
+          } else {
+            da.prsLeaf += 1;
+            if (countDiff) {
+              da.additions += prAdd;
+              da.deletions += prDel;
+            }
           }
+        } else if (!isProjPr && countDiff) {
+          humanAdditions += prAdd;
+          humanDeletions += prDel;
         }
-        if (prTarget && countDiff) {
+        if (isToherosPr && prTarget && countDiff) {
           if (!prTarget.isProjectLevel) {
             recordPrDiff(
               ensureGit(issueGit, prTarget.issue),
@@ -468,7 +487,6 @@ export class CostDashboardLogic implements ICostDashboardLogic {
             );
           }
         }
-        const hasAi = isAiPullRequest(pr);
         const hasHuman = pr.hasHumanCommit.getValue() || !hasAi;
         if (hasAi && hasHuman) da.prAiAndHumanDev += 1;
         else if (hasAi) {
@@ -477,8 +495,9 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         } else da.prHumanOnly += 1;
       }
 
-      if (countDiff) {
+      if (countDiff && isToherosPr) {
         for (const c of pr.commits) {
+          if (!c.isAiAuthor.getValue()) continue;
           const oid = c.oid.getValue();
           const cDate = runDate(c.committedAt.getValue()) ?? prDate;
           const cInRange = isDateInRange(cDate, lifecycle, from, to);
@@ -503,7 +522,14 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       }
     }
 
-    return { completedProjects, completedIssues, projectGit, issueGit };
+    return {
+      completedProjects,
+      completedIssues,
+      humanAdditions,
+      humanDeletions,
+      projectGit,
+      issueGit,
+    };
   }
 
   private buildSummary(params: {
@@ -514,6 +540,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     readonly to: string | undefined;
     readonly completedProjects: number;
     readonly completedIssues: number;
+    readonly humanAdditions: number;
+    readonly humanDeletions: number;
     readonly predictedRecordCount: number;
     readonly usedAnthropicApi: boolean;
     readonly measuredTotal: UsageAcc;
@@ -528,6 +556,8 @@ export class CostDashboardLogic implements ICostDashboardLogic {
       to,
       completedProjects,
       completedIssues,
+      humanAdditions,
+      humanDeletions,
       predictedRecordCount,
       usedAnthropicApi,
       measuredTotal,
@@ -550,16 +580,26 @@ export class CostDashboardLogic implements ICostDashboardLogic {
     } else if (from || to) {
       periodLabel = `${from ?? "*"} 〜 ${to ?? "*"}`;
     }
+    const aiAdditions = dailyActivity.reduce(
+      (s, d) => s + d.additions.getValue(),
+      0,
+    );
+    const aiDeletions = dailyActivity.reduce(
+      (s, d) => s + d.deletions.getValue(),
+      0,
+    );
+    const huAdd = Math.max(0, Math.round(humanAdditions));
+    const huDel = Math.max(0, Math.round(humanDeletions));
     return {
       periodLabel: new TextVo(periodLabel),
       completedProjectCount: new CountVo(completedProjects),
       completedIssueCount: new CountVo(completedIssues),
-      totalAdditions: new CountVo(
-        dailyActivity.reduce((s, d) => s + d.additions.getValue(), 0),
-      ),
-      totalDeletions: new CountVo(
-        dailyActivity.reduce((s, d) => s + d.deletions.getValue(), 0),
-      ),
+      totalAdditions: new CountVo(aiAdditions + huAdd),
+      totalDeletions: new CountVo(aiDeletions + huDel),
+      humanAdditions: new CountVo(huAdd),
+      humanDeletions: new CountVo(huDel),
+      aiAdditions: new CountVo(aiAdditions),
+      aiDeletions: new CountVo(aiDeletions),
       predictedRecordCount: new CountVo(predictedRecordCount),
       usedAnthropicApi: new FlagVo(usedAnthropicApi),
       measuredTotals: toTotalsDto(measuredTotal),

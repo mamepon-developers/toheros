@@ -139,8 +139,12 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         : "データなし");
     const compProj = sum?.completedProjectCount.getValue() ?? 0;
     const compIssue = sum?.completedIssueCount.getValue() ?? 0;
-    const addLines = sum?.totalAdditions.getValue() ?? 0;
-    const delLines = sum?.totalDeletions.getValue() ?? 0;
+    const humanAddLines = sum?.humanAdditions?.getValue() ?? 0;
+    const humanDelLines = sum?.humanDeletions?.getValue() ?? 0;
+    const aiAddLines =
+      (sum?.aiAdditions ?? sum?.totalAdditions)?.getValue() ?? 0;
+    const aiDelLines =
+      (sum?.aiDeletions ?? sum?.totalDeletions)?.getValue() ?? 0;
     const predCnt = sum?.predictedRecordCount.getValue() ?? 0;
     const usedApi = sum?.usedAnthropicApi.getValue() ?? false;
 
@@ -158,35 +162,41 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         : `${t.runCount.getValue().toLocaleString("ja-JP")} 実行`;
 
     const kpis = [
-      kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
-        sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
-      }),
-      kpi("Issue 消化数", `${compIssue.toLocaleString("ja-JP")} 件`, {
-        sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
-      }),
-      kpi("プラス差分", `+${addLines.toLocaleString("ja-JP")} 行`, {
-        cls: "pos",
-      }),
-      kpi("行数マイナス差分", `-${delLines.toLocaleString("ja-JP")} 行`, {
-        cls: "neg",
-      }),
       kpi("合計 (USD)", this.usd(t.totalCostUsd.getValue()), {
         id: "top-kpi-cost",
         sub: costSub,
       }),
-      kpi("Project 平均", this.usd(result.projectAverageCostUsd.getValue()), {
-        id: "top-kpi-proj-avg",
-      }),
-      kpi("Issue 平均", this.usd(result.issueAverageCostUsd.getValue()), {
-        id: "top-kpi-issue-avg",
-      }),
-      kpi("総トークン", this.totalTokens(t).toLocaleString("ja-JP"), {
+      kpi("総トークン数", this.totalTokens(t).toLocaleString("ja-JP"), {
         id: "top-kpi-tokens",
       }),
       kpi(
-        "キャッシュ読取率",
+        "キャッシュヒット率",
         `${(t.cacheReadRate.getValue() * 100).toFixed(1)}%`,
         { id: "top-kpi-rate" },
+      ),
+      kpi("Project 達成数（全て）", `${compProj.toLocaleString("ja-JP")} 件`, {
+        sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
+      }),
+      kpi("Issue 消化数（全て）", `${compIssue.toLocaleString("ja-JP")} 件`, {
+        sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
+      }),
+      kpi(
+        "プラス差分（人間）",
+        `+${humanAddLines.toLocaleString("ja-JP")} 行`,
+        { cls: "pos" },
+      ),
+      kpi(
+        "行数マイナス差分（人間）",
+        `-${humanDelLines.toLocaleString("ja-JP")} 行`,
+        { cls: "neg" },
+      ),
+      kpi("プラス差分（AI）", `+${aiAddLines.toLocaleString("ja-JP")} 行`, {
+        cls: "pos",
+      }),
+      kpi(
+        "行数マイナス差分（AI）",
+        `-${aiDelLines.toLocaleString("ja-JP")} 行`,
+        { cls: "neg" },
       ),
     ].join("");
 

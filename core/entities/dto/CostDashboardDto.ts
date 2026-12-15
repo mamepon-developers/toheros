@@ -194,6 +194,10 @@ export interface CostDashboardPeriodSummaryDto {
   readonly completedIssueCount: CountVo;
   readonly totalAdditions: CountVo;
   readonly totalDeletions: CountVo;
+  readonly humanAdditions?: CountVo;
+  readonly humanDeletions?: CountVo;
+  readonly aiAdditions?: CountVo;
+  readonly aiDeletions?: CountVo;
   readonly predictedRecordCount: CountVo;
   readonly usedAnthropicApi: FlagVo;
   readonly measuredTotals: CostDashboardTotalsDto;
