@@ -2226,4 +2226,52 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       2,
     );
   });
+
+  it("reusable-implementer.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#992)", () => {
+    const src = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "reusable-implementer.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 516, `expected < 516 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const doc = parseWorkflowYaml(src);
+    const jobs = doc.jobs ?? {};
+    assert.ok(
+      (jobs.prepare?.steps ?? []).some(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      ),
+    );
+    assert.ok(
+      (jobs.prepare?.steps ?? []).some(
+        (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+      ),
+    );
+    for (const isoId of ["decide", "think"] as const) {
+      const steps = jobs[isoId]?.steps ?? [];
+      assert.equal(
+        steps.some((s) => s.id === "engine-repo"),
+        false,
+        isoId,
+      );
+      assert.ok(
+        steps.some(
+          (s) => s.uses === "./.toheros/.github/actions/prepare-isolated-stage",
+        ),
+        isoId,
+      );
+    }
+    assert.equal(
+      (jobs.apply?.steps ?? []).some((s) => s.id === "engine-repo"),
+      false,
+    );
+    assert.ok(
+      (jobs.apply?.steps ?? []).some(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      ),
+    );
+  });
 });
