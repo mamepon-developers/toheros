@@ -17,6 +17,7 @@ import {
   type ClaudeCliSetupFn,
   type ClaudeProcessRunnerFn,
   type ClaudeProcessRunOptions,
+  extractEnvelopeUsageMetrics,
   formatClaudeUsageLine,
   type ITemplateRenderer,
   StreamJsonParser,
@@ -140,23 +141,14 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     return direct;
   }
 
-  /** 結果エンベロープのコスト・トークン情報を 1 行の `[claude-usage]` サマリとして出力する（欠落時は存在する項目のみ、全欠落時は無出力）。 */
+  /** 結果エンベロープのコスト・トークン情報（`modelUsage` がある場合は全モデル合算・単価補正済みの値）を 1 行の `[claude-usage]` サマリとして出力する（欠落時は存在する項目のみ、全欠落時は無出力）。 */
   private logUsage(
     envelope: Record<string, unknown>,
     label: string,
     req?: ClaudeInvocationRequestDto,
   ): void {
     try {
-      const usage = isPlainObject(envelope.usage) ? envelope.usage : undefined;
-      const metrics: Record<string, unknown> = {
-        total_cost_usd: envelope.total_cost_usd,
-        num_turns: envelope.num_turns,
-        duration_ms: envelope.duration_ms,
-        input_tokens: usage?.input_tokens,
-        output_tokens: usage?.output_tokens,
-        cache_creation_input_tokens: usage?.cache_creation_input_tokens,
-        cache_read_input_tokens: usage?.cache_read_input_tokens,
-      };
+      const metrics = extractEnvelopeUsageMetrics(envelope);
       const hasMetric = Object.values(metrics).some(
         (v) => typeof v === "number" && Number.isFinite(v),
       );
