@@ -480,4 +480,51 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       );
     }
   });
+
+  it("reusable-kanban-sync.yml が parent-issue-number != '' 時のみ archive し advance-parent は tarball 展開のみで id-token を持たない (#996)", () => {
+    const src = readFileSync(
+      join(WORKFLOWS_DIR, "reusable-kanban-sync.yml"),
+      "utf8",
+    );
+    const lines = src.trimEnd().split("\n").length;
+    assert.ok(lines < 360, `expected < 360 lines, got ${lines}`);
+    assert.doesNotMatch(
+      src,
+      /\.\/\.toheros\/\.github\/actions\/(?:app-token|checkout-target|setup-engine)\b/,
+    );
+    const jobs = parseWorkflowYaml(src).jobs ?? {};
+    const syncSteps = jobs["sync-kanban"]?.steps ?? [];
+    const archive = syncSteps.find(
+      (s) => s.uses === "./.toheros/.github/actions/archive-engine",
+    );
+    assert.equal(
+      archive?.if,
+      gha("steps.run-sync-kanban.outputs.parent-issue-number != ''"),
+    );
+
+    const adv = jobs["advance-parent"];
+    assert.ok(adv);
+    assert.equal(
+      adv.if,
+      gha("needs.sync-kanban.outputs.parent-issue-number != ''"),
+    );
+    assert.deepEqual(adv.permissions, { contents: "read" });
+    const advSteps = adv.steps ?? [];
+    assert.equal(
+      advSteps.some(
+        (s) => s.id === "engine-repo" || s.id === "engine-app-token",
+      ),
+      false,
+    );
+    assert.ok(
+      advSteps.some((s) =>
+        (s.uses ?? "").startsWith("actions/download-artifact@"),
+      ),
+    );
+    assert.ok(
+      advSteps.some(
+        (s) => s.uses === "./.toheros/.github/actions/prepare-trusted-stage",
+      ),
+    );
+  });
 });
