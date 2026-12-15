@@ -189,4 +189,26 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
       "CLAUDE.md must not state that lint is skipped",
     );
   });
+
+  it("declares esbuild in devDependencies (not dependencies) and defines bundle:engine script (#1003)", () => {
+    const pkg = readJson<{
+      scripts?: Record<string, string>;
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }>("package.json");
+
+    assert.equal(
+      pkg.scripts?.["bundle:engine"],
+      "node scripts/bundle-engine.mjs",
+    );
+    assert.ok(
+      typeof pkg.devDependencies?.esbuild === "string",
+      "devDependencies must explicitly include esbuild",
+    );
+    assert.equal(
+      pkg.dependencies?.esbuild,
+      undefined,
+      "esbuild must not be added to runtime dependencies (--prod)",
+    );
+  });
 });
