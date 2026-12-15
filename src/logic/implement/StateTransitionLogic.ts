@@ -133,10 +133,15 @@ export class StateTransitionLogic implements IStateTransitionLogic {
   isAllowedFromStatus(
     stage: string,
     status: KanbanStatus | null | undefined,
-    options?: { readonly allowInProgress?: boolean },
+    options?: {
+      readonly allowInProgress?: boolean;
+      readonly event?: TransitionEventVo;
+    },
   ): boolean {
     if (!status) return false;
-    const rules = this.getRulesForStage(stage);
+    const allRules = this.getRulesForStage(stage),
+      event = options?.event,
+      rules = event ? allRules.filter((r) => r.on.equals(event)) : allRules;
     if (rules.some((r) => r.from.some((f) => f.equals(status)))) {
       return true;
     }

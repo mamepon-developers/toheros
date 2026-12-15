@@ -155,6 +155,10 @@ export const esMessages: MessageCatalog = {
     "Se omitió el juicio de IA por un veredicto determinista (una infracción de guardrail estricto confirmó `Wait`).",
   gate2SkipAiChecksDisabledReason:
     "Se omitió el juicio de IA por un veredicto determinista (`gate2.checkRiskMatrix` y `gate2.checkSpecAlignment` están ambos desactivados).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `\`${impact} × ${severity}\` no está permitido por gate2.riskMatrix (permitido: ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "Marcado como no alineado con la especificación (`spec_aligned: false`) por gate2.checkSpecAlignment.",
   gate3ReasonOk: "Se cumplen todas las condiciones de Gate 3.",
   gate3ReasonDisabled: "El merge automático de Gate 3 está desactivado.",
   gate3ReasonMissingAiLabel: "Falta la etiqueta `AI`.",

@@ -315,7 +315,10 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
     const res = await runRevisePrFlow(h.revise, {
       pullRequest: pr,
       prState: vo.ItemStateVo.Open,
-      linkedIssue: readyIssue,
+      linkedIssue: {
+        ...readyIssue,
+        status: vo.KanbanStatus.InReview,
+      },
       config: h.config,
       reviews: [
         {

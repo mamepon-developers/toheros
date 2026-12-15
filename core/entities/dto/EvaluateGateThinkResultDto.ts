@@ -1,13 +1,20 @@
 import { ErrorCode, fail, type LogicResult, ok } from "../errors/index.ts";
 import {
   CommitSha,
+  CountVo,
   EVALUATE_GATE_VERDICTS,
   type EvaluateGateVerdict,
   EvaluateGateVerdictVo,
   FlagVo,
   type Nullable,
   PullRequestNumber,
+  RISK_LEVEL_VALUES,
+  RiskImpact,
+  type RiskLevelValue,
+  RiskSeverity,
   TextVo,
+  VERSION_BUMP_VALUES,
+  VersionBumpVo,
 } from "../vo/index.ts";
 
 export const EVALUATE_GATE_THINK_RESULT_SCHEMA_VERSION = 1;
@@ -18,12 +25,28 @@ export interface EvaluateGateQualityGateResultDto {
   readonly failureDetail: TextVo;
 }
 
+/** Think が報告する Gate 2 監査詳細（Apply での理由コメント投稿・リスク/バージョン同期用）。 */
+export interface EvaluateGateAuditSummaryDto {
+  readonly impact: RiskImpact;
+  readonly severity: RiskSeverity;
+  readonly specAligned: FlagVo;
+  readonly hardPassed: FlagVo;
+  readonly changedFilesCount: CountVo;
+  readonly totalLinesChanged: CountVo;
+  readonly changedFiles: readonly TextVo[];
+  readonly violations: readonly TextVo[];
+  readonly aiReason: TextVo;
+  readonly keepRiskLabels: FlagVo;
+  readonly versionBump?: Nullable<VersionBumpVo>;
+}
+
 /** review-gate Think から Apply へ渡す結果 artifact。 */
 export interface EvaluateGateThinkResultDto {
   readonly prNumber: PullRequestNumber;
   readonly headSha: CommitSha;
   readonly qualityGate: EvaluateGateQualityGateResultDto;
   readonly verdict: EvaluateGateVerdictVo;
+  readonly audit?: Nullable<EvaluateGateAuditSummaryDto>;
 }
 
 /** Apply 側の期待値（束縛対象）。 */
@@ -52,6 +75,25 @@ export function serializeEvaluateGateThinkResult(
       failureDetail: dto.qualityGate.failureDetail.getValue(),
     },
     verdict: dto.verdict.getValue(),
+    ...(dto.audit
+      ? {
+          audit: {
+            impact: dto.audit.impact.getValue(),
+            severity: dto.audit.severity.getValue(),
+            specAligned: dto.audit.specAligned.getValue(),
+            hardPassed: dto.audit.hardPassed.getValue(),
+            changedFilesCount: dto.audit.changedFilesCount.getValue(),
+            totalLinesChanged: dto.audit.totalLinesChanged.getValue(),
+            changedFiles: dto.audit.changedFiles.map((f) => f.getValue()),
+            violations: dto.audit.violations.map((v) => v.getValue()),
+            aiReason: dto.audit.aiReason.getValue(),
+            keepRiskLabels: dto.audit.keepRiskLabels.getValue(),
+            versionBump: dto.audit.versionBump
+              ? dto.audit.versionBump.getValue()
+              : null,
+          },
+        }
+      : {}),
   });
 }
 
@@ -83,6 +125,7 @@ export function parseEvaluateGateThinkResult(
       "headSha",
       "qualityGate",
       "verdict",
+      "audit",
     ])
   )
     return invalid("unknown field");
@@ -112,6 +155,69 @@ export function parseEvaluateGateThinkResult(
     !(EVALUATE_GATE_VERDICTS as readonly string[]).includes(input.verdict)
   )
     return invalid("invalid verdict");
+  let audit: EvaluateGateAuditSummaryDto | null = null;
+  if (input.audit !== undefined && input.audit !== null) {
+    const a = input.audit;
+    if (
+      !isRecord(a) ||
+      !hasOnlyKeys(a, [
+        "impact",
+        "severity",
+        "specAligned",
+        "hardPassed",
+        "changedFilesCount",
+        "totalLinesChanged",
+        "changedFiles",
+        "violations",
+        "aiReason",
+        "keepRiskLabels",
+        "versionBump",
+      ])
+    )
+      return invalid("invalid audit");
+    const isRisk = (v: unknown): v is RiskLevelValue =>
+      typeof v === "string" &&
+      (RISK_LEVEL_VALUES as readonly string[]).includes(v);
+    const isNonNegInt = (v: unknown): v is number =>
+      typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+    const isStrArr = (v: unknown): v is readonly string[] =>
+      Array.isArray(v) && v.every((x) => typeof x === "string");
+    if (
+      !isRisk(a.impact) ||
+      !isRisk(a.severity) ||
+      typeof a.specAligned !== "boolean" ||
+      typeof a.hardPassed !== "boolean" ||
+      !isNonNegInt(a.changedFilesCount) ||
+      !isNonNegInt(a.totalLinesChanged) ||
+      !isStrArr(a.changedFiles) ||
+      !isStrArr(a.violations) ||
+      typeof a.aiReason !== "string" ||
+      typeof a.keepRiskLabels !== "boolean"
+    )
+      return invalid("invalid audit field");
+    let versionBump: VersionBumpVo | null = null;
+    if (a.versionBump !== undefined && a.versionBump !== null) {
+      if (
+        typeof a.versionBump !== "string" ||
+        !(VERSION_BUMP_VALUES as readonly string[]).includes(a.versionBump)
+      )
+        return invalid("invalid audit.versionBump");
+      versionBump = VersionBumpVo.fromValue(a.versionBump);
+    }
+    audit = {
+      impact: new RiskImpact(a.impact),
+      severity: new RiskSeverity(a.severity),
+      specAligned: new FlagVo(a.specAligned),
+      hardPassed: new FlagVo(a.hardPassed),
+      changedFilesCount: new CountVo(a.changedFilesCount),
+      totalLinesChanged: new CountVo(a.totalLinesChanged),
+      changedFiles: a.changedFiles.map((f) => new TextVo(f)),
+      violations: a.violations.map((v) => new TextVo(v)),
+      aiReason: new TextVo(a.aiReason),
+      keepRiskLabels: new FlagVo(a.keepRiskLabels),
+      versionBump,
+    };
+  }
   return ok(ErrorCode.Success, {
     prNumber,
     headSha,
@@ -120,5 +226,6 @@ export function parseEvaluateGateThinkResult(
       failureDetail: new TextVo(gate.failureDetail),
     },
     verdict: new EvaluateGateVerdictVo(input.verdict as EvaluateGateVerdict),
+    ...(audit ? { audit } : {}),
   });
 }

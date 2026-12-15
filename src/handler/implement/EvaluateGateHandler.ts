@@ -1,10 +1,11 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
   CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
+  GATE2_CHECK_RUN_NAME,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import {
@@ -19,6 +20,7 @@ import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
   formatQualityGateFailure,
   type IShellExecutor,
+  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
   EvaluateGateOutcomeVo,
@@ -47,6 +49,7 @@ import type {
   IEvaluateGateHandler,
 } from "../interfaces/IEvaluateGateHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
+import { buildEvaluateGateAuditComment } from "./EvaluateGateApplySupport.ts";
 
 @injectable()
 export class EvaluateGateHandler implements IEvaluateGateHandler {
@@ -93,7 +96,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
 
   /**
    * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR・Issue が Open、AI ラベル保持、
-   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
+   * Issue が許可遷移元ステータス）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
    */
   private async isStaleState(
     ctx: EvaluateGateReloadableContext,
@@ -119,6 +122,15 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         })
       )
         return true;
+      if (issue.status?.equals(this.failureStatus())) {
+        const startedInWait =
+          ctx.linkedIssue?.status?.equals(this.failureStatus()) === true;
+        if (
+          !startedInWait ||
+          this.riskLogic.hasHumanDecisionRequiredLabel(issue.labels)
+        )
+          return true;
+      }
     }
     return false;
   }
@@ -163,7 +175,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         },
         { cwd },
       );
-      this.shell.runQualityGates(config.commands, { cwd });
+      this.shell.runQualityGates(withoutTestCommand(config.commands), { cwd });
     } catch (ciErr) {
       const detail = formatQualityGateFailure(ciErr).block;
       return ok(ErrorCode.Success, {
@@ -229,12 +241,37 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       guardrails: config.guardrails,
       locale,
     });
+    const skipAiJudge = hardViolation || aiChecksDisabled,
+      keepRiskLabels = aiChecksDisabled && !hardViolation,
+      aiReason = skipAiJudge
+        ? hardViolation
+          ? m.gate2SkipAiHardViolationReason
+          : m.gate2SkipAiChecksDisabledReason
+        : (aiJudge?.reason?.getValue() ?? ""),
+      rawVersionBump = aiJudge?.versionBump?.getValue()?.trim().toLowerCase(),
+      versionBump =
+        rawVersionBump && ["patch", "minor", "major"].includes(rawVersionBump)
+          ? VersionBumpVo.fromValue(rawVersionBump)
+          : null;
     return ok(ErrorCode.Success, {
       ...base,
       qualityGate: passedGate,
       verdict: new EvaluateGateVerdictVo(
         verdict.eligible.getValue() ? "approve" : "wait",
       ),
+      audit: {
+        impact: verdict.impact,
+        severity: verdict.severity,
+        specAligned: verdict.specAligned,
+        hardPassed: verdict.hardPassed,
+        changedFilesCount: guardrailResult.changedFilesCount,
+        totalLinesChanged: guardrailResult.totalLinesChanged,
+        changedFiles: guardrailResult.changedFiles,
+        violations: guardrailResult.violations,
+        aiReason: new TextVo(aiReason),
+        keepRiskLabels: new FlagVo(keepRiskLabels),
+        versionBump,
+      },
     });
   }
 
@@ -294,16 +331,46 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return fail(ErrorCode.ExternalServiceError, detailText);
     }
 
-    const approved = think.verdict.getValue() === "approve",
-      waitStatus = this.failureStatus();
+    const waitStatus = this.failureStatus(),
+      targetStatus = this.targetStatus(),
+      audit = think.audit ?? null,
+      approved = think.verdict.getValue() === "approve";
+    if (audit && pr.headSha) {
+      await Promise.resolve(
+        this.prPresenter.recordCheckRun?.(repo, {
+          name: new TextVo(GATE2_CHECK_RUN_NAME),
+          headSha: pr.headSha,
+          externalId: new TextVo(String(prNum.getValue())),
+          conclusion: new TextVo(approved ? "success" : "neutral"),
+          title: new TextVo(approved ? "Gate 2 passed" : "Gate 2 held"),
+          summary: new TextVo(audit.aiReason.getValue() || "-"),
+        }),
+      ).catch(() => {});
+    }
+    const auditComment = buildEvaluateGateAuditComment({
+      ctx,
+      audit,
+      verdictApproved: approved,
+      targetStatus,
+      failureStatus: waitStatus,
+      riskLogic: this.riskLogic,
+      issuePresenter: this.issuePresenter,
+      m,
+    });
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(config.board),
-        status: approved ? this.targetStatus() : waitStatus,
+        status: approved ? targetStatus : waitStatus,
+        ...(audit
+          ? {
+              impact: audit.keepRiskLabels.getValue() ? null : audit.impact,
+              severity: audit.keepRiskLabels.getValue() ? null : audit.severity,
+            }
+          : {}),
       });
-      if (!approved)
+      if (!approved) {
         await Promise.resolve(
           this.issuePresenter.removeAiLabel?.(
             repo,
@@ -311,12 +378,28 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
             config.aiLabel,
           ),
         ).catch(() => {});
-      if (approved && config.guardrails.gate2.enabled.getValue() === false)
+      } else if (!this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
+        await Promise.resolve(
+          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+            config.aiLabel,
+          ]),
+        ).catch(() => {});
+      }
+      if (approved && config.guardrails.gate2.enabled.getValue() === false) {
         await this.issuePresenter.postComment(
           repo,
           linkedIssue.issueNumber,
           m.gate2DisabledEligibleComment(prNum.getValue()),
         );
+      } else if (auditComment) {
+        await this.issuePresenter.postComment(
+          repo,
+          linkedIssue.issueNumber,
+          auditComment,
+        );
+      }
+    } else if (!approved && auditComment) {
+      await this.prPresenter.postComment?.(repo, prNum, auditComment);
     }
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
     return ok(ErrorCode.Success, {

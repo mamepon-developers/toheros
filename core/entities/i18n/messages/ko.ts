@@ -149,6 +149,10 @@ export const koMessages: MessageCatalog = {
     "결정적 판정으로 AI 판단을 생략했습니다 (하드 가드레일 위반으로 `Wait` 확정).",
   gate2SkipAiChecksDisabledReason:
     "결정적 판정으로 AI 판단을 생략했습니다 (`gate2.checkRiskMatrix`와 `gate2.checkSpecAlignment`가 모두 비활성화됨).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `gate2.riskMatrix에서 \`${impact} × ${severity}\`는 허용되지 않습니다 (허용: ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "gate2.checkSpecAlignment에서 사양 불일치(`spec_aligned: false`)로 판정되었습니다.",
   gate3ReasonOk: "Gate 3 의 모든 조건을 충족했습니다.",
   gate3ReasonDisabled: "Gate 3 자동 머지가 비활성화되어 있습니다.",
   gate3ReasonMissingAiLabel: "`AI` 라벨이 없습니다.",

@@ -334,7 +334,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       {
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
-        linkedIssue: child,
+        linkedIssue: { ...child, status: KanbanStatus.InReview },
         config,
         reviews: [
           {

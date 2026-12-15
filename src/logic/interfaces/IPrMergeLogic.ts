@@ -2,6 +2,7 @@ import type { WaitReasonCategory } from "../../../core/entities/constants/WaitRe
 import type {
   ClientAppIdentityDto,
   ClientCheckRunDto,
+  ClientFailedCheckRunDto,
   ClientIssueCommentDto,
   ClientPullRequestFileDto,
   ClientPullRequestReviewDto,
@@ -19,6 +20,8 @@ import type {
   CommitSha,
   CountVo,
   FlagVo,
+  HeadCiStateValue,
+  HeadCiStateVo,
   IssueNumber,
   ItemStateVo,
   LabelName,
@@ -125,8 +128,13 @@ export interface IPrMergeLogic {
       readonly summary?: string | null;
       readonly changedFiles?: readonly string[];
       readonly resumedFromWait?: boolean;
+      readonly isCiFailure?: boolean;
       readonly locale?: SupportedLocale;
     },
+    locale?: SupportedLocale,
+  ): string;
+  formatCiFailureFeedback(
+    failedCheckRuns: readonly ClientFailedCheckRunDto[],
     locale?: SupportedLocale,
   ): string;
   formatReviewFeedback(
@@ -146,6 +154,9 @@ export interface IPrMergeLogic {
       readonly reviews?: readonly ClientPullRequestReviewDto[];
       readonly inlineComments?: readonly ClientReviewCommentDto[];
       readonly targetReviewId?: CountVo | number | null;
+      readonly failedCheckRuns?: readonly ClientFailedCheckRunDto[];
+      readonly isCiFailureTrigger?: FlagVo | boolean;
+      readonly priorRevisionCount?: CountVo | number;
       readonly maxReviewIterations?: PositiveIntVo | number;
       readonly aiLabel?: LabelName | string;
       readonly locale?: SupportedLocale;
@@ -167,6 +178,8 @@ export interface IPrMergeLogic {
     readonly prLabels: readonly (LabelName | string)[];
     readonly linkedIssueLabels?: readonly (LabelName | string)[];
     readonly aiLabel?: LabelName | string;
+    /** 信頼済み APPROVED トリガー時に検証した PR head の純粋 CI 状態（Toheros 自前 WF 除外済み）。 */
+    readonly headCiState?: HeadCiStateVo | HeadCiStateValue | null;
     readonly locale?: SupportedLocale;
   }): ReleasePromotionDecisionDto;
   evaluateMergeConflictAction(

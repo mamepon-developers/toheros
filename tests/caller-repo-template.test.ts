@@ -466,8 +466,8 @@ describe("starter workflows security posture (#444)", () => {
     const text = readRepoFile(dir, f);
     it(`${f}: does not use privileged triggers (pull_request_target / issue_comment / workflow_run)`, () => {
       assert.doesNotMatch(text, /^\s*(pull_request_target|issue_comment)\s*:/m);
-      if (f === "auto-merge-gate3.yml") {
-        // Gate 3 の CI 完了再評価（#937）のみ workflow_run: completed を許可するが、fork 除外と自己再帰防止を必須とする。
+      if (f === "auto-merge-gate3.yml" || f === "revise-pr.yml") {
+        // Gate 3 の CI 完了再評価（#937）および RevisePr の CI 失敗自己修正（#938）のみ workflow_run: completed を許可するが、fork 除外と自己再帰防止を必須とする。
         assert.match(
           text,
           /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/,

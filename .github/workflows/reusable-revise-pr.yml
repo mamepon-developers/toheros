@@ -4,9 +4,10 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: "Pull Request number where changes were requested"
-        required: true
+        description: "Pull Request number (resolved from workflow_run event or head branch when empty)"
+        required: false
         type: string
+        default: ""
       review-id:
         description: "Triggering pull_request_review ID"
         required: false

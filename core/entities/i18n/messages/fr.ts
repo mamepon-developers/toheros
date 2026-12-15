@@ -155,6 +155,10 @@ export const frMessages: MessageCatalog = {
     "Jugement IA ignoré en raison d'un verdict déterministe (violation de garde-fou strict confirmant `Wait`).",
   gate2SkipAiChecksDisabledReason:
     "Jugement IA ignoré en raison d'un verdict déterministe (`gate2.checkRiskMatrix` et `gate2.checkSpecAlignment` sont tous deux désactivés).",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `\`${impact} × ${severity}\` n'est pas autorisé par gate2.riskMatrix (autorisé : ${allowedCells}).`,
+  gate2SpecAlignmentDisallowedReason:
+    "Jugé non conforme à la spécification (`spec_aligned: false`) par gate2.checkSpecAlignment.",
   gate3ReasonOk: "Toutes les conditions du Gate 3 sont remplies.",
   gate3ReasonDisabled: "La fusion automatique du Gate 3 est désactivée.",
   gate3ReasonMissingAiLabel: "Le label `AI` est absent.",

@@ -82,7 +82,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.opened",
       actor: "any",
       guard: "none",
@@ -92,7 +92,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.synchronize",
       actor: "any",
       guard: "none",
@@ -102,7 +102,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "review-gate",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request.labeled",
       actor: "trusted_collaborator",
       guard: "none",
@@ -112,7 +112,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
     }),
     rule({
       stage: "revise-pr",
-      from: [S.InReview],
+      from: [S.InReview, S.Wait],
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "none",
@@ -121,8 +121,18 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       lockScope: "issue_or_pr",
     }),
     rule({
-      stage: "approve-release",
+      stage: "revise-pr",
       from: [S.InReview],
+      on: "workflow_run.completed",
+      actor: "trusted_collaborator",
+      guard: "none",
+      to: S.InReview,
+      onFailure: S.Wait,
+      lockScope: "issue_or_pr",
+    }),
+    rule({
+      stage: "approve-release",
+      from: [S.InReview, S.Wait],
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "review_gate_passed",

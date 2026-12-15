@@ -144,6 +144,10 @@ export const zhCNMessages: MessageCatalog = {
     "由于判定已确定（确认存在硬性约束违规，结果为 `Wait`），跳过了 AI 判断。",
   gate2SkipAiChecksDisabledReason:
     "由于判定已确定（`gate2.checkRiskMatrix` 和 `gate2.checkSpecAlignment` 均已禁用），跳过了 AI 判断。",
+  gate2RiskMatrixDisallowedReason: (impact, severity, allowedCells): string =>
+    `gate2.riskMatrix 不允许 \`${impact} × ${severity}\`（允许：${allowedCells}）。`,
+  gate2SpecAlignmentDisallowedReason:
+    "被 gate2.checkSpecAlignment 判定为与规范不一致（`spec_aligned: false`）。",
   gate3ReasonOk: "已满足 Gate 3 的所有条件。",
   gate3ReasonDisabled: "Gate 3 自动合并已禁用。",
   gate3ReasonMissingAiLabel: "缺少 `AI` 标签。",

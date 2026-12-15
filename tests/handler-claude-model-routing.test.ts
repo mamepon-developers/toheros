@@ -262,7 +262,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     await runRevisePrFlow(h.c.get<IRevisePrHandler>(DI_TYPES.RevisePrHandler), {
       pullRequest: prCtx,
       prState: ItemStateVo.Open,
-      linkedIssue: ready,
+      linkedIssue: { ...ready, status: KanbanStatus.InReview },
       config,
       reviews: [
         {

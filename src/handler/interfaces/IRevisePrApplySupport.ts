@@ -7,10 +7,20 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   CommitSha,
   CountVo,
+  KanbanStatus,
   LabelName,
 } from "../../../core/entities/vo/index.ts";
 
 export interface IRevisePrApplySupport {
+  /** 紐付き Issue のステータスが revise-pr の許可遷移元を満たすか判定する。 */
+  isAllowedIssueStatus(
+    ctx: RevisePrContextDto,
+    issue: {
+      readonly status?: KanbanStatus | null;
+      readonly labels: readonly LabelName[];
+    },
+    isReloadCheck: boolean,
+  ): boolean;
   /** 書き込み直前に PR / 紐付き Issue を再読込し、前提が崩れていれば stale を返す。 */
   inspectLatestState(
     ctx: RevisePrContextDto,

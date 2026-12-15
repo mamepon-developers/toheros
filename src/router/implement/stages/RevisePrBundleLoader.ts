@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import type * as dto from "../../../../core/entities/dto/index.ts";
 import { resolveRevisePrArtifactPaths } from "../../../../core/entities/utility/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
@@ -15,6 +15,7 @@ import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigS
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
 import { resolveRevisePrApplyDecision } from "./DecisionArtifactHelper.ts";
 import {
+  parseFailedCheckRuns,
   parseRevisePrPrepared,
   resolveTargetReviewId,
   serializeRevisePrBundle,
@@ -24,6 +25,10 @@ type Ctx = dto.RevisePrContextDto & RevisePrReloadableContext;
 type Rec = Record<string, unknown>;
 const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const optCnt = (v: unknown): vo.CountVo | null =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+    ? new vo.CountVo(v)
+    : null;
 
 /** revise-pr の Think / Apply 入力の読み込みと直行 Apply バンドルの永続化。 */
 @injectable()
@@ -69,6 +74,8 @@ export class RevisePrBundleLoader
       config = this.configLogic.normalizeConfig((raw.config ?? {}) as Rec),
       prBody = str(raw.prBody),
       rl = raw.linkedIssue as Rec | null,
+      strArr = (v: unknown): string[] =>
+        arr(v).filter((x): x is string => typeof x === "string"),
       linkedIssue =
         rl && typeof rl.issueNumber === "number"
           ? this.iss.toIssueDto(repo, {
@@ -76,7 +83,7 @@ export class RevisePrBundleLoader
               title: str(rl.title),
               body: str(rl.body),
               state: str(rl.state, "open"),
-              labels: Array.isArray(rl.labels) ? (rl.labels as string[]) : [],
+              labels: strArr(rl.labels),
             })
           : null,
       linkedNum =
@@ -85,13 +92,6 @@ export class RevisePrBundleLoader
           prBody,
           config.issueKeyPrefix.getValue(),
         ),
-      optCnt = (v: unknown) =>
-        typeof v === "number" && Number.isSafeInteger(v) && v >= 0
-          ? new vo.CountVo(v)
-          : null,
-      prLabels = arr(raw.prLabels)
-        .filter((l): l is string => typeof l === "string")
-        .map((l) => new vo.LabelName(l)),
       context: Ctx = {
         pullRequest: {
           repository: repo,
@@ -101,7 +101,7 @@ export class RevisePrBundleLoader
           baseBranch: new vo.BranchName(String(raw.baseRef ?? "main")),
           title: new vo.TextVo(str(raw.prTitle)),
           body: new vo.BodyVo(prBody),
-          labels: prLabels,
+          labels: strArr(raw.prLabels).map((l) => new vo.LabelName(l)),
         },
         prState: vo.ItemStateVo.from(str(raw.prState, "open")),
         linkedIssue,
@@ -114,14 +114,16 @@ export class RevisePrBundleLoader
           this.ar.rehydrateReviewComment(c),
         ),
         targetReviewId: optCnt(raw.targetReviewId),
+        failedCheckRuns: parseFailedCheckRuns(raw.failedCheckRuns),
+        isCiFailureTrigger: new vo.FlagVo(raw.isCiFailureTrigger === true),
+        priorRevisionCount: optCnt(raw.priorRevisionCount) ?? new vo.CountVo(0),
         commitAuthor:
           vo.GitAuthorVo.fromPlain(raw.commitAuthor as never) ?? undefined,
         runUrl: new vo.TextVo(str(raw.runUrl) || this.cfg.runUrl(repo)),
         artifactDir: new vo.TextVo(artifactDir),
         reloadLatestState: this.ctx.createReloader(repo, prNum, linkedNum),
-      },
-      prepared = parseRevisePrPrepared(raw);
-    return { context, prepared };
+      };
+    return { context, prepared: parseRevisePrPrepared(raw) };
   }
   async loadThinkInput(): Promise<dto.RevisePrThinkStageInputDto> {
     return this.readBundle(this.dir("revise-pr-think"));
@@ -139,11 +141,10 @@ export class RevisePrBundleLoader
         this.env,
       );
     if (dec.earlyExit) return dec.earlyExit;
-    const nextPrepared = dec.prepared;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
       fail = (r: string) => ({
         context,
-        prepared: nextPrepared,
+        prepared: dec.prepared,
         patch: null,
         thinkFailedReason: new vo.TextVo(r),
       });
@@ -152,29 +153,27 @@ export class RevisePrBundleLoader
     const parsed = this.ar.read(pth.patchPath, pth.thinkResultPath);
     if (!parsed.ok) return fail(parsed.reason);
     const p = parsed.rawPatchRecord,
-      targetId = resolveTargetReviewId(context, (l, t) =>
+      tId = resolveTargetReviewId(context, (l, t) =>
         this.kanban.isBotLogin(l, t),
       ),
-      allowedReplyIds = this.pm
-        .selectRevisionReplyTargetComments(context.inlineComments, targetId)
-        .map((c) => c.id.getValue()),
-      revisionSummary = this.ar.parseRevisionSummaryOrNull(
-        p.revisionSummary,
-        allowedReplyIds,
-      ),
-      qualityGateErrorMessage =
-        typeof p.qualityGateErrorMessage === "string" &&
-        p.qualityGateErrorMessage
-          ? new vo.TextVo(p.qualityGateErrorMessage)
-          : null;
+      replyIds =
+        context.isCiFailureTrigger?.getValue() && !tId
+          ? []
+          : this.pm
+              .selectRevisionReplyTargetComments(context.inlineComments, tId)
+              .map((c) => c.id.getValue()),
+      qErr = str(p.qualityGateErrorMessage);
     return {
       context: {
         ...context,
-        revisionSummary,
+        revisionSummary: this.ar.parseRevisionSummaryOrNull(
+          p.revisionSummary,
+          replyIds,
+        ),
         thinkResult: parsed.thinkResult,
-        qualityGateErrorMessage,
+        qualityGateErrorMessage: qErr ? new vo.TextVo(qErr) : null,
       },
-      prepared: nextPrepared,
+      prepared: dec.prepared,
       patch: parsed.artifact,
     };
   }
@@ -182,16 +181,19 @@ export class RevisePrBundleLoader
     readonly context: Ctx;
     readonly prepared: dto.RevisePrPrepareDto;
   }): void {
-    const { context: c, prepared: p } = input,
-      dir = (
-        c.artifactDir?.getValue() ??
-        this.env.STAGE_ARTIFACT_DIR ??
-        ""
-      ).trim();
+    const dir = (
+      input.context.artifactDir?.getValue() ??
+      this.env.STAGE_ARTIFACT_DIR ??
+      ""
+    ).trim();
     if (!dir) return;
     const target = resolveRevisePrArtifactPaths(dir).contextPath;
     if (existsSync(target)) return;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(target, serializeRevisePrBundle(c, p), "utf8");
+    writeFileSync(
+      target,
+      serializeRevisePrBundle(input.context, input.prepared),
+      "utf8",
+    );
   }
 }

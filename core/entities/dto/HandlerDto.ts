@@ -10,6 +10,7 @@ import type {
   FlagVo,
   Gate3ReasonCodeVo,
   GitAuthorVo,
+  HeadCiStateVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   IssueNumber,
@@ -35,6 +36,7 @@ import type { AiLoopConfigDto } from "./AiLoopConfigDto.ts";
 import type { CachePlanInputDto } from "./CacheDto.ts";
 import type { RevisionSummaryDto } from "./ClaudeResponseDto.ts";
 import type {
+  ClientFailedCheckRunDto,
   ClientIssueCommentDto,
   ClientIssueEventDto,
   ClientItemStateDto,
@@ -85,6 +87,7 @@ export interface PromoteReleaseLatestStateDto {
   readonly linkedIssue: Nullable<IssueContextDto>;
   readonly prLabels?: readonly LabelName[];
   readonly prMerged?: Nullable<FlagVo>;
+  readonly headCiState?: Nullable<HeadCiStateVo>;
 }
 
 /** PromoteReleaseHandler.prepare のステージ結果。 */
@@ -118,6 +121,7 @@ export interface PromoteReleaseStageContextDto {
   readonly mergeable?: Nullable<FlagVo>;
   readonly mergeableState?: Nullable<PullRequestMergeableStateVo>;
   readonly prMerged?: Nullable<FlagVo>;
+  readonly headCiState?: Nullable<HeadCiStateVo>;
   readonly hasAnthropicAuth?: FlagVo;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;
@@ -294,6 +298,12 @@ export interface RevisePrContextDto {
   readonly reviews: readonly ClientPullRequestReviewDto[];
   readonly inlineComments: readonly ClientReviewCommentDto[];
   readonly targetReviewId?: Nullable<CountVo>;
+  /** PR head 上で失敗している外部 CI Check Run の要約一覧（Toheros 自身の実行は除外済み）。 */
+  readonly failedCheckRuns?: readonly ClientFailedCheckRunDto[];
+  /** `workflow_run.completed`（CI 失敗）を契機に起動された実行か。 */
+  readonly isCiFailureTrigger?: FlagVo;
+  /** 当該 PR でこれまでに完了した修正往復（`<!-- toheros:revision-summary -->`）の回数。 */
+  readonly priorRevisionCount?: CountVo;
   readonly commitAuthor?: GitAuthorVo;
   readonly runUrl?: TextVo;
   readonly cwd?: TextVo;

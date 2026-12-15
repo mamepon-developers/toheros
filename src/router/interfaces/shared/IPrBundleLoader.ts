@@ -24,6 +24,8 @@ export interface PrBundle {
 export interface PrBundleOptions {
   /** true の場合、イベントに mergeable / merged が無ければ API 取得する。 */
   readonly requireMergeable?: boolean;
+  /** true の場合、古いイベントスナップショットを使わず常に API から最新 PR を取得する。 */
+  readonly forceLivePr?: boolean;
   /** false の場合、紐付き Issue のコメントを取得しない。 */
   readonly includeLinkedComments?: boolean;
 }

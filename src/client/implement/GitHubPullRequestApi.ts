@@ -5,6 +5,7 @@ import type {
   ClientBranchCreateResultDto,
   ClientCreatePullRequestInputDto,
   ClientCreatePullRequestResultDto,
+  ClientFailedCheckRunDto,
   ClientIssueCommentDto,
   ClientPullRequestDto,
   ClientPullRequestFileDto,
@@ -14,8 +15,13 @@ import type {
   ClientUpdatePullRequestInputDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  CI_FAILURE_PER_RUN_MAX_CHARS,
   GitHubHttpError,
   type IGitHubHttpClient,
+  isFailedCiConclusion,
+  isToherosOwnWorkflow,
+  sanitizeCiFailureText,
+  stripCiPostJobNoise,
 } from "../../../core/entities/utility/index.ts";
 import {
   AuthorAssociationVo,
@@ -467,6 +473,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   private async inspectHeadCi(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
+    runOwnCache: Map<string, Promise<boolean>> = new Map(),
   ): Promise<"succeeded" | "pending" | "failed"> {
     const slug = repository.getValue(),
       pr = await this.http.rest<{ head?: { sha?: string } }>(
@@ -477,9 +484,12 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     const runs = await this.http.rest<{
         total_count?: number;
         check_runs?: Array<{
+          name?: string | null;
           status?: string;
           conclusion?: string | null;
           details_url?: string | null;
+          html_url?: string | null;
+          app?: RawPerformedViaApp;
         }>;
       }>(
         `/repos/${slug}/commits/${sha}/check-runs?per_page=${GITHUB_MAX_PER_PAGE}`,
@@ -492,17 +502,49 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     // ページングで取り切れない場合は成功と断定しない（安全側）。
     if ((runs?.total_count ?? allCheckRuns.length) > allCheckRuns.length)
       return "failed";
-    // 実行中の自身（現在の workflow run）の check-run は判定対象から除外する。
+    // 実行中の自身および Toheros 自前ワークフロー（review-gate / approve-release / revise-pr 等）の check-run は判定対象から除外する。
     const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
       selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
-      checkRuns = selfRunId
-        ? allCheckRuns.filter(
-            (c) =>
-              !new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`).test(
-                String(c.details_url ?? ""),
-              ),
-          )
-        : allCheckRuns;
+      selfRunRe = selfRunId
+        ? new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`)
+        : null,
+      selfApp = this.getSelfAppIdentity(),
+      isOwnActionsRun = (runId: string): Promise<boolean> => {
+        let cached = runOwnCache.get(runId);
+        if (!cached) {
+          cached = this.http
+            .rest<{
+              name?: string | null;
+              path?: string | null;
+              referenced_workflows?: ReadonlyArray<{
+                readonly path?: string | null;
+              }> | null;
+            }>(`/repos/${slug}/actions/runs/${runId}`)
+            .then((run) =>
+              isToherosOwnWorkflow({
+                name: run?.name,
+                path: run?.path,
+                referencedWorkflowPaths: (run?.referenced_workflows ?? [])
+                  .map((rw) => rw?.path ?? "")
+                  .filter(Boolean),
+              }),
+            )
+            .catch(() => false);
+          runOwnCache.set(runId, cached);
+        }
+        return cached;
+      };
+    const checkRuns: typeof allCheckRuns = [];
+    for (const c of allCheckRuns) {
+      const name = String(c.name ?? "").trim(),
+        url = String(c.details_url ?? c.html_url ?? "").trim();
+      if (selfRunRe?.test(url)) continue;
+      if (this.matchesSelfApp(c.app, selfApp)) continue;
+      if (name && isToherosOwnWorkflow({ name })) continue;
+      const runMatch = /\/actions\/runs\/(\d+)(?:\/|$|\?)/.exec(url);
+      if (runMatch?.[1] && (await isOwnActionsRun(runMatch[1]))) continue;
+      checkRuns.push(c);
+    }
     const totalSignals = checkRuns.length + (status?.total_count ?? 0);
     if (totalSignals === 0) return "failed";
     const hasFailedRun = checkRuns.some(
@@ -536,11 +578,16 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
   ): Promise<HeadCiStateVo> {
     const inActions =
         (this.env ?? process.env).GITHUB_ACTIONS?.trim() === "true",
-      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1);
+      maxAttempts = Math.max(1, inActions ? this.ciPollAttempts : 1),
+      runOwnCache = new Map<string, Promise<boolean>>();
     let lastState: "succeeded" | "pending" | "failed" = "failed";
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) await this.sleep(this.ciPollIntervalMs);
-      lastState = await this.inspectHeadCi(repository, pullRequestNumber);
+      lastState = await this.inspectHeadCi(
+        repository,
+        pullRequestNumber,
+        runOwnCache,
+      );
       if (lastState === "succeeded") return HeadCiStateVo.Succeeded;
       if (lastState === "failed") return HeadCiStateVo.Failed;
     }
@@ -554,6 +601,205 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
     return (
       await this.waitForHeadCiState(repository, pullRequestNumber)
     ).equals(HeadCiStateVo.Succeeded);
+  }
+
+  private matchesSelfApp(
+    app: RawPerformedViaApp | undefined,
+    selfApp: ClientAppIdentityDto | null,
+  ): boolean {
+    if (!app || !selfApp) return false;
+    const appId = typeof app.id === "number" ? app.id : undefined,
+      selfId = selfApp.id?.getValue(),
+      appSlug = app.slug?.trim().toLowerCase() ?? "",
+      selfSlug = selfApp.slug?.getValue().toLowerCase() ?? "";
+    return (
+      (appId !== undefined && selfId !== undefined && appId === selfId) ||
+      (Boolean(appSlug) && Boolean(selfSlug) && appSlug === selfSlug)
+    );
+  }
+
+  async listFailedCheckRuns(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    headSha?: CommitSha | null,
+  ): Promise<ClientFailedCheckRunDto[]> {
+    const slug = repository.getValue();
+    let sha = headSha?.isValid() ? headSha.getValue() : "";
+    if (!sha) {
+      const pr = await this.http.rest<{ head?: { sha?: string } }>(
+        `/repos/${slug}/pulls/${pullRequestNumber.getValue()}`,
+      );
+      sha = pr?.head?.sha?.trim() ?? "";
+    }
+    if (!sha) return [];
+
+    type RawCheckRunDetail = {
+      id?: number;
+      name?: string;
+      status?: string;
+      conclusion?: string | null;
+      details_url?: string | null;
+      html_url?: string | null;
+      app?: RawPerformedViaApp;
+      output?: {
+        title?: string | null;
+        summary?: string | null;
+        text?: string | null;
+        annotations_count?: number | null;
+      } | null;
+    };
+
+    let allCheckRuns: RawCheckRunDetail[] = [];
+    try {
+      const res = await this.http.rest<{ check_runs?: RawCheckRunDetail[] }>(
+        `/repos/${slug}/commits/${sha}/check-runs?per_page=${GITHUB_MAX_PER_PAGE}`,
+      );
+      allCheckRuns = Array.isArray(res?.check_runs) ? res.check_runs : [];
+    } catch (err) {
+      if (
+        err instanceof GitHubHttpError &&
+        (err.status === 403 || err.status === 404)
+      ) {
+        return [];
+      }
+      throw err;
+    }
+
+    const rawRunId = (this.env ?? process.env).GITHUB_RUN_ID?.trim(),
+      selfRunId = rawRunId && /^\d+$/.test(rawRunId) ? rawRunId : "",
+      selfRunRe = selfRunId
+        ? new RegExp(`/actions/runs/${selfRunId}(?:/|$|\\?)`)
+        : null,
+      selfApp = this.getSelfAppIdentity(),
+      runOwnCache = new Map<string, Promise<boolean>>(),
+      isOwnActionsRun = (runId: string): Promise<boolean> => {
+        let cached = runOwnCache.get(runId);
+        if (!cached) {
+          cached = this.http
+            .rest<{
+              name?: string | null;
+              path?: string | null;
+              referenced_workflows?: ReadonlyArray<{
+                readonly path?: string | null;
+              }> | null;
+            }>(`/repos/${slug}/actions/runs/${runId}`)
+            .then((run) =>
+              isToherosOwnWorkflow({
+                name: run?.name,
+                path: run?.path,
+                referencedWorkflowPaths: (run?.referenced_workflows ?? [])
+                  .map((rw) => rw?.path ?? "")
+                  .filter(Boolean),
+              }),
+            )
+            .catch(() => false);
+          runOwnCache.set(runId, cached);
+        }
+        return cached;
+      };
+
+    const out: ClientFailedCheckRunDto[] = [];
+    for (const c of allCheckRuns) {
+      if (c.status !== "completed" || !isFailedCiConclusion(c.conclusion))
+        continue;
+      const name = String(c.name ?? "").trim() || "check",
+        url = String(c.details_url ?? c.html_url ?? "").trim();
+      if (selfRunRe?.test(url)) continue;
+      if (this.matchesSelfApp(c.app, selfApp)) continue;
+      if (isToherosOwnWorkflow({ name })) continue;
+      const runMatch = /\/actions\/runs\/(\d+)(?:\/|$|\?)/.exec(url);
+      if (runMatch?.[1] && (await isOwnActionsRun(runMatch[1]))) continue;
+
+      const parts: string[] = [];
+      const outTitle = String(c.output?.title ?? "").trim(),
+        outSummary = String(c.output?.summary ?? "").trim(),
+        outText = String(c.output?.text ?? "").trim();
+      if (outTitle) parts.push(outTitle);
+      if (outSummary) parts.push(outSummary);
+      if (outText) parts.push(outText);
+
+      if (
+        typeof c.id === "number" &&
+        Number.isSafeInteger(c.id) &&
+        (c.output?.annotations_count ?? 0) > 0
+      ) {
+        const anns = await this.http
+          .rest<
+            Array<{
+              annotation_level?: string | null;
+              path?: string | null;
+              start_line?: number | null;
+              title?: string | null;
+              message?: string | null;
+              raw_details?: string | null;
+            }>
+          >(`/repos/${slug}/check-runs/${c.id}/annotations?per_page=30`)
+          .catch(() => []);
+        for (const a of Array.isArray(anns) ? anns : []) {
+          const level = String(a?.annotation_level ?? "")
+            .trim()
+            .toLowerCase();
+          if (level && level !== "failure") continue;
+          const loc = a?.path
+              ? a.start_line
+                ? `${a.path}:${a.start_line}`
+                : a.path
+              : "",
+            msg = [a?.title, a?.message, a?.raw_details]
+              .map((s) => String(s ?? "").trim())
+              .filter(Boolean)
+              .join(": ");
+          if (msg) parts.push(loc ? `${loc} - ${msg}` : msg);
+        }
+      }
+
+      const jobMatch = /\/actions\/runs\/\d+\/job\/(\d+)(?:\/|$|\?)/.exec(url);
+      if (jobMatch?.[1]) {
+        const jobId = jobMatch[1];
+        const jobMeta = await this.http
+          .rest<{
+            steps?: ReadonlyArray<{
+              readonly name?: string | null;
+              readonly conclusion?: string | null;
+            }> | null;
+          }>(`/repos/${slug}/actions/jobs/${jobId}`)
+          .catch(() => null);
+        const failedSteps = (jobMeta?.steps ?? [])
+          .filter((s) => isFailedCiConclusion(s?.conclusion))
+          .map((s) => String(s?.name ?? "").trim())
+          .filter(Boolean);
+        if (failedSteps.length > 0) {
+          parts.push(`Failed step(s): ${failedSteps.join(", ")}`);
+        }
+        if (typeof this.http.restText === "function") {
+          const rawLog = await this.http
+            .restText(`/repos/${slug}/actions/jobs/${jobId}/logs`)
+            .catch(() => "");
+          const trimmedLog = stripCiPostJobNoise(rawLog).trim();
+          if (trimmedLog) {
+            const rawTail =
+              trimmedLog.length > 16_000
+                ? trimmedLog.slice(-16_000)
+                : trimmedLog;
+            parts.push(rawTail);
+          }
+        }
+      }
+
+      const combined =
+        parts.join("\n\n").trim() || `${name} (${String(c.conclusion ?? "")})`;
+      const sanitized = sanitizeCiFailureText(
+        combined,
+        CI_FAILURE_PER_RUN_MAX_CHARS,
+      );
+      out.push({
+        name: new TextVo(name),
+        conclusion: new TextVo(String(c.conclusion ?? "failure")),
+        detailsUrl: url ? new TextVo(url) : null,
+        summary: new TextVo(sanitized.text),
+      });
+    }
+    return out;
   }
 
   async countUnresolvedReviewThreads(

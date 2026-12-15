@@ -607,7 +607,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       numstatOutput: new TextVo("1\t0\tsrc/a.ts"),
       rawDiffOutput: new TextVo(""),
     });
-    assert.deepEqual(order, ["issue:labels", "pr:eligible"]);
+    assert.deepEqual(order, ["issue:labels", "issue:comment", "pr:eligible"]);
 
     let pollCount = 0;
     const sleeps: number[] = [];

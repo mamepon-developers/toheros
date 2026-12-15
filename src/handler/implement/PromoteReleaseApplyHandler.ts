@@ -138,21 +138,76 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    if (latest?.prLabels) {
-      const linked = latest.linkedIssue ?? ctx.linkedIssue,
+    const initialPromo = this.prMergeLogic.evaluateReleasePromotion({
+      issueNumber:
+        ctx.linkedIssue?.issueNumber ??
+        new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
+      prState: ctx.prState,
+      prLabels: ctx.pullRequest.labels,
+      linkedIssueLabels: ctx.linkedIssue?.labels,
+      aiLabel: ctx.config.aiLabel,
+      headCiState: ctx.headCiState ?? null,
+      locale: ctx.config.locale.getValue(),
+    });
+    // prepare 時点で既に昇格条件を満たしていた場合（競合解消不可・autoRebase 無効等での hold）は直接マージへバイパスしない。
+    if (
+      !initialPromo.shouldPromote.getValue() &&
+      (latest?.prLabels !== undefined ||
+        latest?.headCiState !== undefined ||
+        ctx.headCiState !== undefined)
+    ) {
+      const effectiveLabels = latest?.prLabels ?? ctx.pullRequest.labels,
+        linked = latest?.linkedIssue ?? ctx.linkedIssue,
+        effectiveCiState =
+          latest?.headCiState !== undefined
+            ? latest.headCiState
+            : (ctx.headCiState ?? null),
         promo = this.prMergeLogic.evaluateReleasePromotion({
           issueNumber:
             linked?.issueNumber ??
             new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
-          prState: latest.prState,
-          prLabels: latest.prLabels,
+          prState: latest?.prState ?? ctx.prState,
+          prLabels: effectiveLabels,
           linkedIssueLabels: linked?.labels,
           aiLabel: ctx.config.aiLabel,
+          headCiState: effectiveCiState,
           locale: ctx.config.locale.getValue(),
         });
       if (promo.shouldPromote.getValue()) {
-        return this.applyDirect(ctx);
+        return this.applyDirect({
+          ...ctx,
+          pullRequest: { ...ctx.pullRequest, labels: effectiveLabels },
+        });
       }
+      if (!promo.escalateToWait.getValue()) {
+        const locale = ctx.config.locale.getValue(),
+          m = getMessages(locale),
+          holdBody = m.promoteHoldWaitReason(
+            ctx.pullRequest.pullRequestNumber.getValue(),
+            promo.reason.getValue() || reason,
+            m.runLogSuffix(optStr(ctx.runUrl)),
+          );
+        if (linked) {
+          await this.issuePresenter.postComment(
+            ctx.pullRequest.repository,
+            linked.issueNumber,
+            holdBody,
+          );
+        } else {
+          await this.prPresenter.postComment?.(
+            ctx.pullRequest.repository,
+            ctx.pullRequest.pullRequestNumber,
+            holdBody,
+          );
+        }
+        return ok(ErrorCode.Success, {
+          outcome: PromoteReleaseOutcomeVo.Skipped,
+          rebased: new FlagVo(false),
+          explicitlyClosedIssue: new FlagVo(false),
+          advancedParent: new FlagVo(false),
+        });
+      }
+      return this.effects.escalateWait(ctx, promo.reason.getValue() || reason);
     }
     return this.effects.escalateWait(ctx, reason);
   }

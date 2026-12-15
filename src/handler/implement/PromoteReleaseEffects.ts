@@ -1,5 +1,8 @@
 import { inject, injectable } from "inversify";
-import { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  getMessages,
+  LABEL_AUTO_RELEASE_BLOCKED,
+} from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type { PromoteReleaseResultDto } from "../../../core/entities/dto/index.ts";
 import {
@@ -102,6 +105,13 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
       ctx.pullRequest.pullRequestNumber,
       false,
     );
+    const locale = ctx.config.locale.getValue(),
+      m = getMessages(locale),
+      holdBody = m.promoteHoldWaitReason(
+        ctx.pullRequest.pullRequestNumber.getValue(),
+        reason,
+        m.runLogSuffix(optStr(ctx.runUrl)),
+      );
     if (ctx.linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: ctx.pullRequest.repository,
@@ -109,19 +119,19 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         ...configuredBoardOption(ctx.config.board),
         status: this.support.failureStatus(),
       });
-      const locale = ctx.config.locale.getValue(),
-        m = getMessages(locale);
       await this.issuePresenter.postWaitComment(
         ctx.pullRequest.repository,
         ctx.linkedIssue.issueNumber,
-        m.promoteHoldWaitReason(
-          ctx.pullRequest.pullRequestNumber.getValue(),
-          reason,
-          m.runLogSuffix(optStr(ctx.runUrl)),
-        ),
+        holdBody,
         locale,
         WaitReasonCategory.ReleaseHold,
         ctx.config.aiLabel,
+      );
+    } else {
+      await this.prPresenter.postComment?.(
+        ctx.pullRequest.repository,
+        ctx.pullRequest.pullRequestNumber,
+        holdBody,
       );
     }
     return ok(ErrorCode.Success, {
@@ -139,6 +149,19 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
     const { pullRequest: pr, linkedIssue } = ctx,
       repo = pr.repository;
     let explicitlyClosedIssue = false;
+    if (
+      pr.labels.some(
+        (l) =>
+          l.getValue().trim().toLowerCase() ===
+          LABEL_AUTO_RELEASE_BLOCKED.toLowerCase(),
+      )
+    ) {
+      await this.prPresenter.setAutoReleaseGateLabel(
+        repo,
+        pr.pullRequestNumber,
+        true,
+      );
+    }
     await this.upsertReleaseCandidatePr(ctx);
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({

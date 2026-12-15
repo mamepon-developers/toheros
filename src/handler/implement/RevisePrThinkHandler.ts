@@ -123,10 +123,13 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       locale = config.locale.getValue(),
       m = getMessages(locale),
       targetRev = this.resolveTargetReview(ctx),
-      replyTargets = this.prMergeLogic.selectRevisionReplyTargetComments(
-        ctx.inlineComments,
-        targetRev?.id ?? ctx.targetReviewId,
-      );
+      replyTargets =
+        ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId
+          ? []
+          : this.prMergeLogic.selectRevisionReplyTargetComments(
+              ctx.inlineComments,
+              targetRev?.id ?? ctx.targetReviewId,
+            );
     const sumOut = await this.claudeRepo
       .runJson<unknown>({
         promptFileName: new TextVo("revision-summarizer.md"),
@@ -168,6 +171,9 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
   }
 
   resolveTargetReview(ctx: RevisePrContextDto) {
+    if (ctx.isCiFailureTrigger?.getValue() && !ctx.targetReviewId) {
+      return undefined;
+    }
     return (
       (ctx.targetReviewId
         ? ctx.reviews.find((r) => r.id.equals(ctx.targetReviewId))

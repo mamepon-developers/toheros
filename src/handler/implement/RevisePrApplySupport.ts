@@ -1,5 +1,8 @@
 import { inject, injectable } from "inversify";
-import { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  getMessages,
+  LABEL_STATUS_WAIT,
+} from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
   emptyRevisionSummary,
@@ -20,6 +23,7 @@ import {
   type KanbanStatus,
   type LabelName,
   RevisePrOutcomeVo,
+  TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
@@ -70,9 +74,54 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
     return this.stateTransition.resolveFailureStatus("revise-pr");
   }
 
+  isAllowedIssueStatus(
+    ctx: RevisePrContextDto,
+    issue: {
+      readonly status?: KanbanStatus | null;
+      readonly labels: readonly LabelName[];
+    },
+    isReloadCheck: boolean,
+  ): boolean {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    if (!issue.status) return true;
+    const event = new TransitionEventVo(
+      ctx.isCiFailureTrigger?.getValue()
+        ? "workflow_run.completed"
+        : "pull_request_review.submitted",
+    );
+    if (
+      !this.stateTransition.isAllowedFromStatus("revise-pr", issue.status, {
+        allowInProgress: true,
+        event,
+      })
+    ) {
+      return false;
+    }
+    if (issue.status.equals(this.failureStatus())) {
+      if (this.riskLogic.hasHumanDecisionRequiredLabel(issue.labels)) {
+        return false;
+      }
+      if (isReloadCheck) {
+        const startedInWait =
+          ctx.linkedIssue?.status?.equals(this.failureStatus()) === true ||
+          Boolean(
+            ctx.linkedIssue &&
+              this.riskLogic.hasLabel(
+                ctx.linkedIssue.labels,
+                LABEL_STATUS_WAIT,
+              ),
+          );
+        if (!startedInWait) return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * 書き込み直前に PR / 紐付き Issue を再読込し、前提（PR Open・head SHA 不変・
-   * Issue が InReview/InProgress）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
+   * Issue が許可遷移元ステータス）が崩れていれば true（stale）。再読込手段が無い場合は検証しない。
    */
   async inspectLatestState(
     ctx: RevisePrContextDto,
@@ -106,16 +155,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) {
         return { stale: true, latestIssueLabels };
       }
-      if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
-      }
-      if (
-        !this.stateTransition.isAllowedFromStatus(
-          "revise-pr",
-          latest.linkedIssue.status,
-          { allowInProgress: true },
-        )
-      ) {
+      if (!this.isAllowedIssueStatus(ctx, latest.linkedIssue, true)) {
         return { stale: true, latestIssueLabels };
       }
     }
@@ -190,10 +230,15 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       targetRev = this.thinkHandler.resolveTargetReview(ctx),
       headCommitSha = this.git.headSha({ cwd }),
       changedFiles = this.git.changedFilesInLastCommit({ cwd }),
-      replyTargets = this.prMergeLogic.selectRevisionReplyTargetComments(
-        ctx.inlineComments,
-        targetRev?.id ?? ctx.targetReviewId,
-      );
+      isCiOnly = Boolean(
+        ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId,
+      ),
+      replyTargets = isCiOnly
+        ? []
+        : this.prMergeLogic.selectRevisionReplyTargetComments(
+            ctx.inlineComments,
+            targetRev?.id ?? ctx.targetReviewId,
+          );
     const resolvedSummary: RevisionSummaryDto =
       ctx.revisionSummary ??
       (ctx.artifactDir
@@ -215,6 +260,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
           commitSha: headCommitSha,
           summary: resolvedSummary.summary.getValue(),
           changedFiles,
+          isCiFailure: isCiOnly,
           locale,
         }),
       )
@@ -275,6 +321,17 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
         ...(elevation.impact ? { impact: elevation.impact } : {}),
         ...(elevation.severity ? { severity: elevation.severity } : {}),
       });
+      const effectiveLabels = latestIssueLabels ?? linkedIssue.labels;
+      if (
+        config.aiLabel &&
+        !this.riskLogic.hasLabel(effectiveLabels, config.aiLabel)
+      ) {
+        await Promise.resolve(
+          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+            config.aiLabel,
+          ]),
+        ).catch(() => {});
+      }
       if (elevation.elevated && elevation.comment) {
         await this.issuePresenter.postComment(
           repo,

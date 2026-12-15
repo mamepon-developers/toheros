@@ -219,6 +219,7 @@ export class PromoteReleasePrepareHandler
         mergeable: ctx.mergeable ?? null,
         mergeableState: ctx.mergeableState ?? null,
         prMerged: ctx.prMerged ?? null,
+        headCiState: ctx.headCiState ?? null,
         commitAuthor: ctx.commitAuthor ?? null,
         runUrl: ctx.runUrl ?? null,
         directMergeError,
@@ -312,13 +313,17 @@ export class PromoteReleasePrepareHandler
       prLabels: pr.labels,
       linkedIssueLabels: linkedIssue?.labels,
       aiLabel: config.aiLabel,
+      headCiState: ctx.headCiState ?? null,
       locale,
     });
     if (!promo.shouldPromote.getValue()) {
-      const escalate = promo.escalateToWait.getValue() && Boolean(linkedIssue);
+      const deferPendingCi =
+          ctx.headCiState?.getValue() === "pending" &&
+          promo.reason.getValue() !== "Skipped.",
+        routeToApply = promo.escalateToWait.getValue() || deferPendingCi;
       return this.support.terminal(
         {
-          outcome: promo.escalateToWait.getValue()
+          outcome: routeToApply
             ? PromoteReleaseOutcomeVo.EscalatedWait
             : PromoteReleaseOutcomeVo.Skipped,
           rebased: new FlagVo(false),
@@ -327,7 +332,7 @@ export class PromoteReleasePrepareHandler
         },
         {
           ...this.support.keysOf(ctx),
-          escalationReason: escalate ? promo.reason : null,
+          escalationReason: routeToApply ? promo.reason : null,
         },
       );
     }

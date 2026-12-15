@@ -197,6 +197,7 @@ describe("Execution handlers i18n", () => {
     };
     await h.run(DI_TYPES.RevisePrHandler, {
       ...basePr,
+      linkedIssue: { ...issue, status: vo.KanbanStatus.InReview },
       prState: vo.ItemStateVo.Open,
       reviews: [rev],
       inlineComments: [],

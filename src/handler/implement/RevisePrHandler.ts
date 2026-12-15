@@ -1,30 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inject, injectable, optional } from "inversify";
-import {
-  CLAUDE_DEFAULT_MODELS,
-  CLAUDE_MAX_TURNS,
-  CLAUDE_MAX_TURNS_TOOLLESS,
-  CLAUDE_TOOLS_AGENT_WRITE,
-  CLAUDE_TOOLS_NONE,
-  getMessages,
-} from "../../../core/entities/constants/index.ts";
+import { getMessages } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import {
-  emptyRevisionSummary,
-  filterRevisionReplies,
-  type PatchArtifactDto,
-  parseRevisionSummary,
-  type RevisePrApplyResultDto,
-  type RevisePrContextDto,
-  type RevisePrPrepareDto,
-  type RevisePrResultDto,
-  type RevisionSummaryDto,
-  serializePatchArtifact,
-  serializeRevisionSummary,
-  serializeThinkResult,
-  THINK_RESULT_SCHEMA_VERSION,
-  type ThinkResultDto,
-  unwrapParsed,
+import type {
+  PatchArtifactDto,
+  RevisePrApplyResultDto,
+  RevisePrContextDto,
+  RevisePrPrepareDto,
+  RevisePrResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -38,23 +21,15 @@ import {
   type IShellExecutor,
   type QualityGateFailureDetail,
   resolveRevisePrArtifactPaths,
-  shellQuote,
-  withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
-  type CommitSha,
   CountVo,
-  FlagVo,
   GitAuthorVo,
   ItemStateVo,
   type KanbanStatus,
-  type LabelName,
-  PositiveIntVo,
-  PullRequestReviewStateVo,
   RevisePrOutcomeVo,
   RevisePrPrepareOutcomeVo,
   stringifyWithVo,
-  TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
@@ -73,26 +48,22 @@ import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepos
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
 import type { IRevisePrApplySupport } from "../interfaces/IRevisePrApplySupport.ts";
-import type {
-  IRevisePrHandler,
-  RevisePrReloadableContext,
-} from "../interfaces/IRevisePrHandler.ts";
+import type { IRevisePrHandler } from "../interfaces/IRevisePrHandler.ts";
 import type { IRevisePrThinkHandler } from "../interfaces/IRevisePrThinkHandler.ts";
-import {
-  configuredBoardOption,
-  resolveUpwardRiskUpdate,
-} from "./configuredBoardOption.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 import { RevisePrApplySupport } from "./RevisePrApplySupport.ts";
 import { RevisePrThinkHandler } from "./RevisePrThinkHandler.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
+  private readonly thinkHandler: IRevisePrThinkHandler;
+  private readonly applySupport: IRevisePrApplySupport;
+
   constructor(
     @inject(DI_TYPES.ConfigLogic) configLogic: IConfigLogic,
     @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
     @inject(DI_TYPES.KanbanLogic) kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.ClaudeRepository)
-    claudeRepo: IClaudeRepository,
+    @inject(DI_TYPES.ClaudeRepository) claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -111,10 +82,8 @@ export class RevisePrHandler implements IRevisePrHandler {
     private readonly patchVerifier: IPatchVerificationLogic | undefined,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
-    @inject(DI_TYPES.BranchLogic)
-    private readonly branchLogic: IBranchLogic,
-    @inject(DI_TYPES.RiskLogic)
-    riskLogic: IRiskLogic,
+    @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
+    @inject(DI_TYPES.RiskLogic) riskLogic: IRiskLogic,
     @inject(DI_TYPES.RevisePrThinkHandler)
     @optional()
     thinkHandler?: IRevisePrThinkHandler,
@@ -122,7 +91,7 @@ export class RevisePrHandler implements IRevisePrHandler {
     @optional()
     applySupport?: IRevisePrApplySupport,
   ) {
-    // 未注入（直接 new）の場合は自身の依存から think 段階を組み立てる。
+    // 未注入（直接 new）の場合は自身の依存から think / apply 補助を組み立てる。
     this.thinkHandler =
       thinkHandler ??
       new RevisePrThinkHandler(
@@ -146,9 +115,6 @@ export class RevisePrHandler implements IRevisePrHandler {
         this.thinkHandler,
       );
   }
-
-  private readonly thinkHandler: IRevisePrThinkHandler;
-  private readonly applySupport: IRevisePrApplySupport;
 
   async think(
     ctx: RevisePrContextDto,
@@ -196,6 +162,9 @@ export class RevisePrHandler implements IRevisePrHandler {
       reviews: ctx.reviews,
       inlineComments: ctx.inlineComments,
       targetReviewId: ctx.targetReviewId,
+      failedCheckRuns: ctx.failedCheckRuns,
+      isCiFailureTrigger: ctx.isCiFailureTrigger,
+      priorRevisionCount: ctx.priorRevisionCount,
       maxReviewIterations: config.guardrails.maxReviewIterations,
       aiLabel: config.aiLabel,
       locale: config.locale.getValue(),
@@ -209,12 +178,24 @@ export class RevisePrHandler implements IRevisePrHandler {
       repo = pr.repository,
       prNum = pr.pullRequestNumber,
       cwd = ctx.cwd?.getValue(),
-      artifactDir = ctx.artifactDir?.getValue(),
-      dec = this.evaluate(ctx);
+      artifactDir = ctx.artifactDir?.getValue();
     if (!this.stateTransition) {
       throw new Error("IStateTransitionLogic is required.");
     }
-    // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
+    if (!prNum.isValid()) {
+      return ok(ErrorCode.Success, {
+        outcome: RevisePrPrepareOutcomeVo.Skipped,
+        iteration: new CountVo(0),
+        maxIterations: new CountVo(
+          config.guardrails.maxReviewIterations.getValue(),
+        ),
+        feedbackMarkdown: new TextVo(""),
+        expectedRemote: null,
+        contextJson: new TextVo("{}"),
+        parentIssueNumber: null,
+        escalationReason: null,
+      });
+    }
     const resolvedIssueNumber =
         linkedIssue?.issueNumber ??
         pr.linkedIssueNumber ??
@@ -226,6 +207,26 @@ export class RevisePrHandler implements IRevisePrHandler {
         pullRequestNumber: prNum,
       }),
       parentIssueNumber = linkedIssue?.issueNumber ?? null;
+    if (
+      linkedIssue &&
+      (!linkedIssue.state.equals(ItemStateVo.Open) ||
+        !this.applySupport.isAllowedIssueStatus(ctx, linkedIssue, false))
+    ) {
+      return ok(ErrorCode.Success, {
+        outcome: RevisePrPrepareOutcomeVo.Skipped,
+        iteration: new CountVo(0),
+        maxIterations: new CountVo(
+          config.guardrails.maxReviewIterations.getValue(),
+        ),
+        feedbackMarkdown: new TextVo(""),
+        expectedRemote: null,
+        contextJson: new TextVo("{}"),
+        lockKey,
+        parentIssueNumber,
+        escalationReason: null,
+      });
+    }
+    const dec = this.evaluate(ctx);
     if (!dec.shouldRevise) {
       return ok(ErrorCode.Success, {
         outcome: dec.escalateToWait
@@ -285,6 +286,14 @@ export class RevisePrHandler implements IRevisePrHandler {
           reviews: ctx.reviews,
           inlineComments: ctx.inlineComments,
           targetReviewId: ctx.targetReviewId?.getValue() ?? null,
+          failedCheckRuns: (ctx.failedCheckRuns ?? []).map((f) => ({
+            name: f.name.getValue(),
+            conclusion: f.conclusion.getValue(),
+            detailsUrl: f.detailsUrl?.getValue() ?? null,
+            summary: f.summary.getValue(),
+          })),
+          isCiFailureTrigger: ctx.isCiFailureTrigger?.getValue() ?? false,
+          priorRevisionCount: ctx.priorRevisionCount?.getValue() ?? 0,
           commitAuthor: ctx.commitAuthor ?? null,
           runUrl: ctx.runUrl?.getValue() ?? null,
           iteration: dec.iteration,
@@ -362,18 +371,19 @@ export class RevisePrHandler implements IRevisePrHandler {
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
         cwd,
       });
+      const commitMessage = ctx.isCiFailureTrigger?.getValue()
+        ? `fix: address CI failure on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`
+        : `fix: address review feedback on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`;
       const commitSha = this.publisher.applyVerified(patch, patch.baseSha, {
         cwd,
         author: ctx.commitAuthor ?? GitAuthorVo.DEFAULT_BOT,
-        message: `fix: address review feedback on #${pr.pullRequestNumber.getValue()} (round ${iterVal}/${maxIterVal})`,
+        message: commitMessage,
       });
-      // expectedRemote（prepare 時の PR ヘッド）と不一致なら --force-with-lease により push は拒否される。
       try {
         this.publisher.push(pr.headBranch, prepared.expectedRemote, {
           cwd,
         });
       } catch (pushErr) {
-        // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
         if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
           return this.applySupport.staleResult(prepared.iteration);
         throw pushErr;

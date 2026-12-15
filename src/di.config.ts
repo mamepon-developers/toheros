@@ -185,6 +185,7 @@ export function buildBaseContainer(
     .inSingletonScope();
   container.bind<IGitHubHttpClient>(DI_TYPES.GitHubHttpClient).toConstantValue({
     rest: (p, i) => getHttp().rest(p, i),
+    restText: (p, i) => getHttp().restText(p, i),
     graphql: (q, v, h) => getHttp().graphql(q, v, h),
   });
   for (const [token, impl] of [
