@@ -8,6 +8,7 @@ export const DI_TYPES = {
   ActionOutputPath: Symbol.for("DI.ActionOutputPath"),
   ConfigLogic: Symbol.for("DI.ConfigLogic"),
   BranchLogic: Symbol.for("DI.BranchLogic"),
+  CostDashboardLogic: Symbol.for("DI.CostDashboardLogic"),
   ReadmeTranslationLogic: Symbol.for("DI.ReadmeTranslationLogic"),
   CacheLogic: Symbol.for("DI.CacheLogic"),
   EngineOriginLogic: Symbol.for("DI.EngineOriginLogic"),
