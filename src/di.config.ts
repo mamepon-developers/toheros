@@ -39,6 +39,7 @@ import { ImplementApplySupport } from "./handler/implement/ImplementApplySupport
 import { ImplementDecideHandler } from "./handler/implement/ImplementDecideHandler.ts";
 import { ImplementHandler } from "./handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "./handler/implement/ImplementThinkHandler.ts";
+import { PromoteReleaseApplyHandler } from "./handler/implement/PromoteReleaseApplyHandler.ts";
 import { PromoteReleaseEffects } from "./handler/implement/PromoteReleaseEffects.ts";
 import { PromoteReleaseHandler } from "./handler/implement/PromoteReleaseHandler.ts";
 import { PromoteReleasePrepareHandler } from "./handler/implement/PromoteReleasePrepareHandler.ts";
@@ -359,6 +360,7 @@ export function buildApplyContainer(
     [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
     [DI_TYPES.ImplementApplySupport, ImplementApplySupport],
     [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
+    [DI_TYPES.PromoteReleaseApplyHandler, PromoteReleaseApplyHandler],
   ]);
 }
 
