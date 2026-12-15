@@ -8,6 +8,7 @@ import {
   PositiveIntVo,
   RiskImpact,
   RiskSeverity,
+  TextVo,
 } from "../core/entities/vo/index.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -258,5 +259,53 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
     });
     assert.equal(gate2ExplicitUnlimited.impact.equals(RiskImpact.Low), true);
     assert.equal(gate2ExplicitUnlimited.eligible.getValue(), true);
+  });
+});
+
+describe("RiskLogic.evaluateGate2: riskFloors のパス下限 (#1052)", () => {
+  const withFiles = (files: string[]) => ({
+    ...guard(true, files.length, 10),
+    changedFiles: files.map((f) => new TextVo(f)),
+  });
+  const riskFloors = [
+    { globs: ["src/auth/**"], impact: "High", severity: "Low" },
+  ] as const;
+  it("AI が Low×Low でも一致パスの High 下限で Wait にする", () => {
+    const v = logic.evaluateGate2({
+      guardrailResult: withFiles(["src/auth/login.ts"]),
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: { gate2: {}, riskFloors },
+    });
+    assert.equal(v.impact.getValue(), "High");
+    assert.equal(v.eligible.getValue(), false);
+    assert.equal(v.nextStatus.equals(KanbanStatus.Wait), true);
+  });
+  it("一致なしは従来どおり eligible", () => {
+    const v = logic.evaluateGate2({
+      guardrailResult: withFiles(["README.md"]),
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: { gate2: {}, riskFloors },
+    });
+    assert.equal(v.eligible.getValue(), true);
+  });
+  it("Severity 下限を採用する", () => {
+    const v = logic.evaluateGate2({
+      guardrailResult: withFiles(["docs/a.md"]),
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: {
+        gate2: {},
+        riskFloors: [{ globs: ["docs/**"], impact: "Low", severity: "High" }],
+      },
+    });
+    assert.equal(v.severity.getValue(), "High");
+    assert.equal(v.eligible.getValue(), false);
+  });
+  it("checkRiskMatrix=false ではマトリクス判定をスキップする", () => {
+    const v = logic.evaluateGate2({
+      guardrailResult: withFiles(["src/auth/login.ts"]),
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: { gate2: { checkRiskMatrix: false }, riskFloors },
+    });
+    assert.equal(v.eligible.getValue(), true);
   });
 });
