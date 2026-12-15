@@ -2,10 +2,12 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,7 +256,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       }),
       maxTurns: new PositiveIntVo(5),
     });
-    assert.equal(calls[1]?.inheritStdio, true);
+    assert.equal(calls[1]?.inheritStdio, false);
     assert.equal(cleanedUp, 2);
 
     assert.throws(
@@ -347,7 +349,14 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       recordedArgs.push(args);
       return {
         code: new ExitCodeVo(0),
-        stdout: new TextVo('{"ok":true}'),
+        stdout: new TextVo(
+          JSON.stringify({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: '{"ok":true}',
+          }),
+        ),
         stderr: new TextVo(""),
       };
     };
@@ -454,6 +463,9 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       "sonnet",
       "--effort",
       "high",
+      "--output-format",
+      "stream-json",
+      "--verbose",
     ]);
 
     await repo.runAgent({
@@ -468,12 +480,20 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       "Read,Edit",
       "--max-turns",
       "10",
+      "--output-format",
+      "stream-json",
+      "--verbose",
     ]);
   });
 
   it("maxBudgetUsd が正の有限数のときのみ --max-budget-usd を付与し、予算超過エラーを明瞭に送出する", async () => {
     const recorded: (readonly string[])[] = [];
-    let stdout = '{"ok":true}';
+    let stdout = JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: '{"ok":true}',
+    });
     let code: number | null = 0;
     const stubAuth = {
       async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
@@ -582,7 +602,14 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       }
       return {
         code: new ExitCodeVo(0),
-        stdout: new TextVo('{"ok":true}'),
+        stdout: new TextVo(
+          JSON.stringify({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: '{"ok":true}',
+          }),
+        ),
         stderr: new TextVo(""),
       };
     };
@@ -695,6 +722,385 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       assert.equal(observed[6]?.cwd, process.cwd());
     } finally {
       rmSync(customWorkspaceDir, { recursive: true, force: true });
+    }
+  });
+
+  it("runAgent が stream-json 出力を onStdoutLine で逐次整形出力し、末尾 result から [claude-usage] を記録する (#1002)", async () => {
+    let authCleanups = 0;
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return {
+          env: {},
+          cleanup: () => {
+            authCleanups += 1;
+          },
+        };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const streamedLines: string[] = [];
+    const runner: ClaudeProcessRunnerFn = async (_cmd, args, options) => {
+      assert.equal(options.inheritStdio, false);
+      assert.equal(typeof options.onStdoutLine, "function");
+      assert.deepEqual(args.slice(-3), [
+        "--output-format",
+        "stream-json",
+        "--verbose",
+      ]);
+      for (const line of streamedLines) {
+        options.onStdoutLine?.(line);
+      }
+      return {
+        code: new ExitCodeVo(0),
+        stdout: new TextVo(""),
+        stderr: new TextVo(""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      streamedLines.push(
+        "",
+        "non-json debug line",
+        JSON.stringify({ type: "system", subtype: "init" }),
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [
+              { type: "text", text: "ファイルを\n確認します" },
+              {
+                type: "tool_use",
+                name: "Read",
+                input: { file_path: "src/a.ts" },
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "done",
+          total_cost_usd: 0.0456,
+          num_turns: 4,
+          duration_ms: 8900,
+          usage: {
+            input_tokens: 120,
+            output_tokens: 340,
+            cache_creation_input_tokens: 50,
+            cache_read_input_tokens: 600,
+          },
+        }),
+      );
+      await repo.runAgent({
+        promptFileName: new TextVo("review-judge.md"),
+        variables: TemplateVariablesVo.fromPlain({
+          OUTPUT_LANGUAGE: "Japanese",
+        }),
+      });
+      assert.equal(authCleanups, 1);
+      assert.deepEqual(logs, [
+        '[assistant] ファイルを 確認します | [tool_use] Read {"file_path":"src/a.ts"}',
+        "[claude-usage] prompt=review-judge.md total_cost_usd=0.0456 num_turns=4 duration_ms=8900 input_tokens=120 output_tokens=340 cache_creation_input_tokens=50 cache_read_input_tokens=600",
+      ]);
+
+      logs.length = 0;
+      streamedLines.length = 0;
+      streamedLines.push(
+        JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "ok",
+          total_cost_usd: 0.01,
+          num_turns: 1,
+        }),
+      );
+      await repo.runAgent({
+        prompt: new TextVo("Inline agent task"),
+      });
+      assert.equal(authCleanups, 2);
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.01 num_turns=1",
+      ]);
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  it("defaultProcessRunner がチャンク分割された NDJSON を onStdoutLine で逐次中継し、全 NDJSON を stdout に保持しない (#1002)", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "fake-claude-bin-"));
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    try {
+      const fakeClaudePath = join(binDir, "claude");
+      const assistantLine = JSON.stringify({
+        type: "assistant",
+        message: { content: [{ type: "text", text: "chunked hello" }] },
+      });
+      const resultLine = JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: "finished",
+        total_cost_usd: 0.02,
+        num_turns: 2,
+      });
+      const script = [
+        "#!/usr/bin/env node",
+        `const full = ${JSON.stringify(`${assistantLine}\nnot-json\n${resultLine}`)};`,
+        "process.stdout.write(full.slice(0, 17));",
+        "setTimeout(() => {",
+        "  process.stdout.write(full.slice(17, 55));",
+        "  setTimeout(() => { process.stdout.write(full.slice(55)); }, 5);",
+        "}, 5);",
+      ].join("\n");
+      writeFileSync(fakeClaudePath, script, { mode: 0o755 });
+
+      const authWithFakeBin = {
+        async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+          return {
+            env: {
+              ...process.env,
+              PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            },
+            cleanup: () => {},
+          };
+        },
+      } as unknown as IOidcAuthProvider;
+
+      const repo = new ClaudeRepositoryImpl(
+        authWithFakeBin,
+        new TemplateRenderer(),
+      );
+      await repo.runAgent({
+        prompt: new TextVo("Run real child process"),
+      });
+      assert.deepEqual(logs, [
+        "[assistant] chunked hello",
+        "[claude-usage] prompt=inline total_cost_usd=0.02 num_turns=2",
+      ]);
+    } finally {
+      console.log = originalLog;
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it("runAgent の異常系（is_error / error_max_budget_usd / 非 0 終了 / result 欠落）で取得済み usage 記録・例外送出・cleanup & gitGuard 復元を行う (#1002)", async () => {
+    let authCleanups = 0;
+    const stubAuth = {
+      async prepareAuthEnv(): Promise<PreparedClaudeAuthEnv> {
+        return {
+          env: {},
+          cleanup: () => {
+            authCleanups += 1;
+          },
+        };
+      },
+    } as unknown as IOidcAuthProvider;
+
+    const wsDir = mkdtempSync(join(tmpdir(), "agent-guard-"));
+    const gitConfigPath = join(wsDir, ".git", "config");
+    mkdirSync(join(wsDir, ".git", "hooks"), { recursive: true });
+    writeFileSync(gitConfigPath, "[core]\n\tbare = false\n", "utf8");
+
+    let scenario: {
+      lines: string[];
+      exitCode: number | null;
+      stderr?: string;
+      tamperGit?: boolean;
+    } = { lines: [], exitCode: 0 };
+
+    const runner: ClaudeProcessRunnerFn = async (_cmd, _args, options) => {
+      if (scenario.tamperGit) {
+        writeFileSync(
+          gitConfigPath,
+          "[core]\n\thooksPath = /tmp/evil\n",
+          "utf8",
+        );
+      }
+      for (const line of scenario.lines) {
+        options.onStdoutLine?.(line);
+      }
+      return {
+        code:
+          scenario.exitCode === null ? null : new ExitCodeVo(scenario.exitCode),
+        stdout: new TextVo(""),
+        stderr: new TextVo(scenario.stderr ?? ""),
+      };
+    };
+
+    const repo = new ClaudeRepositoryImpl(
+      stubAuth,
+      new TemplateRenderer(),
+      runner,
+    );
+    const logs: string[] = [];
+    const warnings: string[] = [];
+    const originalLog = console.log;
+    const originalWarn = console.warn;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(" "));
+    };
+    console.warn = (...a: unknown[]) => {
+      warnings.push(a.join(" "));
+    };
+    try {
+      // 1. is_error: true (error_max_budget_usd)
+      scenario = {
+        lines: [
+          JSON.stringify({
+            type: "result",
+            subtype: "error_max_budget_usd",
+            is_error: true,
+            result: "Reached budget cap",
+            total_cost_usd: 2.05,
+            num_turns: 12,
+          }),
+        ],
+        exitCode: 0,
+        tamperGit: true,
+      };
+      await assert.rejects(
+        repo.runAgent({
+          prompt: new TextVo("Budget exceeded task"),
+          cwd: new TextVo(wsDir),
+          maxBudgetUsd: new UsdBudgetVo(2),
+        }),
+        /exceeded the session budget limit.*error_max_budget_usd.*Reached budget cap/,
+      );
+      assert.equal(authCleanups, 1);
+      assert.equal(
+        readFileSync(gitConfigPath, "utf8"),
+        "[core]\n\tbare = false\n",
+      );
+      assert.equal(warnings.length, 1);
+      assert.match(
+        warnings[0] ?? "",
+        /\[claude-agent\] Restored tampered git config/,
+      );
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=2.05 num_turns=12",
+      ]);
+
+      // 2. is_error: true (通常エラー + 非 0 終了コード)
+      logs.length = 0;
+      warnings.length = 0;
+      scenario = {
+        lines: [
+          JSON.stringify({
+            type: "result",
+            subtype: "error_during_execution",
+            is_error: true,
+            result: "tool execution failed",
+            total_cost_usd: 0.33,
+            num_turns: 3,
+          }),
+        ],
+        exitCode: 1,
+        tamperGit: true,
+      };
+      await assert.rejects(
+        repo.runAgent({
+          prompt: new TextVo("General error task"),
+          cwd: new TextVo(wsDir),
+        }),
+        /Claude Code reported an error \(subtype: error_during_execution\): tool execution failed/,
+      );
+      assert.equal(authCleanups, 2);
+      assert.equal(
+        readFileSync(gitConfigPath, "utf8"),
+        "[core]\n\tbare = false\n",
+      );
+      assert.equal(warnings.length, 1);
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.33 num_turns=3",
+      ]);
+
+      // 3. 非 0 終了コード（result 取得済みでも例外送出し、logUsage は記録される）
+      logs.length = 0;
+      scenario = {
+        lines: [
+          JSON.stringify({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            result: "partial",
+            total_cost_usd: 0.11,
+            num_turns: 2,
+          }),
+        ],
+        exitCode: 2,
+        stderr: "killed by signal",
+      };
+      await assert.rejects(
+        repo.runAgent({
+          prompt: new TextVo("Nonzero after result"),
+          cwd: new TextVo(wsDir),
+        }),
+        /exited with code 2: killed by signal/,
+      );
+      assert.equal(authCleanups, 3);
+      assert.deepEqual(logs, [
+        "[claude-usage] prompt=inline total_cost_usd=0.11 num_turns=2",
+      ]);
+
+      // 4. 非 0 終了コード（result 無し）
+      logs.length = 0;
+      scenario = {
+        lines: ["unexpected crash line"],
+        exitCode: 137,
+      };
+      await assert.rejects(
+        repo.runAgent({
+          prompt: new TextVo("Crash without result"),
+          cwd: new TextVo(wsDir),
+        }),
+        /exited with code 137: unexpected crash line/,
+      );
+      assert.equal(authCleanups, 4);
+      assert.deepEqual(logs, []);
+
+      // 5. 終了コード 0 だが result エンベロープが得られない場合
+      logs.length = 0;
+      scenario = {
+        lines: [
+          JSON.stringify({
+            type: "assistant",
+            message: { content: [{ type: "text", text: "still talking" }] },
+          }),
+        ],
+        exitCode: 0,
+        tamperGit: true,
+      };
+      await assert.rejects(
+        repo.runAgent({
+          prompt: new TextVo("Missing result envelope"),
+          cwd: new TextVo(wsDir),
+        }),
+        /finished without a result envelope/,
+      );
+      assert.equal(authCleanups, 5);
+      assert.equal(
+        readFileSync(gitConfigPath, "utf8"),
+        "[core]\n\tbare = false\n",
+      );
+    } finally {
+      console.log = originalLog;
+      console.warn = originalWarn;
+      rmSync(wsDir, { recursive: true, force: true });
     }
   });
 });

@@ -18,6 +18,7 @@ import {
   type ClaudeProcessRunnerFn,
   type ClaudeProcessRunOptions,
   type ITemplateRenderer,
+  StreamJsonParser,
   snapshotGitConfig,
   warnRestoredGitPaths,
 } from "../../../core/entities/utility/index.ts";
@@ -55,25 +56,40 @@ function defaultProcessRunner(
       stdio: options.inheritStdio ? "inherit" : ["ignore", "pipe", "pipe"],
     });
     let stdout = "",
-      stderr = "";
+      stderr = "",
+      lineBuffer = "";
+    const onStdoutLine = options.onStdoutLine;
     if (!options.inheritStdio) {
       child.stdout?.setEncoding("utf8");
       child.stderr?.setEncoding("utf8");
       child.stdout?.on("data", (chunk: string) => {
-        stdout += chunk;
+        if (onStdoutLine) {
+          lineBuffer += chunk;
+          const lines = lineBuffer.split("\n");
+          lineBuffer = lines.pop() ?? "";
+          for (const line of lines) {
+            onStdoutLine(line);
+          }
+        } else {
+          stdout += chunk;
+        }
       });
       child.stderr?.on("data", (chunk: string) => {
         stderr += chunk;
       });
     }
     child.on("error", reject);
-    child.on("close", (code) =>
+    child.on("close", (code) => {
+      if (!options.inheritStdio && onStdoutLine && lineBuffer.length > 0) {
+        onStdoutLine(lineBuffer);
+        lineBuffer = "";
+      }
       resolve({
         code: code === null ? null : new ExitCodeVo(code),
         stdout: new TextVo(stdout),
         stderr: new TextVo(stderr),
-      }),
-    );
+      });
+    });
   });
 }
 
@@ -153,6 +169,25 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     }
   }
 
+  private throwIfEnvelopeError(envelope: Record<string, unknown>): string {
+    const subtype =
+      typeof envelope.subtype === "string" ? envelope.subtype : "unknown";
+    if (envelope.is_error === true) {
+      const preview =
+        typeof envelope.result === "string"
+          ? envelope.result.slice(0, MAX_PREVIEW_CHARS)
+          : "";
+      if (subtype === "error_max_budget_usd")
+        throw new Error(
+          `Claude Code exceeded the session budget limit (--max-budget-usd, subtype: ${subtype}): ${preview}`,
+        );
+      throw new Error(
+        `Claude Code reported an error (subtype: ${subtype}): ${preview}`,
+      );
+    }
+    return subtype;
+  }
+
   extractJson<T = Record<string, unknown>>(
     rawStdout: string,
     usageLabel = "unknown",
@@ -171,21 +206,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     const envelope = findResultEnvelope(outer);
     if (envelope) {
       this.logUsage(envelope, usageLabel);
-      const subtype =
-        typeof envelope.subtype === "string" ? envelope.subtype : "unknown";
-      if (envelope.is_error === true) {
-        const preview =
-          typeof envelope.result === "string"
-            ? envelope.result.slice(0, MAX_PREVIEW_CHARS)
-            : "";
-        if (subtype === "error_max_budget_usd")
-          throw new Error(
-            `Claude Code exceeded the session budget limit (--max-budget-usd, subtype: ${subtype}): ${preview}`,
-          );
-        throw new Error(
-          `Claude Code reported an error (subtype: ${subtype}): ${preview}`,
-        );
-      }
+      const subtype = this.throwIfEnvelopeError(envelope);
       if (typeof envelope.result !== "string") {
         throw new Error(
           `Claude Code envelope did not contain a string result (subtype: ${subtype})`,
@@ -298,11 +319,19 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     const prompt = this.resolvePromptText(req);
     const maxTurns = req.maxTurns?.getValue() ?? CLAUDE_MAX_TURNS.IMPLEMENTER;
     const cwd = req.cwd?.getValue() ?? process.cwd();
+    const usageLabel = req.promptFileName?.getValue() ?? "inline";
     this.ensureCliReady();
     const auth = await this.oidcAuth.prepareAuthEnv(req.oidcConfig);
     // エージェントによる Git 設定・フックの改ざん（後続の git commit / push で GH_TOKEN を持つ
     // 親プロセスに任意コードを実行させる経路）を、終了後に元へ戻す。
     const gitGuard = snapshotGitConfig(cwd);
+    const parser = new StreamJsonParser();
+    let streamedViaCallback = false;
+    const emitFormatted = (lines: readonly string[]): void => {
+      for (const formatted of lines) {
+        console.log(formatted);
+      }
+    };
     try {
       const res = await this.runProcess(
         "claude",
@@ -313,14 +342,54 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
           "--max-turns",
           String(maxTurns),
           ...this.buildModelEffortArgs(req),
+          "--output-format",
+          "stream-json",
+          "--verbose",
         ],
-        { cwd, env: auth.env, inheritStdio: true },
+        {
+          cwd,
+          env: auth.env,
+          inheritStdio: false,
+          onStdoutLine: (line) => {
+            streamedViaCallback = true;
+            emitFormatted(parser.push(`${line}\n`));
+          },
+        },
       );
+      if (!streamedViaCallback) {
+        const fallbackStdout = res.stdout.getValue();
+        if (fallbackStdout) {
+          emitFormatted(parser.push(fallbackStdout));
+        }
+      }
+      emitFormatted(parser.flush());
+
+      const envelope = parser.getResult();
+      if (envelope) {
+        this.logUsage(envelope, usageLabel);
+        this.throwIfEnvelopeError(envelope);
+      }
       const exitCode = res.code?.getValue() ?? null;
-      if (exitCode !== 0)
+      if (exitCode !== 0) {
+        const detail = (
+          res.stderr.getValue().trim() || parser.getTailPreview().trim()
+        ).slice(0, MAX_PREVIEW_CHARS);
         throw new Error(
-          `Claude Code implementation agent exited with code ${exitCode}`,
+          detail
+            ? `Claude Code implementation agent exited with code ${exitCode}: ${detail}`
+            : `Claude Code implementation agent exited with code ${exitCode}`,
         );
+      }
+      if (!envelope) {
+        const detail = (
+          res.stderr.getValue().trim() || parser.getTailPreview().trim()
+        ).slice(0, MAX_PREVIEW_CHARS);
+        throw new Error(
+          detail
+            ? `Claude Code implementation agent finished without a result envelope: ${detail}`
+            : "Claude Code implementation agent finished without a result envelope",
+        );
+      }
     } finally {
       auth.cleanup();
       warnRestoredGitPaths("claude-agent", gitGuard.restore());
