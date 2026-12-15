@@ -6,6 +6,7 @@ import type {
 } from "../core/entities/dto/index.ts";
 import {
   CountVo,
+  FlagVo,
   IssueNumber,
   RateVo,
   TextVo,
@@ -111,7 +112,7 @@ describe("CostDashboardRenderLogic", () => {
     assert.doesNotThrow(() => JSON.parse(logic.renderJson(empty)));
   });
 
-  it("4種の日次インタラクティブグラフ（コスト・キャッシュなしTok・キャッシュありTok・PR開発4区分割合）と埋め込みデータを出力する", () => {
+  it("5種の日次グラフ（旧日次コスト推移なし）・上部サマリKPI・2列スクロール表・Issueリンクを出力する", () => {
     const withAct: CostDashboardResultDto = {
       ...result,
       dailyActivity: [
@@ -136,21 +137,65 @@ describe("CostDashboardRenderLogic", () => {
           prAiDevHumanReviewCount: new CountVo(1),
           prAiAndHumanDevCount: new CountVo(1),
           prHumanOnlyCount: new CountVo(1),
+          stageDecomposeUsd: new UsdCostVo(0.5),
+          stageSpecUsd: new UsdCostVo(0.5),
+          stageImplementUsd: new UsdCostVo(1.5),
+          stageReviewUsd: new UsdCostVo(0.5),
+          stageReviseUsd: new UsdCostVo(0),
+          stageOtherUsd: new UsdCostVo(0),
         },
       ],
+      summary: {
+        periodLabel: new TextVo("2026-01-01"),
+        completedProjectCount: new CountVo(1),
+        completedIssueCount: new CountVo(2),
+        totalAdditions: new CountVo(200),
+        totalDeletions: new CountVo(40),
+        predictedRecordCount: new CountVo(1),
+        usedAnthropicApi: new FlagVo(false),
+        measuredTotals: totals(2),
+      },
     };
-    const html = logic.renderHtml(withAct);
+    const html = logic.renderHtml(
+      withAct,
+      new Map([
+        [10, "Proj"],
+        [11, "Child"],
+        [20, "Solo"],
+      ]),
+      "acme/widget",
+    );
+    assert.ok(!html.includes("<h2>日次コスト推移</h2>"));
     for (const id of [
-      "daily-analytics",
+      "daily",
       "chart-act-cost",
       "chart-act-uncached",
       "chart-act-cached",
       "chart-pr-share",
+      "stages",
     ]) {
       assert.ok(html.includes(`id="${id}"`), id);
     }
+    for (const label of [
+      "集計期間",
+      "Project 達成数",
+      "Issue 消化数",
+      "プラス差分",
+      "行数マイナス差分",
+      "+200 行",
+      "-40 行",
+    ]) {
+      assert.ok(html.includes(label), label);
+    }
+    assert.ok(html.includes('class="tgrid"'));
+    assert.ok(html.includes('class="tscroll"'));
+    for (const n of [10, 11, 20]) {
+      assert.ok(
+        html.includes(`href="https://github.com/acme/widget/issues/${n}"`),
+        `issue link #${n}`,
+      );
+    }
     assert.equal(html.match(/<\/script>/g)?.length, 2);
-    assert.ok(!/(src|href)=["']https?:/.test(html));
     const dataMatch = html.match(
       /<script id="data" type="application\/json">([\s\S]*?)<\/script>/,
     );
@@ -159,10 +204,6 @@ describe("CostDashboardRenderLogic", () => {
     assert.equal(payload.dailyActivity.length, 1);
     assert.equal(payload.dailyActivity[0].uncachedTokens, 150);
     assert.equal(payload.dailyActivity[0].cachedTokens, 310);
-    assert.equal(payload.dailyActivity[0].pullRequestCount, 4);
-    assert.equal(payload.dailyActivity[0].prAiOnlyCount, 1);
-    assert.equal(payload.dailyActivity[0].prAiDevHumanReviewCount, 1);
-    assert.equal(payload.dailyActivity[0].prAiAndHumanDevCount, 1);
-    assert.equal(payload.dailyActivity[0].prHumanOnlyCount, 1);
+    assert.equal(payload.dailyActivity[0].stageImplementUsd, 1.5);
   });
 });

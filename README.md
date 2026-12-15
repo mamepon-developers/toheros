@@ -699,6 +699,10 @@ bash .github/scripts/cost-dashboard.sh --issue 1066
 
 # ブラウザを自動で開かずに HTML / CSV / JSON のみ出力する（CI・スクリプト連携向け）
 bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+
+# （任意）Anthropic Admin API キーを指定して Anthropic 側の実課金・トークン実績で日次データを補正する
+# 未指定時は実測 [claude-usage] の工程別単価・トークン実績から欠損期間を自動で予測補完します
+ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --days 14
 ```
 
 出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。

@@ -5,21 +5,24 @@ set -euo pipefail
 #   ./.github/scripts/cost-dashboard.sh [options] [owner/repo]
 #
 # Options:
-#   --from YYYY-MM-DD   Start execution date (UTC, inclusive)
-#   --to YYYY-MM-DD     End execution date (UTC, inclusive)
-#   --days N            Past N days ending at --to or today (default: 30)
-#   --project N         Parent Project Issue number (lifecycle cumulative total)
-#   --issue N           Issue number (lifecycle cumulative total)
-#   --repo owner/repo   Target GitHub repository (defaults to current gh repo)
-#   --cache-dir DIR     Cache & output directory (default: .cache/toheros-cost)
-#   --no-open           Do not open the generated HTML dashboard in a browser
-#   -h, --help          Show this help message
+#   --from YYYY-MM-DD             Start execution date (UTC, inclusive)
+#   --to YYYY-MM-DD               End execution date (UTC, inclusive)
+#   --days N                      Past N days ending at --to or today (default: 30)
+#   --project N                   Parent Project Issue number (lifecycle cumulative total)
+#   --issue N                     Issue number (lifecycle cumulative total)
+#   --repo owner/repo             Target GitHub repository (defaults to current gh repo)
+#   --cache-dir DIR               Cache & output directory (default: .cache/toheros-cost)
+#   --anthropic-admin-key KEY     Anthropic Admin API key (or env ANTHROPIC_ADMIN_API_KEY)
+#   --no-predict                  Disable missing-period statistical / Anthropic API imputation
+#   --no-open                     Do not open the generated HTML dashboard in a browser
+#   -h, --help                    Show this help message
 #
-# Collects [claude-usage] lines from completed GitHub Actions workflow runs and
-# Pull Request / commit activity via `gh api`, caches extracted records under
-# `.cache/toheros-cost/`, resolves Issue titles and Sub-issues parent relations
-# via GraphQL, and generates a standalone HTML dashboard (`cost-dashboard.html`)
-# plus CSV / JSON.
+# Collects [claude-usage] lines from completed GitHub Actions workflow runs,
+# Pull Request / commit activity, and Issue completion states via `gh api`,
+# optionally calibrates with Anthropic Organization Usage & Cost API when
+# `ANTHROPIC_ADMIN_API_KEY` is provided (otherwise imputes missing historical
+# periods from measured [claude-usage] baselines), caches under
+# `.cache/toheros-cost/`, and generates a standalone HTML dashboard plus CSV/JSON.
 #
 # Prerequisites:
 #   `gh` CLI (authenticated with `repo` read access) and `node` (>= 20).
@@ -29,15 +32,17 @@ usage() {
 Usage: cost-dashboard.sh [options] [owner/repo]
 
 Options:
-  --from YYYY-MM-DD   Start execution date (UTC, inclusive)
-  --to YYYY-MM-DD     End execution date (UTC, inclusive)
-  --days N            Past N days ending at --to or today (default: 30)
-  --project N         Parent Project Issue number (lifecycle cumulative)
-  --issue N           Issue number (lifecycle cumulative)
-  --repo owner/repo   Target GitHub repository
-  --cache-dir DIR     Cache & output directory (default: .cache/toheros-cost)
-  --no-open           Skip opening the HTML dashboard in a browser
-  -h, --help          Show this help message
+  --from YYYY-MM-DD             Start execution date (UTC, inclusive)
+  --to YYYY-MM-DD               End execution date (UTC, inclusive)
+  --days N                      Past N days ending at --to or today (default: 30)
+  --project N                   Parent Project Issue number (lifecycle cumulative)
+  --issue N                     Issue number (lifecycle cumulative)
+  --repo owner/repo             Target GitHub repository
+  --cache-dir DIR               Cache & output directory (default: .cache/toheros-cost)
+  --anthropic-admin-key KEY     Anthropic Admin API key (or ANTHROPIC_ADMIN_API_KEY)
+  --no-predict                  Disable missing-period imputation
+  --no-open                     Skip opening the HTML dashboard in a browser
+  -h, --help                    Show this help message
 USAGE
 }
 
@@ -48,6 +53,8 @@ OPT_PROJECT=""
 OPT_ISSUE=""
 OPT_REPO="${TOHEROS_COST_REPO:-}"
 OPT_CACHE_DIR="${TOHEROS_COST_CACHE_DIR:-.cache/toheros-cost}"
+OPT_ADMIN_KEY="${ANTHROPIC_ADMIN_API_KEY:-}"
+OPT_NO_PREDICT="0"
 OPT_NO_OPEN="0"
 
 while [ $# -gt 0 ]; do
@@ -87,6 +94,13 @@ while [ $# -gt 0 ]; do
       OPT_CACHE_DIR="$2"; shift 2 ;;
     --cache-dir=*)
       OPT_CACHE_DIR="${1#*=}"; shift ;;
+    --anthropic-admin-key)
+      [ $# -ge 2 ] || { echo "Error: --anthropic-admin-key requires a key" >&2; exit 1; }
+      OPT_ADMIN_KEY="$2"; shift 2 ;;
+    --anthropic-admin-key=*)
+      OPT_ADMIN_KEY="${1#*=}"; shift ;;
+    --no-predict)
+      OPT_NO_PREDICT="1"; shift ;;
     --no-open)
       OPT_NO_OPEN="1"; shift ;;
     -h|--help)
@@ -115,7 +129,7 @@ if [ -z "$OPT_REPO" ] || [[ "$OPT_REPO" != */* ]]; then
   exit 1
 fi
 
-export OPT_FROM OPT_TO OPT_DAYS OPT_PROJECT OPT_ISSUE OPT_REPO OPT_CACHE_DIR OPT_NO_OPEN
+export OPT_FROM OPT_TO OPT_DAYS OPT_PROJECT OPT_ISSUE OPT_REPO OPT_CACHE_DIR OPT_ADMIN_KEY OPT_NO_PREDICT OPT_NO_OPEN
 
 node --input-type=module <<'EOF'
 import { spawn } from "node:child_process";
@@ -130,6 +144,7 @@ import { join, resolve } from "node:path";
 
 const PLACEHOLDER = "{{ISSUE_NUMBER}}";
 const PREFIX = "[claude-usage]";
+const PULLS_SCHEMA_VERSION = 2;
 const STAGES = ["Decompose", "Spec", "Implement", "Review", "Revise", "Other"];
 const EXCLUDED_WORKFLOWS = [
   "deploy-and-discover",
@@ -168,26 +183,63 @@ const CSV_HEADER = [
   "cache_creation_tokens",
   "cache_read_rate",
 ];
-const STAGE_COLORS = [
-  "#2a6fdb",
-  "#e08a1e",
-  "#2f9e6f",
-  "#9b59b6",
-  "#d64550",
-  "#7f8c8d",
-];
-const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b}
-body{font-family:system-ui,-apple-system,sans-serif;margin:24px;color:var(--fg);background:#fff}
-.kpis{display:flex;flex-wrap:wrap;gap:12px}.kpi{border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:140px;background:var(--card)}
-.kpi b{display:block;font-size:20px}table{border-collapse:collapse;margin:8px 0 24px;width:100%}
-th,td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:right}th:first-child,td:first-child,td.t{text-align:left}
-th.s{cursor:pointer}tr.p{cursor:pointer;background:#f4f6fb}tr.c td:first-child{padding-left:28px}
-.bar{display:flex;height:18px;border-radius:4px;overflow:hidden}.sw{display:inline-block;width:10px;height:10px;margin:0 4px 0 12px}
-button{margin-right:8px}[hidden]{display:none}
-.cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:16px;margin:12px 0 24px}
+const DEFAULT_BASELINES = {
+  implementAgent: {
+    cost: 0.28,
+    turns: 12,
+    input: 24,
+    output: 12500,
+    cacheRead: 540000,
+    cacheCreate: 42000,
+  },
+  reviseAgent: {
+    cost: 0.21,
+    turns: 9,
+    input: 18,
+    output: 9000,
+    cacheRead: 390000,
+    cacheCreate: 32000,
+  },
+  Spec: {
+    cost: 0.042,
+    turns: 2,
+    input: 6,
+    output: 2600,
+    cacheRead: 42000,
+    cacheCreate: 24000,
+  },
+  Decompose: {
+    cost: 0.145,
+    turns: 4,
+    input: 6,
+    output: 8800,
+    cacheRead: 34000,
+    cacheCreate: 22000,
+  },
+  Review: {
+    cost: 0.024,
+    turns: 1,
+    input: 4,
+    output: 1100,
+    cacheRead: 25000,
+    cacheCreate: 18000,
+  },
+};
+
+const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
+body{font-family:system-ui,-apple-system,sans-serif;margin:20px 24px;color:var(--fg);background:#fff}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.topbar h1{margin:0;font-size:22px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:18px}
+.kpi{border:1px solid var(--border);border-radius:8px;padding:9px 13px;background:var(--card);min-width:0}
+.kpi-lbl{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi b{display:block;font-size:18px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pos{color:#059669}.neg{color:#e11d48}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:16px;margin:12px 0 20px}
 .ccard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#fff;min-width:0}
 .chead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);font-size:12px}
-.ctitle{font-weight:600;font-size:13px;color:var(--fg);margin-right:6px}
+.ctitle{font-weight:600;font-size:13px;color:var(--fg);margin-right:4px}
 .tgrp{display:inline-flex;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px;gap:2px}
 .tbtn{border:0;background:transparent;padding:2px 8px;border-radius:4px;font-size:12px;cursor:pointer;color:var(--muted);margin:0}
 .tbtn.on{background:#1e293b;color:#fff;font-weight:500}
@@ -195,13 +247,28 @@ button{margin-right:8px}[hidden]{display:none}
 .lbtn{border:0;background:transparent;padding:0;margin:0;display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;color:var(--fg)}
 .lbtn.off{opacity:.42;text-decoration:line-through;color:var(--muted)}
 .ckpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
-@media(max-width:640px){.cgrid{grid-template-columns:1fr}.ckpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ckpis-6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
 .ckpi-lbl{display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ckpi-val{font-size:14px;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ckpi-sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
 .badge{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--card);border:1px solid var(--border);color:var(--fg);flex-shrink:0}
-.cwrap{width:100%;min-width:0;position:relative;padding-top:6px}`;
+.cwrap{width:100%;min-width:0;position:relative;padding-top:6px}
+.tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;margin:12px 0 20px}
+.tcard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#fff;height:460px;display:flex;flex-direction:column;box-sizing:border-box;min-width:0}
+.tcard h2{margin:0 0 8px;font-size:15px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between}
+.tscroll{flex:1;min-height:0;overflow-y:auto;overflow-x:auto;border-top:1px solid var(--border)}
+table{border-collapse:collapse;width:100%;margin:0;font-size:13px}
+thead th{position:sticky;top:0;background:#fff;z-index:1;box-shadow:0 1px 0 var(--border)}
+th,td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:right}
+th:first-child,td:first-child,td.t{text-align:left}
+th.s{cursor:pointer;user-select:none}
+tr.p{cursor:pointer;background:#f4f6fb}
+tr.c td:first-child{padding-left:26px}
+a.ilink{color:#2563eb;text-decoration:none;font-weight:600}
+a.ilink:hover{text-decoration:underline}
+button{margin-right:8px}[hidden]{display:none}
+@media(max-width:860px){.cgrid,.tgrid{grid-template-columns:1fr}.ckpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ckpis-6{grid-template-columns:repeat(3,minmax(0,1fr))}}`;
 
 const SCRIPT = `(function(){
 function dl(n,t,m){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click();}
@@ -217,6 +284,8 @@ rows.sort(function(x,y){var a=x.cells[i].getAttribute("data-v"),c=y.cells[i].get
 return (isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});rows.forEach(function(r){b.appendChild(r);});};});
 
 var raw=Array.isArray(d.dailyActivity)?d.dailyActivity:[];
+var basisState={basis:"est"};
+var redrawFns=[];
 function fmtInt(n){return Math.round(n).toLocaleString("ja-JP");}
 function fmtShort(n){
   if(n===0)return "0";
@@ -225,7 +294,7 @@ function fmtShort(n){
   return String(Math.round(n));
 }
 function niceCeil(maxV,isFloat){
-  if(!(maxV>0))return isFloat?4:4;
+  if(!(maxV>0))return 4;
   var stepRaw=maxV/4,mag=Math.pow(10,Math.floor(Math.log10(stepRaw))),norm=stepRaw/mag;
   var mult=norm<=1?1:norm<=1.5?1.5:norm<=2?2:norm<=2.5?2.5:norm<=5?5:10;
   var step=mult*mag;
@@ -236,25 +305,72 @@ function swatchHtml(shape,color,on){
   var op=on?1:0.3;
   if(shape==="diamond")return '<span style="display:inline-block;width:8px;height:8px;transform:rotate(45deg);background:'+color+';opacity:'+op+'"></span>';
   if(shape==="circle")return '<span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:'+color+';opacity:'+op+'"></span>';
-  return '<span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:'+color+';opacity:'+(on?(shape==="bar"?0.72:1):0.3)+'"></span>';
+  return '<span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:'+color+';opacity:'+(on?(shape==="bar"?0.75:1):0.3)+'"></span>';
 }
+
+function pickRow(r){
+  var m=basisState.basis==="log";
+  return {
+    date:r.date,
+    prs:r.pullRequestCount||0,prsLeaf:r.leafPullRequestCount||0,prsProj:r.projectPullRequestCount||0,
+    commits:r.commitCount||0,add:r.additions||0,del:r.deletions||0,lines:r.changedLines||0,
+    cost:m?(r.measuredCostUsd??r.totalCostUsd??0):(r.totalCostUsd||0),
+    runs:m?(r.measuredRunCount??r.runCount??0):(r.runCount||0),
+    uncached:m?(r.measuredUncachedTokens??r.uncachedTokens??0):(r.uncachedTokens||0),
+    inp:m?(r.measuredInputTokens??r.inputTokens??0):(r.inputTokens||0),
+    out:m?(r.measuredOutputTokens??r.outputTokens??0):(r.outputTokens||0),
+    cached:m?(r.measuredCachedTokens??r.cachedTokens??0):(r.cachedTokens||0),
+    cread:m?(r.measuredCacheReadInputTokens??r.cacheReadInputTokens??0):(r.cacheReadInputTokens||0),
+    ccreate:m?(r.measuredCacheCreationInputTokens??r.cacheCreationInputTokens??0):(r.cacheCreationInputTokens||0),
+    stDec:m?(r.measuredStageDecomposeUsd??r.stageDecomposeUsd??0):(r.stageDecomposeUsd||0),
+    stSpec:m?(r.measuredStageSpecUsd??r.stageSpecUsd??0):(r.stageSpecUsd||0),
+    stImpl:m?(r.measuredStageImplementUsd??r.stageImplementUsd??0):(r.stageImplementUsd||0),
+    stRev:m?(r.measuredStageReviewUsd??r.stageReviewUsd??0):(r.stageReviewUsd||0),
+    stRevis:m?(r.measuredStageReviseUsd??r.stageReviseUsd??0):(r.stageReviseUsd||0),
+    stOth:m?(r.measuredStageOtherUsd??r.stageOtherUsd??0):(r.stageOtherUsd||0),
+    prAiOnlyCount:r.prAiOnlyCount||0,
+    prAiDevHumanReviewCount:r.prAiDevHumanReviewCount||0,
+    prAiAndHumanDevCount:r.prAiAndHumanDevCount||0,
+    prHumanOnlyCount:r.prHumanOnlyCount||0
+  };
+}
+
+function syncTopBasis(){
+  document.querySelectorAll("button[data-basis]").forEach(function(b){
+    b.className="tbtn"+(b.getAttribute("data-basis")===basisState.basis?" on":"");
+  });
+  var kmeta=d.kpiMeta;
+  if(kmeta){
+    var src=basisState.basis==="log"?kmeta.measured:kmeta.estimated;
+    var elCost=document.getElementById("top-kpi-cost");
+    var elTok=document.getElementById("top-kpi-tokens");
+    var elRate=document.getElementById("top-kpi-rate");
+    if(elCost)elCost.textContent="$"+src.cost.toFixed(2);
+    if(elTok)elTok.textContent=fmtInt(src.tokens);
+    if(elRate)elRate.textContent=(src.rate*100).toFixed(1)+"%";
+  }
+  redrawFns.forEach(function(fn){fn();});
+}
+document.querySelectorAll("button[data-basis]").forEach(function(b){
+  b.onclick=function(){basisState.basis=b.getAttribute("data-basis");syncTopBasis();};
+});
 
 function mountActivityChart(cfg){
   var root=document.getElementById(cfg.id);
   if(!root)return;
-  var st={mode:"daily",active:null,pinned:null,vis:{lines:true,prs:true,commits:true,metric:true}};
+  var st={mode:"daily",active:null,pinned:null,vis:{metric:true,lines:true,prs:true,commits:true}};
   var series=[
-    {key:"lines",label:"変更行数",color:"var(--c-lines)",shape:"bar"},
+    {key:"metric",label:cfg.metricLabel,color:cfg.metricColor,shape:"bar"},
+    {key:"lines",label:"変更行数",color:"var(--c-lines)",shape:"diamond"},
     {key:"prs",label:"PR数",color:"var(--c-prs)",shape:"circle"},
-    {key:"commits",label:"コミット数",color:"var(--c-commits)",shape:"square"},
-    {key:"metric",label:cfg.metricLabel,color:cfg.metricColor,shape:"diamond"}
+    {key:"commits",label:"コミット数",color:"var(--c-commits)",shape:"square"}
   ];
   root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span><div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div></div><div class="cleg"></div></div>'
     +'<div class="ckpis">'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar","var(--c-lines)",true)+' コード変更行数</span></div><div class="ckpi-val mono" data-k="lines">—</div><div class="ckpi-sub mono" data-k="lines-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",cfg.metricColor,true)+' '+cfg.metricLabel+'</span></div><div class="ckpi-val mono" data-k="metric">—</div><div class="ckpi-sub mono" data-k="metric-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("diamond","var(--c-lines)",true)+' コード変更行数</span></div><div class="ckpi-val mono" data-k="lines">—</div><div class="ckpi-sub mono" data-k="lines-sub">—</div></div>'
     +'<div><div class="ckpi-lbl"><span>'+swatchHtml("circle","var(--c-prs)",true)+' PR作成数</span></div><div class="ckpi-val mono" data-k="prs">—</div><div class="ckpi-sub mono" data-k="prs-sub">—</div></div>'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-commits)",true)+' コミット数</span></div><div class="ckpi-val mono" data-k="commits">—</div><div class="ckpi-sub mono" data-k="commits-sub">—</div></div>'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("diamond",cfg.metricColor,true)+' '+cfg.metricLabel+'</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="metric">—</div><div class="ckpi-sub mono" data-k="metric-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-commits)",true)+' コミット数</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="commits">—</div><div class="ckpi-sub mono" data-k="commits-sub">—</div></div>'
     +'</div><div class="cwrap"></div>';
 
   var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
@@ -264,30 +380,27 @@ function mountActivityChart(cfg){
 
   function buildRows(){
     var c={prs:0,prsLeaf:0,prsProj:0,commits:0,add:0,del:0,lines:0,cost:0,runs:0,uncached:0,inp:0,out:0,cached:0,cread:0,ccreate:0};
-    return raw.map(function(r){
-      c.prs+=r.pullRequestCount;c.prsLeaf+=r.leafPullRequestCount;c.prsProj+=r.projectPullRequestCount;
-      c.commits+=r.commitCount;c.add+=r.additions;c.del+=r.deletions;c.lines+=r.changedLines;
-      c.cost+=r.totalCostUsd;c.runs+=r.runCount;
-      c.uncached+=r.uncachedTokens;c.inp+=r.inputTokens;c.out+=r.outputTokens;
-      c.cached+=r.cachedTokens;c.cread+=r.cacheReadInputTokens;c.ccreate+=r.cacheCreationInputTokens;
-      var src=st.mode==="daily"?{
-        prs:r.pullRequestCount,prsLeaf:r.leafPullRequestCount,prsProj:r.projectPullRequestCount,
-        commits:r.commitCount,add:r.additions,del:r.deletions,lines:r.changedLines,
-        cost:r.totalCostUsd,runs:r.runCount,uncached:r.uncachedTokens,inp:r.inputTokens,out:r.outputTokens,
-        cached:r.cachedTokens,cread:r.cacheReadInputTokens,ccreate:r.cacheCreationInputTokens
-      }:{...c};
-      return {...src,date:r.date.slice(5).replace("-","/"),fullDate:r.date,metric:cfg.getVal(src)};
+    return raw.map(function(rawItem){
+      var r=pickRow(rawItem);
+      c.prs+=r.prs;c.prsLeaf+=r.prsLeaf;c.prsProj+=r.prsProj;
+      c.commits+=r.commits;c.add+=r.add;c.del+=r.del;c.lines+=r.lines;
+      c.cost+=r.cost;c.runs+=r.runs;
+      c.uncached+=r.uncached;c.inp+=r.inp;c.out+=r.out;
+      c.cached+=r.cached;c.cread+=r.cread;c.ccreate+=r.ccreate;
+      var src=st.mode==="daily"?r:{...c};
+      return {...src,date:rawItem.date.slice(5).replace("-","/"),fullDate:rawItem.date,metric:cfg.getVal(src)};
     });
   }
 
   function totalsRow(){
     var c={prs:0,prsLeaf:0,prsProj:0,commits:0,add:0,del:0,lines:0,cost:0,runs:0,uncached:0,inp:0,out:0,cached:0,cread:0,ccreate:0};
-    raw.forEach(function(r){
-      c.prs+=r.pullRequestCount;c.prsLeaf+=r.leafPullRequestCount;c.prsProj+=r.projectPullRequestCount;
-      c.commits+=r.commitCount;c.add+=r.additions;c.del+=r.deletions;c.lines+=r.changedLines;
-      c.cost+=r.totalCostUsd;c.runs+=r.runCount;
-      c.uncached+=r.uncachedTokens;c.inp+=r.inputTokens;c.out+=r.outputTokens;
-      c.cached+=r.cachedTokens;c.cread+=r.cacheReadInputTokens;c.ccreate+=r.cacheCreationInputTokens;
+    raw.forEach(function(rawItem){
+      var r=pickRow(rawItem);
+      c.prs+=r.prs;c.prsLeaf+=r.prsLeaf;c.prsProj+=r.prsProj;
+      c.commits+=r.commits;c.add+=r.add;c.del+=r.del;c.lines+=r.lines;
+      c.cost+=r.cost;c.runs+=r.runs;
+      c.uncached+=r.uncached;c.inp+=r.inp;c.out+=r.out;
+      c.cached+=r.cached;c.cread+=r.cread;c.ccreate+=r.ccreate;
     });
     c.metric=cfg.getVal(c);
     return c;
@@ -309,48 +422,48 @@ function mountActivityChart(cfg){
     var cur=idx!==null&&rows[idx]?rows[idx]:totalsRow();
     var badge=idx!==null&&rows[idx]?(st.mode==="cum"?"〜"+rows[idx].date+"累計":rows[idx].date):"全期間計";
     root.querySelector('[data-k="badge"]').textContent=badge;
+    root.querySelector('[data-k="metric"]').textContent=cfg.fmtKpi(cur.metric);
+    root.querySelector('[data-k="metric-sub"]').textContent=cfg.fmtSub(cur);
     root.querySelector('[data-k="lines"]').textContent=fmtInt(cur.lines)+" 行";
     root.querySelector('[data-k="lines-sub"]').textContent="+"+fmtInt(cur.add)+" / -"+fmtInt(cur.del);
     root.querySelector('[data-k="prs"]').textContent=fmtInt(cur.prs)+" 件";
     root.querySelector('[data-k="prs-sub"]').textContent="実装 "+fmtInt(cur.prsLeaf)+" · 統合 "+fmtInt(cur.prsProj);
     root.querySelector('[data-k="commits"]').textContent=fmtInt(cur.commits)+" 件";
     root.querySelector('[data-k="commits-sub"]').textContent="重複排除SHA計";
-    root.querySelector('[data-k="metric"]').textContent=cfg.fmtKpi(cur.metric);
-    root.querySelector('[data-k="metric-sub"]').textContent=cfg.fmtSub(cur);
 
     var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
-    var padL=compact?40:48,padR=compact?68:92,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    var padL=compact?46:54,padR=compact?68:92,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
     if(rows.length===0){
       wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
-    var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
     var maxMetric=niceCeil(Math.max.apply(null,rows.map(function(r){return r.metric;})),cfg.isFloat);
+    var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
+    var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
     var n=rows.length,stepX=plotW/n;
     var xAt=function(i){return padL+stepX*(i+0.5);};
     var yOf=function(v,m){return padT+plotH*(1-Math.min(v,m)/m);};
 
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
-    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--c-lines)">行</text>';
-    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">'+(compact?"件 / "+cfg.unitShort:"件数 · "+cfg.unitLabel)+'</text>';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="'+cfg.metricColor+'">'+cfg.unitLabel+'</text>';
+    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">'+(compact?"件 / 行":"件数 · 変更行数")+'</text>';
     for(var s=0;s<=4;s++){
       var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
-      var lStr=fmtShort(maxLines*frac),cVal=Math.round(maxCount*frac),mStr=cfg.fmtAxis(maxMetric*frac);
-      var rStr=compact?(cVal+"/"+mStr):(cVal+"件 · "+mStr);
+      var mStr=cfg.fmtAxis(maxMetric*frac),cVal=Math.round(maxCount*frac),lStr=fmtShort(maxLines*frac);
+      var rStr=compact?(cVal+"/"+lStr):(cVal+"件 · "+lStr+"行");
       svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
-      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lStr+'</text>';
+      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+mStr+'</text>';
       svg+='<text x="'+(W-padR+6)+'" y="'+(+y+4)+'" text-anchor="start" font-size="11" fill="var(--muted)" class="mono">'+rStr+'</text>';
     }
     if(idx!==null&&rows[idx]){
       svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
     }
-    if(st.vis.lines){
+    if(st.vis.metric){
       var barW=Math.max(6,Math.min(26,stepX*0.56));
       rows.forEach(function(r,i){
-        if(r.lines<=0)return;
-        var x=xAt(i)-barW/2,yy=yOf(r.lines,maxLines),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
-        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="var(--c-lines)" fill-opacity="'+(hi?0.48:0.25)+'" stroke="var(--c-lines)" stroke-width="'+(hi?1.6:1)+'"/>';
+        if(r.metric<=0)return;
+        var x=xAt(i)-barW/2,yy=yOf(r.metric,maxMetric),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
+        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="'+cfg.metricColor+'" fill-opacity="'+(hi?0.52:0.28)+'" stroke="'+cfg.metricColor+'" stroke-width="'+(hi?1.6:1.1)+'"/>';
       });
     }
     function poly(pts,col,w){
@@ -367,10 +480,10 @@ function mountActivityChart(cfg){
       svg+=poly(p2,"var(--c-commits)",2);
       p2.forEach(function(p,i){var sz=idx===i?7.6:5.4;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" rx="1" fill="var(--c-commits)" stroke="#fff" stroke-width="1.1"/>';});
     }
-    if(st.vis.metric){
-      var p3=rows.map(function(r,i){return [xAt(i),yOf(r.metric,maxMetric)];});
-      svg+=poly(p3,cfg.metricColor,2.4);
-      p3.forEach(function(p,i){var sz=idx===i?8:5.6;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" transform="rotate(45 '+p[0].toFixed(1)+' '+p[1].toFixed(1)+')" fill="'+cfg.metricColor+'" stroke="#fff" stroke-width="1.1"/>';});
+    if(st.vis.lines){
+      var p3=rows.map(function(r,i){return [xAt(i),yOf(r.lines,maxLines)];});
+      svg+=poly(p3,"var(--c-lines)",2.4);
+      p3.forEach(function(p,i){var sz=idx===i?8:5.6;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" transform="rotate(45 '+p[0].toFixed(1)+' '+p[1].toFixed(1)+')" fill="var(--c-lines)" stroke="#fff" stroke-width="1.1"/>';});
     }
     var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
     rows.forEach(function(r,i){
@@ -390,25 +503,23 @@ function mountActivityChart(cfg){
     });
     wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
   }
+  redrawFns.push(draw);
   if(typeof ResizeObserver!=="undefined"){
     var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
   }
   draw();
 }
 
-function mountPrShareChart(id){
-  var root=document.getElementById(id);
+function mountShareChart(cfg){
+  var root=document.getElementById(cfg.id);
   if(!root)return;
-  var cats=[
-    {key:"prAiOnlyCount",label:"AIのみで完了",color:"var(--c-ai-only)"},
-    {key:"prAiDevHumanReviewCount",label:"AI開発・人間レビュー",color:"var(--c-ai-rev)"},
-    {key:"prAiAndHumanDevCount",label:"AIと人間が開発",color:"var(--c-both)"},
-    {key:"prHumanOnlyCount",label:"人間が開発",color:"var(--c-human)"}
-  ];
-  var st={unit:"pct",active:null,pinned:null,vis:{prAiOnlyCount:true,prAiDevHumanReviewCount:true,prAiAndHumanDevCount:true,prHumanOnlyCount:true}};
-  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">日次 PR 開発内訳割合（100% 積み上げ）</span><div class="tgrp"><button type="button" data-u="pct" class="tbtn on">割合 (100%)</button><button type="button" data-u="cnt" class="tbtn">件数</button></div></div><div class="cleg"></div></div>'
-    +'<div class="ckpis">'+cats.map(function(c,ci){
-      return '<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",c.color,true)+' '+c.label+'</span>'+(ci===3?'<span class="badge mono" data-k="badge">全期間計</span>':'')+'</div><div class="ckpi-val mono" data-k="v-'+c.key+'">—</div><div class="ckpi-sub mono" data-k="s-'+c.key+'">—</div></div>';
+  var cats=cfg.cats;
+  var initVis={};cats.forEach(function(c){initVis[c.key]=true;});
+  var st={unit:"pct",active:null,pinned:null,vis:initVis};
+  var kpiCls=cats.length>4?"ckpis-6":"ckpis";
+  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span><div class="tgrp"><button type="button" data-u="pct" class="tbtn on">割合 (100%)</button><button type="button" data-u="abs" class="tbtn">'+cfg.absLabel+'</button></div></div><div class="cleg"></div></div>'
+    +'<div class="'+kpiCls+'">'+cats.map(function(c,ci){
+      return '<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",c.color,true)+' '+c.label+'</span>'+(ci===cats.length-1?'<span class="badge mono" data-k="badge">全期間計</span>':'')+'</div><div class="ckpi-val mono" data-k="v-'+c.key+'">—</div><div class="ckpi-sub mono" data-k="s-'+c.key+'">—</div></div>';
     }).join("")+'</div><div class="cwrap"></div>';
 
   var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
@@ -416,13 +527,15 @@ function mountPrShareChart(id){
     b.onclick=function(){st.unit=b.getAttribute("data-u");draw();};
   });
 
+  function rowsData(){return raw.map(pickRow);}
   function sumRow(list){
-    var acc={prAiOnlyCount:0,prAiDevHumanReviewCount:0,prAiAndHumanDevCount:0,prHumanOnlyCount:0};
+    var acc={};cats.forEach(function(c){acc[c.key]=0;});
     list.forEach(function(r){cats.forEach(function(c){acc[c.key]+=r[c.key]||0;});});
     return acc;
   }
 
   function draw(){
+    var list=rowsData();
     root.querySelectorAll("button[data-u]").forEach(function(b){
       b.className="tbtn"+(b.getAttribute("data-u")===st.unit?" on":"");
     });
@@ -435,44 +548,44 @@ function mountPrShareChart(id){
     });
 
     var idx=st.active!==null?st.active:st.pinned;
-    var cur=idx!==null&&raw[idx]?raw[idx]:sumRow(raw);
+    var cur=idx!==null&&list[idx]?list[idx]:sumRow(list);
     var visTotal=cats.reduce(function(a,c){return a+(st.vis[c.key]?(cur[c.key]||0):0);},0);
-    var badge=idx!==null&&raw[idx]?raw[idx].date.slice(5).replace("-","/"):"全期間計";
-    root.querySelector('[data-k="badge"]').textContent=badge+" ("+fmtInt(visTotal)+"件)";
+    var badge=idx!==null&&list[idx]?list[idx].date.slice(5).replace("-","/"):"全期間計";
+    root.querySelector('[data-k="badge"]').textContent=badge+" ("+cfg.fmtTotal(visTotal)+")";
     cats.forEach(function(c){
       var v=st.vis[c.key]?(cur[c.key]||0):0;
       var pct=visTotal>0?((v/visTotal)*100).toFixed(1)+"%":"0.0%";
       root.querySelector('[data-k="v-'+c.key+'"]').textContent=pct;
-      root.querySelector('[data-k="s-'+c.key+'"]').textContent=fmtInt(v)+" / "+fmtInt(visTotal)+" 件";
+      root.querySelector('[data-k="s-'+c.key+'"]').textContent=cfg.fmtSub(v,visTotal);
     });
 
     var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
-    var padL=compact?40:48,padR=16,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
-    if(raw.length===0){
-      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間の PR データがありません</text></svg>';
+    var padL=compact?44:52,padR=16,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    if(list.length===0){
+      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var dayTotals=raw.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
-    var maxCnt=niceCeil(Math.max.apply(null,dayTotals),false);
-    var n=raw.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
+    var dayTotals=list.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
+    var maxAbs=niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
+    var n=list.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
-    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":"件")+'</text>';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":cfg.absUnit)+'</text>';
     for(var s=0;s<=4;s++){
       var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
-      var lbl=st.unit==="pct"?Math.round(frac*100)+"%":String(Math.round(maxCnt*frac));
+      var lbl=st.unit==="pct"?Math.round(frac*100)+"%":cfg.fmtAxis(maxAbs*frac);
       svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
       svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lbl+'</text>';
     }
-    if(idx!==null&&raw[idx]){
+    if(idx!==null&&list[idx]){
       svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
     }
-    raw.forEach(function(r,i){
+    list.forEach(function(r,i){
       var dt=dayTotals[i],cx=padL+stepX*(i+0.5)-barW/2;
       if(dt<=0){
         svg+='<line x1="'+cx.toFixed(1)+'" y1="'+(padT+plotH)+'" x2="'+(cx+barW).toFixed(1)+'" y2="'+(padT+plotH)+'" stroke="var(--border)" stroke-width="2"/>';
         return;
       }
-      var denom=st.unit==="pct"?dt:maxCnt,yCursor=padT+plotH;
+      var denom=st.unit==="pct"?dt:maxAbs,yCursor=padT+plotH;
       cats.forEach(function(c){
         if(!st.vis[c.key])return;
         var v=r[c.key]||0;
@@ -483,13 +596,13 @@ function mountPrShareChart(id){
       });
     });
     var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
-    raw.forEach(function(r,i){
+    list.forEach(function(r,i){
       var hi=idx===i;
       if(i%stride!==0&&!hi&&i!==n-1)return;
       var dLbl=r.date.slice(5).replace("-","/");
       svg+='<text x="'+(padL+stepX*(i+0.5)).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" font-weight="'+(hi?"600":"400")+'" fill="'+(hi?"var(--fg)":"var(--muted)")+'" class="mono">'+dLbl+'</text>';
     });
-    raw.forEach(function(_,i){
+    list.forEach(function(_,i){
       svg+='<rect data-idx="'+i+'" x="'+(padL+stepX*i).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+(plotH+padB)+'" fill="transparent" style="cursor:pointer"/>';
     });
     svg+='</svg>';
@@ -501,6 +614,7 @@ function mountPrShareChart(id){
     });
     wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
   }
+  redrawFns.push(draw);
   if(typeof ResizeObserver!=="undefined"){
     var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
   }
@@ -513,7 +627,6 @@ mountActivityChart({
   metricLabel:"AIコスト",
   metricColor:"var(--c-cost)",
   unitLabel:"料金($)",
-  unitShort:"$",
   isFloat:true,
   getVal:function(r){return r.cost;},
   fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
@@ -526,7 +639,6 @@ mountActivityChart({
   metricLabel:"キャッシュなし",
   metricColor:"var(--c-uncached)",
   unitLabel:"非キャッシュTok",
-  unitShort:"tok",
   isFloat:false,
   getVal:function(r){return r.uncached;},
   fmtAxis:function(v){return fmtShort(v);},
@@ -539,14 +651,46 @@ mountActivityChart({
   metricLabel:"キャッシュあり",
   metricColor:"var(--c-cached)",
   unitLabel:"キャッシュTok",
-  unitShort:"tok",
   isFloat:false,
   getVal:function(r){return r.cached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
-  fmtSub:function(r){var d=r.inp+r.cread+r.ccreate;var rt=d>0?((r.cread/d)*100).toFixed(1)+"%":"0.0%";return "読取 "+fmtShort(r.cread)+" · 生成 "+fmtShort(r.ccreate)+" ("+rt+")";}
+  fmtSub:function(r){var dm=r.inp+r.cread+r.ccreate;var rt=dm>0?((r.cread/dm)*100).toFixed(1)+"%":"0.0%";return "読取 "+fmtShort(r.cread)+" · 生成 "+fmtShort(r.ccreate)+" ("+rt+")";}
 });
-mountPrShareChart("chart-pr-share");
+mountShareChart({
+  id:"chart-pr-share",
+  title:"日次 PR 開発内訳割合（100% 積み上げ）",
+  absLabel:"件数",
+  absUnit:"件",
+  isFloat:false,
+  cats:[
+    {key:"prAiOnlyCount",label:"AIのみで完了",color:"var(--c-ai-only)"},
+    {key:"prAiDevHumanReviewCount",label:"AI開発・人間レビュー",color:"var(--c-ai-rev)"},
+    {key:"prAiAndHumanDevCount",label:"AIと人間が開発",color:"var(--c-both)"},
+    {key:"prHumanOnlyCount",label:"人間が開発",color:"var(--c-human)"}
+  ],
+  fmtAxis:function(v){return String(Math.round(v));},
+  fmtTotal:function(v){return fmtInt(v)+"件";},
+  fmtSub:function(v,tot){return fmtInt(v)+" / "+fmtInt(tot)+" 件";}
+});
+mountShareChart({
+  id:"stages",
+  title:"工程別内訳 — 日次コスト割合（100% 積み上げ）",
+  absLabel:"金額 ($)",
+  absUnit:"$",
+  isFloat:true,
+  cats:[
+    {key:"stDec",label:"Decompose",color:"var(--c-st-dec)"},
+    {key:"stSpec",label:"Spec",color:"var(--c-st-spec)"},
+    {key:"stImpl",label:"Implement",color:"var(--c-st-impl)"},
+    {key:"stRev",label:"Review",color:"var(--c-st-rev)"},
+    {key:"stRevis",label:"Revise",color:"var(--c-st-revis)"},
+    {key:"stOth",label:"Other",color:"var(--c-st-oth)"}
+  ],
+  fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
+  fmtTotal:function(v){return "$"+v.toFixed(2);},
+  fmtSub:function(v){return "$"+v.toFixed(2);}
+});
 })();`;
 
 const die = (msg) => {
@@ -603,6 +747,8 @@ const projectOpt = parsePosInt(
   "--project",
 );
 const issueOpt = parsePosInt((process.env.OPT_ISSUE || "").trim(), "--issue");
+const adminKey = (process.env.OPT_ADMIN_KEY || "").trim();
+const enablePrediction = process.env.OPT_NO_PREDICT !== "1";
 const noOpen = process.env.OPT_NO_OPEN === "1";
 const cacheDir = resolve(process.env.OPT_CACHE_DIR || ".cache/toheros-cost");
 
@@ -857,12 +1003,102 @@ function extractIssueFromBranch(branch, patterns) {
   return undefined;
 }
 
-function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
+const scaleBaseline = (b, factor) => ({
+  cost: b.cost * factor,
+  turns: Math.max(1, Math.round(b.turns * factor)),
+  input: Math.max(1, Math.round(b.input * factor)),
+  output: Math.max(1, Math.round(b.output * factor)),
+  cacheRead: Math.max(0, Math.round(b.cacheRead * factor)),
+  cacheCreate: Math.max(0, Math.round(b.cacheCreate * factor)),
+});
+
+function deriveBaselines(runs) {
+  const buckets = {
+    implementAgent: [],
+    reviseAgent: [],
+    Spec: [],
+    Decompose: [],
+    Review: [],
+  };
+  for (const run of runs) {
+    if (isExcludedWorkflow(run.workflowName)) continue;
+    for (const rec of run.records) {
+      if (!(rec.totalCostUsd > 0)) continue;
+      const sample = {
+        cost: rec.totalCostUsd,
+        turns: rec.numTurns ?? 1,
+        input: rec.inputTokens ?? 0,
+        output: rec.outputTokens ?? 0,
+        cacheRead: rec.cacheReadInputTokens ?? 0,
+        cacheCreate: rec.cacheCreationInputTokens ?? 0,
+      };
+      const p = String(rec.prompt || "").toLowerCase();
+      if (p.includes("implementer")) buckets.implementAgent.push(sample);
+      else if (p.includes("pr-reviser") || p.includes("conflict-resolver"))
+        buckets.reviseAgent.push(sample);
+      else if (p.includes("spec-writer")) buckets.Spec.push(sample);
+      else if (p.includes("project-decomposer")) buckets.Decompose.push(sample);
+      else if (p.includes("review-judge")) buckets.Review.push(sample);
+    }
+  }
+  const meanOf = (samples, fallback) => {
+    if (samples.length === 0) return fallback;
+    const n = samples.length;
+    const sum = samples.reduce(
+      (a, s) => ({
+        cost: a.cost + s.cost,
+        turns: a.turns + s.turns,
+        input: a.input + s.input,
+        output: a.output + s.output,
+        cacheRead: a.cacheRead + s.cacheRead,
+        cacheCreate: a.cacheCreate + s.cacheCreate,
+      }),
+      { cost: 0, turns: 0, input: 0, output: 0, cacheRead: 0, cacheCreate: 0 },
+    );
+    return {
+      cost: sum.cost / n,
+      turns: Math.max(1, Math.round(sum.turns / n)),
+      input: Math.round(sum.input / n),
+      output: Math.round(sum.output / n),
+      cacheRead: Math.round(sum.cacheRead / n),
+      cacheCreate: Math.round(sum.cacheCreate / n),
+    };
+  };
+  const implBase = meanOf(
+    buckets.implementAgent,
+    DEFAULT_BASELINES.implementAgent,
+  );
+  const revFallback =
+    buckets.implementAgent.length > 0
+      ? scaleBaseline(implBase, 0.75)
+      : DEFAULT_BASELINES.reviseAgent;
+  return {
+    implementAgent: implBase,
+    reviseAgent: meanOf(buckets.reviseAgent, revFallback),
+    Spec: meanOf(buckets.Spec, DEFAULT_BASELINES.Spec),
+    Decompose: meanOf(buckets.Decompose, DEFAULT_BASELINES.Decompose),
+    Review: meanOf(buckets.Review, DEFAULT_BASELINES.Review),
+  };
+}
+
+function aggregate({
+  runs,
+  relations,
+  branchPatterns,
+  filter,
+  pullRequests,
+  issueStates,
+  anthropicDaily,
+  enablePrediction: predEnabled,
+}) {
   const parentOf = new Map();
   for (const r of relations)
     if (r.parentIssueNumber !== null)
       parentOf.set(r.issueNumber, r.parentIssueNumber);
   const projectSet = new Set(parentOf.values());
+  for (const s of issueStates ?? []) {
+    if (s.isProject) projectSet.add(s.issueNumber);
+  }
   const fFrom = filter?.from;
   const fTo = filter?.to;
   const fProject = filter?.project;
@@ -878,6 +1114,14 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     cacheRead: 0,
     cacheCreate: 0,
   });
+  const emptyStages = () => ({
+    Decompose: 0,
+    Spec: 0,
+    Implement: 0,
+    Review: 0,
+    Revise: 0,
+    Other: 0,
+  });
   const newDayAct = () => ({
     cost: 0,
     runs: new Set(),
@@ -885,6 +1129,14 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     output: 0,
     cacheRead: 0,
     cacheCreate: 0,
+    stages: emptyStages(),
+    measuredCost: 0,
+    measuredRuns: new Set(),
+    measuredInput: 0,
+    measuredOutput: 0,
+    measuredCacheRead: 0,
+    measuredCacheCreate: 0,
+    measuredStages: emptyStages(),
     prs: 0,
     prsLeaf: 0,
     prsProj: 0,
@@ -896,41 +1148,22 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     prAiAndHumanDev: 0,
     prHumanOnly: 0,
   });
-  const emptyStages = () => ({
-    Decompose: 0,
-    Spec: 0,
-    Implement: 0,
-    Review: 0,
-    Revise: 0,
-    Other: 0,
-  });
   const toTotals = (a) => {
     const denom = a.input + a.cacheRead + a.cacheCreate;
     return {
-      totalCostUsd: a.cost,
+      totalCostUsd: Math.max(0, a.cost),
       runCount: a.runs.size,
-      numTurns: a.turns,
-      inputTokens: a.input,
-      outputTokens: a.output,
-      cacheReadInputTokens: a.cacheRead,
-      cacheCreationInputTokens: a.cacheCreate,
-      cacheReadRate: denom > 0 ? a.cacheRead / denom : 0,
+      numTurns: Math.max(0, Math.round(a.turns)),
+      inputTokens: Math.max(0, Math.round(a.input)),
+      outputTokens: Math.max(0, Math.round(a.output)),
+      cacheReadInputTokens: Math.max(0, Math.round(a.cacheRead)),
+      cacheCreationInputTokens: Math.max(0, Math.round(a.cacheCreate)),
+      cacheReadRate:
+        denom > 0 ? Math.min(1, Math.max(0, a.cacheRead / denom)) : 0,
     };
   };
   const toStageCosts = (m) =>
-    STAGES.map((s) => ({ stage: s, totalCostUsd: m[s] }));
-
-  const total = newAcc();
-  const stages = emptyStages();
-  const dailyMap = new Map();
-  const actMap = new Map();
-  const getAct = (d) => {
-    const cur = actMap.get(d) ?? newDayAct();
-    actMap.set(d, cur);
-    return cur;
-  };
-  const projects = new Map();
-  const issues = new Map();
+    STAGES.map((s) => ({ stage: s, totalCostUsd: Math.max(0, m[s]) }));
 
   const resolveStage = (rec, wfName) => {
     const hit = STAGES.find(
@@ -969,73 +1202,378 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     };
   };
 
+  const allItems = [];
   for (const run of runs) {
     if (isExcludedWorkflow(run.workflowName)) continue;
     const date = runDate(run.createdAt);
     if (date === null) continue;
-    if (!isLifecycle) {
-      if (fFrom && date < fFrom) continue;
-      if (fTo && date > fTo) continue;
-    }
     for (const rec of run.records) {
       const r = resolveTarget(rec, run.headBranch);
       if (!r) continue;
-      if (fProject !== undefined && r.project !== fProject) continue;
-      if (fIssue !== undefined && r.issue !== fIssue) continue;
+      allItems.push({
+        runId: run.runId,
+        createdAt: run.createdAt,
+        date,
+        resolved: r,
+        stage: resolveStage(rec, run.workflowName),
+        cost: rec.totalCostUsd ?? 0,
+        turns: rec.numTurns ?? 0,
+        input: rec.inputTokens ?? 0,
+        output: rec.outputTokens ?? 0,
+        cacheRead: rec.cacheReadInputTokens ?? 0,
+        cacheCreate: rec.cacheCreationInputTokens ?? 0,
+        predicted: false,
+      });
+    }
+  }
 
-      const stage = resolveStage(rec, run.workflowName);
-      const cost = rec.totalCostUsd ?? 0;
-      const targets = [total];
-      stages[stage] += cost;
-      if (r.project !== null) {
-        const p = projects.get(r.project) ?? {
-          acc: newAcc(),
-          stages: emptyStages(),
-        };
-        projects.set(r.project, p);
-        targets.push(p.acc);
-        p.stages[stage] += cost;
+  let predictedRecordCount = 0;
+  if (predEnabled) {
+    const baselines = deriveBaselines(runs);
+    const leafPrLinesByIssue = new Map();
+    const leafLineSamples = [];
+    for (const pr of pullRequests ?? []) {
+      const isProj =
+        patternToRegex(branchPatterns.projectBase, "\\d+").test(
+          pr.headBranch,
+        ) || /^feature\/tag-/.test(pr.headBranch);
+      if (isProj) continue;
+      const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
+      if (lines > 0) leafLineSamples.push(lines);
+      const t = resolveTarget(
+        { issueNumber: pr.linkedIssueNumber },
+        pr.headBranch,
+      );
+      if (t && !t.isProjectLevel) {
+        leafPrLinesByIssue.set(
+          t.issue,
+          Math.max(leafPrLinesByIssue.get(t.issue) ?? 0, lines),
+        );
       }
-      if (!r.isProjectLevel) {
-        const i = issues.get(r.issue) ?? { acc: newAcc(), project: r.project };
-        issues.set(r.issue, i);
-        targets.push(i.acc);
+    }
+    leafLineSamples.sort((a, b) => a - b);
+    const medianLines =
+      leafLineSamples.length > 0
+        ? (leafLineSamples[Math.floor(leafLineSamples.length / 2)] ?? 250)
+        : 250;
+    const lineFactor = (lines) => {
+      if (!lines || lines <= 0 || medianLines <= 0) return 1;
+      return Math.min(2.2, Math.max(0.55, Math.sqrt(lines / medianLines)));
+    };
+
+    const imputed = [];
+    const coveredIssues = new Set();
+    const decomposedProjects = new Set();
+    for (const item of allItems) {
+      coveredIssues.add(item.resolved.issue);
+      if (item.stage === "Decompose" && item.resolved.project !== null) {
+        decomposedProjects.add(item.resolved.project);
       }
-      for (const a of targets) {
-        a.cost += cost;
-        a.runs.add(run.runId);
-        a.turns += rec.numTurns ?? 0;
-        a.input += rec.inputTokens ?? 0;
-        a.output += rec.outputTokens ?? 0;
-        a.cacheRead += rec.cacheReadInputTokens ?? 0;
-        a.cacheCreate += rec.cacheCreationInputTokens ?? 0;
+    }
+
+    for (const run of runs) {
+      if (isExcludedWorkflow(run.workflowName)) continue;
+      const date = runDate(run.createdAt);
+      if (!date) continue;
+      const prompts = run.records.map((r) =>
+        String(r.prompt || "").toLowerCase(),
+      );
+      const hasAccept = prompts.some((p) => p.includes("acceptance-checker"));
+      const hasImplAgent = prompts.some((p) => p.includes("implementer"));
+      const hasRevSum = prompts.some((p) => p.includes("revision-summarizer"));
+      const hasRevAgent = prompts.some(
+        (p) => p.includes("pr-reviser") || p.includes("conflict-resolver"),
+      );
+      const anchorRec = run.records[0];
+      if (!anchorRec) continue;
+      const resolved = resolveTarget(anchorRec, run.headBranch);
+      if (!resolved) continue;
+      const factor = lineFactor(leafPrLinesByIssue.get(resolved.issue));
+      if (hasAccept && !hasImplAgent) {
+        imputed.push({
+          runId: run.runId,
+          createdAt: run.createdAt,
+          date,
+          resolved,
+          stage: "Implement",
+          ...scaleBaseline(baselines.implementAgent, factor),
+          predicted: true,
+        });
       }
-      const d = dailyMap.get(date) ?? { cost: 0, runs: new Set() };
-      d.cost += cost;
-      d.runs.add(run.runId);
-      dailyMap.set(date, d);
-      const da = getAct(date);
-      da.cost += cost;
-      da.runs.add(run.runId);
-      da.input += rec.inputTokens ?? 0;
-      da.output += rec.outputTokens ?? 0;
-      da.cacheRead += rec.cacheReadInputTokens ?? 0;
-      da.cacheCreate += rec.cacheCreationInputTokens ?? 0;
+      if (hasRevSum && !hasRevAgent) {
+        imputed.push({
+          runId: run.runId,
+          createdAt: run.createdAt,
+          date,
+          resolved,
+          stage: "Revise",
+          ...scaleBaseline(baselines.reviseAgent, factor),
+          predicted: true,
+        });
+      }
+    }
+
+    let synthRunId = -1;
+    const sortedPrs = [...(pullRequests ?? [])].sort((a, b) =>
+      a.createdAt < b.createdAt ? -1 : 1,
+    );
+    for (const pr of sortedPrs) {
+      const hasAi =
+        Boolean(pr.hasAiCommit) ||
+        ((pr.commits?.length ?? 0) === 0 && Boolean(pr.isAiAuthor));
+      if (!hasAi) continue;
+      const date = runDate(pr.createdAt);
+      if (!date) continue;
+      const resolved = resolveTarget(
+        { issueNumber: pr.linkedIssueNumber },
+        pr.headBranch,
+      );
+      if (!resolved) continue;
+
+      if (
+        resolved.project !== null &&
+        !decomposedProjects.has(resolved.project)
+      ) {
+        decomposedProjects.add(resolved.project);
+        imputed.push({
+          runId: synthRunId--,
+          createdAt: pr.createdAt,
+          date,
+          resolved: {
+            issue: resolved.project,
+            project: resolved.project,
+            isProjectLevel: true,
+          },
+          stage: "Decompose",
+          ...baselines.Decompose,
+          predicted: true,
+        });
+      }
+      if (resolved.isProjectLevel) {
+        if (!coveredIssues.has(resolved.issue)) {
+          imputed.push({
+            runId: synthRunId--,
+            createdAt: pr.createdAt,
+            date,
+            resolved,
+            stage: "Review",
+            ...baselines.Review,
+            predicted: true,
+          });
+        }
+        continue;
+      }
+      if (coveredIssues.has(resolved.issue)) continue;
+      coveredIssues.add(resolved.issue);
+
+      const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
+      const factor = lineFactor(lines);
+      imputed.push(
+        {
+          runId: synthRunId--,
+          createdAt: pr.createdAt,
+          date,
+          resolved,
+          stage: "Spec",
+          ...baselines.Spec,
+          predicted: true,
+        },
+        {
+          runId: synthRunId--,
+          createdAt: pr.createdAt,
+          date,
+          resolved,
+          stage: "Implement",
+          ...scaleBaseline(baselines.implementAgent, factor),
+          predicted: true,
+        },
+        {
+          runId: synthRunId--,
+          createdAt: pr.createdAt,
+          date,
+          resolved,
+          stage: "Review",
+          ...baselines.Review,
+          predicted: true,
+        },
+      );
+      const aiCommits = (pr.commits ?? []).filter((c) => c.isAiAuthor).length;
+      const revCycles = Math.min(3, Math.max(0, aiCommits - 1));
+      for (let k = 0; k < revCycles; k++) {
+        imputed.push({
+          runId: synthRunId--,
+          createdAt: pr.createdAt,
+          date,
+          resolved,
+          stage: "Revise",
+          ...scaleBaseline(baselines.reviseAgent, factor),
+          predicted: true,
+        });
+      }
+    }
+    predictedRecordCount = imputed.length;
+    allItems.push(...imputed);
+  }
+
+  const total = newAcc();
+  const measuredTotal = newAcc();
+  const stages = emptyStages();
+  const dailyMap = new Map();
+  const actMap = new Map();
+  const getAct = (d) => {
+    const cur = actMap.get(d) ?? newDayAct();
+    actMap.set(d, cur);
+    return cur;
+  };
+  const projects = new Map();
+  const issues = new Map();
+  const addItemToAcc = (a, item) => {
+    a.cost += item.cost;
+    a.runs.add(item.runId);
+    a.turns += item.turns;
+    a.input += item.input;
+    a.output += item.output;
+    a.cacheRead += item.cacheRead;
+    a.cacheCreate += item.cacheCreate;
+  };
+
+  for (const item of allItems) {
+    if (!isLifecycle) {
+      if (fFrom && item.date < fFrom) continue;
+      if (fTo && item.date > fTo) continue;
+    }
+    const r = item.resolved;
+    if (fProject !== undefined && r.project !== fProject) continue;
+    if (fIssue !== undefined && r.issue !== fIssue) continue;
+
+    addItemToAcc(total, item);
+    if (!item.predicted) addItemToAcc(measuredTotal, item);
+    stages[item.stage] += item.cost;
+    if (r.project !== null) {
+      const p = projects.get(r.project) ?? {
+        acc: newAcc(),
+        stages: emptyStages(),
+      };
+      projects.set(r.project, p);
+      addItemToAcc(p.acc, item);
+      p.stages[item.stage] += item.cost;
+    }
+    if (!r.isProjectLevel) {
+      const i = issues.get(r.issue) ?? { acc: newAcc(), project: r.project };
+      issues.set(r.issue, i);
+      addItemToAcc(i.acc, item);
+    }
+    const d = dailyMap.get(item.date) ?? { cost: 0, runs: new Set() };
+    d.cost += item.cost;
+    d.runs.add(item.runId);
+    dailyMap.set(item.date, d);
+
+    const da = getAct(item.date);
+    da.cost += item.cost;
+    da.runs.add(item.runId);
+    da.input += item.input;
+    da.output += item.output;
+    da.cacheRead += item.cacheRead;
+    da.cacheCreate += item.cacheCreate;
+    da.stages[item.stage] += item.cost;
+    if (!item.predicted) {
+      da.measuredCost += item.cost;
+      da.measuredRuns.add(item.runId);
+      da.measuredInput += item.input;
+      da.measuredOutput += item.output;
+      da.measuredCacheRead += item.cacheRead;
+      da.measuredCacheCreate += item.cacheCreate;
+      da.measuredStages[item.stage] += item.cost;
+    }
+  }
+
+  let usedAnthropicApi = false;
+  if (predEnabled && !isLifecycle && (anthropicDaily?.length ?? 0) > 0) {
+    for (const apiDay of anthropicDaily) {
+      const d = isoDay(apiDay.date);
+      if (!d) continue;
+      if (fFrom && d < fFrom) continue;
+      if (fTo && d > fTo) continue;
+      usedAnthropicApi = true;
+      const da = getAct(d);
+      const apiCost = apiDay.totalCostUsd ?? 0;
+      const apiIn = apiDay.uncachedInputTokens ?? 0;
+      const apiOut = apiDay.outputTokens ?? 0;
+      const apiCr = apiDay.cacheReadInputTokens ?? 0;
+      const apiCc = apiDay.cacheCreationInputTokens ?? 0;
+
+      const prevCost = da.cost;
+      total.cost += apiCost - prevCost;
+      total.input += apiIn - da.input;
+      total.output += apiOut - da.output;
+      total.cacheRead += apiCr - da.cacheRead;
+      total.cacheCreate += apiCc - da.cacheCreate;
+
+      if (prevCost > 0) {
+        const ratio = apiCost / prevCost;
+        for (const s of STAGES) {
+          const nextS = da.stages[s] * ratio;
+          stages[s] += nextS - da.stages[s];
+          da.stages[s] = nextS;
+        }
+      } else if (apiCost > 0) {
+        da.stages.Other += apiCost;
+        stages.Other += apiCost;
+      }
+      da.cost = apiCost;
+      da.input = apiIn;
+      da.output = apiOut;
+      da.cacheRead = apiCr;
+      da.cacheCreate = apiCc;
+      const dm = dailyMap.get(d) ?? { cost: 0, runs: new Set() };
+      dm.cost = apiCost;
+      dailyMap.set(d, dm);
     }
   }
 
   const seenCommits = new Set();
+  const completedProjects = new Set();
+  const completedIssues = new Set();
+
+  for (const st of issueStates ?? []) {
+    if (!st.isClosed) continue;
+    const num = st.issueNumber;
+    const isProj = Boolean(st.isProject) || projectSet.has(num);
+    if (isLifecycle) {
+      const proj = isProj ? num : (parentOf.get(num) ?? null);
+      if (fProject !== undefined && proj !== fProject) continue;
+      if (fIssue !== undefined && num !== fIssue) continue;
+    } else {
+      const cd = st.closedAt ? runDate(st.closedAt) : null;
+      if (!cd) continue;
+      if (fFrom && cd < fFrom) continue;
+      if (fTo && cd > fTo) continue;
+    }
+    if (isProj) completedProjects.add(num);
+    else completedIssues.add(num);
+  }
+
   for (const pr of pullRequests ?? []) {
     const prDate = runDate(pr.createdAt);
     if (prDate === null) continue;
+    const prTarget = resolveTarget(
+      { issueNumber: pr.linkedIssueNumber },
+      pr.headBranch,
+    );
     if (isLifecycle) {
-      const prTarget = resolveTarget(
-        { issueNumber: pr.linkedIssueNumber },
-        pr.headBranch,
-      );
       if (!prTarget) continue;
       if (fProject !== undefined && prTarget.project !== fProject) continue;
       if (fIssue !== undefined && prTarget.issue !== fIssue) continue;
+    }
+    if (prTarget && pr.mergedAt) {
+      const md = runDate(pr.mergedAt);
+      const mInRange =
+        isLifecycle ||
+        (md !== null && (!fFrom || md >= fFrom) && (!fTo || md <= fTo));
+      if (mInRange) {
+        if (prTarget.isProjectLevel) completedProjects.add(prTarget.issue);
+        else completedIssues.add(prTarget.issue);
+      }
     }
     const prInRange =
       isLifecycle || ((!fFrom || prDate >= fFrom) && (!fTo || prDate <= fTo));
@@ -1098,7 +1636,7 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([date, d]) => ({
       date,
-      totalCostUsd: d.cost,
+      totalCostUsd: Math.max(0, d.cost),
       runCount: d.runs.size,
     }));
   const avg = (xs) =>
@@ -1122,31 +1660,79 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     dates = expandDateSpan(start, end);
   }
   if (dates.length === 0 && observed.length > 0) dates = observed;
+  const rnd = (n) => Math.max(0, Math.round(n));
+  const pos = (n) => Math.max(0, n);
   const dailyActivity = dates.map((d) => {
     const a = actMap.get(d) ?? newDayAct();
     return {
       date: d,
-      totalCostUsd: a.cost,
-      runCount: a.runs.size,
-      uncachedTokens: a.input + a.output,
-      inputTokens: a.input,
-      outputTokens: a.output,
-      cachedTokens: a.cacheRead + a.cacheCreate,
-      cacheReadInputTokens: a.cacheRead,
-      cacheCreationInputTokens: a.cacheCreate,
-      pullRequestCount: a.prs,
-      leafPullRequestCount: a.prsLeaf,
-      projectPullRequestCount: a.prsProj,
-      commitCount: a.commits,
-      additions: a.additions,
-      deletions: a.deletions,
-      changedLines: a.additions + a.deletions,
-      prAiOnlyCount: a.prAiOnly,
-      prAiDevHumanReviewCount: a.prAiDevHumanReview,
-      prAiAndHumanDevCount: a.prAiAndHumanDev,
-      prHumanOnlyCount: a.prHumanOnly,
+      totalCostUsd: pos(a.cost),
+      runCount: rnd(a.runs.size),
+      uncachedTokens: rnd(a.input + a.output),
+      inputTokens: rnd(a.input),
+      outputTokens: rnd(a.output),
+      cachedTokens: rnd(a.cacheRead + a.cacheCreate),
+      cacheReadInputTokens: rnd(a.cacheRead),
+      cacheCreationInputTokens: rnd(a.cacheCreate),
+      pullRequestCount: rnd(a.prs),
+      leafPullRequestCount: rnd(a.prsLeaf),
+      projectPullRequestCount: rnd(a.prsProj),
+      commitCount: rnd(a.commits),
+      additions: rnd(a.additions),
+      deletions: rnd(a.deletions),
+      changedLines: rnd(a.additions + a.deletions),
+      prAiOnlyCount: rnd(a.prAiOnly),
+      prAiDevHumanReviewCount: rnd(a.prAiDevHumanReview),
+      prAiAndHumanDevCount: rnd(a.prAiAndHumanDev),
+      prHumanOnlyCount: rnd(a.prHumanOnly),
+      stageDecomposeUsd: pos(a.stages.Decompose),
+      stageSpecUsd: pos(a.stages.Spec),
+      stageImplementUsd: pos(a.stages.Implement),
+      stageReviewUsd: pos(a.stages.Review),
+      stageReviseUsd: pos(a.stages.Revise),
+      stageOtherUsd: pos(a.stages.Other),
+      measuredCostUsd: pos(a.measuredCost),
+      measuredRunCount: rnd(a.measuredRuns.size),
+      measuredUncachedTokens: rnd(a.measuredInput + a.measuredOutput),
+      measuredInputTokens: rnd(a.measuredInput),
+      measuredOutputTokens: rnd(a.measuredOutput),
+      measuredCachedTokens: rnd(a.measuredCacheRead + a.measuredCacheCreate),
+      measuredCacheReadInputTokens: rnd(a.measuredCacheRead),
+      measuredCacheCreationInputTokens: rnd(a.measuredCacheCreate),
+      measuredStageDecomposeUsd: pos(a.measuredStages.Decompose),
+      measuredStageSpecUsd: pos(a.measuredStages.Spec),
+      measuredStageImplementUsd: pos(a.measuredStages.Implement),
+      measuredStageReviewUsd: pos(a.measuredStages.Review),
+      measuredStageReviseUsd: pos(a.measuredStages.Revise),
+      measuredStageOtherUsd: pos(a.measuredStages.Other),
     };
   });
+
+  let periodLabel = "全期間";
+  if (fProject !== undefined) {
+    periodLabel = `Project #${fProject} (全期間)`;
+  } else if (fIssue !== undefined) {
+    periodLabel = `Issue #${fIssue} (全期間)`;
+  } else if (dailyActivity.length > 0) {
+    const first = dailyActivity[0].date;
+    const last = dailyActivity[dailyActivity.length - 1].date;
+    periodLabel =
+      first === last
+        ? first
+        : `${first} 〜 ${last} (${dailyActivity.length}日間)`;
+  } else if (fFrom || fTo) {
+    periodLabel = `${fFrom ?? "*"} 〜 ${fTo ?? "*"}`;
+  }
+  const summary = {
+    periodLabel,
+    completedProjectCount: completedProjects.size,
+    completedIssueCount: completedIssues.size,
+    totalAdditions: dailyActivity.reduce((s, d) => s + d.additions, 0),
+    totalDeletions: dailyActivity.reduce((s, d) => s + d.deletions, 0),
+    predictedRecordCount,
+    usedAnthropicApi,
+    measuredTotals: toTotals(measuredTotal),
+  };
 
   return {
     totals: toTotals(total),
@@ -1157,6 +1743,7 @@ function aggregate({ runs, relations, branchPatterns, filter, pullRequests }) {
     projectAverageCostUsd: avg(projectDtos),
     issueAverageCostUsd: avg(allIssues),
     dailyActivity,
+    summary,
   };
 }
 
@@ -1221,16 +1808,62 @@ function renderCsv(result, titles) {
     .join("\r\n");
 }
 
-function renderHtml(result, titles) {
+function issueRefHtml(n, targetRepoSlug, stopPropagation = false) {
+  const cleanRepo =
+    targetRepoSlug && /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(targetRepoSlug)
+      ? targetRepoSlug
+      : undefined;
+  if (!cleanRepo) return `#${n}`;
+  const stopAttr = stopPropagation ? ' onclick="event.stopPropagation()"' : "";
+  return `<a class="ilink" href="https://github.com/${esc(cleanRepo)}/issues/${n}" target="_blank" rel="noopener noreferrer"${stopAttr}>#${n}</a>`;
+}
+
+function renderHtml(result, titles, targetRepoSlug) {
   const t = result.totals;
-  const kpi = (label, v) =>
-    `<div class="kpi">${esc(label)}<b>${esc(v)}</b></div>`;
+  const sum = result.summary;
+  const mt = sum?.measuredTotals ?? t;
+  const periodLabel =
+    sum?.periodLabel ??
+    (result.daily.length > 0
+      ? `${result.daily[0]?.date ?? ""} 〜 ${result.daily[result.daily.length - 1]?.date ?? ""}`
+      : "データなし");
+  const compProj = sum?.completedProjectCount ?? 0;
+  const compIssue = sum?.completedIssueCount ?? 0;
+  const addLines = sum?.totalAdditions ?? 0;
+  const delLines = sum?.totalDeletions ?? 0;
+  const predCnt = sum?.predictedRecordCount ?? 0;
+  const usedApi = sum?.usedAnthropicApi ?? false;
+
+  const kpi = (label, v, opts) =>
+    `<div class="kpi"><div class="kpi-lbl">${esc(label)}</div><b class="mono${opts?.cls ? ` ${opts.cls}` : ""}"${opts?.id ? ` id="${opts.id}"` : ""}>${esc(v)}</b>${opts?.sub ? `<span class="kpi-sub mono">${esc(opts.sub)}</span>` : ""}</div>`;
+
+  const costSub = usedApi
+    ? `Anthropic API補正込 (実測ログ ${usd(mt.totalCostUsd)})`
+    : predCnt > 0
+      ? `予測補完+${predCnt}件 (実測ログ ${usd(mt.totalCostUsd)})`
+      : `${t.runCount.toLocaleString("ja-JP")} 実行`;
+
   const kpis = [
-    kpi("合計 (USD)", usd(t.totalCostUsd)),
+    kpi("集計期間", periodLabel),
+    kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
+      sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
+    }),
+    kpi("Issue 消化数", `${compIssue.toLocaleString("ja-JP")} 件`, {
+      sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
+    }),
+    kpi("プラス差分", `+${addLines.toLocaleString("ja-JP")} 行`, { cls: "pos" }),
+    kpi("行数マイナス差分", `-${delLines.toLocaleString("ja-JP")} 行`, {
+      cls: "neg",
+    }),
+    kpi("合計 (USD)", usd(t.totalCostUsd), { id: "top-kpi-cost", sub: costSub }),
     kpi("Project 平均", usd(result.projectAverageCostUsd)),
     kpi("Issue 平均", usd(result.issueAverageCostUsd)),
-    kpi("総トークン", String(totalTokens(t))),
-    kpi("キャッシュ読取率", `${(t.cacheReadRate * 100).toFixed(1)}%`),
+    kpi("総トークン", totalTokens(t).toLocaleString("ja-JP"), {
+      id: "top-kpi-tokens",
+    }),
+    kpi("キャッシュ読取率", `${(t.cacheReadRate * 100).toFixed(1)}%`, {
+      id: "top-kpi-rate",
+    }),
   ].join("");
 
   const head = (cols) =>
@@ -1253,7 +1886,7 @@ function renderHtml(result, titles) {
   const pBody = result.projects
     .map((p) => {
       const n = p.projectNumber;
-      const sum = p.issues.reduce(
+      const pSum = p.issues.reduce(
         (a, i) => ({
           cost: a.cost + i.totals.totalCostUsd,
           runs: a.runs + i.totals.runCount,
@@ -1263,23 +1896,26 @@ function renderHtml(result, titles) {
         { cost: 0, runs: 0, turns: 0, tokens: 0 },
       );
       const own = {
-        cost: Math.max(0, p.totals.totalCostUsd - sum.cost),
-        runs: Math.max(0, p.totals.runCount - sum.runs),
-        turns: Math.max(0, p.totals.numTurns - sum.turns),
-        tokens: Math.max(0, totalTokens(p.totals) - sum.tokens),
+        cost: Math.max(0, p.totals.totalCostUsd - pSum.cost),
+        runs: Math.max(0, p.totals.runCount - pSum.runs),
+        turns: Math.max(0, p.totals.numTurns - pSum.turns),
+        tokens: Math.max(0, totalTokens(p.totals) - pSum.tokens),
       };
-      const child = (label, c) =>
-        `<tr class="c" data-parent="${n}" hidden><td>${label}</td>${cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
+      const child = (labelHtml, c) =>
+        `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
       return [
-        `<tr class="p" data-id="${n}"><td>▶ #${n}${titleSuffix(n)}</td>${cells(p.totals.totalCostUsd, p.totals.runCount, p.totals.numTurns, totalTokens(p.totals))}</tr>`,
+        `<tr class="p" data-id="${n}"><td>▶ ${issueRefHtml(n, targetRepoSlug, true)}${titleSuffix(n)}</td>${cells(p.totals.totalCostUsd, p.totals.runCount, p.totals.numTurns, totalTokens(p.totals))}</tr>`,
         child("親自身・統合 PR", own),
         ...p.issues.map((i) =>
-          child(`子 #${i.issueNumber}${titleSuffix(i.issueNumber)}`, {
-            cost: i.totals.totalCostUsd,
-            runs: i.totals.runCount,
-            turns: i.totals.numTurns,
-            tokens: totalTokens(i.totals),
-          }),
+          child(
+            `子 ${issueRefHtml(i.issueNumber, targetRepoSlug)}${titleSuffix(i.issueNumber)}`,
+            {
+              cost: i.totals.totalCostUsd,
+              runs: i.totals.runCount,
+              turns: i.totals.numTurns,
+              tokens: totalTokens(i.totals),
+            },
+          ),
         ),
       ].join("");
     })
@@ -1288,56 +1924,43 @@ function renderHtml(result, titles) {
 
   const iBody = result.standaloneIssues
     .map((i) => {
-      const label = `#${i.issueNumber}${titleSuffix(i.issueNumber)}`;
-      return `<tr><td data-v="${esc(label)}">${esc(label)}</td>${cells(i.totals.totalCostUsd, i.totals.runCount, i.totals.numTurns, totalTokens(i.totals), true)}</tr>`;
+      const n = i.issueNumber;
+      const plainLabel = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
+      const htmlLabel = `${issueRefHtml(n, targetRepoSlug)}${titleSuffix(n)}`;
+      return `<tr><td data-v="${esc(plainLabel)}">${htmlLabel}</td>${cells(i.totals.totalCostUsd, i.totals.runCount, i.totals.numTurns, totalTokens(i.totals), true)}</tr>`;
     })
     .join("");
   const issueTable = `<table id="issue-table"><thead>${head(["Issue", "USD", "Run", "ターン", "トークン"])}</thead><tbody>${iBody}</tbody></table>`;
 
-  const stageTotal = result.stages.reduce((a, s) => a + s.totalCostUsd, 0);
-  const seg = result.stages
-    .map((s, i) => {
-      const pct = stageTotal > 0 ? (s.totalCostUsd / stageTotal) * 100 : 0;
-      return `<div style="width:${pct.toFixed(2)}%;background:${STAGE_COLORS[i % STAGE_COLORS.length]}" title="${esc(s.stage)}"></div>`;
-    })
-    .join("");
-  const legend = result.stages
-    .map(
-      (s, i) =>
-        `<span><span class="sw" style="background:${STAGE_COLORS[i % STAGE_COLORS.length]}"></span>${esc(s.stage)} ${usd(s.totalCostUsd)}</span>`,
-    )
-    .join("");
-  const stageBlock = `<div class="bar">${seg}</div><p>${legend}</p>`;
-
-  const w = 600;
-  const h = 160;
-  const max = Math.max(0, ...result.daily.map((d) => d.totalCostUsd));
-  const bw = result.daily.length > 0 ? w / result.daily.length : w;
-  const bars = result.daily
-    .map((d, i) => {
-      const v = d.totalCostUsd;
-      const bh = max > 0 ? (v / max) * (h - 10) : 0;
-      return `<rect x="${(i * bw + 1).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" fill="#2a6fdb"><title>${esc(d.date)}: ${usd(v)}</title></rect>`;
-    })
-    .join("");
-  const dailySvg = `<svg role="img" aria-label="日次コスト推移" viewBox="0 0 ${w} ${h}" width="100%" height="${h}">${bars}</svg>`;
+  const basisToggle =
+    predCnt > 0 || usedApi
+      ? `<div class="tgrp" role="group" aria-label="データ基準"><button type="button" data-basis="est" class="tbtn on">推定補完込</button><button type="button" data-basis="log" class="tbtn">実測ログのみ</button></div>`
+      : "";
 
   const embedded = safeJson({
     csv: renderCsv(result, titles),
     json: renderJson(result),
     dailyActivity: result.dailyActivity ?? [],
+    kpiMeta: {
+      estimated: {
+        cost: t.totalCostUsd,
+        tokens: totalTokens(t),
+        rate: t.cacheReadRate,
+      },
+      measured: {
+        cost: mt.totalCostUsd,
+        tokens: totalTokens(mt),
+        rate: mt.cacheReadRate,
+      },
+    },
   });
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
 <style>${STYLE}</style></head><body>
-<h1>Cost Dashboard</h1>
+<div class="topbar"><h1>Cost Dashboard</h1><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
 <section id="kpis" class="kpis">${kpis}</section>
-<section id="daily-analytics"><h2>日次アクティビティ・トークン消費・PR開発割合</h2><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div></div></section>
-<section id="daily"><h2>日次コスト推移</h2>${dailySvg}</section>
-<section id="stages"><h2>工程別内訳</h2>${stageBlock}</section>
-<section id="projects"><h2>Project</h2>${projectTable}</section>
-<section id="issues"><h2>単体 Issue</h2>${issueTable}</section>
-<section id="downloads"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section>
+<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div><div id="stages" class="ccard"></div></div></section>
+<div class="tgrid"><section id="projects" class="tcard"><h2><span>Project</span><span class="badge mono">${result.projects.length} 件</span></h2><div class="tscroll">${projectTable}</div></section><section id="issues" class="tcard"><h2><span>単体 Issue</span><span class="badge mono">${result.standaloneIssues.length} 件</span></h2><div class="tscroll">${issueTable}</div></section></div>
 <script id="data" type="application/json">${embedded}</script>
 <script>${SCRIPT}</script>
 </body></html>`;
@@ -1402,7 +2025,9 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
   const { map: cachedPrs, otherLines } = loadJsonlByKey(pullsPath, "number");
   const allMeta = loadPullsMeta(metaPath);
   const repoMeta = allMeta[repoSlug] || {};
+  const schemaOk = repoMeta.schemaVersion === PULLS_SCHEMA_VERSION;
   const canIncremental =
+    schemaOk &&
     cachedPrs.size > 0 &&
     typeof repoMeta.coveredFrom === "string" &&
     repoMeta.coveredFrom <= minDate &&
@@ -1410,8 +2035,8 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
 
   const orderField = canIncremental ? "UPDATED_AT" : "CREATED_AT";
   let cursor = null;
-  let dirty = false;
-  let newestUpdatedAt = repoMeta.maxUpdatedAt || "";
+  let dirty = !schemaOk;
+  let newestUpdatedAt = schemaOk ? repoMeta.maxUpdatedAt || "" : "";
 
   const normalizePrNode = (node) => {
     const labels = (node.labels?.nodes ?? [])
@@ -1441,6 +2066,7 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
       number: node.number,
       createdAt: String(node.createdAt || ""),
       updatedAt: String(node.updatedAt || node.createdAt || ""),
+      mergedAt: node.mergedAt ? String(node.mergedAt) : null,
       headBranch: String(node.headRefName || ""),
       additions: Number.isSafeInteger(node.additions) ? node.additions : 0,
       deletions: Number.isSafeInteger(node.deletions) ? node.deletions : 0,
@@ -1512,8 +2138,9 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
     }
     if (dirty || !allMeta[repoSlug]) {
       saveJsonlByKey(pullsPath, otherLines, cachedPrs, "number");
-      const prevCovered = repoMeta.coveredFrom;
+      const prevCovered = schemaOk ? repoMeta.coveredFrom : null;
       allMeta[repoSlug] = {
+        schemaVersion: PULLS_SCHEMA_VERSION,
         coveredFrom:
           prevCovered && prevCovered < minDate ? prevCovered : minDate,
         maxUpdatedAt: newestUpdatedAt,
@@ -1521,9 +2148,142 @@ async function syncPullRequests(pullsPath, metaPath, minDate, aiLabel) {
       writeFileSync(metaPath, `${JSON.stringify(allMeta, null, 2)}\n`, "utf8");
     }
   } catch {
-    // Gracefully proceed with cached PRs (or empty list in minimal mocks without pullRequests)
+    // Proceed with cached PRs (or empty list in minimal mocks)
   }
   return [...cachedPrs.values()];
+}
+
+async function fetchAnthropicDaily(startIso, endIso, apiKey, cacheFilePath) {
+  if (!apiKey) return [];
+  let workspaceId = (process.env.ANTHROPIC_WORKSPACE_ID || "").trim();
+  if (!workspaceId) {
+    try {
+      const out = await runGh([
+        "variable",
+        "get",
+        "ANTHROPIC_WORKSPACE_ID",
+        "-R",
+        repoSlug,
+      ]);
+      workspaceId = out.trim();
+    } catch {
+      workspaceId = "";
+    }
+  }
+  const startingAt = `${startIso}T00:00:00Z`;
+  const endingAt = `${shiftDays(endIso, 1)}T00:00:00Z`;
+  const headers = {
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+  };
+  const byDate = new Map();
+  const ensureDay = (d) => {
+    const cur = byDate.get(d) ?? {
+      date: d,
+      totalCostUsd: 0,
+      uncachedInputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: 0,
+      cacheCreationInputTokens: 0,
+    };
+    byDate.set(d, cur);
+    return cur;
+  };
+
+  try {
+    // 1. Messages Usage Report (tokens)
+    let pageToken = "";
+    for (let p = 0; p < 15; p++) {
+      const qs = new URLSearchParams({
+        starting_at: startingAt,
+        ending_at: endingAt,
+        bucket_width: "1d",
+        limit: "31",
+      });
+      if (workspaceId) qs.append("group_by[]", "workspace_id");
+      if (pageToken) qs.set("page", pageToken);
+      const res = await fetch(
+        `https://api.anthropic.com/v1/organizations/usage_report/messages?${qs.toString()}`,
+        { headers },
+      );
+      if (!res.ok) break;
+      const body = await res.json();
+      for (const bucket of body?.data ?? []) {
+        const d = runDate(bucket?.starting_at || "");
+        if (!d) continue;
+        for (const r of bucket?.results ?? []) {
+          if (workspaceId && r?.workspace_id && r.workspace_id !== workspaceId)
+            continue;
+          const day = ensureDay(d);
+          day.uncachedInputTokens += Number(r?.uncached_input_tokens ?? 0) || 0;
+          day.outputTokens += Number(r?.output_tokens ?? 0) || 0;
+          day.cacheReadInputTokens +=
+            Number(r?.cache_read_input_tokens ?? 0) || 0;
+          const cc = r?.cache_creation;
+          day.cacheCreationInputTokens +=
+            cc && typeof cc === "object"
+              ? (Number(cc.ephemeral_5m_input_tokens ?? 0) || 0) +
+                (Number(cc.ephemeral_1h_input_tokens ?? 0) || 0) +
+                (Number(cc.input_tokens ?? 0) || 0)
+              : Number(r?.cache_creation_input_tokens ?? 0) || 0;
+        }
+      }
+      if (!body?.has_more || !body?.next_page) break;
+      pageToken = body.next_page;
+    }
+
+    // 2. Cost Report (USD in cents decimal string)
+    pageToken = "";
+    for (let p = 0; p < 15; p++) {
+      const qs = new URLSearchParams({
+        starting_at: startingAt,
+        ending_at: endingAt,
+        bucket_width: "1d",
+        limit: "31",
+      });
+      if (workspaceId) qs.append("group_by[]", "workspace_id");
+      if (pageToken) qs.set("page", pageToken);
+      const res = await fetch(
+        `https://api.anthropic.com/v1/organizations/cost_report?${qs.toString()}`,
+        { headers },
+      );
+      if (!res.ok) break;
+      const body = await res.json();
+      for (const bucket of body?.data ?? []) {
+        const d = runDate(bucket?.starting_at || "");
+        if (!d) continue;
+        for (const r of bucket?.results ?? []) {
+          if (workspaceId && r?.workspace_id && r.workspace_id !== workspaceId)
+            continue;
+          const day = ensureDay(d);
+          const usdVal =
+            r?.cost_usd !== undefined
+              ? Number(r.cost_usd) || 0
+              : (Number(r?.amount ?? 0) || 0) / 100;
+          day.totalCostUsd += usdVal;
+        }
+      }
+      if (!body?.has_more || !body?.next_page) break;
+      pageToken = body.next_page;
+    }
+
+    const list = [...byDate.values()].sort((a, b) =>
+      a.date < b.date ? -1 : 1,
+    );
+    if (list.length > 0) {
+      writeFileSync(cacheFilePath, `${JSON.stringify(list, null, 2)}\n`, "utf8");
+    }
+    return list;
+  } catch {
+    if (existsSync(cacheFilePath)) {
+      try {
+        return JSON.parse(readFileSync(cacheFilePath, "utf8")) || [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
 }
 
 async function listCandidateRuns(windows) {
@@ -1683,9 +2443,20 @@ function extractUsageLinesFromJobLog(rawLog) {
   return usageLines;
 }
 
-async function fetchIssueMetadata(issueNumbers) {
+async function fetchIssueMetadata(issueNumbers, minDate) {
   const titles = new Map();
   const parentMap = new Map();
+  const stateMap = new Map();
+  const recordState = (num, stateStr, closedAtStr, isProj) => {
+    const prev = stateMap.get(num);
+    stateMap.set(num, {
+      issueNumber: num,
+      isClosed: String(stateStr || "").toUpperCase() === "CLOSED" || Boolean(prev?.isClosed),
+      closedAt: closedAtStr || prev?.closedAt || null,
+      isProject: Boolean(isProj) || Boolean(prev?.isProject),
+    });
+  };
+
   const unique = [...new Set(issueNumbers)].filter(
     (n) => Number.isSafeInteger(n) && n > 0,
   );
@@ -1694,7 +2465,7 @@ async function fetchIssueMetadata(issueNumbers) {
     const fields = batch
       .map(
         (n) =>
-          `i${n}: issueOrPullRequest(number: ${n}) { ... on Issue { number title parent { number title } subIssues(first: 50) { nodes { number title } } } }`,
+          `i${n}: issueOrPullRequest(number: ${n}) { ... on Issue { number title state closedAt parent { number title state closedAt } subIssues(first: 50) { totalCount nodes { number title state closedAt } } } }`,
       )
       .join("\n");
     try {
@@ -1712,31 +2483,100 @@ async function fetchIssueMetadata(issueNumbers) {
         const node = repoObj[`i${n}`];
         if (!node || !Number.isSafeInteger(node.number)) continue;
         if (typeof node.title === "string") titles.set(node.number, node.title);
+        const subNodes = node.subIssues?.nodes ?? [];
+        const hasSubs =
+          (node.subIssues?.totalCount ?? 0) > 0 || subNodes.length > 0;
+        recordState(node.number, node.state, node.closedAt, hasSubs);
         if (node.parent && Number.isSafeInteger(node.parent.number)) {
           parentMap.set(node.number, node.parent.number);
           if (typeof node.parent.title === "string")
             titles.set(node.parent.number, node.parent.title);
+          recordState(
+            node.parent.number,
+            node.parent.state,
+            node.parent.closedAt,
+            true,
+          );
         } else if (!parentMap.has(node.number)) {
           parentMap.set(node.number, null);
         }
-        for (const sub of node.subIssues?.nodes ?? []) {
+        for (const sub of subNodes) {
           if (sub && Number.isSafeInteger(sub.number)) {
             parentMap.set(sub.number, node.number);
             if (typeof sub.title === "string") titles.set(sub.number, sub.title);
+            recordState(sub.number, sub.state, sub.closedAt, false);
           }
         }
       }
     } catch {
-      // Continue with available relations/titles if GraphQL sub_issues fails
+      // Continue if GraphQL sub_issues fails
     }
   }
+
+  // Also scan recently closed issues so standalone/human-completed issues in period are counted
+  try {
+    let cursor = null;
+    for (let page = 0; page < 6; page++) {
+      const data = await ghGraphql(
+        `query($owner: String!, $name: String!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            issues(states: [CLOSED], first: 50, orderBy: { field: UPDATED_AT, direction: DESC }, after: $after) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                number
+                title
+                state
+                closedAt
+                updatedAt
+                parent { number title state closedAt }
+                subIssues(first: 1) { totalCount }
+              }
+            }
+          }
+        }`,
+        { owner: repoOwner, name: repoName, after: cursor },
+        ["GraphQL-Features: sub_issues"],
+      );
+      const conn = data?.repository?.issues;
+      const nodes = Array.isArray(conn?.nodes) ? conn.nodes : [];
+      if (nodes.length === 0) break;
+      let stop = false;
+      for (const node of nodes) {
+        if (!node || !Number.isSafeInteger(node.number)) continue;
+        const uDay = runDate(node.updatedAt || node.closedAt || "");
+        if (uDay && uDay < minDate) {
+          stop = true;
+          break;
+        }
+        if (typeof node.title === "string") titles.set(node.number, node.title);
+        const isProj = (node.subIssues?.totalCount ?? 0) > 0;
+        recordState(node.number, node.state, node.closedAt, isProj);
+        if (node.parent && Number.isSafeInteger(node.parent.number)) {
+          parentMap.set(node.number, node.parent.number);
+          if (typeof node.parent.title === "string")
+            titles.set(node.parent.number, node.parent.title);
+          recordState(
+            node.parent.number,
+            node.parent.state,
+            node.parent.closedAt,
+            true,
+          );
+        }
+      }
+      if (stop || !conn?.pageInfo?.hasNextPage) break;
+      cursor = conn.pageInfo.endCursor;
+    }
+  } catch {
+    // Optional query; ignore in minimal mocks
+  }
+
   const relations = [...parentMap.entries()].map(
     ([issueNumber, parentIssueNumber]) => ({
       issueNumber,
       parentIssueNumber,
     }),
   );
-  return { titles, relations };
+  return { titles, relations, issueStates: [...stateMap.values()] };
 }
 
 function openInBrowser(htmlPath) {
@@ -1773,6 +2613,7 @@ mkdirSync(cacheDir, { recursive: true });
 const cacheFile = join(cacheDir, "runs.jsonl");
 const pullsFile = join(cacheDir, "pulls.jsonl");
 const pullsMetaFile = join(cacheDir, "pulls-meta.json");
+const anthropicCacheFile = join(cacheDir, "anthropic-daily.json");
 const { map: cachedRuns, otherLines: otherRepoLines } = loadJsonlByKey(
   cacheFile,
   "runId",
@@ -1785,9 +2626,10 @@ const fetchStart = lifecycle
 const fetchEnd = lifecycle ? today : (filterTo || today);
 const windows = buildDateWindows(fetchStart, fetchEnd, 15);
 
-const [remoteRuns, pullRequests] = await Promise.all([
+const [remoteRuns, pullRequests, anthropicDaily] = await Promise.all([
   listCandidateRuns(windows),
   syncPullRequests(pullsFile, pullsMetaFile, fetchStart, aiLabel),
+  fetchAnthropicDaily(fetchStart, fetchEnd, adminKey, anthropicCacheFile),
 ]);
 const uncached = remoteRuns.filter((r) => !cachedRuns.has(r.runId));
 
@@ -1827,7 +2669,8 @@ if (uncached.length > 0) {
   saveJsonlByKey(cacheFile, otherRepoLines, cachedRuns, "runId");
 }
 
-const parsedRuns = [];
+// Keep ALL cached runs for baseline learning & prediction; aggregate() applies date/target filtering
+const allParsedRuns = [];
 const candidateIssues = new Set();
 if (projectOpt !== undefined) candidateIssues.add(projectOpt);
 if (issueOpt !== undefined) candidateIssues.add(issueOpt);
@@ -1837,31 +2680,41 @@ for (const entry of cachedRuns.values()) {
     .map((l) => parseClaudeUsageLine(l))
     .filter(Boolean);
   if (records.length === 0) continue;
-  const d = runDate(entry.createdAt);
-  if (d !== null && !lifecycle) {
-    if (filterFrom && d < filterFrom) continue;
-    if (filterTo && d > filterTo) continue;
-  }
-  parsedRuns.push({
+  allParsedRuns.push({
     runId: entry.runId,
     createdAt: entry.createdAt,
     headBranch: entry.headBranch,
     workflowName: entry.workflowName,
     records,
   });
-  for (const rec of records) {
-    if (rec.issueNumber) candidateIssues.add(rec.issueNumber);
-    if (rec.parentIssueNumber) candidateIssues.add(rec.parentIssueNumber);
+  const d = runDate(entry.createdAt);
+  const inWindow =
+    lifecycle ||
+    (d !== null &&
+      (!filterFrom || d >= filterFrom) &&
+      (!filterTo || d <= filterTo));
+  if (inWindow) {
+    for (const rec of records) {
+      if (rec.issueNumber) candidateIssues.add(rec.issueNumber);
+      if (rec.parentIssueNumber) candidateIssues.add(rec.parentIssueNumber);
+    }
+    const branchIssue = extractIssueFromBranch(entry.headBranch, [
+      branchPatterns.projectBase,
+      branchPatterns.issue,
+      branchPatterns.childIssue,
+    ]);
+    if (branchIssue) candidateIssues.add(branchIssue);
   }
-  const branchIssue = extractIssueFromBranch(entry.headBranch, [
-    branchPatterns.projectBase,
-    branchPatterns.issue,
-    branchPatterns.childIssue,
-  ]);
-  if (branchIssue) candidateIssues.add(branchIssue);
 }
 
 for (const pr of pullRequests) {
+  const d = runDate(pr.createdAt);
+  const inWindow =
+    lifecycle ||
+    (d !== null &&
+      (!filterFrom || d >= filterFrom) &&
+      (!filterTo || d <= filterTo));
+  if (!inWindow) continue;
   const prIssue = extractIssueFromBranch(pr.headBranch, [
     branchPatterns.projectBase,
     branchPatterns.issue,
@@ -1870,10 +2723,13 @@ for (const pr of pullRequests) {
   if (prIssue) candidateIssues.add(prIssue);
 }
 
-const { titles, relations } = await fetchIssueMetadata([...candidateIssues]);
+const { titles, relations, issueStates } = await fetchIssueMetadata(
+  [...candidateIssues],
+  fetchStart,
+);
 
 const result = aggregate({
-  runs: parsedRuns,
+  runs: allParsedRuns,
   relations,
   branchPatterns,
   filter: {
@@ -1883,13 +2739,16 @@ const result = aggregate({
     issue: issueOpt,
   },
   pullRequests,
+  issueStates,
+  anthropicDaily,
+  enablePrediction,
 });
 
 const htmlPath = join(cacheDir, "cost-dashboard.html");
 const csvPath = join(cacheDir, "cost-dashboard.csv");
 const jsonPath = join(cacheDir, "cost-dashboard.json");
 
-writeFileSync(htmlPath, renderHtml(result, titles), "utf8");
+writeFileSync(htmlPath, renderHtml(result, titles, repoSlug), "utf8");
 writeFileSync(csvPath, renderCsv(result, titles), "utf8");
 writeFileSync(jsonPath, renderJson(result), "utf8");
 
@@ -1903,7 +2762,7 @@ console.log(
   `[cost-dashboard] repo=${repoSlug} scope=${scopeLabel} fetched_runs=${uncached.length} cached_runs=${cachedRuns.size - uncached.length}`,
 );
 console.log(
-  `[cost-dashboard] total_usd=${usd(result.totals.totalCostUsd)} runs=${result.totals.runCount} projects=${result.projects.length} standalone_issues=${result.standaloneIssues.length}`,
+  `[cost-dashboard] total_usd=${usd(result.totals.totalCostUsd)} measured_usd=${usd(result.summary.measuredTotals.totalCostUsd)} predicted_records=${result.summary.predictedRecordCount} projects_done=${result.summary.completedProjectCount} issues_done=${result.summary.completedIssueCount}`,
 );
 console.log(`[cost-dashboard] html=${htmlPath}`);
 console.log(`[cost-dashboard] csv=${csvPath}`);

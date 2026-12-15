@@ -697,6 +697,10 @@ bash .github/scripts/cost-dashboard.sh --issue 1066
 
 # Generate HTML / CSV / JSON without opening a browser automatically
 bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+
+# (Optional) Provide an Anthropic Admin API key to calibrate daily data with official Anthropic usage/cost reports
+# When omitted, missing historical periods are automatically imputed from measured [claude-usage] stage baselines
+ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --days 14
 ```
 
 Output files (`cost-dashboard.html`, `cost-dashboard.csv`, and `cost-dashboard.json`) are written under `.cache/toheros-cost/`, and CSV / JSON can also be downloaded directly from buttons in the HTML dashboard.

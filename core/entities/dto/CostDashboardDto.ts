@@ -70,7 +70,26 @@ export interface CostDashboardPullRequestDto {
   /** 人間によるレビューまたは人間によるマージが行われたか。 */
   readonly hasHumanReview: FlagVo;
   readonly linkedIssueNumber?: IssueNumber;
+  readonly mergedAt?: TextVo | null;
   readonly commits: readonly CostDashboardCommitDto[];
+}
+
+/** Issue / 親 Project の完了状態（Project達成数・Issue消化数の期間集計用）。 */
+export interface CostDashboardIssueStateDto {
+  readonly issueNumber: IssueNumber;
+  readonly isClosed: FlagVo;
+  readonly closedAt: TextVo | null;
+  readonly isProject: FlagVo;
+}
+
+/** Anthropic Usage / Cost Report API から取得した日次実測バケット（任意）。 */
+export interface CostDashboardAnthropicDayDto {
+  readonly date: TextVo;
+  readonly totalCostUsd: UsdCostVo;
+  readonly uncachedInputTokens: CountVo;
+  readonly outputTokens: CountVo;
+  readonly cacheReadInputTokens: CountVo;
+  readonly cacheCreationInputTokens: CountVo;
 }
 
 export interface CostDashboardInputDto {
@@ -79,6 +98,10 @@ export interface CostDashboardInputDto {
   readonly branchPatterns: CostDashboardBranchPatternsDto;
   readonly filter?: CostDashboardFilterDto;
   readonly pullRequests?: readonly CostDashboardPullRequestDto[];
+  readonly issueStates?: readonly CostDashboardIssueStateDto[];
+  readonly anthropicDaily?: readonly CostDashboardAnthropicDayDto[];
+  /** 有効時は実測 [claude-usage]（および anthropicDaily）から未出力 runAgent・ログ導入前期間を予測補完する。 */
+  readonly enablePrediction?: FlagVo;
 }
 
 export interface CostDashboardTotalsDto {
@@ -127,6 +150,40 @@ export interface CostDashboardDailyActivityDto {
   readonly prAiAndHumanDevCount: CountVo;
   /** 人間のみが開発した PR 数。 */
   readonly prHumanOnlyCount: CountVo;
+  /** 日次工程別コスト（USD）。 */
+  readonly stageDecomposeUsd?: UsdCostVo;
+  readonly stageSpecUsd?: UsdCostVo;
+  readonly stageImplementUsd?: UsdCostVo;
+  readonly stageReviewUsd?: UsdCostVo;
+  readonly stageReviseUsd?: UsdCostVo;
+  readonly stageOtherUsd?: UsdCostVo;
+  /** 実測ログのみの値（推定補完との切替比較用）。 */
+  readonly measuredCostUsd?: UsdCostVo;
+  readonly measuredRunCount?: CountVo;
+  readonly measuredUncachedTokens?: CountVo;
+  readonly measuredInputTokens?: CountVo;
+  readonly measuredOutputTokens?: CountVo;
+  readonly measuredCachedTokens?: CountVo;
+  readonly measuredCacheReadInputTokens?: CountVo;
+  readonly measuredCacheCreationInputTokens?: CountVo;
+  readonly measuredStageDecomposeUsd?: UsdCostVo;
+  readonly measuredStageSpecUsd?: UsdCostVo;
+  readonly measuredStageImplementUsd?: UsdCostVo;
+  readonly measuredStageReviewUsd?: UsdCostVo;
+  readonly measuredStageReviseUsd?: UsdCostVo;
+  readonly measuredStageOtherUsd?: UsdCostVo;
+}
+
+/** ダッシュボード上部サマリ（集計期間・Project達成数・Issue消化数・行数差分・予測補完メタ情報）。 */
+export interface CostDashboardPeriodSummaryDto {
+  readonly periodLabel: TextVo;
+  readonly completedProjectCount: CountVo;
+  readonly completedIssueCount: CountVo;
+  readonly totalAdditions: CountVo;
+  readonly totalDeletions: CountVo;
+  readonly predictedRecordCount: CountVo;
+  readonly usedAnthropicApi: FlagVo;
+  readonly measuredTotals: CostDashboardTotalsDto;
 }
 
 export interface CostDashboardIssueDto {
@@ -154,4 +211,6 @@ export interface CostDashboardResultDto {
   readonly issueAverageCostUsd: UsdCostVo;
   /** 連続カレンダー日ごとのアクティビティ・コスト・トークン・PR 開発区分内訳。 */
   readonly dailyActivity?: readonly CostDashboardDailyActivityDto[];
+  /** 上部サマリ（集計期間・達成数・差分行数・実測比較情報）。 */
+  readonly summary?: CostDashboardPeriodSummaryDto;
 }

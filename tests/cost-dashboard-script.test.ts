@@ -164,6 +164,19 @@ if (args[0] === "api" && args[1] === "graphql") {
     process.stdout.write(JSON.stringify({ data: { repository: repoObj } }));
     process.exit(0);
   }
+  if (q.includes("issues(states:")) {
+    process.stdout.write(JSON.stringify({
+      data: {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    }));
+    process.exit(0);
+  }
   if (q.includes("pullRequests(")) {
     process.stdout.write(JSON.stringify({
       data: {
@@ -365,20 +378,41 @@ process.exit(2);
           "10": {
             number: 10,
             title: "Project Alpha",
+            state: "CLOSED",
+            closedAt: "2026-01-11T10:05:00Z",
             parent: null,
-            subIssues: { nodes: [{ number: 11, title: evilTitle }] },
+            subIssues: {
+              totalCount: 1,
+              nodes: [
+                {
+                  number: 11,
+                  title: evilTitle,
+                  state: "CLOSED",
+                  closedAt: "2026-01-10T14:05:00Z",
+                },
+              ],
+            },
           },
           "11": {
             number: 11,
             title: evilTitle,
-            parent: { number: 10, title: "Project Alpha" },
-            subIssues: { nodes: [] },
+            state: "CLOSED",
+            closedAt: "2026-01-10T14:05:00Z",
+            parent: {
+              number: 10,
+              title: "Project Alpha",
+              state: "CLOSED",
+              closedAt: "2026-01-11T10:05:00Z",
+            },
+            subIssues: { totalCount: 0, nodes: [] },
           },
           "20": {
             number: 20,
             title: "Standalone Fix",
+            state: "OPEN",
+            closedAt: null,
             parent: null,
-            subIssues: { nodes: [] },
+            subIssues: { totalCount: 0, nodes: [] },
           },
         },
         pullRequests: [
@@ -473,12 +507,13 @@ process.exit(2);
           env,
         });
 
-      // 1. --from / --to with --no-open: fetches runs in range, skips Prepare/Apply & deploy-and-loop & kanban-sync, does NOT open browser
+      // 1. --from / --to with --no-open --no-predict: fetches runs in range, skips Prepare/Apply & deploy-and-loop & kanban-sync, does NOT open browser
       const r1 = runScript([
         "--from",
         "2026-01-10",
         "--to",
         "2026-01-15",
+        "--no-predict",
         "--no-open",
       ]);
       assert.equal(r1.status, 0, r1.stderr);
@@ -565,6 +600,7 @@ process.exit(2);
           {
             number: new PullRequestNumber(501),
             createdAt: new TextVo("2026-01-10T13:00:00Z"),
+            mergedAt: new TextVo("2026-01-10T14:00:00Z"),
             headBranch: new TextVo("feature/issue-11"),
             additions: new CountVo(120),
             deletions: new CountVo(30),
@@ -583,6 +619,7 @@ process.exit(2);
           {
             number: new PullRequestNumber(502),
             createdAt: new TextVo("2026-01-11T09:00:00Z"),
+            mergedAt: new TextVo("2026-01-11T10:00:00Z"),
             headBranch: new TextVo("feature/base-issue-10"),
             additions: new CountVo(120),
             deletions: new CountVo(30),
@@ -604,6 +641,20 @@ process.exit(2);
             ],
           },
         ],
+        issueStates: [
+          {
+            issueNumber: new IssueNumber(10),
+            isClosed: new FlagVo(true),
+            closedAt: new TextVo("2026-01-11T10:05:00Z"),
+            isProject: new FlagVo(true),
+          },
+          {
+            issueNumber: new IssueNumber(11),
+            isClosed: new FlagVo(true),
+            closedAt: new TextVo("2026-01-10T14:05:00Z"),
+            isProject: new FlagVo(false),
+          },
+        ],
       });
       const expectedTitles = new Map<number, string>([
         [10, "Project Alpha"],
@@ -620,7 +671,7 @@ process.exit(2);
       );
       assert.equal(
         readFileSync(join(cacheDir, "cost-dashboard.html"), "utf8"),
-        tsRender.renderHtml(expectedResult, expectedTitles),
+        tsRender.renderHtml(expectedResult, expectedTitles, "acme/widget"),
       );
 
       // 2. Differential cache check + default browser open: add 1 new completed run (105), re-run WITHOUT --no-open
@@ -642,7 +693,13 @@ process.exit(2);
         "2026-01-12T08:00:30Z [claude-usage] prompt=review-judge.md total_cost_usd=0.3 num_turns=1\n";
       writeFileSync(statePath, JSON.stringify(baseState), "utf8");
 
-      const r2 = runScript(["--from", "2026-01-10", "--to", "2026-01-15"]);
+      const r2 = runScript([
+        "--from",
+        "2026-01-10",
+        "--to",
+        "2026-01-15",
+        "--no-predict",
+      ]);
       assert.equal(r2.status, 0, r2.stderr);
       const secondCalls = readFileSync(callsLogPath, "utf8");
       assert.ok(
@@ -664,7 +721,7 @@ process.exit(2);
       );
       assert.equal(json2.totals.totalCostUsd, 1.8);
 
-      // 3. --days 7: aggregates only runs within past 7 days (run 103 on today = $0.75)
+      // 3. --days 7 (with default prediction enabled): aggregates run 103 on today = $0.75
       const rDays = runScript(["--days", "7", "--no-open"]);
       assert.equal(rDays.status, 0, rDays.stderr);
       const jsonDays = JSON.parse(
@@ -710,7 +767,7 @@ process.exit(2);
       assert.ok(jsonProj.totals.totalCostUsd >= 2.3);
 
       // 5. --issue 11: lifecycle total for child issue #11 only (101=$1.25 + 105=$0.3 = $1.55)
-      const rIssue = runScript(["--issue", "11", "--no-open"]);
+      const rIssue = runScript(["--issue", "11", "--no-predict", "--no-open"]);
       assert.equal(rIssue.status, 0, rIssue.stderr);
       const jsonIssue = JSON.parse(
         readFileSync(join(cacheDir, "cost-dashboard.json"), "utf8"),

@@ -11,6 +11,7 @@ import {
   IssueNumber,
   PullRequestNumber,
   TextVo,
+  UsdCostVo,
 } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
@@ -430,5 +431,116 @@ describe("CostDashboardLogic", () => {
     assert.equal(act[2]?.prAiDevHumanReviewCount.getValue(), 0);
     assert.equal(act[2]?.prAiAndHumanDevCount.getValue(), 1);
     assert.equal(act[2]?.prHumanOnlyCount.getValue(), 1);
+    assert.equal(act[0]?.stageImplementUsd?.getValue(), 1.5);
+    assert.equal(act[2]?.stageReviewUsd?.getValue(), 0.25);
+    assert.equal(r.summary?.totalAdditions.getValue(), 190);
+    assert.equal(r.summary?.totalDeletions.getValue(), 35);
+    assert.equal(
+      r.summary?.periodLabel.getValue(),
+      "2026-02-01 〜 2026-02-03 (3日間)",
+    );
+  });
+
+  it("enablePrediction 指定時に未計測 runAgent・ログ導入前 AI PR を実測基準および anthropicDaily で予測補完し達成数を集計する", () => {
+    const r = logic.aggregate(
+      mk(
+        [
+          // 実測済みの v2.11.0+ Implement サンプル（基準学習用）
+          run(
+            10,
+            "2026-02-04T10:00:00Z",
+            "feature/issue-11",
+            "Reusable - AI Implementer",
+            [
+              "[claude-usage] prompt=implementer.md total_cost_usd=0.4 num_turns=10 input_tokens=20 output_tokens=8000 cache_read_input_tokens=400000 cache_creation_input_tokens=30000 stage=Implement issue=11 parent_issue=10",
+              "[claude-usage] prompt=acceptance-checker.md total_cost_usd=0.01 num_turns=1 input_tokens=2 output_tokens=500 cache_read_input_tokens=1000 cache_creation_input_tokens=5000 stage=Implement issue=11 parent_issue=10",
+            ],
+          ),
+          // v2.11.0 以前の部分計測 Implement（acceptance-checker のみ記録・implementer 未記録）
+          run(
+            11,
+            "2026-02-02T10:00:00Z",
+            "feature/issue-21",
+            "Reusable - AI Implementer",
+            [
+              "[claude-usage] prompt=acceptance-checker.md total_cost_usd=0.01 num_turns=1 input_tokens=2 output_tokens=500 cache_read_input_tokens=1000 cache_creation_input_tokens=5000",
+            ],
+          ),
+        ],
+        {
+          enablePrediction: new FlagVo(true),
+          filter: {
+            from: new TextVo("2026-02-01"),
+            to: new TextVo("2026-02-04"),
+          },
+          issueStates: [
+            {
+              issueNumber: new IssueNumber(10),
+              isClosed: new FlagVo(true),
+              closedAt: new TextVo("2026-02-04T18:00:00Z"),
+              isProject: new FlagVo(true),
+            },
+            {
+              issueNumber: new IssueNumber(11),
+              isClosed: new FlagVo(true),
+              closedAt: new TextVo("2026-02-04T12:00:00Z"),
+              isProject: new FlagVo(false),
+            },
+            {
+              issueNumber: new IssueNumber(21),
+              isClosed: new FlagVo(true),
+              closedAt: new TextVo("2026-02-02T12:00:00Z"),
+              isProject: new FlagVo(false),
+            },
+          ],
+          pullRequests: [
+            // ログ導入前 (2026-02-01) の AI PR（実測ログ 0 件 -> Spec / Implement / Review 等を予測補完）
+            {
+              number: new PullRequestNumber(100),
+              createdAt: new TextVo("2026-02-01T08:00:00Z"),
+              mergedAt: new TextVo("2026-02-01T09:00:00Z"),
+              headBranch: new TextVo("feature/issue-30"),
+              additions: new CountVo(200),
+              deletions: new CountVo(50),
+              isAiAuthor: new FlagVo(true),
+              hasAiCommit: new FlagVo(true),
+              hasHumanCommit: new FlagVo(false),
+              hasHumanReview: new FlagVo(false),
+              commits: [],
+            },
+          ],
+          anthropicDaily: [
+            {
+              date: new TextVo("2026-02-03"),
+              totalCostUsd: new UsdCostVo(2.5),
+              uncachedInputTokens: new CountVo(100),
+              outputTokens: new CountVo(5000),
+              cacheReadInputTokens: new CountVo(200000),
+              cacheCreationInputTokens: new CountVo(20000),
+            },
+          ],
+        },
+      ),
+    );
+    assert.ok((r.summary?.predictedRecordCount.getValue() ?? 0) >= 4);
+    assert.equal(r.summary?.usedAnthropicApi.getValue(), true);
+    assert.equal(r.summary?.completedProjectCount.getValue(), 1);
+    assert.equal(r.summary?.completedIssueCount.getValue(), 3);
+    assert.equal(
+      +(r.summary?.measuredTotals.totalCostUsd.getValue() ?? 0).toFixed(4),
+      0.42,
+    );
+    assert.ok(r.totals.totalCostUsd.getValue() > 3.0);
+    const act = r.dailyActivity ?? [];
+    // 2026-02-01: pre-logging AI PR imputed > $0
+    assert.ok((act[0]?.totalCostUsd.getValue() ?? 0) > 0.3);
+    assert.equal(act[0]?.measuredCostUsd?.getValue(), 0);
+    // 2026-02-02: acceptance-checker ($0.01) + imputed implementer ($0.4) = $0.41
+    assert.ok((act[1]?.totalCostUsd.getValue() ?? 0) >= 0.4);
+    assert.equal(act[1]?.measuredCostUsd?.getValue(), 0.01);
+    // 2026-02-03: calibrated to Anthropic API $2.50
+    assert.equal(act[2]?.totalCostUsd.getValue(), 2.5);
+    assert.equal(act[2]?.uncachedTokens.getValue(), 5100);
+    assert.equal(act[2]?.cachedTokens.getValue(), 220000);
   });
 });

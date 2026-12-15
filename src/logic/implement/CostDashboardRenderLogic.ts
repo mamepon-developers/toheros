@@ -3,7 +3,6 @@ import type {
   CostDashboardDailyActivityDto,
   CostDashboardIssueDto,
   CostDashboardResultDto,
-  CostDashboardStageCostDto,
   CostDashboardTotalsDto,
 } from "../../../core/entities/dto/index.ts";
 import { stringifyWithVo } from "../../../core/entities/vo/index.ts";
@@ -27,27 +26,20 @@ const CSV_HEADER = [
   "cache_read_rate",
 ] as const;
 
-const STAGE_COLORS = [
-  "#2a6fdb",
-  "#e08a1e",
-  "#2f9e6f",
-  "#9b59b6",
-  "#d64550",
-  "#7f8c8d",
-];
-
-const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b}
-body{font-family:system-ui,-apple-system,sans-serif;margin:24px;color:var(--fg);background:#fff}
-.kpis{display:flex;flex-wrap:wrap;gap:12px}.kpi{border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:140px;background:var(--card)}
-.kpi b{display:block;font-size:20px}table{border-collapse:collapse;margin:8px 0 24px;width:100%}
-th,td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:right}th:first-child,td:first-child,td.t{text-align:left}
-th.s{cursor:pointer}tr.p{cursor:pointer;background:#f4f6fb}tr.c td:first-child{padding-left:28px}
-.bar{display:flex;height:18px;border-radius:4px;overflow:hidden}.sw{display:inline-block;width:10px;height:10px;margin:0 4px 0 12px}
-button{margin-right:8px}[hidden]{display:none}
-.cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:16px;margin:12px 0 24px}
+const STYLE = `:root{--fg:#111827;--muted:#64748b;--card:#f8fafc;--border:#e2e8f0;--c-lines:#2563eb;--c-prs:#10b981;--c-commits:#8b5cf6;--c-cost:#d97706;--c-uncached:#e11d48;--c-cached:#0891b2;--c-ai-only:#2563eb;--c-ai-rev:#10b981;--c-both:#f59e0b;--c-human:#64748b;--c-st-dec:#2a6fdb;--c-st-spec:#e08a1e;--c-st-impl:#2f9e6f;--c-st-rev:#9b59b6;--c-st-revis:#d64550;--c-st-oth:#7f8c8d}
+body{font-family:system-ui,-apple-system,sans-serif;margin:20px 24px;color:var(--fg);background:#fff}
+.topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.topbar h1{margin:0;font-size:22px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:18px}
+.kpi{border:1px solid var(--border);border-radius:8px;padding:9px 13px;background:var(--card);min-width:0}
+.kpi-lbl{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi b{display:block;font-size:18px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pos{color:#059669}.neg{color:#e11d48}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:16px;margin:12px 0 20px}
 .ccard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#fff;min-width:0}
 .chead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);font-size:12px}
-.ctitle{font-weight:600;font-size:13px;color:var(--fg);margin-right:6px}
+.ctitle{font-weight:600;font-size:13px;color:var(--fg);margin-right:4px}
 .tgrp{display:inline-flex;border:1px solid var(--border);background:var(--card);border-radius:6px;padding:2px;gap:2px}
 .tbtn{border:0;background:transparent;padding:2px 8px;border-radius:4px;font-size:12px;cursor:pointer;color:var(--muted);margin:0}
 .tbtn.on{background:#1e293b;color:#fff;font-weight:500}
@@ -55,13 +47,28 @@ button{margin-right:8px}[hidden]{display:none}
 .lbtn{border:0;background:transparent;padding:0;margin:0;display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;color:var(--fg)}
 .lbtn.off{opacity:.42;text-decoration:line-through;color:var(--muted)}
 .ckpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
-@media(max-width:640px){.cgrid{grid-template-columns:1fr}.ckpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ckpis-6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
 .ckpi-lbl{display:flex;align-items:center;justify-content:space-between;gap:4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ckpi-val{font-size:14px;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ckpi-sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
 .badge{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--card);border:1px solid var(--border);color:var(--fg);flex-shrink:0}
-.cwrap{width:100%;min-width:0;position:relative;padding-top:6px}`;
+.cwrap{width:100%;min-width:0;position:relative;padding-top:6px}
+.tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;margin:12px 0 20px}
+.tcard{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#fff;height:460px;display:flex;flex-direction:column;box-sizing:border-box;min-width:0}
+.tcard h2{margin:0 0 8px;font-size:15px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between}
+.tscroll{flex:1;min-height:0;overflow-y:auto;overflow-x:auto;border-top:1px solid var(--border)}
+table{border-collapse:collapse;width:100%;margin:0;font-size:13px}
+thead th{position:sticky;top:0;background:#fff;z-index:1;box-shadow:0 1px 0 var(--border)}
+th,td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:right}
+th:first-child,td:first-child,td.t{text-align:left}
+th.s{cursor:pointer;user-select:none}
+tr.p{cursor:pointer;background:#f4f6fb}
+tr.c td:first-child{padding-left:26px}
+a.ilink{color:#2563eb;text-decoration:none;font-weight:600}
+a.ilink:hover{text-decoration:underline}
+button{margin-right:8px}[hidden]{display:none}
+@media(max-width:860px){.cgrid,.tgrid{grid-template-columns:1fr}.ckpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ckpis-6{grid-template-columns:repeat(3,minmax(0,1fr))}}`;
 
 const SCRIPT = `(function(){
 function dl(n,t,m){var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click();}
@@ -77,6 +84,8 @@ rows.sort(function(x,y){var a=x.cells[i].getAttribute("data-v"),c=y.cells[i].get
 return (isNaN(n)||isNaN(m)?a.localeCompare(c):n-m)*dir;});rows.forEach(function(r){b.appendChild(r);});};});
 
 var raw=Array.isArray(d.dailyActivity)?d.dailyActivity:[];
+var basisState={basis:"est"};
+var redrawFns=[];
 function fmtInt(n){return Math.round(n).toLocaleString("ja-JP");}
 function fmtShort(n){
   if(n===0)return "0";
@@ -85,7 +94,7 @@ function fmtShort(n){
   return String(Math.round(n));
 }
 function niceCeil(maxV,isFloat){
-  if(!(maxV>0))return isFloat?4:4;
+  if(!(maxV>0))return 4;
   var stepRaw=maxV/4,mag=Math.pow(10,Math.floor(Math.log10(stepRaw))),norm=stepRaw/mag;
   var mult=norm<=1?1:norm<=1.5?1.5:norm<=2?2:norm<=2.5?2.5:norm<=5?5:10;
   var step=mult*mag;
@@ -96,25 +105,72 @@ function swatchHtml(shape,color,on){
   var op=on?1:0.3;
   if(shape==="diamond")return '<span style="display:inline-block;width:8px;height:8px;transform:rotate(45deg);background:'+color+';opacity:'+op+'"></span>';
   if(shape==="circle")return '<span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:'+color+';opacity:'+op+'"></span>';
-  return '<span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:'+color+';opacity:'+(on?(shape==="bar"?0.72:1):0.3)+'"></span>';
+  return '<span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:'+color+';opacity:'+(on?(shape==="bar"?0.75:1):0.3)+'"></span>';
 }
+
+function pickRow(r){
+  var m=basisState.basis==="log";
+  return {
+    date:r.date,
+    prs:r.pullRequestCount||0,prsLeaf:r.leafPullRequestCount||0,prsProj:r.projectPullRequestCount||0,
+    commits:r.commitCount||0,add:r.additions||0,del:r.deletions||0,lines:r.changedLines||0,
+    cost:m?(r.measuredCostUsd??r.totalCostUsd??0):(r.totalCostUsd||0),
+    runs:m?(r.measuredRunCount??r.runCount??0):(r.runCount||0),
+    uncached:m?(r.measuredUncachedTokens??r.uncachedTokens??0):(r.uncachedTokens||0),
+    inp:m?(r.measuredInputTokens??r.inputTokens??0):(r.inputTokens||0),
+    out:m?(r.measuredOutputTokens??r.outputTokens??0):(r.outputTokens||0),
+    cached:m?(r.measuredCachedTokens??r.cachedTokens??0):(r.cachedTokens||0),
+    cread:m?(r.measuredCacheReadInputTokens??r.cacheReadInputTokens??0):(r.cacheReadInputTokens||0),
+    ccreate:m?(r.measuredCacheCreationInputTokens??r.cacheCreationInputTokens??0):(r.cacheCreationInputTokens||0),
+    stDec:m?(r.measuredStageDecomposeUsd??r.stageDecomposeUsd??0):(r.stageDecomposeUsd||0),
+    stSpec:m?(r.measuredStageSpecUsd??r.stageSpecUsd??0):(r.stageSpecUsd||0),
+    stImpl:m?(r.measuredStageImplementUsd??r.stageImplementUsd??0):(r.stageImplementUsd||0),
+    stRev:m?(r.measuredStageReviewUsd??r.stageReviewUsd??0):(r.stageReviewUsd||0),
+    stRevis:m?(r.measuredStageReviseUsd??r.stageReviseUsd??0):(r.stageReviseUsd||0),
+    stOth:m?(r.measuredStageOtherUsd??r.stageOtherUsd??0):(r.stageOtherUsd||0),
+    prAiOnlyCount:r.prAiOnlyCount||0,
+    prAiDevHumanReviewCount:r.prAiDevHumanReviewCount||0,
+    prAiAndHumanDevCount:r.prAiAndHumanDevCount||0,
+    prHumanOnlyCount:r.prHumanOnlyCount||0
+  };
+}
+
+function syncTopBasis(){
+  document.querySelectorAll("button[data-basis]").forEach(function(b){
+    b.className="tbtn"+(b.getAttribute("data-basis")===basisState.basis?" on":"");
+  });
+  var kmeta=d.kpiMeta;
+  if(kmeta){
+    var src=basisState.basis==="log"?kmeta.measured:kmeta.estimated;
+    var elCost=document.getElementById("top-kpi-cost");
+    var elTok=document.getElementById("top-kpi-tokens");
+    var elRate=document.getElementById("top-kpi-rate");
+    if(elCost)elCost.textContent="$"+src.cost.toFixed(2);
+    if(elTok)elTok.textContent=fmtInt(src.tokens);
+    if(elRate)elRate.textContent=(src.rate*100).toFixed(1)+"%";
+  }
+  redrawFns.forEach(function(fn){fn();});
+}
+document.querySelectorAll("button[data-basis]").forEach(function(b){
+  b.onclick=function(){basisState.basis=b.getAttribute("data-basis");syncTopBasis();};
+});
 
 function mountActivityChart(cfg){
   var root=document.getElementById(cfg.id);
   if(!root)return;
-  var st={mode:"daily",active:null,pinned:null,vis:{lines:true,prs:true,commits:true,metric:true}};
+  var st={mode:"daily",active:null,pinned:null,vis:{metric:true,lines:true,prs:true,commits:true}};
   var series=[
-    {key:"lines",label:"変更行数",color:"var(--c-lines)",shape:"bar"},
+    {key:"metric",label:cfg.metricLabel,color:cfg.metricColor,shape:"bar"},
+    {key:"lines",label:"変更行数",color:"var(--c-lines)",shape:"diamond"},
     {key:"prs",label:"PR数",color:"var(--c-prs)",shape:"circle"},
-    {key:"commits",label:"コミット数",color:"var(--c-commits)",shape:"square"},
-    {key:"metric",label:cfg.metricLabel,color:cfg.metricColor,shape:"diamond"}
+    {key:"commits",label:"コミット数",color:"var(--c-commits)",shape:"square"}
   ];
   root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span><div class="tgrp"><button type="button" data-m="daily" class="tbtn on">日次</button><button type="button" data-m="cum" class="tbtn">累計</button></div></div><div class="cleg"></div></div>'
     +'<div class="ckpis">'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar","var(--c-lines)",true)+' コード変更行数</span></div><div class="ckpi-val mono" data-k="lines">—</div><div class="ckpi-sub mono" data-k="lines-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",cfg.metricColor,true)+' '+cfg.metricLabel+'</span></div><div class="ckpi-val mono" data-k="metric">—</div><div class="ckpi-sub mono" data-k="metric-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("diamond","var(--c-lines)",true)+' コード変更行数</span></div><div class="ckpi-val mono" data-k="lines">—</div><div class="ckpi-sub mono" data-k="lines-sub">—</div></div>'
     +'<div><div class="ckpi-lbl"><span>'+swatchHtml("circle","var(--c-prs)",true)+' PR作成数</span></div><div class="ckpi-val mono" data-k="prs">—</div><div class="ckpi-sub mono" data-k="prs-sub">—</div></div>'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-commits)",true)+' コミット数</span></div><div class="ckpi-val mono" data-k="commits">—</div><div class="ckpi-sub mono" data-k="commits-sub">—</div></div>'
-    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("diamond",cfg.metricColor,true)+' '+cfg.metricLabel+'</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="metric">—</div><div class="ckpi-sub mono" data-k="metric-sub">—</div></div>'
+    +'<div><div class="ckpi-lbl"><span>'+swatchHtml("square","var(--c-commits)",true)+' コミット数</span><span class="badge mono" data-k="badge">全期間計</span></div><div class="ckpi-val mono" data-k="commits">—</div><div class="ckpi-sub mono" data-k="commits-sub">—</div></div>'
     +'</div><div class="cwrap"></div>';
 
   var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
@@ -124,30 +180,27 @@ function mountActivityChart(cfg){
 
   function buildRows(){
     var c={prs:0,prsLeaf:0,prsProj:0,commits:0,add:0,del:0,lines:0,cost:0,runs:0,uncached:0,inp:0,out:0,cached:0,cread:0,ccreate:0};
-    return raw.map(function(r){
-      c.prs+=r.pullRequestCount;c.prsLeaf+=r.leafPullRequestCount;c.prsProj+=r.projectPullRequestCount;
-      c.commits+=r.commitCount;c.add+=r.additions;c.del+=r.deletions;c.lines+=r.changedLines;
-      c.cost+=r.totalCostUsd;c.runs+=r.runCount;
-      c.uncached+=r.uncachedTokens;c.inp+=r.inputTokens;c.out+=r.outputTokens;
-      c.cached+=r.cachedTokens;c.cread+=r.cacheReadInputTokens;c.ccreate+=r.cacheCreationInputTokens;
-      var src=st.mode==="daily"?{
-        prs:r.pullRequestCount,prsLeaf:r.leafPullRequestCount,prsProj:r.projectPullRequestCount,
-        commits:r.commitCount,add:r.additions,del:r.deletions,lines:r.changedLines,
-        cost:r.totalCostUsd,runs:r.runCount,uncached:r.uncachedTokens,inp:r.inputTokens,out:r.outputTokens,
-        cached:r.cachedTokens,cread:r.cacheReadInputTokens,ccreate:r.cacheCreationInputTokens
-      }:{...c};
-      return {...src,date:r.date.slice(5).replace("-","/"),fullDate:r.date,metric:cfg.getVal(src)};
+    return raw.map(function(rawItem){
+      var r=pickRow(rawItem);
+      c.prs+=r.prs;c.prsLeaf+=r.prsLeaf;c.prsProj+=r.prsProj;
+      c.commits+=r.commits;c.add+=r.add;c.del+=r.del;c.lines+=r.lines;
+      c.cost+=r.cost;c.runs+=r.runs;
+      c.uncached+=r.uncached;c.inp+=r.inp;c.out+=r.out;
+      c.cached+=r.cached;c.cread+=r.cread;c.ccreate+=r.ccreate;
+      var src=st.mode==="daily"?r:{...c};
+      return {...src,date:rawItem.date.slice(5).replace("-","/"),fullDate:rawItem.date,metric:cfg.getVal(src)};
     });
   }
 
   function totalsRow(){
     var c={prs:0,prsLeaf:0,prsProj:0,commits:0,add:0,del:0,lines:0,cost:0,runs:0,uncached:0,inp:0,out:0,cached:0,cread:0,ccreate:0};
-    raw.forEach(function(r){
-      c.prs+=r.pullRequestCount;c.prsLeaf+=r.leafPullRequestCount;c.prsProj+=r.projectPullRequestCount;
-      c.commits+=r.commitCount;c.add+=r.additions;c.del+=r.deletions;c.lines+=r.changedLines;
-      c.cost+=r.totalCostUsd;c.runs+=r.runCount;
-      c.uncached+=r.uncachedTokens;c.inp+=r.inputTokens;c.out+=r.outputTokens;
-      c.cached+=r.cachedTokens;c.cread+=r.cacheReadInputTokens;c.ccreate+=r.cacheCreationInputTokens;
+    raw.forEach(function(rawItem){
+      var r=pickRow(rawItem);
+      c.prs+=r.prs;c.prsLeaf+=r.prsLeaf;c.prsProj+=r.prsProj;
+      c.commits+=r.commits;c.add+=r.add;c.del+=r.del;c.lines+=r.lines;
+      c.cost+=r.cost;c.runs+=r.runs;
+      c.uncached+=r.uncached;c.inp+=r.inp;c.out+=r.out;
+      c.cached+=r.cached;c.cread+=r.cread;c.ccreate+=r.ccreate;
     });
     c.metric=cfg.getVal(c);
     return c;
@@ -169,48 +222,48 @@ function mountActivityChart(cfg){
     var cur=idx!==null&&rows[idx]?rows[idx]:totalsRow();
     var badge=idx!==null&&rows[idx]?(st.mode==="cum"?"〜"+rows[idx].date+"累計":rows[idx].date):"全期間計";
     root.querySelector('[data-k="badge"]').textContent=badge;
+    root.querySelector('[data-k="metric"]').textContent=cfg.fmtKpi(cur.metric);
+    root.querySelector('[data-k="metric-sub"]').textContent=cfg.fmtSub(cur);
     root.querySelector('[data-k="lines"]').textContent=fmtInt(cur.lines)+" 行";
     root.querySelector('[data-k="lines-sub"]').textContent="+"+fmtInt(cur.add)+" / -"+fmtInt(cur.del);
     root.querySelector('[data-k="prs"]').textContent=fmtInt(cur.prs)+" 件";
     root.querySelector('[data-k="prs-sub"]').textContent="実装 "+fmtInt(cur.prsLeaf)+" · 統合 "+fmtInt(cur.prsProj);
     root.querySelector('[data-k="commits"]').textContent=fmtInt(cur.commits)+" 件";
     root.querySelector('[data-k="commits-sub"]').textContent="重複排除SHA計";
-    root.querySelector('[data-k="metric"]').textContent=cfg.fmtKpi(cur.metric);
-    root.querySelector('[data-k="metric-sub"]').textContent=cfg.fmtSub(cur);
 
     var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
-    var padL=compact?40:48,padR=compact?68:92,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    var padL=compact?46:54,padR=compact?68:92,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
     if(rows.length===0){
       wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
-    var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
     var maxMetric=niceCeil(Math.max.apply(null,rows.map(function(r){return r.metric;})),cfg.isFloat);
+    var maxCount=niceCeil(Math.max.apply(null,rows.map(function(r){return Math.max(r.prs,r.commits);})),false);
+    var maxLines=niceCeil(Math.max.apply(null,rows.map(function(r){return r.lines;})),false);
     var n=rows.length,stepX=plotW/n;
     var xAt=function(i){return padL+stepX*(i+0.5);};
     var yOf=function(v,m){return padT+plotH*(1-Math.min(v,m)/m);};
 
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
-    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--c-lines)">行</text>';
-    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">'+(compact?"件 / "+cfg.unitShort:"件数 · "+cfg.unitLabel)+'</text>';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="'+cfg.metricColor+'">'+cfg.unitLabel+'</text>';
+    svg+='<text x="'+(W-padR+6)+'" y="'+(padT-4)+'" text-anchor="start" font-size="11" fill="var(--muted)">'+(compact?"件 / 行":"件数 · 変更行数")+'</text>';
     for(var s=0;s<=4;s++){
       var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
-      var lStr=fmtShort(maxLines*frac),cVal=Math.round(maxCount*frac),mStr=cfg.fmtAxis(maxMetric*frac);
-      var rStr=compact?(cVal+"/"+mStr):(cVal+"件 · "+mStr);
+      var mStr=cfg.fmtAxis(maxMetric*frac),cVal=Math.round(maxCount*frac),lStr=fmtShort(maxLines*frac);
+      var rStr=compact?(cVal+"/"+lStr):(cVal+"件 · "+lStr+"行");
       svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
-      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lStr+'</text>';
+      svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+mStr+'</text>';
       svg+='<text x="'+(W-padR+6)+'" y="'+(+y+4)+'" text-anchor="start" font-size="11" fill="var(--muted)" class="mono">'+rStr+'</text>';
     }
     if(idx!==null&&rows[idx]){
       svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
     }
-    if(st.vis.lines){
+    if(st.vis.metric){
       var barW=Math.max(6,Math.min(26,stepX*0.56));
       rows.forEach(function(r,i){
-        if(r.lines<=0)return;
-        var x=xAt(i)-barW/2,yy=yOf(r.lines,maxLines),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
-        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="var(--c-lines)" fill-opacity="'+(hi?0.48:0.25)+'" stroke="var(--c-lines)" stroke-width="'+(hi?1.6:1)+'"/>';
+        if(r.metric<=0)return;
+        var x=xAt(i)-barW/2,yy=yOf(r.metric,maxMetric),hh=Math.max(2,padT+plotH-yy),hi=idx===i;
+        svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="'+cfg.metricColor+'" fill-opacity="'+(hi?0.52:0.28)+'" stroke="'+cfg.metricColor+'" stroke-width="'+(hi?1.6:1.1)+'"/>';
       });
     }
     function poly(pts,col,w){
@@ -227,10 +280,10 @@ function mountActivityChart(cfg){
       svg+=poly(p2,"var(--c-commits)",2);
       p2.forEach(function(p,i){var sz=idx===i?7.6:5.4;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" rx="1" fill="var(--c-commits)" stroke="#fff" stroke-width="1.1"/>';});
     }
-    if(st.vis.metric){
-      var p3=rows.map(function(r,i){return [xAt(i),yOf(r.metric,maxMetric)];});
-      svg+=poly(p3,cfg.metricColor,2.4);
-      p3.forEach(function(p,i){var sz=idx===i?8:5.6;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" transform="rotate(45 '+p[0].toFixed(1)+' '+p[1].toFixed(1)+')" fill="'+cfg.metricColor+'" stroke="#fff" stroke-width="1.1"/>';});
+    if(st.vis.lines){
+      var p3=rows.map(function(r,i){return [xAt(i),yOf(r.lines,maxLines)];});
+      svg+=poly(p3,"var(--c-lines)",2.4);
+      p3.forEach(function(p,i){var sz=idx===i?8:5.6;svg+='<rect x="'+(p[0]-sz/2).toFixed(1)+'" y="'+(p[1]-sz/2).toFixed(1)+'" width="'+sz+'" height="'+sz+'" transform="rotate(45 '+p[0].toFixed(1)+' '+p[1].toFixed(1)+')" fill="var(--c-lines)" stroke="#fff" stroke-width="1.1"/>';});
     }
     var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
     rows.forEach(function(r,i){
@@ -250,25 +303,23 @@ function mountActivityChart(cfg){
     });
     wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
   }
+  redrawFns.push(draw);
   if(typeof ResizeObserver!=="undefined"){
     var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
   }
   draw();
 }
 
-function mountPrShareChart(id){
-  var root=document.getElementById(id);
+function mountShareChart(cfg){
+  var root=document.getElementById(cfg.id);
   if(!root)return;
-  var cats=[
-    {key:"prAiOnlyCount",label:"AIのみで完了",color:"var(--c-ai-only)"},
-    {key:"prAiDevHumanReviewCount",label:"AI開発・人間レビュー",color:"var(--c-ai-rev)"},
-    {key:"prAiAndHumanDevCount",label:"AIと人間が開発",color:"var(--c-both)"},
-    {key:"prHumanOnlyCount",label:"人間が開発",color:"var(--c-human)"}
-  ];
-  var st={unit:"pct",active:null,pinned:null,vis:{prAiOnlyCount:true,prAiDevHumanReviewCount:true,prAiAndHumanDevCount:true,prHumanOnlyCount:true}};
-  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">日次 PR 開発内訳割合（100% 積み上げ）</span><div class="tgrp"><button type="button" data-u="pct" class="tbtn on">割合 (100%)</button><button type="button" data-u="cnt" class="tbtn">件数</button></div></div><div class="cleg"></div></div>'
-    +'<div class="ckpis">'+cats.map(function(c,ci){
-      return '<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",c.color,true)+' '+c.label+'</span>'+(ci===3?'<span class="badge mono" data-k="badge">全期間計</span>':'')+'</div><div class="ckpi-val mono" data-k="v-'+c.key+'">—</div><div class="ckpi-sub mono" data-k="s-'+c.key+'">—</div></div>';
+  var cats=cfg.cats;
+  var initVis={};cats.forEach(function(c){initVis[c.key]=true;});
+  var st={unit:"pct",active:null,pinned:null,vis:initVis};
+  var kpiCls=cats.length>4?"ckpis-6":"ckpis";
+  root.innerHTML='<div class="chead"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ctitle">'+cfg.title+'</span><div class="tgrp"><button type="button" data-u="pct" class="tbtn on">割合 (100%)</button><button type="button" data-u="abs" class="tbtn">'+cfg.absLabel+'</button></div></div><div class="cleg"></div></div>'
+    +'<div class="'+kpiCls+'">'+cats.map(function(c,ci){
+      return '<div><div class="ckpi-lbl"><span>'+swatchHtml("bar",c.color,true)+' '+c.label+'</span>'+(ci===cats.length-1?'<span class="badge mono" data-k="badge">全期間計</span>':'')+'</div><div class="ckpi-val mono" data-k="v-'+c.key+'">—</div><div class="ckpi-sub mono" data-k="s-'+c.key+'">—</div></div>';
     }).join("")+'</div><div class="cwrap"></div>';
 
   var legEl=root.querySelector(".cleg"),wrap=root.querySelector(".cwrap");
@@ -276,13 +327,15 @@ function mountPrShareChart(id){
     b.onclick=function(){st.unit=b.getAttribute("data-u");draw();};
   });
 
+  function rowsData(){return raw.map(pickRow);}
   function sumRow(list){
-    var acc={prAiOnlyCount:0,prAiDevHumanReviewCount:0,prAiAndHumanDevCount:0,prHumanOnlyCount:0};
+    var acc={};cats.forEach(function(c){acc[c.key]=0;});
     list.forEach(function(r){cats.forEach(function(c){acc[c.key]+=r[c.key]||0;});});
     return acc;
   }
 
   function draw(){
+    var list=rowsData();
     root.querySelectorAll("button[data-u]").forEach(function(b){
       b.className="tbtn"+(b.getAttribute("data-u")===st.unit?" on":"");
     });
@@ -295,44 +348,44 @@ function mountPrShareChart(id){
     });
 
     var idx=st.active!==null?st.active:st.pinned;
-    var cur=idx!==null&&raw[idx]?raw[idx]:sumRow(raw);
+    var cur=idx!==null&&list[idx]?list[idx]:sumRow(list);
     var visTotal=cats.reduce(function(a,c){return a+(st.vis[c.key]?(cur[c.key]||0):0);},0);
-    var badge=idx!==null&&raw[idx]?raw[idx].date.slice(5).replace("-","/"):"全期間計";
-    root.querySelector('[data-k="badge"]').textContent=badge+" ("+fmtInt(visTotal)+"件)";
+    var badge=idx!==null&&list[idx]?list[idx].date.slice(5).replace("-","/"):"全期間計";
+    root.querySelector('[data-k="badge"]').textContent=badge+" ("+cfg.fmtTotal(visTotal)+")";
     cats.forEach(function(c){
       var v=st.vis[c.key]?(cur[c.key]||0):0;
       var pct=visTotal>0?((v/visTotal)*100).toFixed(1)+"%":"0.0%";
       root.querySelector('[data-k="v-'+c.key+'"]').textContent=pct;
-      root.querySelector('[data-k="s-'+c.key+'"]').textContent=fmtInt(v)+" / "+fmtInt(visTotal)+" 件";
+      root.querySelector('[data-k="s-'+c.key+'"]').textContent=cfg.fmtSub(v,visTotal);
     });
 
     var W=Math.max(300,Math.floor(wrap.clientWidth||540)),compact=W<460,H=232;
-    var padL=compact?40:48,padR=16,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
-    if(raw.length===0){
-      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間の PR データがありません</text></svg>';
+    var padL=compact?44:52,padR=16,padT=16,padB=28,plotW=Math.max(100,W-padL-padR),plotH=H-padT-padB;
+    if(list.length===0){
+      wrap.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><text x="'+(W/2)+'" y="'+(H/2)+'" text-anchor="middle" font-size="12" fill="var(--muted)">対象期間のデータがありません</text></svg>';
       return;
     }
-    var dayTotals=raw.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
-    var maxCnt=niceCeil(Math.max.apply(null,dayTotals),false);
-    var n=raw.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
+    var dayTotals=list.map(function(r){return cats.reduce(function(a,c){return a+(st.vis[c.key]?(r[c.key]||0):0);},0);});
+    var maxAbs=niceCeil(Math.max.apply(null,dayTotals),cfg.isFloat);
+    var n=list.length,stepX=plotW/n,barW=Math.max(6,Math.min(28,stepX*0.62));
     var svg='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" style="display:block;overflow:visible">';
-    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":"件")+'</text>';
+    svg+='<text x="'+(padL-4)+'" y="'+(padT-4)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+(st.unit==="pct"?"割合":cfg.absUnit)+'</text>';
     for(var s=0;s<=4;s++){
       var frac=s/4,y=(padT+plotH*(1-frac)).toFixed(1);
-      var lbl=st.unit==="pct"?Math.round(frac*100)+"%":String(Math.round(maxCnt*frac));
+      var lbl=st.unit==="pct"?Math.round(frac*100)+"%":cfg.fmtAxis(maxAbs*frac);
       svg+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--border)" stroke-width="1"'+(s===0?"":' stroke-dasharray="3,3"')+'/>';
       svg+='<text x="'+(padL-6)+'" y="'+(+y+4)+'" text-anchor="end" font-size="11" fill="var(--muted)" class="mono">'+lbl+'</text>';
     }
-    if(idx!==null&&raw[idx]){
+    if(idx!==null&&list[idx]){
       svg+='<rect x="'+(padL+stepX*idx).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+plotH+'" fill="#0f172a" fill-opacity="0.05" rx="3"/>';
     }
-    raw.forEach(function(r,i){
+    list.forEach(function(r,i){
       var dt=dayTotals[i],cx=padL+stepX*(i+0.5)-barW/2;
       if(dt<=0){
         svg+='<line x1="'+cx.toFixed(1)+'" y1="'+(padT+plotH)+'" x2="'+(cx+barW).toFixed(1)+'" y2="'+(padT+plotH)+'" stroke="var(--border)" stroke-width="2"/>';
         return;
       }
-      var denom=st.unit==="pct"?dt:maxCnt,yCursor=padT+plotH;
+      var denom=st.unit==="pct"?dt:maxAbs,yCursor=padT+plotH;
       cats.forEach(function(c){
         if(!st.vis[c.key])return;
         var v=r[c.key]||0;
@@ -343,13 +396,13 @@ function mountPrShareChart(id){
       });
     });
     var stride=Math.max(1,Math.ceil(n/(compact?6:12)));
-    raw.forEach(function(r,i){
+    list.forEach(function(r,i){
       var hi=idx===i;
       if(i%stride!==0&&!hi&&i!==n-1)return;
       var dLbl=r.date.slice(5).replace("-","/");
       svg+='<text x="'+(padL+stepX*(i+0.5)).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" font-weight="'+(hi?"600":"400")+'" fill="'+(hi?"var(--fg)":"var(--muted)")+'" class="mono">'+dLbl+'</text>';
     });
-    raw.forEach(function(_,i){
+    list.forEach(function(_,i){
       svg+='<rect data-idx="'+i+'" x="'+(padL+stepX*i).toFixed(1)+'" y="'+padT+'" width="'+stepX.toFixed(1)+'" height="'+(plotH+padB)+'" fill="transparent" style="cursor:pointer"/>';
     });
     svg+='</svg>';
@@ -361,6 +414,7 @@ function mountPrShareChart(id){
     });
     wrap.onpointerleave=function(){if(st.active!==null){st.active=null;draw();}};
   }
+  redrawFns.push(draw);
   if(typeof ResizeObserver!=="undefined"){
     var lw=0;new ResizeObserver(function(es){var w=Math.floor(es[0]&&es[0].contentRect.width||0);if(w>0&&Math.abs(w-lw)>2){lw=w;draw();}}).observe(wrap);
   }
@@ -373,7 +427,6 @@ mountActivityChart({
   metricLabel:"AIコスト",
   metricColor:"var(--c-cost)",
   unitLabel:"料金($)",
-  unitShort:"$",
   isFloat:true,
   getVal:function(r){return r.cost;},
   fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
@@ -386,7 +439,6 @@ mountActivityChart({
   metricLabel:"キャッシュなし",
   metricColor:"var(--c-uncached)",
   unitLabel:"非キャッシュTok",
-  unitShort:"tok",
   isFloat:false,
   getVal:function(r){return r.uncached;},
   fmtAxis:function(v){return fmtShort(v);},
@@ -399,14 +451,46 @@ mountActivityChart({
   metricLabel:"キャッシュあり",
   metricColor:"var(--c-cached)",
   unitLabel:"キャッシュTok",
-  unitShort:"tok",
   isFloat:false,
   getVal:function(r){return r.cached;},
   fmtAxis:function(v){return fmtShort(v);},
   fmtKpi:function(v){return fmtInt(v)+" tok";},
-  fmtSub:function(r){var d=r.inp+r.cread+r.ccreate;var rt=d>0?((r.cread/d)*100).toFixed(1)+"%":"0.0%";return "読取 "+fmtShort(r.cread)+" · 生成 "+fmtShort(r.ccreate)+" ("+rt+")";}
+  fmtSub:function(r){var dm=r.inp+r.cread+r.ccreate;var rt=dm>0?((r.cread/dm)*100).toFixed(1)+"%":"0.0%";return "読取 "+fmtShort(r.cread)+" · 生成 "+fmtShort(r.ccreate)+" ("+rt+")";}
 });
-mountPrShareChart("chart-pr-share");
+mountShareChart({
+  id:"chart-pr-share",
+  title:"日次 PR 開発内訳割合（100% 積み上げ）",
+  absLabel:"件数",
+  absUnit:"件",
+  isFloat:false,
+  cats:[
+    {key:"prAiOnlyCount",label:"AIのみで完了",color:"var(--c-ai-only)"},
+    {key:"prAiDevHumanReviewCount",label:"AI開発・人間レビュー",color:"var(--c-ai-rev)"},
+    {key:"prAiAndHumanDevCount",label:"AIと人間が開発",color:"var(--c-both)"},
+    {key:"prHumanOnlyCount",label:"人間が開発",color:"var(--c-human)"}
+  ],
+  fmtAxis:function(v){return String(Math.round(v));},
+  fmtTotal:function(v){return fmtInt(v)+"件";},
+  fmtSub:function(v,tot){return fmtInt(v)+" / "+fmtInt(tot)+" 件";}
+});
+mountShareChart({
+  id:"stages",
+  title:"工程別内訳 — 日次コスト割合（100% 積み上げ）",
+  absLabel:"金額 ($)",
+  absUnit:"$",
+  isFloat:true,
+  cats:[
+    {key:"stDec",label:"Decompose",color:"var(--c-st-dec)"},
+    {key:"stSpec",label:"Spec",color:"var(--c-st-spec)"},
+    {key:"stImpl",label:"Implement",color:"var(--c-st-impl)"},
+    {key:"stRev",label:"Review",color:"var(--c-st-rev)"},
+    {key:"stRevis",label:"Revise",color:"var(--c-st-revis)"},
+    {key:"stOth",label:"Other",color:"var(--c-st-oth)"}
+  ],
+  fmtAxis:function(v){return Number.isInteger(v)?"$"+v:"$"+v.toFixed(v<1?2:1);},
+  fmtTotal:function(v){return "$"+v.toFixed(2);},
+  fmtSub:function(v){return "$"+v.toFixed(2);}
+});
 })();`;
 
 @injectable()
@@ -449,36 +533,95 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
   renderHtml(
     result: CostDashboardResultDto,
     titles?: CostDashboardTitles,
+    repoSlug?: string,
   ): string {
     const t = result.totals;
-    const kpi = (label: string, v: string) =>
-      `<div class="kpi">${this.esc(label)}<b>${this.esc(v)}</b></div>`;
+    const sum = result.summary;
+    const mt = sum?.measuredTotals ?? t;
+    const periodLabel =
+      sum?.periodLabel.getValue() ??
+      (result.daily.length > 0
+        ? `${result.daily[0]?.date.getValue() ?? ""} 〜 ${result.daily[result.daily.length - 1]?.date.getValue() ?? ""}`
+        : "データなし");
+    const compProj = sum?.completedProjectCount.getValue() ?? 0;
+    const compIssue = sum?.completedIssueCount.getValue() ?? 0;
+    const addLines = sum?.totalAdditions.getValue() ?? 0;
+    const delLines = sum?.totalDeletions.getValue() ?? 0;
+    const predCnt = sum?.predictedRecordCount.getValue() ?? 0;
+    const usedApi = sum?.usedAnthropicApi.getValue() ?? false;
+
+    const kpi = (
+      label: string,
+      v: string,
+      opts?: { id?: string; cls?: string; sub?: string },
+    ) =>
+      `<div class="kpi"><div class="kpi-lbl">${this.esc(label)}</div><b class="mono${opts?.cls ? ` ${opts.cls}` : ""}"${opts?.id ? ` id="${opts.id}"` : ""}>${this.esc(v)}</b>${opts?.sub ? `<span class="kpi-sub mono">${this.esc(opts.sub)}</span>` : ""}</div>`;
+
+    const costSub = usedApi
+      ? `Anthropic API補正込 (実測ログ ${this.usd(mt.totalCostUsd.getValue())})`
+      : predCnt > 0
+        ? `予測補完+${predCnt}件 (実測ログ ${this.usd(mt.totalCostUsd.getValue())})`
+        : `${t.runCount.getValue().toLocaleString("ja-JP")} 実行`;
+
     const kpis = [
-      kpi("合計 (USD)", this.usd(t.totalCostUsd.getValue())),
+      kpi("集計期間", periodLabel),
+      kpi("Project 達成数", `${compProj.toLocaleString("ja-JP")} 件`, {
+        sub: `集計対象 ${result.projects.length.toLocaleString("ja-JP")} 件`,
+      }),
+      kpi("Issue 消化数", `${compIssue.toLocaleString("ja-JP")} 件`, {
+        sub: `単体 ${result.standaloneIssues.length.toLocaleString("ja-JP")} 件`,
+      }),
+      kpi("プラス差分", `+${addLines.toLocaleString("ja-JP")} 行`, {
+        cls: "pos",
+      }),
+      kpi("行数マイナス差分", `-${delLines.toLocaleString("ja-JP")} 行`, {
+        cls: "neg",
+      }),
+      kpi("合計 (USD)", this.usd(t.totalCostUsd.getValue()), {
+        id: "top-kpi-cost",
+        sub: costSub,
+      }),
       kpi("Project 平均", this.usd(result.projectAverageCostUsd.getValue())),
       kpi("Issue 平均", this.usd(result.issueAverageCostUsd.getValue())),
-      kpi("総トークン", String(this.totalTokens(t))),
+      kpi("総トークン", this.totalTokens(t).toLocaleString("ja-JP"), {
+        id: "top-kpi-tokens",
+      }),
       kpi(
         "キャッシュ読取率",
         `${(t.cacheReadRate.getValue() * 100).toFixed(1)}%`,
+        { id: "top-kpi-rate" },
       ),
     ].join("");
+
+    const basisToggle =
+      predCnt > 0 || usedApi
+        ? `<div class="tgrp" role="group" aria-label="データ基準"><button type="button" data-basis="est" class="tbtn on">推定補完込</button><button type="button" data-basis="log" class="tbtn">実測ログのみ</button></div>`
+        : "";
+
     const embedded = this.safeJson({
       csv: this.renderCsv(result, titles),
       json: this.renderJson(result),
       dailyActivity: this.toPlainDailyActivity(result),
+      kpiMeta: {
+        estimated: {
+          cost: t.totalCostUsd.getValue(),
+          tokens: this.totalTokens(t),
+          rate: t.cacheReadRate.getValue(),
+        },
+        measured: {
+          cost: mt.totalCostUsd.getValue(),
+          tokens: this.totalTokens(mt),
+          rate: mt.cacheReadRate.getValue(),
+        },
+      },
     });
     return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>Cost Dashboard</title>
 <style>${STYLE}</style></head><body>
-<h1>Cost Dashboard</h1>
+<div class="topbar"><h1>Cost Dashboard</h1><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${basisToggle}<section id="downloads" style="display:inline-flex;gap:4px"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section></div></div>
 <section id="kpis" class="kpis">${kpis}</section>
-<section id="daily-analytics"><h2>日次アクティビティ・トークン消費・PR開発割合</h2><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div></div></section>
-<section id="daily"><h2>日次コスト推移</h2>${this.dailySvg(result)}</section>
-<section id="stages"><h2>工程別内訳</h2>${this.stageBlock(result.stages)}</section>
-<section id="projects"><h2>Project</h2>${this.projectTable(result, titles)}</section>
-<section id="issues"><h2>単体 Issue</h2>${this.issueTable(result.standaloneIssues, titles)}</section>
-<section id="downloads"><button id="dl-csv" type="button">CSV ダウンロード</button><button id="dl-json" type="button">JSON ダウンロード</button></section>
+<section id="daily"><div class="cgrid"><div id="chart-act-cost" class="ccard"></div><div id="chart-act-uncached" class="ccard"></div><div id="chart-act-cached" class="ccard"></div><div id="chart-pr-share" class="ccard"></div><div id="stages" class="ccard"></div></div></section>
+<div class="tgrid"><section id="projects" class="tcard"><h2><span>Project</span><span class="badge mono">${result.projects.length} 件</span></h2><div class="tscroll">${this.projectTable(result, titles, repoSlug)}</div></section><section id="issues" class="tcard"><h2><span>単体 Issue</span><span class="badge mono">${result.standaloneIssues.length} 件</span></h2><div class="tscroll">${this.issueTable(result.standaloneIssues, titles, repoSlug)}</div></section></div>
 <script id="data" type="application/json">${embedded}</script>
 <script>${SCRIPT}</script>
 </body></html>`;
@@ -509,6 +652,12 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
         prAiDevHumanReviewCount: 0,
         prAiAndHumanDevCount: 0,
         prHumanOnlyCount: 0,
+        stageDecomposeUsd: 0,
+        stageSpecUsd: 0,
+        stageImplementUsd: 0,
+        stageReviewUsd: 0,
+        stageReviseUsd: 0,
+        stageOtherUsd: 0,
       }));
     }
     const src: readonly CostDashboardDailyActivityDto[] = result.dailyActivity;
@@ -533,12 +682,72 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
       prAiDevHumanReviewCount: a.prAiDevHumanReviewCount.getValue(),
       prAiAndHumanDevCount: a.prAiAndHumanDevCount.getValue(),
       prHumanOnlyCount: a.prHumanOnlyCount.getValue(),
+      stageDecomposeUsd: a.stageDecomposeUsd?.getValue() ?? 0,
+      stageSpecUsd: a.stageSpecUsd?.getValue() ?? 0,
+      stageImplementUsd: a.stageImplementUsd?.getValue() ?? 0,
+      stageReviewUsd: a.stageReviewUsd?.getValue() ?? 0,
+      stageReviseUsd: a.stageReviseUsd?.getValue() ?? 0,
+      stageOtherUsd: a.stageOtherUsd?.getValue() ?? 0,
+      measuredCostUsd:
+        a.measuredCostUsd?.getValue() ?? a.totalCostUsd.getValue(),
+      measuredRunCount: a.measuredRunCount?.getValue() ?? a.runCount.getValue(),
+      measuredUncachedTokens:
+        a.measuredUncachedTokens?.getValue() ?? a.uncachedTokens.getValue(),
+      measuredInputTokens:
+        a.measuredInputTokens?.getValue() ?? a.inputTokens.getValue(),
+      measuredOutputTokens:
+        a.measuredOutputTokens?.getValue() ?? a.outputTokens.getValue(),
+      measuredCachedTokens:
+        a.measuredCachedTokens?.getValue() ?? a.cachedTokens.getValue(),
+      measuredCacheReadInputTokens:
+        a.measuredCacheReadInputTokens?.getValue() ??
+        a.cacheReadInputTokens.getValue(),
+      measuredCacheCreationInputTokens:
+        a.measuredCacheCreationInputTokens?.getValue() ??
+        a.cacheCreationInputTokens.getValue(),
+      measuredStageDecomposeUsd:
+        a.measuredStageDecomposeUsd?.getValue() ??
+        a.stageDecomposeUsd?.getValue() ??
+        0,
+      measuredStageSpecUsd:
+        a.measuredStageSpecUsd?.getValue() ?? a.stageSpecUsd?.getValue() ?? 0,
+      measuredStageImplementUsd:
+        a.measuredStageImplementUsd?.getValue() ??
+        a.stageImplementUsd?.getValue() ??
+        0,
+      measuredStageReviewUsd:
+        a.measuredStageReviewUsd?.getValue() ??
+        a.stageReviewUsd?.getValue() ??
+        0,
+      measuredStageReviseUsd:
+        a.measuredStageReviseUsd?.getValue() ??
+        a.stageReviseUsd?.getValue() ??
+        0,
+      measuredStageOtherUsd:
+        a.measuredStageOtherUsd?.getValue() ?? a.stageOtherUsd?.getValue() ?? 0,
     }));
+  }
+
+  private issueRefHtml(
+    n: number,
+    repoSlug: string | undefined,
+    stopPropagation = false,
+  ): string {
+    const cleanRepo =
+      repoSlug && /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repoSlug)
+        ? repoSlug
+        : undefined;
+    if (!cleanRepo) return `#${n}`;
+    const stopAttr = stopPropagation
+      ? ' onclick="event.stopPropagation()"'
+      : "";
+    return `<a class="ilink" href="https://github.com/${this.esc(cleanRepo)}/issues/${n}" target="_blank" rel="noopener noreferrer"${stopAttr}>#${n}</a>`;
   }
 
   private projectTable(
     result: CostDashboardResultDto,
     titles?: CostDashboardTitles,
+    repoSlug?: string,
   ): string {
     const head = this.head([
       "Project / 行",
@@ -565,22 +774,23 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
           turns: Math.max(0, p.totals.numTurns.getValue() - sum.turns),
           tokens: Math.max(0, this.totalTokens(p.totals) - sum.tokens),
         };
-        const child = (label: string, c: typeof own) =>
-          `<tr class="c" data-parent="${n}" hidden><td>${label}</td>${this.cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
+        const child = (labelHtml: string, c: typeof own) =>
+          `<tr class="c" data-parent="${n}" hidden><td>${labelHtml}</td>${this.cells(c.cost, c.runs, c.turns, c.tokens)}</tr>`;
         return [
-          `<tr class="p" data-id="${n}"><td>▶ #${n}${this.titleSuffix(n, titles)}</td>${this.cells(p.totals.totalCostUsd.getValue(), p.totals.runCount.getValue(), p.totals.numTurns.getValue(), this.totalTokens(p.totals))}</tr>`,
+          `<tr class="p" data-id="${n}"><td>▶ ${this.issueRefHtml(n, repoSlug, true)}${this.titleSuffix(n, titles)}</td>${this.cells(p.totals.totalCostUsd.getValue(), p.totals.runCount.getValue(), p.totals.numTurns.getValue(), this.totalTokens(p.totals))}</tr>`,
           child("親自身・統合 PR", own),
-          ...p.issues.map((i) =>
-            child(
-              `子 #${i.issueNumber.getValue()}${this.titleSuffix(i.issueNumber.getValue(), titles)}`,
+          ...p.issues.map((i) => {
+            const cn = i.issueNumber.getValue();
+            return child(
+              `子 ${this.issueRefHtml(cn, repoSlug)}${this.titleSuffix(cn, titles)}`,
               {
                 cost: i.totals.totalCostUsd.getValue(),
                 runs: i.totals.runCount.getValue(),
                 turns: i.totals.numTurns.getValue(),
                 tokens: this.totalTokens(i.totals),
               },
-            ),
-          ),
+            );
+          }),
         ].join("");
       })
       .join("");
@@ -590,49 +800,18 @@ export class CostDashboardRenderLogic implements ICostDashboardRenderLogic {
   private issueTable(
     issues: readonly CostDashboardIssueDto[],
     titles?: CostDashboardTitles,
+    repoSlug?: string,
   ): string {
     const head = this.head(["Issue", "USD", "Run", "ターン", "トークン"], true);
     const body = issues
       .map((i) => {
         const n = i.issueNumber.getValue();
-        const label = `#${n}${this.titleSuffix(n, titles)}`;
-        return `<tr><td data-v="${this.esc(label)}">${this.esc(label)}</td>${this.cells(i.totals.totalCostUsd.getValue(), i.totals.runCount.getValue(), i.totals.numTurns.getValue(), this.totalTokens(i.totals), true)}</tr>`;
+        const plainLabel = `#${n}${titles?.get(n) !== undefined ? ` ${titles.get(n)}` : ""}`;
+        const htmlLabel = `${this.issueRefHtml(n, repoSlug)}${this.titleSuffix(n, titles)}`;
+        return `<tr><td data-v="${this.esc(plainLabel)}">${htmlLabel}</td>${this.cells(i.totals.totalCostUsd.getValue(), i.totals.runCount.getValue(), i.totals.numTurns.getValue(), this.totalTokens(i.totals), true)}</tr>`;
       })
       .join("");
     return `<table id="issue-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
-  }
-
-  private stageBlock(stages: readonly CostDashboardStageCostDto[]): string {
-    const total = stages.reduce((a, s) => a + s.totalCostUsd.getValue(), 0);
-    const seg = stages
-      .map((s, i) => {
-        const pct = total > 0 ? (s.totalCostUsd.getValue() / total) * 100 : 0;
-        return `<div style="width:${pct.toFixed(2)}%;background:${STAGE_COLORS[i % STAGE_COLORS.length]}" title="${this.esc(s.stage.getValue())}"></div>`;
-      })
-      .join("");
-    const legend = stages
-      .map(
-        (s, i) =>
-          `<span><span class="sw" style="background:${STAGE_COLORS[i % STAGE_COLORS.length]}"></span>${this.esc(s.stage.getValue())} ${this.usd(s.totalCostUsd.getValue())}</span>`,
-      )
-      .join("");
-    return `<div class="bar">${seg}</div><p>${legend}</p>`;
-  }
-
-  private dailySvg(result: CostDashboardResultDto): string {
-    const w = 600;
-    const h = 160;
-    const days = result.daily;
-    const max = Math.max(0, ...days.map((d) => d.totalCostUsd.getValue()));
-    const bw = days.length > 0 ? w / days.length : w;
-    const bars = days
-      .map((d, i) => {
-        const v = d.totalCostUsd.getValue();
-        const bh = max > 0 ? (v / max) * (h - 10) : 0;
-        return `<rect x="${(i * bw + 1).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" fill="#2a6fdb"><title>${this.esc(d.date.getValue())}: ${this.usd(v)}</title></rect>`;
-      })
-      .join("");
-    return `<svg role="img" aria-label="日次コスト推移" viewBox="0 0 ${w} ${h}" width="100%" height="${h}">${bars}</svg>`;
   }
 
   private head(cols: string[], sortable = true): string {
