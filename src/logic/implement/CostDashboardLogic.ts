@@ -408,9 +408,14 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         g.leafPrCount += 1;
       }
     };
-    const recordCommit = (g: GitAcc, oid: string) => {
-      if (oid) g.commits.add(oid);
-      else g.fallbackCommitCount += 1;
+    const recordCommit = (g: GitAcc, isProjPr: boolean, oid: string) => {
+      if (isProjPr) {
+        if (oid) g.projCommits.add(oid);
+        else g.projFallbackCommitCount += 1;
+      } else {
+        if (oid) g.commits.add(oid);
+        else g.fallbackCommitCount += 1;
+      }
     };
 
     for (const pr of input.pullRequests ?? []) {
@@ -472,22 +477,29 @@ export class CostDashboardLogic implements ICostDashboardLogic {
         } else da.prHumanOnly += 1;
       }
 
-      for (const c of pr.commits) {
-        const oid = c.oid.getValue();
-        const cDate = runDate(c.committedAt.getValue()) ?? prDate;
-        const cInRange = isDateInRange(cDate, lifecycle, from, to);
-        if (cInRange && prTarget) {
-          if (!prTarget.isProjectLevel) {
-            recordCommit(ensureGit(issueGit, prTarget.issue), oid);
+      if (countDiff) {
+        for (const c of pr.commits) {
+          const oid = c.oid.getValue();
+          const cDate = runDate(c.committedAt.getValue()) ?? prDate;
+          const cInRange = isDateInRange(cDate, lifecycle, from, to);
+          if (cInRange && prTarget) {
+            if (!prTarget.isProjectLevel && !isProjPr) {
+              recordCommit(ensureGit(issueGit, prTarget.issue), false, oid);
+            }
+            if (prTarget.project !== null) {
+              recordCommit(
+                ensureGit(projectGit, prTarget.project),
+                isProjPr,
+                oid,
+              );
+            }
           }
-          if (prTarget.project !== null) {
-            recordCommit(ensureGit(projectGit, prTarget.project), oid);
-          }
+          if (isProjPr) continue;
+          if (oid && seenCommits.has(oid)) continue;
+          if (oid) seenCommits.add(oid);
+          if (!cInRange) continue;
+          getAct(cDate).commits += 1;
         }
-        if (oid && seenCommits.has(oid)) continue;
-        if (oid) seenCommits.add(oid);
-        if (!cInRange) continue;
-        getAct(cDate).commits += 1;
       }
     }
 

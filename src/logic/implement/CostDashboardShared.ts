@@ -100,6 +100,8 @@ export interface InternalUsageItem {
 export interface GitAcc {
   commits: Set<string>;
   fallbackCommitCount: number;
+  projCommits: Set<string>;
+  projFallbackCommitCount: number;
   leafAdditions: number;
   leafDeletions: number;
   leafPrCount: number;
@@ -168,6 +170,8 @@ export const emptyStages = (): Record<CostDashboardStage, number> => ({
 export const newGitAcc = (): GitAcc => ({
   commits: new Set(),
   fallbackCommitCount: 0,
+  projCommits: new Set(),
+  projFallbackCommitCount: 0,
   leafAdditions: 0,
   leafDeletions: 0,
   leafPrCount: 0,
@@ -178,7 +182,11 @@ export const newGitAcc = (): GitAcc => ({
 export const toGitFields = (g: GitAcc | undefined) => {
   const add = g ? (g.leafPrCount > 0 ? g.leafAdditions : g.projAdditions) : 0;
   const del = g ? (g.leafPrCount > 0 ? g.leafDeletions : g.projDeletions) : 0;
-  const cnt = g ? g.commits.size + g.fallbackCommitCount : 0;
+  const cnt = g
+    ? g.leafPrCount > 0
+      ? g.commits.size + g.fallbackCommitCount
+      : g.projCommits.size + g.projFallbackCommitCount
+    : 0;
   return {
     commitCount: new CountVo(cnt),
     additions: new CountVo(add),

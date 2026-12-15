@@ -1921,6 +1921,8 @@ function aggregate({
   const newGitAcc = () => ({
     commits: new Set(),
     fallbackCommitCount: 0,
+    projCommits: new Set(),
+    projFallbackCommitCount: 0,
     leafAdditions: 0,
     leafDeletions: 0,
     leafPrCount: 0,
@@ -2142,9 +2144,14 @@ function aggregate({
       g.leafPrCount += 1;
     }
   };
-  const recordCommit = (g, oid) => {
-    if (oid) g.commits.add(oid);
-    else g.fallbackCommitCount += 1;
+  const recordCommit = (g, isProjPr, oid) => {
+    if (isProjPr) {
+      if (oid) g.projCommits.add(oid);
+      else g.projFallbackCommitCount += 1;
+    } else {
+      if (oid) g.commits.add(oid);
+      else g.fallbackCommitCount += 1;
+    }
   };
 
   for (const st of issueStates ?? []) {
@@ -2210,22 +2217,25 @@ function aggregate({
         else da.prAiOnly += 1;
       } else da.prHumanOnly += 1;
     }
-    for (const c of pr.commits ?? []) {
-      const oid = c.oid || "";
-      const cDate = runDate(c.committedAt) ?? prDate;
-      const cInRange = isDateInRange(cDate, isLifecycle, fFrom, fTo);
-      if (cInRange && prTarget) {
-        if (!prTarget.isProjectLevel) {
-          recordCommit(ensureGit(issueGit, prTarget.issue), oid);
+    if (countDiff) {
+      for (const c of pr.commits ?? []) {
+        const oid = c.oid || "";
+        const cDate = runDate(c.committedAt) ?? prDate;
+        const cInRange = isDateInRange(cDate, isLifecycle, fFrom, fTo);
+        if (cInRange && prTarget) {
+          if (!prTarget.isProjectLevel && !isProjPr) {
+            recordCommit(ensureGit(issueGit, prTarget.issue), false, oid);
+          }
+          if (prTarget.project !== null) {
+            recordCommit(ensureGit(projectGit, prTarget.project), isProjPr, oid);
+          }
         }
-        if (prTarget.project !== null) {
-          recordCommit(ensureGit(projectGit, prTarget.project), oid);
-        }
+        if (isProjPr) continue;
+        if (oid && seenCommits.has(oid)) continue;
+        if (oid) seenCommits.add(oid);
+        if (!cInRange) continue;
+        getAct(cDate).commits += 1;
       }
-      if (oid && seenCommits.has(oid)) continue;
-      if (oid) seenCommits.add(oid);
-      if (!cInRange) continue;
-      getAct(cDate).commits += 1;
     }
   }
 
@@ -2261,7 +2271,11 @@ function aggregate({
   const toGitFields = (g) => {
     const add = g ? (g.leafPrCount > 0 ? g.leafAdditions : g.projAdditions) : 0;
     const del = g ? (g.leafPrCount > 0 ? g.leafDeletions : g.projDeletions) : 0;
-    const cnt = g ? g.commits.size + g.fallbackCommitCount : 0;
+    const cnt = g
+      ? g.leafPrCount > 0
+        ? g.commits.size + g.fallbackCommitCount
+        : g.projCommits.size + g.projFallbackCommitCount
+      : 0;
     return {
       commitCount: cnt,
       additions: add,

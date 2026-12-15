@@ -419,11 +419,11 @@ describe("CostDashboardLogic", () => {
     assert.equal(act[1]?.pullRequestCount.getValue(), 0);
     assert.equal(act[1]?.totalCostUsd.getValue(), 0);
 
-    // Day 3: 1 project integration PR (AI+Human) + 1 leaf human PR; sha-a1 deduplicated -> only 2 new commits; changedLines = 45 (leaf only)
+    // Day 3: 1 project integration PR (AI+Human) + 1 leaf human PR; commits & changedLines count leaf PRs only (1 commit, 45 lines)
     assert.equal(act[2]?.pullRequestCount.getValue(), 2);
     assert.equal(act[2]?.leafPullRequestCount.getValue(), 1);
     assert.equal(act[2]?.projectPullRequestCount.getValue(), 1);
-    assert.equal(act[2]?.commitCount.getValue(), 2);
+    assert.equal(act[2]?.commitCount.getValue(), 1);
     assert.equal(act[2]?.changedLines.getValue(), 45);
     assert.equal(act[2]?.uncachedTokens.getValue(), 50);
     assert.equal(act[2]?.cachedTokens.getValue(), 150);
@@ -688,11 +688,11 @@ describe("CostDashboardLogic", () => {
 
     const proj = r.projects[0];
     assert.ok(proj);
-    // Project #10: leaf PR lines (120+30=150, not double-counted with integration PR), 3 deduplicated commits (sha-c1, sha-c2, sha-p1)
+    // Project #10: leaf PR lines (120+30=150) & leaf PR commits (sha-c1, sha-c2 = 2), not double-counted with integration PR
     assert.equal(proj.additions?.getValue(), 120);
     assert.equal(proj.deletions?.getValue(), 30);
     assert.equal(proj.changedLines?.getValue(), 150);
-    assert.equal(proj.commitCount?.getValue(), 3);
+    assert.equal(proj.commitCount?.getValue(), 2);
     // Child Issue #11: 150 lines, 2 commits
     assert.equal(proj.issues[0]?.changedLines?.getValue(), 150);
     assert.equal(proj.issues[0]?.commitCount?.getValue(), 2);
@@ -743,7 +743,7 @@ describe("CostDashboardLogic", () => {
         to: new TextVo("2026-04-02"),
       },
       pullRequests: [
-        // 旧 ai/issue-* ブランチの AI PR（マージ済み -> 予測補完・行数計上対象）
+        // 旧 ai/issue-* ブランチの AI PR（マージ済み -> 予測補完・行数・コミット計上対象）
         {
           number: new PullRequestNumber(200),
           createdAt: new TextVo("2026-04-01T09:00:00Z"),
@@ -755,7 +755,13 @@ describe("CostDashboardLogic", () => {
           hasAiCommit: new FlagVo(true),
           hasHumanCommit: new FlagVo(false),
           hasHumanReview: new FlagVo(false),
-          commits: [],
+          commits: [
+            {
+              oid: new TextVo("leaf-sha-49"),
+              committedAt: new TextVo("2026-04-01T08:55:00Z"),
+              isAiAuthor: new FlagVo(true),
+            },
+          ],
         },
         // 同一 Project 配下の人間実装の子 Issue PR（コスト $0 で子行に並び、Issue 平均を薄めない）
         {
@@ -769,9 +775,15 @@ describe("CostDashboardLogic", () => {
           hasAiCommit: new FlagVo(false),
           hasHumanCommit: new FlagVo(true),
           hasHumanReview: new FlagVo(false),
-          commits: [],
+          commits: [
+            {
+              oid: new TextVo("leaf-sha-50"),
+              committedAt: new TextVo("2026-04-01T10:55:00Z"),
+              isAiAuthor: new FlagVo(false),
+            },
+          ],
         },
-        // 旧 ai/project-* 統合 PR（二重計上しない）
+        // 旧 ai/project-* 統合 PR（別 SHA の Squash コミットや変更行数は二重計上しない）
         {
           number: new PullRequestNumber(203),
           createdAt: new TextVo("2026-04-01T13:00:00Z"),
@@ -783,7 +795,18 @@ describe("CostDashboardLogic", () => {
           hasAiCommit: new FlagVo(true),
           hasHumanCommit: new FlagVo(true),
           hasHumanReview: new FlagVo(true),
-          commits: [],
+          commits: [
+            {
+              oid: new TextVo("squash-sha-49"),
+              committedAt: new TextVo("2026-04-01T10:00:00Z"),
+              isAiAuthor: new FlagVo(true),
+            },
+            {
+              oid: new TextVo("squash-sha-50"),
+              committedAt: new TextVo("2026-04-01T12:00:00Z"),
+              isAiAuthor: new FlagVo(false),
+            },
+          ],
         },
         // pr=201 の逆引き先 PR（closingIssuesReferences 相当の linkedIssueNumber=90）
         {
@@ -798,9 +821,15 @@ describe("CostDashboardLogic", () => {
           hasAiCommit: new FlagVo(true),
           hasHumanCommit: new FlagVo(false),
           hasHumanReview: new FlagVo(true),
-          commits: [],
+          commits: [
+            {
+              oid: new TextVo("leaf-sha-90"),
+              committedAt: new TextVo("2026-04-02T08:55:00Z"),
+              isAiAuthor: new FlagVo(true),
+            },
+          ],
         },
-        // 未マージで閉じられた PR（mergedAt: null -> 変更行数に加算しない）
+        // 未マージで閉じられた PR（mergedAt: null -> 変更行数・コミット数ともに加算しない）
         {
           number: new PullRequestNumber(204),
           createdAt: new TextVo("2026-04-02T12:00:00Z"),
@@ -812,7 +841,13 @@ describe("CostDashboardLogic", () => {
           hasAiCommit: new FlagVo(false),
           hasHumanCommit: new FlagVo(true),
           hasHumanReview: new FlagVo(false),
-          commits: [],
+          commits: [
+            {
+              oid: new TextVo("unmerged-sha-91"),
+              committedAt: new TextVo("2026-04-02T11:55:00Z"),
+              isAiAuthor: new FlagVo(false),
+            },
+          ],
         },
       ],
     });
@@ -835,12 +870,17 @@ describe("CostDashboardLogic", () => {
     const child50 = proj45.issues.find((i) => i.issueNumber.getValue() === 50);
     assert.equal(child50?.totals.totalCostUsd.getValue(), 0);
     assert.equal(child50?.changedLines?.getValue(), 350);
-    // Project #45 の行数は子 #49 (200) + 子 #50 (350) = 550（統合 PR #203 の 550 は二重計上しない）
+    // Project #45 の行数は子 #49 (200) + 子 #50 (350) = 550、コミット数も子 PR の 2 件のみ（統合 PR #203 の Squash コミット 2 件は二重計上しない）
     assert.equal(proj45.changedLines?.getValue(), 550);
+    assert.equal(proj45.commitCount?.getValue(), 2);
 
-    // 未マージ PR #204 (+9999/-8888) は差分合計に含まれない（180+300+60=540 / 20+50+10=80）
+    // 未マージ PR #204 (+9999/-8888, unmerged-sha-91) と統合 PR #203 の Squash コミットは日次合計に含まれない
     assert.equal(r.summary?.totalAdditions.getValue(), 540);
     assert.equal(r.summary?.totalDeletions.getValue(), 80);
+    assert.deepEqual(
+      (r.dailyActivity ?? []).map((d) => d.commitCount.getValue()),
+      [2, 1],
+    );
 
     // 実測のみの平均は実測が存在する Issue (#90: $0.60) のみで算出される
     assert.equal(r.summary?.measuredIssueAverageCostUsd?.getValue(), 0.6);
