@@ -511,6 +511,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       autoRebaseOnConflict: new FlagVo(true),
       protectedGlobs: [new TextVo(".github/**")],
       testDirs: [],
+      riskFloors: [],
       forbidTestDeletion: new FlagVo(true),
       decision: { enabled: new FlagVo(true) },
     });

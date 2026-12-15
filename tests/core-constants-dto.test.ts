@@ -222,3 +222,32 @@ test("WorkflowDecisionDto: DiffGuardrailLogic.evaluate は VO で構成された
   assert.ok(res.changedFiles.every((f) => f instanceof TextVo));
   assert.ok(res.violations.every((v) => v instanceof TextVo));
 });
+
+test("ConfigLogic.normalizeGuardrails: riskFloors の正規化 (#1051)", () => {
+  const cfg = new ConfigLogic(new BranchLogic());
+  const before = cfg.normalizeGuardrails({});
+  assert.deepEqual(before.riskFloors, []);
+  assert.deepEqual(cfg.normalizeGuardrails({ riskFloors: [] }).riskFloors, []);
+  assert.deepEqual(cfg.normalizeGuardrails({ riskFloors: "x" }).riskFloors, []);
+  assert.equal(before.maxReviewIterations.getValue(), 3);
+
+  const g = cfg.normalizeGuardrails({
+    riskFloors: [
+      { globs: ["src/a/**"], impact: "High", severity: "Medium" },
+      { globs: [], impact: "High", severity: "High" },
+      { globs: [1, null, " "], impact: "High", severity: "High" },
+      "bad",
+      { globs: ["b/**", 3], impact: "x", severity: undefined },
+      { globs: ["c/**"], impact: "Medium" },
+    ],
+  });
+  assert.deepEqual(
+    g.riskFloors.map((f) => f.toPlain()),
+    [
+      { globs: ["src/a/**"], impact: "High", severity: "Medium" },
+      { globs: ["b/**"], impact: "Low", severity: "Low" },
+      { globs: ["c/**"], impact: "Medium", severity: "Low" },
+    ],
+  );
+  assert.ok(g.riskFloors.every((f) => f.isValid()));
+});
