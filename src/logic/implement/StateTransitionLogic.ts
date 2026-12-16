@@ -46,6 +46,24 @@ const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
   ["done", "DN", '"Done"'],
 ];
 
+const DIAGRAM_STAGE_META: Readonly<
+  Record<string, { readonly order: number; readonly label: string }>
+> = {
+  "project-decomposer": { order: 1, label: "🤖 1. project-decomposer" },
+  "spec-writer": { order: 2, label: "🤖 2. spec-writer" },
+  implementer: { order: 3, label: "🤖 3. implementer" },
+  "review-gate": { order: 4, label: "🤖 4. review-gate" },
+  "revise-pr": { order: 5, label: "🤖 5. revise-pr" },
+  "approve-release": { order: 6, label: "🤖 6. approve-release" },
+  "advance-parent": { order: 6.5, label: "🤖 6/7/9. advance-parent" },
+  "auto-merge-gate3": { order: 7, label: "🤖 7. auto-merge-gate3" },
+  "deploy-and-loop": { order: 8, label: "🤖 8. deploy-and-loop" },
+};
+
+const DIAGRAM_LABEL_ORDER: ReadonlyMap<string, number> = new Map(
+  Object.values(DIAGRAM_STAGE_META).map((m) => [m.label, m.order]),
+);
+
 const nodeIndex = (status: KanbanStatus): number =>
   DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
 
@@ -262,7 +280,7 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     };
     for (const r of STATE_TRANSITIONS) {
       const stage = r.stage.getValue();
-      const wfLabel = `🤖 ${stage}`;
+      const wfLabel = DIAGRAM_STAGE_META[stage]?.label ?? `🤖 ${stage}`;
       const canWait = r.canEscalateToWait.getValue();
       for (const f of r.from) {
         if (stage === "kanban-sync") {
@@ -323,7 +341,13 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       arrow: string,
     ): string => {
       const [fi = 0, ti = 0] = key.split(":").map(Number);
-      const labels = [...(map.get(key) ?? [])].sort().join("<br/>");
+      const labels = [...(map.get(key) ?? [])]
+        .sort(
+          (a, b) =>
+            (DIAGRAM_LABEL_ORDER.get(a) ?? 99) -
+              (DIAGRAM_LABEL_ORDER.get(b) ?? 99) || a.localeCompare(b),
+        )
+        .join("<br/>");
       return `    ${DIAGRAM_NODES[fi]?.[1]} ${arrow}|"${labels}"| ${DIAGRAM_NODES[ti]?.[1]}`;
     };
     const lines = [

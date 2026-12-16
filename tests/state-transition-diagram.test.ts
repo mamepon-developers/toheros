@@ -75,12 +75,16 @@ describe("状態遷移表の実態整合", () => {
   });
   it("implementer と revise-pr は InProgress を経由して InReview へ遷移し、InProgress からの Wait 退避エッジを持つ", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();
-    assert.ok(diagram.includes('RD -->|"🤖 implementer"| IP'));
-    assert.ok(diagram.includes('IR -->|"🤖 revise-pr"| IP'));
-    assert.ok(diagram.includes('W -->|"🤖 revise-pr"| IP'));
-    assert.ok(diagram.includes('IP -->|"🤖 implementer<br/>🤖 revise-pr"| IR'));
-    assert.ok(diagram.includes('IP -.->|"🤖 implementer<br/>🤖 revise-pr"| W'));
-    assert.ok(!diagram.includes('RD -->|"🤖 implementer"| IR'));
+    assert.ok(diagram.includes('RD -->|"🤖 3. implementer"| IP'));
+    assert.ok(diagram.includes('IR -->|"🤖 5. revise-pr"| IP'));
+    assert.ok(diagram.includes('W -->|"🤖 5. revise-pr"| IP'));
+    assert.ok(
+      diagram.includes('IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR'),
+    );
+    assert.ok(
+      diagram.includes('IP -.->|"🤖 3. implementer<br/>🤖 5. revise-pr"| W'),
+    );
+    assert.ok(!diagram.includes('RD -->|"🤖 3. implementer"| IR'));
 
     logic.assertValidTransition(
       "implementer",
@@ -118,7 +122,7 @@ describe("状態遷移表の実態整合", () => {
       KanbanStatus.Wait,
     );
   });
-  it("図から kanban-sync を除き、人間操作（==> + 👤）とワークフロー（--> / -.-> + 🤖）を区別して描く", () => {
+  it("図から kanban-sync を除き、人間操作（==> + 👤）と番号付きワークフロー（--> / -.-> + 🤖 <番号>.）を区別して描く", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();
     assert.ok(!diagram.includes("kanban-sync"), diagram);
     assert.ok(diagram.includes('B ==>|"👤 status:project"| PRJ'));
@@ -126,13 +130,23 @@ describe("状態遷移表の実態整合", () => {
     assert.ok(diagram.includes('W ==>|"👤 status:project"| PRJ'));
     assert.ok(diagram.includes('W ==>|"👤 status:ready"| RD'));
     assert.ok(diagram.includes('PRJ ==>|"👤 Close → status:done"| DN'));
+    assert.ok(
+      diagram.includes(
+        'PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ',
+      ),
+    );
+    assert.ok(
+      diagram.includes(
+        'IR -.->|"🤖 4. review-gate<br/>🤖 5. revise-pr<br/>🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| W',
+      ),
+    );
 
     for (const line of diagram.split("\n")) {
       if (line.includes("==>")) {
         assert.ok(line.includes("👤 "), line);
         assert.ok(!line.includes("🤖 "), line);
       } else if (line.includes("-->") || line.includes("-.->")) {
-        assert.ok(line.includes("🤖 "), line);
+        assert.match(line, /🤖 \d+(?:\/\d+)*\. /, line);
         assert.ok(!line.includes("👤 "), line);
       }
     }
@@ -145,8 +159,8 @@ describe("状態遷移表の実態整合", () => {
   });
   it("親 Project の統合 PR マージ後 (approve-release: pull_request.closed) は Wait 点線エッジを描かない", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();
-    assert.ok(diagram.includes('PRJ -.->|"🤖 project-decomposer"| W'));
-    assert.ok(!diagram.includes('PRJ -.->|"🤖 approve-release'));
+    assert.ok(diagram.includes('PRJ -.->|"🤖 1. project-decomposer"| W'));
+    assert.ok(!diagram.includes('PRJ -.->|"🤖 6. approve-release'));
   });
   it("カンバンのカラム順（Project → Backlog → Ready → InProgress → InReview → Release → Wait → Done）でノード宣言と不可視レイアウト順を整列する", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();

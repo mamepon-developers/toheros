@@ -113,22 +113,22 @@ flowchart LR
     B ==>|"👤 status:ready"| RD
     W ==>|"👤 status:project"| PRJ
     W ==>|"👤 status:ready"| RD
-    PRJ -->|"🤖 advance-parent<br/>🤖 approve-release<br/>🤖 project-decomposer"| PRJ
-    B -->|"🤖 spec-writer"| B
-    RD -->|"🤖 implementer"| IP
-    IP -->|"🤖 implementer<br/>🤖 revise-pr"| IR
-    IR -->|"🤖 revise-pr"| IP
-    IR -->|"🤖 review-gate"| IR
-    IR -->|"🤖 approve-release<br/>🤖 auto-merge-gate3"| REL
-    REL -->|"🤖 deploy-and-loop"| REL
-    W -->|"🤖 revise-pr"| IP
-    W -->|"🤖 review-gate"| IR
-    W -->|"🤖 approve-release"| REL
-    PRJ -.->|"🤖 project-decomposer"| W
-    RD -.->|"🤖 implementer"| W
-    IP -.->|"🤖 implementer<br/>🤖 revise-pr"| W
-    IR -.->|"🤖 approve-release<br/>🤖 auto-merge-gate3<br/>🤖 review-gate<br/>🤖 revise-pr"| W
-    REL -.->|"🤖 deploy-and-loop"| W
+    PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
+    B -->|"🤖 2. spec-writer"| B
+    RD -->|"🤖 3. implementer"| IP
+    IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
+    IR -->|"🤖 5. revise-pr"| IP
+    IR -->|"🤖 4. review-gate"| IR
+    IR -->|"🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| REL
+    REL -->|"🤖 8. deploy-and-loop"| REL
+    W -->|"🤖 5. revise-pr"| IP
+    W -->|"🤖 4. review-gate"| IR
+    W -->|"🤖 6. approve-release"| REL
+    PRJ -.->|"🤖 1. project-decomposer"| W
+    RD -.->|"🤖 3. implementer"| W
+    IP -.->|"🤖 3. implementer<br/>🤖 5. revise-pr"| W
+    IR -.->|"🤖 4. review-gate<br/>🤖 5. revise-pr<br/>🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| W
+    REL -.->|"🤖 8. deploy-and-loop"| W
 ```
 <!-- toheros:state-diagram:end -->
 
@@ -158,21 +158,21 @@ flowchart LR
 
 ### Overview of the 9 Workflows
 
-The triggers, state transitions, and responsibilities of the 9 workflows placed in the target repository (corresponding to the edges in the state diagram) are as follows.
+The triggers, state transitions, and responsibilities of the 9 workflows placed in the target repository (numbered `🤖 1`–`8` in the state diagram) are as follows.
 
 | # | Workflow | Trigger | State Transition | Role & Main Actions |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:project` + `AI`) | `Project` → `Project`<br/>(`Wait` on decision needed / error) | Investigates the parent `Project` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph, and an integration branch (default `ai/project-<parent>`). |
-| 2 | **`spec-writer.yml`** | `issues: [labeled]`<br/>(`AI` on empty-body `Backlog`) | `Backlog` → `Backlog`<br/>(never escalates to `Wait`) | Drafts the specification, acceptance criteria, test plan, initial `Impact / Severity`, and `version:*` from the Issue title, human comments, and related code, appending them to the Issue body (never overwrites existing specs). |
-| 3 | **`implementer.yml`** | `issues: [labeled]`<br/>(`status:ready` + `AI`) | `Ready` → `InProgress` → `InReview`<br/>(`Wait` if ineligible / failed) | After passing Check 1 (Gate 1) and the decision check, implements the code on a working branch, runs quality gates and acceptance-criteria verification, opens a PR, adds the `AI` label, and requests reviewers (resumes existing PR branches when returning from `Wait`). |
-| 4 | **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>(`Wait` on violation / failure) | Runs quality gates and Check 2 (Gate 2: protected paths, diff size limits, test deletion check, risk re-evaluation, and spec alignment) on the PR diff, adding `auto-release:eligible` on pass or `auto-release:blocked` on failure. |
-| 5 | **`revise-pr.yml`** | `pull_request_review: [submitted]` (`Request changes`)<br/>`workflow_run: [completed]` (CI failure) | `InReview` / `Wait` → `InProgress` → `InReview`<br/>(`Wait` on limit exceeded / failure) | Automatically fixes code based on human `Request changes` feedback or failed CI Check Run summaries, pushes the fix, posts a revision summary and inline thread replies, and re-requests review (up to `guardrails.maxReviewIterations`, default 3). |
-| 6 | **`approve-release.yml`** | `pull_request_review: [submitted]` (`Approve`)<br/>`pull_request: [closed]` (integration PR merged to tag branch) | `InReview` / `Wait` → `Release`<br/>`Project` → `Project`<br/>(`Wait` on unresolvable conflict / error) | Squash-merges human-approved PRs (with automatic rebase and AI conflict resolution when the base branch has advanced). Triggers `advance-parent` when a child Issue finishes, and creates/updates a release-candidate PR when a parent integration PR merges into a tag branch. |
-| 7 | **`auto-merge-gate3.yml`** | `pull_request: [labeled]` (`auto-release:eligible`)<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>(stays `InReview` if held; `Wait` only on merge error) | When `guardrails.gate3.enabled: true` (opt-in), squash-merges PRs without human approval if all Gate 3 conditions (risk matrix, diff size, protected paths, passing CI, clean mergeability, zero unresolved comments) are met, and triggers `advance-parent` if needed. |
-| 8 | **`deploy-and-loop.yml`** | `push` (base branch)<br/>`workflow_dispatch` (`discover_only` supported) | `Release` → `Release`<br/>(`Wait` on failure) | Runs smoke tests (and optional SSH deploy) after merge and closes passing `Release` Issues. When `loop.enabled: true` and within quota, automatically discovers and files the next improvement Issue in `Backlog` (`AI` + `ai-discovered`). |
-| 9 | **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `Project` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
+| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:project` + `AI`) | `Project` → `Project`<br/>(`Wait` on decision needed / error) | Investigates the parent `Project` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph, and an integration branch (default `ai/project-<parent>`). |
+| 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>(`AI` on empty-body `Backlog`) | `Backlog` → `Backlog`<br/>(never escalates to `Wait`) | Drafts the specification, acceptance criteria, test plan, initial `Impact / Severity`, and `version:*` from the Issue title, human comments, and related code, appending them to the Issue body (never overwrites existing specs). |
+| 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>(`status:ready` + `AI`) | `Ready` → `InProgress` → `InReview`<br/>(`Wait` if ineligible / failed) | After passing Check 1 (Gate 1) and the decision check, implements the code on a working branch, runs quality gates and acceptance-criteria verification, opens a PR, adds the `AI` label, and requests reviewers (resumes existing PR branches when returning from `Wait`). |
+| 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>(`Wait` on violation / failure) | Runs quality gates and Check 2 (Gate 2: protected paths, diff size limits, test deletion check, risk re-evaluation, and spec alignment) on the PR diff, adding `auto-release:eligible` on pass or `auto-release:blocked` on failure. |
+| 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]` (`Request changes`)<br/>`workflow_run: [completed]` (CI failure) | `InReview` / `Wait` → `InProgress` → `InReview`<br/>(`Wait` on limit exceeded / failure) | Automatically fixes code based on human `Request changes` feedback or failed CI Check Run summaries, pushes the fix, posts a revision summary and inline thread replies, and re-requests review (up to `guardrails.maxReviewIterations`, default 3). |
+| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]` (`Approve`)<br/>`pull_request: [closed]` (integration PR merged to tag branch) | `InReview` / `Wait` → `Release`<br/>`Project` → `Project`<br/>(`Wait` on unresolvable conflict / error) | Squash-merges human-approved PRs (with automatic rebase and AI conflict resolution when the base branch has advanced). Triggers `advance-parent` when a child Issue finishes, and creates/updates a release-candidate PR when a parent integration PR merges into a tag branch. |
+| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]` (`auto-release:eligible`)<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>(stays `InReview` if held; `Wait` only on merge error) | When `guardrails.gate3.enabled: true` (opt-in), squash-merges PRs without human approval if all Gate 3 conditions (risk matrix, diff size, protected paths, passing CI, clean mergeability, zero unresolved comments) are met, and triggers `advance-parent` if needed. |
+| 8 | 🤖 **`deploy-and-loop.yml`** | `push` (base branch)<br/>`workflow_dispatch` (`discover_only` supported) | `Release` → `Release`<br/>(`Wait` on failure) | Runs smoke tests (and optional SSH deploy) after merge and closes passing `Release` Issues. When `loop.enabled: true` and within quota, automatically discovers and files the next improvement Issue in `Backlog` (`AI` + `ai-discovered`). |
+| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `Project` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
 
-- **Note (`advance-parent`)**: `🤖 advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `approve-release.yml`, `auto-merge-gate3.yml`, and `kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `Project` integration PR once all child Issues are complete.
+- **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `Project` integration PR once all child Issues are complete.
 
 ### Details for each status
 
