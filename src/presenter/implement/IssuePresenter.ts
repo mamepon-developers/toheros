@@ -452,6 +452,9 @@ export class IssuePresenter implements IIssuePresenter {
                 : new CountVo(input.childDatabaseId),
           }
         : {}),
+      ...(input.childRepository !== undefined
+        ? { childRepository: input.childRepository }
+        : {}),
     });
   }
 }

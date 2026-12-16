@@ -27,7 +27,7 @@ import {
   IssueStateFilterVo,
   ItemStateVo,
   LabelName,
-  type RepositorySlug,
+  RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -68,10 +68,24 @@ type GqlIssueNode = {
   body?: string | null;
   state?: string;
   labels?: { nodes?: Array<{ name?: string } | null> };
+  repository?: { nameWithOwner?: string | null } | null;
 };
 
 const toNonNegInt = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+/** 応答のリポジトリ名を RepositorySlug 化する。欠落・不正時は fallback を返す。 */
+const toRepositorySlug = (
+  nameWithOwner: string | null | undefined,
+  fallback: RepositorySlug,
+): RepositorySlug => {
+  if (!nameWithOwner) return fallback;
+  try {
+    return new RepositorySlug(nameWithOwner);
+  } catch {
+    return fallback;
+  }
+};
 
 const toClientIssueDto = (
   issue: RawGitHubIssue,
@@ -167,7 +181,7 @@ export class GitHubIssueApi implements IClientIssueApi {
     issueNumber: IssueNumber,
   ): Promise<ClientIssueHierarchyDto> {
     const [o, n] = repository.getValue().split("/"),
-      f = `id number title body state labels(first: ${PROJECT_V2_ISSUE_LABELS_LIMIT}) { nodes { name } }`;
+      f = `id number title body state repository { nameWithOwner } labels(first: ${PROJECT_V2_ISSUE_LABELS_LIMIT}) { nodes { name } }`;
     const gql = await this.http
       .graphql<{
         repository?: {
@@ -198,6 +212,10 @@ export class GitHubIssueApi implements IClientIssueApi {
               .map((l) => (l?.name ?? "").trim())
               .filter(Boolean)
               .map((name) => new LabelName(name)),
+            repository: toRepositorySlug(
+              x.repository?.nameWithOwner,
+              repository,
+            ),
           }
         : null;
     return {
@@ -318,6 +336,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       childIssueNumber,
       childNodeId,
       childDatabaseId,
+      childRepository,
     }: ClientLinkSubIssueInputDto,
   ): Promise<void> {
     const slug = repository.getValue(),
@@ -332,7 +351,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       cDb = childDatabaseId?.getValue();
     if (!cNode || typeof cDb !== "number") {
       const c = await this.http.rest<{ id: number; node_id: string }>(
-        `/repos/${slug}/issues/${childIssueNumber.getValue()}`,
+        `/repos/${childRepository?.getValue() ?? slug}/issues/${childIssueNumber.getValue()}`,
       );
       cNode = cNode || c.node_id;
       cDb = cDb ?? c.id;

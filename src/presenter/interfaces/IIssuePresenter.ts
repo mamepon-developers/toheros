@@ -105,6 +105,7 @@ export interface IIssuePresenter {
       readonly childIssueNumber: IssueNumber;
       readonly childNodeId?: TextVo | string;
       readonly childDatabaseId?: CountVo | number;
+      readonly childRepository?: RepositorySlug;
     },
   ): Promise<void>;
 }

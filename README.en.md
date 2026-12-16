@@ -1650,6 +1650,37 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 }
 ```
 
+### Parent/child repository hierarchy (`repositories`, optional)
+
+An optional setting for handling parent/child Issues that span multiple repositories (Cross-Repo). **When omitted (or when it has no valid entries), behavior stays the same as the existing single-repository operation.**
+
+```jsonc
+{
+  "repositories": {
+    // Child repositories (the side that holds Sub-issues of this repository's Issues)
+    "children": [
+      {
+        "slug": "my-org/child-repo",          // required: `owner/repo` format
+        "role": "backend",                     // optional: role
+        "description": "Backend API"           // optional: description
+      }
+    ],
+    // Parent repositories (the side that holds this repository's Issues as children)
+    "parents": [
+      { "slug": "my-org/parent-repo" }
+    ]
+  }
+}
+```
+
+- `children` / `parents` are arrays, and both accept **multiple entries (many-to-many)**.
+- Each entry has `slug` (required, `owner/repo` format) and `role` / `description` (optional).
+- Entries with an invalid `slug`, duplicate `slug`s (case-insensitive), or a `slug` pointing at the repository itself are ignored.
+
+**Authentication assumption**: In Cross-Repo setups, each of the parent and child repositories uses **its own GitHub App, keeping permissions separated**. Using a single App or token across multiple repositories is not supported (follow the least-privilege policy in [Step 4](#step-4-prepare-the-github-app-bot)).
+
+**Scope**: As Project 1/4, this feature covers the hierarchy configuration, Issue retrieval, Sub-issue linking, context building, and kanban sync. Items handled by the follow-up Projects (2/4 to 4/4) are out of scope for now.
+
 ### Runtime setup (`commands.setup`)
 
 In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. Prepare your product's runtime (Node.js / Python / Go / Rust / Java / Ruby, etc.) via `packageManager` and `commands.*` regardless of language. When not using Corepack, set `packageManager: ""` and use `commands.setup` to install your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
