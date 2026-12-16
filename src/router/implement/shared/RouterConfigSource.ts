@@ -39,7 +39,16 @@ export class RouterConfigSource implements IRouterConfigSource {
     for (const w of this.configLogic.collectRiskFloorWarnings(raw as never)) {
       console.warn(`[config] ${w}`);
     }
-    return this.configLogic.normalizeConfig(raw as never);
+    return this.configLogic.normalizeConfig(raw as never, {
+      selfRepository: this.selfRepositoryOrUndefined(),
+    });
+  }
+  private selfRepositoryOrUndefined(): RepositorySlug | undefined {
+    try {
+      return this.runContext.repository();
+    } catch {
+      return undefined;
+    }
   }
   loadConfig(): AiLoopConfigDto {
     const explicit = this.env.STAGE_CONFIG_PATH;
