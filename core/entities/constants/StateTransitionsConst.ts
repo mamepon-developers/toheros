@@ -1,5 +1,6 @@
 import type { StateTransitionRuleDto } from "../dto/index.ts";
 import {
+  FlagVo,
   KanbanStatus,
   TextVo,
   TransitionActorPolicyVo,
@@ -28,8 +29,11 @@ type RuleInput = {
   readonly on: ConstructorParameters<typeof TransitionEventVo>[0];
   readonly actor: ConstructorParameters<typeof TransitionActorPolicyVo>[0];
   readonly guard: ConstructorParameters<typeof TransitionGuardIdVo>[0];
+  readonly via?: KanbanStatus | null;
   readonly to: KanbanStatus;
+  readonly alternateTargets?: readonly KanbanStatus[];
   readonly onFailure: KanbanStatus;
+  readonly canEscalateToWait?: boolean;
   readonly lockScope: ConstructorParameters<typeof TransitionLockScopeVo>[0];
 };
 
@@ -40,8 +44,11 @@ const rule = (r: RuleInput): StateTransitionRuleDto =>
     on: new TransitionEventVo(r.on),
     actor: new TransitionActorPolicyVo(r.actor),
     guard: new TransitionGuardIdVo(r.guard),
+    via: r.via ?? null,
     to: r.to,
+    alternateTargets: Object.freeze([...(r.alternateTargets ?? [])]),
     onFailure: r.onFailure,
+    canEscalateToWait: new FlagVo(r.canEscalateToWait ?? true),
     lockScope: new TransitionLockScopeVo(r.lockScope),
   });
 
@@ -58,6 +65,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Backlog,
       onFailure: S.Wait,
+      canEscalateToWait: false,
       lockScope: "issue",
     }),
     rule({
@@ -76,6 +84,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "issues.labeled",
       actor: "trusted_collaborator",
       guard: "risk_matrix_allowed",
+      via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
       lockScope: "issue",
@@ -116,6 +125,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "none",
+      via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
       lockScope: "issue_or_pr",
@@ -126,6 +136,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "workflow_run.completed",
       actor: "trusted_collaborator",
       guard: "none",
+      via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
       lockScope: "issue_or_pr",
@@ -148,6 +159,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Project,
       onFailure: S.Wait,
+      canEscalateToWait: false,
       lockScope: "issue_or_pr",
     }),
     rule({
@@ -178,6 +190,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Done,
       onFailure: S.Wait,
+      canEscalateToWait: false,
       lockScope: "issue",
     }),
     rule({
@@ -188,12 +201,35 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Release,
       onFailure: S.Wait,
+      canEscalateToWait: false,
+      lockScope: "issue",
+    }),
+    rule({
+      stage: "kanban-sync",
+      from: [S.Backlog, S.Wait],
+      on: "issues.labeled",
+      actor: "any",
+      guard: "none",
+      to: S.Ready,
+      alternateTargets: [S.Project],
+      onFailure: S.Wait,
+      canEscalateToWait: false,
       lockScope: "issue",
     }),
     rule({
       stage: "deploy-and-loop",
       from: [S.Release],
       on: "push",
+      actor: "system",
+      guard: "none",
+      to: S.Release,
+      onFailure: S.Wait,
+      lockScope: "deploy",
+    }),
+    rule({
+      stage: "deploy-and-loop",
+      from: [S.Release],
+      on: "workflow_dispatch",
       actor: "system",
       guard: "none",
       to: S.Release,
@@ -208,6 +244,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "all_children_done",
       to: S.Project,
       onFailure: S.Wait,
+      canEscalateToWait: false,
       lockScope: "parent_issue",
     }),
   ]);
