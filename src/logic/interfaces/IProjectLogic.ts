@@ -22,6 +22,7 @@ export type RawChildTaskInputDto = {
   readonly ai_eligible?: boolean | null;
   readonly spec_markdown?: string | null;
   readonly depends_on?: readonly (number | string)[] | null;
+  readonly target_repository?: string | null;
 };
 /** 子タスク間の依存グラフ（いずれも 0 始まりのインデックス）。 */
 export type ChildTaskDependencyGraphDto = {
