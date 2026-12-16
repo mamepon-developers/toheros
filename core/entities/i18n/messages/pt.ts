@@ -127,6 +127,14 @@ export const ptMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` / Depende de: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Decomposição de tarefas do Project concluída (${cnt} sub-issue(s) criada(s))**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ Tarefa ${step}: O repositório de destino \`${repo}\` não está registrado; usou-se fallback criando a sub-issue neste repositório.`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## Visão geral\n\n${overview}\n\n## Issue pai\n\n${parentRef} (Consulte o documento de integração. A especificação detalhada será elaborada por \`write-spec\` neste repositório.)\n\n## Notas de critérios de aceitação\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ Sub-issues já criadas: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>

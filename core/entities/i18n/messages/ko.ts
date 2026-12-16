@@ -121,6 +121,14 @@ export const koMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` / 선행: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Project 작업 분할 완료 (하위 Issue ${cnt}개 생성)**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ 작업 ${step}: 대상 저장소 \`${repo}\`가 등록되어 있지 않아 이 저장소로 폴백하여 하위 Issue를 생성했습니다.`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## 개요\n\n${overview}\n\n## 상위 Issue\n\n${parentRef} (통합 문서를 참조하세요. 상세 사양은 이 저장소의 \`write-spec\`에서 작성합니다.)\n\n## 인수 기준 메모\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ 이미 생성된 하위 Issue: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>
