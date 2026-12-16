@@ -2,11 +2,10 @@
 
 **徒労を減らしタスクを現れなくする魔法のワークフロー🪄**
 
-**GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScriptのループエンジニアリング共通ワークフローモジュール群**
+**GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript**
+**のループエンジニアリング共通ワークフローモジュール群**
 
-[![Toheros 解説デッキ](docs/slide-cover.svg)](https://mamepon-developers.github.io/toheros/)
-
-> 📊 **[解説スライドを開く（GitHub Pages）](https://mamepon-developers.github.io/toheros/)** — 矢印キーでスライド操作、`N` キーでスピーカーノート、`F` キーで全画面表示
+[![Toheros 解説](docs/slide-cover.svg)](https://mamepon-developers.github.io/toheros/)
 
 ## 概要
 
