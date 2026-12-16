@@ -113,6 +113,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       ),
     });
     const createdChildNumbers: IssueNumber[] = [];
+    // 部分失敗時の Wait 通知用（他リポジトリは owner/repo#N 形式）
+    const createdChildRefs: string[] = [];
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("project-decomposer.md"),
@@ -310,6 +312,13 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           body: "",
         });
         createdChildNumbers.push(child.issueNumber);
+        createdChildRefs.push(
+          this.projectLogic.formatIssueReference(
+            child.issueNumber,
+            item.target.getValue(),
+            parentSlug,
+          ),
+        );
         await this.issuePresenter.linkSubIssue(repo, {
           parentIssueNumber: num,
           parentNodeId,
@@ -404,10 +413,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       });
     } catch (err) {
       const partial =
-        createdChildNumbers.length > 0
-          ? msg.decomposePartialChildrenNote(
-              createdChildNumbers.map((n) => `#${n.getValue()}`).join(", "),
-            )
+        createdChildRefs.length > 0
+          ? msg.decomposePartialChildrenNote(createdChildRefs.join(", "))
           : "";
       await this.kanbanPresenter
         .syncIssueLabels({

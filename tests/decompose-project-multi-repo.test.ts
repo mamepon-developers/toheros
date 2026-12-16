@@ -12,7 +12,7 @@ const PARENT = "mamepon-developers/toheros";
 const CHILD = "mamepon-developers/child-app";
 const MARKER = "<!-- ai-spec-generated -->";
 
-function harness(claudeOut: unknown) {
+function harness(claudeOut: unknown, failCreateIn?: string) {
   const c = createContainer({}),
     calls: string[] = [],
     created: string[] = [],
@@ -20,7 +20,13 @@ function harness(claudeOut: unknown) {
     comments: string[] = [],
     branches: string[] = [],
     labelSync: Array<{ repo: string; num: number; status?: unknown }> = [],
-    versionSync: string[] = [];
+    versionSync: string[] = [],
+    links: Array<{
+      repo: string;
+      parent: number;
+      child: number;
+      node?: string;
+    }> = [];
   let seq = 700;
   c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
     ensureLabel: async () => {},
@@ -56,6 +62,8 @@ function harness(claudeOut: unknown) {
     createComment: async (_r: unknown, _i: unknown, b: string) =>
       void comments.push(b),
     create: async (r: vo.RepositorySlug) => {
+      if (failCreateIn && r.getValue() === failCreateIn)
+        throw new Error("create failed");
       const next = ++seq;
       created.push(r.getValue());
       return {
@@ -65,8 +73,22 @@ function harness(claudeOut: unknown) {
         htmlUrl: new vo.TextVo(`https://e/${next}`),
       };
     },
-    linkSubIssue: async (r: vo.RepositorySlug) =>
-      void calls.push(`link:${r.getValue()}`),
+    linkSubIssue: async (
+      r: vo.RepositorySlug,
+      i: {
+        parentIssueNumber: vo.IssueNumber;
+        childIssueNumber: vo.IssueNumber;
+        childNodeId?: vo.TextVo;
+      },
+    ) => {
+      calls.push(`link:${r.getValue()}`);
+      links.push({
+        repo: r.getValue(),
+        parent: i.parentIssueNumber.getValue(),
+        child: i.childIssueNumber.getValue(),
+        node: i.childNodeId?.getValue(),
+      });
+    },
   });
   c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
@@ -95,6 +117,7 @@ function harness(claudeOut: unknown) {
     branches,
     labelSync,
     versionSync,
+    links,
     run: (childRepositories?: string[]) =>
       c.get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler).handle({
         issue: parent,
@@ -191,5 +214,33 @@ describe("DecomposeProjectHandler multi-repo (#1106)", () => {
     );
     assert.equal(res.data?.integrationBranch?.getValue(), "ai/project-264");
     assert.ok(!h.comments[0].includes("フォールバック"));
+  });
+
+  it("他リポジトリの子 Issue を親リポジトリの親 Issue へ Sub-issue 紐付けしボードへ同期する", async () => {
+    const h = harness({ tasks: [task("other", CHILD)] });
+    const res = await h.run([CHILD]);
+    assert.ok(res.success);
+    assert.deepEqual(h.links, [
+      { repo: PARENT, parent: 264, child: 701, node: "N_701" },
+    ]);
+    assert.ok(h.labelSync.some((l) => l.repo === CHILD && l.num === 701));
+  });
+
+  it("一部リポジトリへの起票失敗時は作成済み子 Issue を owner/repo#N で Wait コメントに含める", async () => {
+    const h = harness(
+      { tasks: [task("self", PARENT), task("other", CHILD)] },
+      CHILD,
+    );
+    const res = await h.run([CHILD]);
+    assert.ok(!res.success);
+    assert.ok(h.comments.some((c) => c.includes("#701")));
+    assert.ok(!h.comments.some((c) => c.includes(`${CHILD}#`)));
+    const h2 = harness(
+      { tasks: [task("other", CHILD), task("self", PARENT)] },
+      PARENT,
+    );
+    const res2 = await h2.run([CHILD]);
+    assert.ok(!res2.success);
+    assert.ok(h2.comments.some((c) => c.includes(`${CHILD}#701`)));
   });
 });
