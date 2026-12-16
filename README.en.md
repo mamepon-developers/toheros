@@ -1,8 +1,10 @@
 # Toheros
 
-**A magic workflow that makes trivial tasks disappear 🪄**
+**A magic workflow that reduces toil and makes tasks disappear 🪄**
 
 **A set of shared workflow modules for loop engineering with GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript**
+
+[![Toheros Overview](docs/slide-cover.svg)](https://mamepon-developers.github.io/toheros/)
 
 ## Overview
 
@@ -79,7 +81,7 @@ flowchart LR
 | Component | Location | Role |
 | :--- | :--- | :--- |
 | **This repository** | Public | Holds the workflow engine, TypeScript code, prompts, and templates. Because it is Public, it can be called without a token even from a Private repository in a different Org. |
-| **Product repository** | Private / Public | Only holds the calling workflows (8 files) and the configuration file `.github/toheros.config.json`. |
+| **Product repository** | Private / Public | Only holds the calling workflows (9 files) and the configuration file `.github/toheros.config.json`. |
 | **Kanban board (GitHub Projects v2)** | Organization | Created in the product-side Org. Owning it at the Org level lets it be updated with GitHub App permissions alone, so no personal PAT is needed. |
 | **GitHub App (Bot)** | Product-side Org | A bot account that performs the AI's operations. It issues a token valid for one hour per job, and because PRs and commits are made under the bot's name, **a human can Approve the PRs themselves**. |
 | **Anthropic (OIDC authentication)** | Anthropic Console | A mechanism in which Anthropic verifies the temporary GitHub Actions token and issues credentials. No fixed API key management or rotation is needed. |
@@ -87,92 +89,6 @@ flowchart LR
 ---
 
 ## 2. Functional Requirements
-
-### Basic flow (state transitions across 8 statuses)
-
-The Kanban board manages progress with 8 statuses, and the completion status differs depending on the unit of the task.
-
-- **Completion of a standalone Issue / child Issue**: **`Release`** is the final (completed) state.
-- **Completion of a parent Issue (`Project`)**: The PRs of child Issues are stacked onto an integration branch `ai/project-<parent Issue number>` (default; changeable via `branches.projectBase`), and once all child Issues reach `Release`, an integration PR (integration branch → base branch) is created. **At the moment a human reviews and merges this integration PR** (or when the parent Issue is closed manually), it becomes **`Done`** and is complete.
-- **Legend**: Thick arrows `==>` (`👤`) represent **human operations** (adding a label or merging/closing an integration PR), solid arrows `-->` (`🤖`) represent normal **workflow** transitions, and dotted arrows `-.->` (`🤖`) represent **workflow** escalations to `Wait`.
-
-<!-- toheros:state-diagram:start -->
-```mermaid
-flowchart LR
-    PRJ["Project"]
-    B["Backlog"]
-    RD["Ready"]
-    IP["InProgress"]
-    IR["InReview"]
-    REL["Release"]
-    W["Wait"]
-    DN["Done"]
-    PRJ ~~~ B ~~~ RD ~~~ IP ~~~ IR ~~~ REL ~~~ W ~~~ DN
-    PRJ ==>|"👤 Close → status:done"| DN
-    B ==>|"👤 status:project"| PRJ
-    B ==>|"👤 status:ready"| RD
-    W ==>|"👤 status:project"| PRJ
-    W ==>|"👤 status:ready"| RD
-    PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
-    B -->|"🤖 2. spec-writer"| B
-    RD -->|"🤖 3. implementer"| IP
-    IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
-    IR -->|"🤖 5. revise-pr"| IP
-    IR -->|"🤖 4. review-gate"| IR
-    IR -->|"🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| REL
-    REL -->|"🤖 8. deploy-and-loop"| REL
-    W -->|"🤖 5. revise-pr"| IP
-    W -->|"🤖 4. review-gate"| IR
-    W -->|"🤖 6. approve-release"| REL
-    PRJ -.->|"🤖 1. project-decomposer"| W
-    RD -.->|"🤖 3. implementer"| W
-    IP -.->|"🤖 3. implementer<br/>🤖 5. revise-pr"| W
-    IR -.->|"🤖 4. review-gate<br/>🤖 5. revise-pr<br/>🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| W
-    REL -.->|"🤖 8. deploy-and-loop"| W
-```
-<!-- toheros:state-diagram:end -->
-
-### From start to finish of one Issue (or Project)
-
-| # | Title | Who | What happens | Status |
-| :---: | :--- | :---: | :--- | :--- |
-| 0 | **Split Project** | 👤🤖 | (For large developments) Create a parent Issue with `status:project` and add `AI` → the AI automatically splits it into multiple child Issues (Sub-issues) and creates the integration branch `ai/project-<parent Issue number>` (adds an "Integration PR: not created" line to the parent Issue body) | `Project` → children are `Backlog` |
-| 1 | **File an Issue** | 👤 | (For a standalone task) Create an Issue with an empty body (write any supplementary content in comments) and add the `AI` label | `Backlog` |
-| 2 | **Write the spec** | 🤖 | Reads the code and Issue comments, appends the spec and acceptance criteria to the Issue body, and adds `status:backlog` and the Impact / Severity labels | `Backlog` |
-| 3 | **Approve the spec** | 👤 | Review the content and add the `status:ready` label (the `AI` label stays) | `Ready` |
-| 4 | **Implement** | 🤖 | Implements on the branch `ai/issue-<number>` (changeable via `branches.issue` / `branches.childIssue`) and runs `lint` / `typecheck` / `build` / `test` | `InProgress` |
-| 5 | **Create the PR** | 🤖 | Creates a PR, adds the `AI` label, and assigns reviewers (the PR base for a child Issue is `ai/project-<N>`). Reflects the acceptance-criteria checks and the PR link in the Issue | `InReview` |
-| 6 | **Diff audit (Gate 2)** | 🤖 | Checks the diff ([3. Non-Functional Requirements](#3-non-functional-requirements)). If there are no problems, adds the `auto-release:eligible` label to the PR | `InReview` |
-| 7 | **Human review** | 👤 | Review the PR.<br/>・**Request changes** → the AI fixes it, posts a summary and thread replies, and requests re-review (up to `guardrails.maxReviewIterations` times, default 3)<br/>・**Approve** → proceed | `InReview` |
-| 8 | **Merge** | 🤖 | Squash-merges the PR (a child Issue's PR is merged into the integration branch) | `Release` |
-| 9 | **Smoke test and close** | 🤖 | Runs the smoke test after the merge and, if it passes, closes the target Issue as completed (and files the next improvement idea). Child Issues are not auto-closed, so they are closed explicitly | `Release` |
-| 10 | **Create the integration PR** | 🤖 | Once all child Issues of the parent `Project` are `Release`, creates the integration PR (`ai/project-<N>` → base branch), assigns reviewers, and updates the link in the parent Issue body | `Project` |
-| 11 | **Merge the integration PR / complete** | 👤 | Review and merge the integration PR → the parent `Project` moves to `Done` and is closed as completed | `Done` |
-
-- **Resume flow when something goes wrong**: The AI moves the Issue to `Wait` and comments the reason on the Issue. When a human answers in an Issue comment and re-adds `status:ready`, it resumes after reading that comment (when resuming from a `Wait` during review fixes, it takes over the existing PR branch, applies the unaddressed feedback, posts a summary and inline replies, and requests re-review).
-
-> [!NOTE]
-> **There are two ways to create an Issue**
-> - **Let the AI write the spec**: Create the Issue with an empty body (no status label needed), write any background or requirements in an **Issue comment**, and then add the **`AI` label**. After you confirm that the AI has added the spec, `status:backlog`, and Impact / Severity, add `status:ready` (if you add `status:ready` from the start, the Issue is excluded from spec drafting and stops at Gate 1).
-> - **Write the spec yourself from the start**: Use the Issue template `.github/ISSUE_TEMPLATE/task-spec.md`. The AI does not overwrite the spec and uses what you wrote as is.
-
-### Overview of the 9 Workflows
-
-The triggers, state transitions, and responsibilities of the 9 workflows placed in the target repository (numbered `🤖 1`–`8` in the state diagram) are as follows.
-
-| # | Workflow | Trigger | State Transition | Role & Main Actions |
-| :---: | :--- | :--- | :--- | :--- |
-| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:project` + `AI`) | `Project` → `Project`<br/>(`Wait` on decision needed / error) | Investigates the parent `Project` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph, and an integration branch (default `ai/project-<parent>`). |
-| 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>(`AI` on empty-body `Backlog`) | `Backlog` → `Backlog`<br/>(never escalates to `Wait`) | Drafts the specification, acceptance criteria, test plan, initial `Impact / Severity`, and `version:*` from the Issue title, human comments, and related code, appending them to the Issue body (never overwrites existing specs). |
-| 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>(`status:ready` + `AI`) | `Ready` → `InProgress` → `InReview`<br/>(`Wait` if ineligible / failed) | After passing Check 1 (Gate 1) and the decision check, implements the code on a working branch, runs quality gates and acceptance-criteria verification, opens a PR, adds the `AI` label, and requests reviewers (resumes existing PR branches when returning from `Wait`). |
-| 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>(`Wait` on violation / failure) | Runs quality gates and Check 2 (Gate 2: protected paths, diff size limits, test deletion check, risk re-evaluation, and spec alignment) on the PR diff, adding `auto-release:eligible` on pass or `auto-release:blocked` on failure. |
-| 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]` (`Request changes`)<br/>`workflow_run: [completed]` (CI failure) | `InReview` / `Wait` → `InProgress` → `InReview`<br/>(`Wait` on limit exceeded / failure) | Automatically fixes code based on human `Request changes` feedback or failed CI Check Run summaries, pushes the fix, posts a revision summary and inline thread replies, and re-requests review (up to `guardrails.maxReviewIterations`, default 3). |
-| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]` (`Approve`)<br/>`pull_request: [closed]` (integration PR merged to tag branch) | `InReview` / `Wait` → `Release`<br/>`Project` → `Project`<br/>(`Wait` on unresolvable conflict / error) | Squash-merges human-approved PRs (with automatic rebase and AI conflict resolution when the base branch has advanced). Triggers `advance-parent` when a child Issue finishes, and creates/updates a release-candidate PR when a parent integration PR merges into a tag branch. |
-| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]` (`auto-release:eligible`)<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>(stays `InReview` if held; `Wait` only on merge error) | When `guardrails.gate3.enabled: true` (opt-in), squash-merges PRs without human approval if all Gate 3 conditions (risk matrix, diff size, protected paths, passing CI, clean mergeability, zero unresolved comments) are met, and triggers `advance-parent` if needed. |
-| 8 | 🤖 **`deploy-and-loop.yml`** | `push` (base branch)<br/>`workflow_dispatch` (`discover_only` supported) | `Release` → `Release`<br/>(`Wait` on failure) | Runs smoke tests (and optional SSH deploy) after merge and closes passing `Release` Issues. When `loop.enabled: true` and within quota, automatically discovers and files the next improvement Issue in `Backlog` (`AI` + `ai-discovered`). |
-| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `Project` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
-
-- **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `Project` integration PR once all child Issues are complete.
 
 ### Details for each status
 
@@ -322,7 +238,7 @@ The role of each status (column) and the workflow it triggers are as follows.
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue created / `AI` added to an empty-body Issue | Placed automatically by the standard Projects v2 Workflows when an Issue is created. When `AI` is added to an Issue with an empty body (or only an HTML comment), it appends the spec, acceptance criteria, and Impact / Severity (`spec-writer.yml`; filled-in specs are never overwritten). When a decision is needed, it does not add the `human-decision-required` label; the Issue stays in `Backlog` and a notice banner is included in the spec body. |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` added | Only Issues carrying `AI` start implementation (`implementer.yml`). Before starting, it checks for a remaining `human-decision-required` and the risk table, and moves ineligible Issues to `Wait` (without `AI`, only the Kanban sync runs). |
 | **`InProgress`** | `status:inprogress` | 🤖 | Implementation started / `Request changes` or CI failure on the PR | Implements the code or fixes review feedback / CI failures, and runs the `lint` / `typecheck` / `build` quality gates. Full regression `test` runs are delegated to CI, and CI failures trigger automatic self-repair from masked, truncated Check Run summaries (`implementer.yml` / `revise-pr.yml`). |
-| **`InReview`** | `status:inreview` | 🤖👤 | PR created / updated | Creates the PR, assigns reviewers, updates the acceptance criteria, and checks the diff. The result is recorded on the Issue, and if it passes, `auto-release:eligible` is added to the PR to await human review (`review-gate.yml`). |
+| **`InReview`** | `status:inreview` | 🤖👤 | PR created / updated | Creates the PR, assigns reviewers, updates the acceptance criteria, and checks the diff. The result is recorded on the Issue, and if it passes, `auto-release:eligible` is added to the PR to await human review (`review-gate.yml`). When `gate3.enabled: true` and all conditions are met, the PR is auto-merged without waiting for a human Approve (`auto-merge-gate3.yml`). |
 | **`Release`** | `status:release` | 🤖👤 | PR approved / child or standalone Issue closed | The **completed state for child Issues and standalone Issues**. After the squash merge (`approve-release.yml`), once the smoke test passes, it closes the Issue as completed and files the next Issue (`deploy-and-loop.yml`). |
 | **`Wait`** | `status:wait` | 🤖👤 | A problem occurred / `status:wait` added | The **waiting-for-human-decision state**. The AI stops work, automatically removes the `AI` label from the Issue, and comments the reason; when a human responds or answers, removes `human-decision-required`, and re-adds `AI` and `status:ready`, work resumes. |
 | **`Done`** | `status:done` | 🤖👤 | Integration PR merged / Project closed | The **completed state for a Project (parent Issue)**. It transitions when a human reviews and merges the integration PR created after all child Issues reach `Release`, or when the parent Issue is closed. |
@@ -336,6 +252,92 @@ The main cases that transition to `Wait` (an Issue in `Backlog` is not moved to 
 - When automatic fixes triggered by `Request changes` exceed the limit (`maxReviewIterations`)
 - When a rebase conflict at merge time cannot be resolved automatically
 - When the post-release smoke test fails
+
+### Basic flow (state transitions across 8 statuses)
+
+The Kanban board manages progress with 8 statuses, and the completion status differs depending on the unit of the task.
+
+- **Completion of a standalone Issue / child Issue**: **`Release`** is the final (completed) state.
+- **Completion of a parent Issue (`Project`)**: The PRs of child Issues are stacked onto an integration branch `ai/project-<parent Issue number>` (default; changeable via `branches.projectBase`), and once all child Issues reach `Release`, an integration PR (integration branch → base branch) is created. **At the moment a human reviews and merges this integration PR** (or when the parent Issue is closed manually), it becomes **`Done`** and is complete.
+- **Legend**: Thick arrows `==>` (`👤`) represent **human operations** (adding a label or merging/closing an integration PR), solid arrows `-->` (`🤖`) represent normal **workflow** transitions, and dotted arrows `-.->` (`🤖`) represent **workflow** escalations to `Wait`.
+
+<!-- toheros:state-diagram:start -->
+```mermaid
+flowchart LR
+    PRJ["Project"]
+    B["Backlog"]
+    RD["Ready"]
+    IP["InProgress"]
+    IR["InReview"]
+    REL["Release"]
+    W["Wait"]
+    DN["Done"]
+    PRJ ~~~ B ~~~ RD ~~~ IP ~~~ IR ~~~ REL ~~~ W ~~~ DN
+    PRJ ==>|"👤 Close → status:done"| DN
+    B ==>|"👤 status:project"| PRJ
+    B ==>|"👤 status:ready"| RD
+    W ==>|"👤 status:project"| PRJ
+    W ==>|"👤 status:ready"| RD
+    PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
+    B -->|"🤖 2. spec-writer"| B
+    RD -->|"🤖 3. implementer"| IP
+    IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
+    IR -->|"🤖 5. revise-pr"| IP
+    IR -->|"🤖 4. review-gate"| IR
+    IR -->|"🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| REL
+    REL -->|"🤖 8. deploy-and-loop"| REL
+    W -->|"🤖 5. revise-pr"| IP
+    W -->|"🤖 4. review-gate"| IR
+    W -->|"🤖 6. approve-release"| REL
+    PRJ -.->|"🤖 1. project-decomposer"| W
+    RD -.->|"🤖 3. implementer"| W
+    IP -.->|"🤖 3. implementer<br/>🤖 5. revise-pr"| W
+    IR -.->|"🤖 4. review-gate<br/>🤖 5. revise-pr<br/>🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| W
+    REL -.->|"🤖 8. deploy-and-loop"| W
+```
+<!-- toheros:state-diagram:end -->
+
+### From start to finish of one Issue (or Project)
+
+| # | Title | Who | What happens | Status |
+| :---: | :--- | :---: | :--- | :--- |
+| 0 | **Split Project** | 👤🤖 | (For large developments) Create a parent Issue with `status:project` and add `AI` → the AI automatically splits it into multiple child Issues (Sub-issues) and creates the integration branch `ai/project-<parent Issue number>` (adds an "Integration PR: not created" line to the parent Issue body) | `Project` → children are `Backlog` |
+| 1 | **File an Issue** | 👤 | (For a standalone task) Create an Issue with an empty body (write any supplementary content in comments) and add the `AI` label | `Backlog` |
+| 2 | **Write the spec** | 🤖 | Reads the code and Issue comments, appends the spec and acceptance criteria to the Issue body, and adds `status:backlog` and the Impact / Severity labels | `Backlog` |
+| 3 | **Approve the spec** | 👤 | Review the content and add the `status:ready` label (the `AI` label stays) | `Ready` |
+| 4 | **Implement** | 🤖 | Implements on the branch `ai/issue-<number>` (changeable via `branches.issue` / `branches.childIssue`) and runs `lint` / `typecheck` / `build` / `test` | `InProgress` |
+| 5 | **Create the PR** | 🤖 | Creates a PR, adds the `AI` label, and assigns reviewers (the PR base for a child Issue is `ai/project-<N>`). Reflects the acceptance-criteria checks and the PR link in the Issue | `InReview` |
+| 6 | **Diff audit (Gate 2)** | 🤖 | Checks the diff ([3. Non-Functional Requirements](#3-non-functional-requirements)). If there are no problems, adds the `auto-release:eligible` label to the PR (when `gate3.enabled: true`, eligible PRs that satisfy all conditions are auto-merged directly via Gate 3) | `InReview` |
+| 7 | **Human review** | 👤 | Review the PR.<br/>・**Request changes** → the AI fixes it, posts a summary and thread replies, and requests re-review (up to `guardrails.maxReviewIterations` times, default 3)<br/>・**Approve** → proceed | `InReview` |
+| 8 | **Merge** | 🤖 | Squash-merges the PR (a child Issue's PR is merged into the integration branch) | `Release` |
+| 9 | **Smoke test and close** | 🤖 | Runs the smoke test after the merge and, if it passes, closes the target Issue as completed (and files the next improvement idea). Child Issues are not auto-closed, so they are closed explicitly | `Release` |
+| 10 | **Create the integration PR** | 🤖 | Once all child Issues of the parent `Project` are `Release`, creates the integration PR (`ai/project-<N>` → base branch), assigns reviewers, and updates the link in the parent Issue body | `Project` |
+| 11 | **Merge the integration PR / complete** | 👤 | Review and merge the integration PR → the parent `Project` moves to `Done` and is closed as completed | `Done` |
+
+- **Resume flow when something goes wrong**: The AI moves the Issue to `Wait` and comments the reason on the Issue. When a human answers in an Issue comment and re-adds `status:ready`, it resumes after reading that comment (when resuming from a `Wait` during review fixes, it takes over the existing PR branch, applies the unaddressed feedback, posts a summary and inline replies, and requests re-review).
+
+> [!NOTE]
+> **There are two ways to create an Issue**
+> - **Let the AI write the spec**: Create the Issue with an empty body (no status label needed), write any background or requirements in an **Issue comment**, and then add the **`AI` label**. After you confirm that the AI has added the spec, `status:backlog`, and Impact / Severity, add `status:ready` (if you add `status:ready` from the start, the Issue is excluded from spec drafting and stops at Gate 1).
+> - **Write the spec yourself from the start**: Use the Issue template `.github/ISSUE_TEMPLATE/task-spec.md`. The AI does not overwrite the spec and uses what you wrote as is.
+
+### Overview of the 9 Workflows
+
+The triggers, state transitions, and responsibilities of the 9 workflows placed in the target repository (numbered `🤖 1`–`8` in the state diagram) are as follows.
+
+| # | Workflow | Trigger | State Transition | Role & Main Actions |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:project` + `AI`) | `Project` → `Project`<br/>(`Wait` on decision needed / error) | Investigates the parent `Project` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph, and an integration branch (default `ai/project-<parent>`). |
+| 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>(`AI` on empty-body `Backlog`) | `Backlog` → `Backlog`<br/>(never escalates to `Wait`) | Drafts the specification, acceptance criteria, test plan, initial `Impact / Severity`, and `version:*` from the Issue title, human comments, and related code, appending them to the Issue body (never overwrites existing specs). |
+| 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>(`status:ready` + `AI`) | `Ready` → `InProgress` → `InReview`<br/>(`Wait` if ineligible / failed) | After passing Check 1 (Gate 1) and the decision check, implements the code on a working branch, runs quality gates and acceptance-criteria verification, opens a PR, adds the `AI` label, and requests reviewers (resumes existing PR branches when returning from `Wait`). |
+| 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>(`Wait` on violation / failure) | Runs quality gates and Check 2 (Gate 2: protected paths, diff size limits, test deletion check, risk re-evaluation, and spec alignment) on the PR diff, adding `auto-release:eligible` on pass or `auto-release:blocked` on failure. |
+| 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]` (`Request changes`)<br/>`workflow_run: [completed]` (CI failure) | `InReview` / `Wait` → `InProgress` → `InReview`<br/>(`Wait` on limit exceeded / failure) | Automatically fixes code based on human `Request changes` feedback or failed CI Check Run summaries, pushes the fix, posts a revision summary and inline thread replies, and re-requests review (up to `guardrails.maxReviewIterations`, default 3). |
+| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]` (`Approve`)<br/>`pull_request: [closed]` (integration PR merged to tag branch) | `InReview` / `Wait` → `Release`<br/>`Project` → `Project`<br/>(`Wait` on unresolvable conflict / error) | Squash-merges human-approved PRs (with automatic rebase and AI conflict resolution when the base branch has advanced). Triggers `advance-parent` when a child Issue finishes, and creates/updates a release-candidate PR when a parent integration PR merges into a tag branch. |
+| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]` (`auto-release:eligible`)<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>(stays `InReview` if held; `Wait` only on merge error) | When `guardrails.gate3.enabled: true` (opt-in), squash-merges PRs without human approval if all Gate 3 conditions (risk matrix, diff size, protected paths, passing CI, clean mergeability, zero unresolved comments) are met, and triggers `advance-parent` if needed. |
+| 8 | 🤖 **`deploy-and-loop.yml`** | `push` (base branch)<br/>`workflow_dispatch` (`discover_only` supported) | `Release` → `Release`<br/>(`Wait` on failure) | Runs smoke tests (and optional SSH deploy) after merge and closes passing `Release` Issues. When `loop.enabled: true` and within quota, automatically discovers and files the next improvement Issue in `Backlog` (`AI` + `ai-discovered`). |
+| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `Project` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
+
+- **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `Project` integration PR once all child Issues are complete.
 
 ### Main features and behavior of the autonomous loop
 
@@ -353,7 +355,7 @@ The main cases that transition to `Wait` (an Issue in `Backlog` is not moved to 
 
 ## 3. Non-Functional Requirements
 
-### Safety mechanisms (two-stage guardrails)
+### Safety mechanisms (three-stage guardrails)
 
 To keep the AI from merging dangerous changes as is, inspection happens in two stages: **before implementation starts (Check 1)** and **after the PR is created (Check 2)**. In addition, the opt-in **Check 3 (auto-merge)** lets only PRs that meet the conditions be merged without waiting for a human Approve (disabled by default). Every check can be tuned or disabled through `guardrails` in `.github/toheros.config.json`.
 
@@ -415,9 +417,9 @@ The actual diff is inspected, and if any of the following applies, the PR gets `
 
 | What is checked | Default | How to disable |
 | :--- | :--- | :--- |
-| **A file that must not be touched was changed** (DB migrations, authentication, Dockerfile, `.github/**`, `package.json`, lockfiles, etc.) | Listed in `protectedGlobs` | `[]` (empty array) |
-| **Too many changed files** | Up to 12 files (`gate2.maxChangedFiles`; when unspecified, the legacy key `maxChangedFiles`) | `null` or `0` |
-| **Too many changed lines** | Up to 400 lines (`gate2.maxChangedLines`; when unspecified, the legacy key `maxChangedLines`) | `null` or `0` |
+| **A file that must not be touched was changed** (DB migrations, authentication, Dockerfile, `.github/**`, `CLAUDE.md`, `.claude/**`, `prompts/**`, `package.json`, lockfiles, etc.) | Listed in `protectedGlobs` | `[]` (empty array) |
+| **Too many changed files** | Up to 12 files (`gate2.maxChangedFiles`; when unspecified, the legacy key `maxChangedFiles`; starter config is `40`) | `null` or `0` |
+| **Too many changed lines** | Up to 400 lines (`gate2.maxChangedLines`; when unspecified, the legacy key `maxChangedLines`; starter config is `800`) | `null` or `0` |
 | **Existing tests were deleted** (deleted test files, a decrease in the number of `it()` / `test()`) | Forbidden (`forbidTestDeletion: true`) | `false` |
 | **The risk turned out to be high on re-review of the diff** (the AI re-evaluates `Impact × Severity` from the actual diff, and the higher of the AI-judged Impact and the minimum Impact (`High`) on size-limit breaches or guardrail violations is judged with `gate2.riskMatrix`; default when omitted) | Enabled (`checkRiskMatrix`) | `false` |
 | **Deviates from the Issue's spec** | Enabled (`checkSpecAlignment`) | `false` |
@@ -432,7 +434,7 @@ An **opt-in** mechanism that automatically squash-merges a PR that passed Check 
 | `gate3.riskMatrix` | Only `Low × Low` allowed | The `Impact × Severity` cells allowed for auto-merge. Same shape as `gate1` / `gate2`, but with a stricter default |
 | `gate3.maxChangedFiles` | `12` | Upper limit on changed files (`null` or `0` means unlimited) |
 | `gate3.maxChangedLines` | `400` | Upper limit on changed lines (additions + deletions) (`null` or `0` means unlimited) |
-| `gate3.excludeProjectChildPr` | `false` | When `true`, PRs whose base is a parent `Project` integration branch (`feature/base-issue-<parent>`, i.e. Project child PRs) are excluded from auto-merge and left for human review |
+| `gate3.excludeProjectChildPr` | `false` | When `true`, PRs whose base is a parent `Project` integration branch (default `ai/project-<parent Issue number>`, i.e. Project child PRs) are excluded from auto-merge and left for human review |
 
 **Trigger**: A separate workflow, `auto-merge-gate3.yml` (`reusable-auto-merge-gate3.yml`), starts and evaluates / re-evaluates Gate 3 when the `auto-release:eligible` label is added (`pull_request: [labeled]`) to a PR or when a CI workflow completes (`workflow_run: [completed]`) (while CI is still pending it holds without posting a comment, and comments the reason on the PR only when CI completes with failure or another condition is not met).
 
@@ -602,7 +604,7 @@ Example excerpts from `toheros.config.json` (under `guardrails`):
 - **Why gate3 is not used for service operation**: Large code changes are rare and there are many users, so the risk of merging without a human Approve is not taken.
 - **Relationship between the limits**: All recommended values satisfy `gate1` <= `gate2` (for both files and lines). As described in the Note above, if `gate1` is larger than `gate2`, it is clamped to the `gate2` value.
 - **These are guidelines**: The values shown here are only guidelines. Adjust them to your product's situation (number of users, release frequency, test coverage, etc.).
-- **Difference from the defaults**: Values such as the prototype's `gate2` (1000 lines / 50 files) are larger than the defaults (15 files / 500 lines), so they take effect only when explicitly specified in the adopting repository's `toheros.config.json`.
+- **Difference from the defaults**: Values such as the prototype's `gate2` (1000 lines / 50 files) and the starter config's `gate2` (800 lines / 40 files) are larger than the engine defaults (12 files / 400 lines), so they take effect only when explicitly specified in the adopting repository's `toheros.config.json`.
 
 ### Reliability
 
@@ -628,7 +630,7 @@ Concurrency control is consolidated into per-job `concurrency` on the `reusable-
 | `toheros-<owner>/<repo>-deploy` | Lock for the deploy loop (`reusable-deploy-and-loop.yml`). |
 
 ```mermaid
-flowchart TB
+flowchart LR
     Caller["Caller workflow<br/>(no concurrency)"]
 
     subgraph Multi["Multi-job workflows: implementer / revise-pr / approve-release"]
@@ -641,8 +643,10 @@ flowchart TB
     end
 
     subgraph Single["Single-lock workflows"]
+        direction LR
         Spec["spec-writer / project-decomposer / kanban-sync<br/>lock: issue-N"]
         Gate["review-gate / auto-merge-gate3<br/>lock: lock-key from resolve-lock<br/>(issue-N or pr-M)"]
+        Spec ~~~ Gate
     end
 
     Deploy["deploy-and-loop<br/>lock: deploy"]
@@ -694,7 +698,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | :--- | :--- |
 | **Not starting Claude on paths settled by deterministic code** | Cases such as a Gate 1 failure, a hard violation, exceeding `maxReviewIterations`, or a protected-path conflict fall back to `Wait` without starting Claude. |
 | **Lazy start of the Claude CLI** | The Claude CLI is started only at the point it is needed. Claude's responsibilities are limited to 12 judgment, reasoning, and editing tasks. |
-| **Measured usage log `[claude-usage]`** | Both `runJson()` (`--output-format json`) and `runAgent()` (`--output-format stream-json --verbose`) record `total_cost_usd`, `num_turns`, `duration_ms`, token usage (`input_tokens`, `output_tokens`, cache creation / read), and development-unit metadata (`stage`, `model`, `effort`, `issue`, `parent_issue`, `pr`) from the final `result` event as a single `[claude-usage] prompt=<name> ...` log line. |
+| **Measured usage log `[claude-usage]`** | In addition to `runJson()` (`--output-format json`), `runAgent()` also runs the Claude Code CLI with `--output-format stream-json --verbose`, measuring `total_cost_usd`, `num_turns`, `duration_ms`, token usage (`input_tokens`, `output_tokens`, cache creation / read), and development-unit metadata (`stage`, `model`, `effort`, `issue`, `parent_issue`, `pr`) from the final `result` event as a single `[claude-usage] prompt=<name> ...` log line. Applies to every stage that invokes Claude (missing fields are omitted, and nothing is logged if all metrics are missing). |
 | **Cost dashboard (`cost-dashboard.sh`)** | `.github/scripts/cost-dashboard.sh` (also bundled in the starter template; runs standalone with only `gh` and `node`) collects `[claude-usage]` lines from completed Workflow Runs and Issue parent relations (`Issue.parent`), incrementally caches them under `.cache/toheros-cost/`, and generates a single-file HTML dashboard (`cost-dashboard.html`) plus CSV / JSON aggregated by Project, child Issue, standalone Issue, stage (`Decompose` / `Spec` / `Implement` / `Review` / `Revise`), and daily trend. |
 | **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` use `sonnet`, and the lightweight `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
 | **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
@@ -730,6 +734,9 @@ ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh 
 
 Output files (`cost-dashboard.html`, `cost-dashboard.csv`, and `cost-dashboard.json`) are written under `.cache/toheros-cost/`, and CSV / JSON can also be downloaded directly from buttons in the HTML dashboard.
 
+> [!NOTE]
+> **Generated from a single implementation**: `.github/scripts/cost-dashboard.sh` and `templates/caller-repo/.github/scripts/cost-dashboard.sh` are bundled into a single ESM file with `esbuild` from `scripts/cost-dashboard/` (CLI, `gh` fetching, and cache I/O) and `src/logic/implement/CostDashboard*.ts` (the pure Logic layer for aggregation, lead time, imputation, and HTML/CSV/JSON rendering). Whenever you modify the dashboard logic or UI, run `pnpm build:cost-dashboard` (`node scripts/build-cost-dashboard.mjs`) to regenerate both `.sh` files (CI's `tests/cost-dashboard-generate.test.ts` checks for an exact match against the regenerated output).
+
 ### The four workflow stages (prepare → decide → think → apply)
 
 `reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` run the following stages as `src/stages/*.ts` via `./.toheros/.github/actions/run-stage` (for the lock design, see "Single lock per Issue and `decide` / `think` / `apply` separation" under "Reliability").
@@ -752,9 +759,7 @@ flowchart LR
 
 In a configuration that splits AI execution into three jobs — "Think (inference only)", "Apply (verify and apply)", and "Publish (push)" — observe the following assumptions.
 
-- **OIDC propagation risk and countermeasures**: If you grant `id-token: write` to Think, code executed by the AI could obtain an OIDC token, which might spill over to other clouds (AWS / GCP / Azure, etc.) that trust the same Subject. Address this with (a) or (b) below.
-  - (a) **Exclude it in each cloud's trust policy (the approach adopted by the standard workflows)**: In each cloud's OIDC trust policy, use `job_workflow_ref` as a condition and exclude tokens issued from toheros's Reusable Workflows (`mamepon-developers/toheros/.github/workflows/*`) from the trusted set (or do not include them in the allowlist). The standard `reusable-implementer.yml`, `reusable-revise-pr.yml`, and `reusable-approve-release.yml` (and each starter caller workflow) are unified on this **(a) OIDC-only approach**: the Think job has only `permissions: { contents: read, id-token: write }` and receives no `secrets` at all, including `GH_APP_PRIVATE_KEY`, `PROJECT_PAT`, and `ANTHROPIC_API_KEY` (the `prepare` / `apply` jobs have only `permissions: { contents: read }` and are not granted `id-token`).
-  - (b) **Use the Anthropic API key approach for Think only**: If you do not use OIDC, for example in your own fork, use `ANTHROPIC_API_KEY` for Think and set a spending limit on the Anthropic Workspace to limit the damage in case of a leak. In this case Think does not need `id-token: write`.
+- **OIDC propagation risk and countermeasures**: Spillover to other clouds from Think's `id-token: write` is prevented by excluding toheros's Reusable Workflows (`mamepon-developers/toheros/.github/workflows/*`) via `job_workflow_ref` in each cloud's OIDC trust policy. The standard `reusable-implementer.yml`, `reusable-revise-pr.yml`, and `reusable-approve-release.yml` use this **OIDC-only approach**, where Think has only `id-token: write` and receives no secrets. If you do not use OIDC (for example in your own fork), you can use the Anthropic API key approach (with a Workspace spending limit configured).
 - **Cache**: Think only **restores** the cache and never saves it (so that the AI execution environment cannot poison the cache). Only trusted jobs perform the save.
 - **Artifact**: Apply **fetches Think's output by specifying the artifact name** and applies it only after verifying its contents (diff, protected areas, size limits, etc.). It does not do bulk downloads without a name or apply unverified content.
 - **Cost**: Because the work is split into three jobs, runners start three times, increasing run time (billed by the minute) and setup overhead.
@@ -765,6 +770,22 @@ In a configuration that splits AI execution into three jobs — "Think (inferenc
 ## 4. Workflow Classification and Responsibilities
 
 To prevent unnecessary runner launches, double updates of the Kanban board, LLM token consumption, and inference variability, all processing is separated into **four layers (1 / 2 / 3 / 4)**. Processing that can be completed in an upper layer (standard features → deterministic code → decision model) is never pushed down to a lower layer (generation / editing by Claude).
+
+Decide which layer a new piece of logic belongs in by following the order below. Never push work down to a lower layer if an upper layer can complete it.
+
+```mermaid
+flowchart LR
+    Start(["Task to process"]) --> Q1{"Can it complete from standard GitHub events<br/>alone as Kanban registration / initial placement<br/>without config or domain rules?"}
+    Q1 -- "Yes" --> L1["Layer 1: Standard Kanban Workflows"]
+    Q1 -- "No" --> Q2{"Is the outcome uniquely determined from input<br/>(rule checks, guardrails, state transitions,<br/>Git / API operations)?"}
+    Q2 -- "Yes" --> L2["Layer 2: Deterministic code (no LLM)"]
+    Q2 -- "No" --> Q3{"Does it only return 'proceed / pass-fail'<br/>from already-embedded input?"}
+    Q3 -- "Yes" --> L3["Layer 3: Decision model<br/>(haiku, no tools, 1 turn)"]
+    Q3 -- "No" --> Q4{"Does it require code reading, generation,<br/>editing, or drafting?"}
+    Q4 -- "Yes" --> L4["Layer 4: Claude generation / editing<br/>(Think stage only)"]
+    L3 -. "Validate output & transition state" .-> L2
+    L4 -. "Validate output & transition state" .-> L2
+```
 
 | Category | Selection criteria (what to delegate) | Execution platform / cost | Boundary rules (what not to let it do) |
 | :--- | :--- | :--- | :--- |
@@ -829,7 +850,7 @@ These only take care of the initial registration on the Kanban board and the ini
 
 ### 2. Features that should be handled by deterministic code on GitHub Actions (no Claude)
 
-Control, inspection, and external I/O that must always return the same result for the same input are handled in TypeScript (`router` / `handler` / `logic` / `presenter`). When the outcome is decided by deterministic conditions alone, the Claude Code CLI is neither installed nor invoked (the `ResolveCacheHandler` / `CacheLogic` at the start of every Reusable Workflow only resolves cache keys).
+Control, inspection, and external I/O that must always return the same result for the same input are handled in TypeScript (`router` / `handler` / `logic` / `presenter` / `workspace`). When the outcome is decided by deterministic conditions alone, the Claude Code CLI is neither installed nor invoked (the `ResolveCacheHandler` / `CacheLogic` at the start of every Reusable Workflow only resolves cache keys).
 
 | Trigger (event / firing condition) | Workflow (`reusable-*.yml` / Handler) | What deterministic code does (Claude-free area) |
 | :--- | :--- | :--- |
@@ -837,52 +858,62 @@ Control, inspection, and external I/O that must always return the same result fo
 | **`issues: [closed]`**<br/>When an Issue is closed | **`kanban-sync.yml`**<br/>(`reusable-kanban-sync.yml` / `SyncKanbanHandler`, `AdvanceParentProjectHandler`) | ・Routing and syncing the completion status (standalone / child Issues → `status:release`, parent `Project` Issue → `status:done`)<br/>・When closing a child Issue brings all child Issues to `Release`, automatically creating the parent `Project`'s integration PR |
 | **`issues: [opened, labeled]`**<br/>When both `status:project` and `AI` labels are present | **`project-decomposer.yml`**<br/>(`reusable-project-decomposer.yml` / `DecomposeProjectHandler`) | ・Checking that it is not yet split and is eligible to start, and creating / pushing the integration branch (default: `ai/project-<N>`, changeable via `branches.projectBase`)<br/>・*(After Claude splits the work)* bulk-creating child Issues, linking parent and children through the Sub-issues API, and appending the split list and the "Integration PR: not created" line to the parent Issue body (when a decision is needed, falling back with `status:wait` + `human-decision-required`) |
 | **`issues: [labeled]`**<br/>When `AI` is added to an Issue without a generated spec, or `status:backlog` is added to an Issue that has `AI` | **`spec-writer.yml`**<br/>(`reusable-spec-writer.yml` / `WriteSpecHandler`) | ・Eligibility check (verifying that the body is empty / only an HTML comment and that the status is unset / `status:backlog`; if already filled in, it ends without overwriting)<br/>・*(After Claude drafts)* re-fetching the latest Issue to prevent conflicts, updating the body, and adding `status:backlog` and `impact:*` / `severity:*` (even when a decision is needed, it stays in `Backlog` without adding a label and flags it via a notice banner in the body) |
-| **`issues: [labeled]`**<br/>When both `AI` and `status:ready` labels are present | **`implementer.yml`**<br/>(`reusable-implementer.yml` / `ImplementHandler`, `ImplementDecideHandler`, `ImplementThinkHandler`, `ImplementApplyHandler`) | ・**Check 1 (Gate 1 / `RiskLogic`)**: a remaining `human-decision-required`, required risk labels, and matching against the risk table (if it fails, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, preparing the working branch (default: `ai/issue-<N>`; child Issues start from the integration branch, and a resume from `Wait` takes over the existing PR), recording existing formatter diffs<br/>・**`implement-decide` (between `Prepare` and `Think`)**: evaluates in an isolated container whether implementation may proceed, estimated risk (merged with Issue labels via `mergeRiskLevels`, adopting the higher side), and protected-path contact. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait` from `decision-result.json`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude implements and verifies)* reverting diffs in unedited files, running the quality gates, and, if there are changes, pushing and creating the PR (adding `AI`; when everything is met, assigning `reviewers` and updating `status:inreview`; when work is incomplete, a quality gate fails, or required items are unmet, commenting the reason on the PR and falling back to `Wait`) |
-| **`pull_request: [opened, synchronize]`**<br/>When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated | **`review-gate.yml`**<br/>(`reusable-review-gate.yml` / `EvaluateGateHandler`) | ・**Check 2 hard-constraint inspection (Gate 2 / `DiffGuardrailLogic`)**: inspects `protectedGlobs`, `maxChangedFiles`, `maxChangedLines`, and `forbidTestDeletion` (on a hard violation, or when the AI semantic audit is disabled, it short-circuits without starting Claude)<br/>・Posting the audit result on the Issue, adding `auto-release:eligible` to the PR on a pass, or `auto-release:blocked` plus a fall back to `status:wait` on a failure |
+| **`issues: [labeled]`**<br/>When both `AI` and `status:ready` labels are present | **`implementer.yml`**<br/>(`reusable-implementer.yml` / `ImplementHandler`, `ImplementDecideHandler`, `ImplementThinkHandler`, `ImplementApplyHandler`) | ・**Check 1 (Gate 1 / `RiskLogic`)**: a remaining `human-decision-required`, required risk labels, and matching against the risk table (if it fails, it falls back to `Wait` without starting Claude)<br/>・Updating `status:inprogress`, preparing the working branch (default: `ai/issue-<N>`; child Issues start from the integration branch, and a resume from `Wait` takes over the existing PR), recording existing formatter diffs<br/>・**`implement-decide` (between `Prepare` and `Think`)**: evaluates in an isolated container whether implementation may proceed, estimated risk (merged with Issue labels via `mergeRiskLevels`, adopting the higher side), and protected-path contact. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait` from `decision-result.json`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude implements and verifies)* reverting diffs in unedited files, running the quality gates, and, if there are changes, verifying the patch before pushing and creating the PR (adding `AI`; when everything is met, assigning `reviewers` and updating `status:inreview`; when work is incomplete, a quality gate fails, or required items are unmet, commenting the reason on the PR and falling back to `Wait`) |
+| **`pull_request: [opened, synchronize, labeled]`**<br/>When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated / labeled with `AI` | **`review-gate.yml`**<br/>(`reusable-review-gate.yml` / `EvaluateGateHandler`) | ・**Check 2 hard-constraint inspection (Gate 2 / `DiffGuardrailLogic`)**: inspects `protectedGlobs`, `maxChangedFiles`, `maxChangedLines`, and `forbidTestDeletion` (on a hard violation, or when the AI semantic audit is disabled, it short-circuits without starting Claude)<br/>・Posting the audit result on the Issue, adding `auto-release:eligible` to the PR on a pass, or `auto-release:blocked` plus a fall back to `status:wait` on a failure |
 | **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>When `auto-release:eligible` is added to a PR or when CI completes (with the `AI` label) | **`auto-merge-gate3.yml`**<br/>(`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`) | ・**Check 3 (Gate 3 / `PrMergeLogic`)**: evaluates `gate3.enabled`, the risk matrix (`Impact` / `Severity` are taken from the labels of the linked Issue), change-size limits, protected paths, CI, conflicts, etc., and squash-merges only when all are satisfied (disabled by default; holds while CI is `pending` and re-evaluates on CI completion, or waits for a human Approve when not permitted) |
-| **`pull_request_review: [submitted]`** / **`workflow_run: [completed]`**<br/>When a human (non-Bot) sends `changes_requested` on an AI PR, or when a non-Toheros CI workflow fails | **`revise-pr.yml`**<br/>(`reusable-revise-pr.yml` / `RevisePrHandler`, `ReviseDecideHandler`) | ・Checking the combined review + CI revision iteration limit (`maxReviewIterations`) (if exceeded, it falls back to `Wait` without starting Claude), and fetching, secret-masking, and truncating failed Check Run summaries (excluding Toheros's own runs)<br/>・Updating `status:inprogress`, fetching the PR branch, recording existing formatter diffs<br/>・**`revise-pr-decide` (between `Prepare` and `Think`)**: rejects external triggers with `skipped_untrusted` and evaluates in an isolated container whether revision may proceed and whether protected paths are touched. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude fixes and summarizes)* reverting unedited diffs, running the quality gates, pushing, posting the PR revision summary and inline replies, requesting re-review, and updating `status:inreview` |
-| **`pull_request_review: [submitted]`**<br/>When an AI PR is `approved` | **`approve-release.yml`**<br/>(`reusable-approve-release.yml` / `PromoteReleaseHandler`, `AdvanceParentProjectHandler`) | ・Merge eligibility (`auto-release:eligible`, etc.) and conflict detection. With no conflict, it squash-merges directly<br/>・When the base has advanced, it tries an automatic `git rebase`; on success it re-verifies the quality gates and Check 2 hard constraints without Claude and then squash-merges (on a protected-path conflict, it falls back to `Wait` without starting Claude)<br/>・Updating `status:release`, explicitly closing child Issues, and automatically creating the parent `Project`'s integration PR when all child Issues reach `Release` |
+| **`pull_request_review: [submitted]`** / **`workflow_run: [completed]`**<br/>When a human (non-Bot) sends `changes_requested` on an AI PR, or when a non-Toheros CI workflow fails | **`revise-pr.yml`**<br/>(`reusable-revise-pr.yml` / `RevisePrHandler`, `ReviseDecideHandler`) | ・Checking the combined review + CI revision iteration limit (`maxReviewIterations`) (if exceeded, it falls back to `Wait` without starting Claude), and fetching, secret-masking, and truncating failed Check Run summaries (excluding Toheros's own runs)<br/>・Updating `status:inprogress`, fetching the PR branch, recording existing formatter diffs<br/>・**`revise-pr-decide` (between `Prepare` and `Think`)**: rejects external triggers with `skipped_untrusted` and evaluates in an isolated container whether revision may proceed and whether protected paths are touched. On `outcome=wait`, `Think` is skipped and `Apply` falls back to `Wait`; when `guardrails.decision.enabled` is `false`, the LLM is bypassed<br/>・*(After Claude fixes and summarizes)* reverting unedited diffs, running the quality gates, verifying the patch before pushing, posting the PR revision summary and inline replies, requesting re-review, and updating `status:inreview` |
+| **`pull_request_review: [submitted]`** / **`pull_request: [closed]`**<br/>When an AI PR is `approved`, or when a parent integration PR is merged into a tag branch | **`approve-release.yml`**<br/>(`reusable-approve-release.yml` / `PromoteReleaseHandler`, `AdvanceParentProjectHandler`) | ・Merge eligibility (`auto-release:eligible`, etc.) and conflict detection. With no conflict, it squash-merges directly<br/>・When the base has advanced, it tries an automatic `git rebase`; on success it re-verifies the quality gates and Check 2 hard constraints without Claude and then squash-merges (on a protected-path conflict, it falls back to `Wait` without starting Claude)<br/>・Updating `status:release`, explicitly closing child Issues, automatically creating the parent `Project`'s integration PR when all child Issues reach `Release`, and creating / updating a release-candidate PR when merged into a tag branch |
 | **`push` (default branch)**<br/>or **`workflow_dispatch`** (`discover_only` can be specified) | **`deploy-and-loop.yml`**<br/>(`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`, `AdvanceParentProjectHandler`) | ・(On a normal run) running `commands.smokeTest` and an optional SSH deployment. On a pass, it closes the target `Release` Issue as completed and decides how the parent `Project` progresses; on a failure, it falls back to `Wait`<br/>・Deciding the start conditions for filing the next improvement Issue (`loop.enabled`, the open-backlog cap `maxOpenAiBacklogIssues`), and *(after Claude proposes)* filing a new Issue with an empty body plus the `AI` and `ai-discovered` labels |
 
 > [!NOTE]
-> In addition to the 8 workflows above, this repository (`toheros`) itself also contains 3 CI workflows (`lint.yml` / `typecheck.yml` / `test.yml`) that run in parallel on `push` / `pull_request` triggers.
+> In addition to the 9 workflows above, this repository (`toheros`) itself also contains 3 CI workflows (`lint.yml` / `typecheck.yml` / `test.yml`) that run in parallel on `push` / `pull_request` triggers, plus `translate-readme.yml` which automatically translates `README.md` (see ["Automatic README translation"](#automatic-readme-translation)).
 
 ### 3. Features that should be handled by Claude (an LLM)
 
 Only the **12 judgment, reasoning, and editing tasks (`prompts/*.md`)** that deterministic code cannot express are handled here, such as understanding the context of the whole codebase, interpreting natural-language requirements and review feedback, semantic proceed / wait gating, design and code editing, and judging semantic validity (`ClaudeRepositoryImpl` starts the CLI lazily, only when needed).
 
+Each prompt is assigned to Haiku or Sonnet according to its default model (`models` setting; defaults described below). If multiple models are involved in a single row, it is placed under Sonnet. You can override the model used via the `models` setting.
+
+#### 3-1. Haiku (lightweight judgment / summarization)
+
 | Trigger (calling workflow and start condition) | Prompt definition (`prompts/*.md`) | Permissions / output format | Reasoning and editing Claude performs |
 | :--- | :--- | :--- | :--- |
-| **`project-decomposer.yml`**<br/>When `status:project` + `AI` is added (after passing the eligibility check) | **`project-decomposer.md`** | Read-only tools<br/>+ structured JSON | Investigates the parent `Project`'s code, splits and designs it into self-contained child Issues within the guardrail line limit, and separates what the AI handles from what needs human judgment. |
 | **`spec-writer.yml`**<br/>When `AI` is added to an empty-body Backlog Issue (when `decision.enabled` is true) | **`spec-decider.md`** | No tools, single turn<br/>+ structured JSON | Pre-evaluates the initial `Impact / Severity` and whether the granularity is fit to proceed to spec drafting from the Issue title and comments. |
-| **`spec-writer.yml`**<br/>When `AI` is added to an empty-body Backlog Issue (after passing the eligibility check) | **`spec-writer.md`** | Read-only tools<br/>+ structured JSON | Drafts the spec, the acceptance-criteria checklist, and the initial `Impact / Severity` from the Issue title, human comments, and an investigation of the related code. |
 | **`implementer.yml`**<br/>During `implement-decide` after `implement-prepare` and before `Think` (when `decision.enabled` is true) | **`implement-decider.md`** | No tools, single turn<br/>+ structured JSON | Evaluates from the spec and human reply comments whether implementation may proceed, whether protected paths are touched, and the estimated `Impact / Severity` (falls back to `Wait` when blocked). |
-| **`implementer.yml`**<br/>After `AI` + `status:ready` is added and Gate 1 / `implement-decide` pass | **`implementer.md`** | Workspace-editing agent | Implements code and adds unit tests based on the spec, `CLAUDE.md`, and human comments (including unaddressed review feedback when resuming from `Wait`). |
 | **`implementer.yml`**<br/>After implementation and the quality gates pass, when unchecked acceptance criteria remain | **`acceptance-checker.md`** | Read-only tools<br/>+ structured JSON | Verifies whether the implementation diff (`git diff`) and test results satisfy each acceptance criterion (if a required item is not met, the deterministic code side falls back to `Wait`). |
 | **`review-gate.yml`**<br/>After Check 2 hard constraints pass, when `checkRiskMatrix` / `checkSpecAlignment` is enabled | **`review-judge.md`** | Read-only tools<br/>+ structured JSON | Re-evaluates the semantic risk (`Impact / Severity`) of the actual diff that passed the hard constraints, and audits for deviations from the Issue spec. |
 | **`revise-pr.yml`**<br/>During `revise-pr-decide` after `revise-pr-prepare` and before `Think` (when `decision.enabled` is true) | **`revise-decider.md`** | No tools, single turn<br/>+ structured JSON | Evaluates from the review feedback and spec whether automatic revision may proceed, whether protected paths are touched, and whether human judgment is needed (falls back to `Wait` when blocked). |
-| **`revise-pr.yml`**<br/>When `Request changes` is submitted on a PR within the revision limit and `revise-pr-decide` passes | **`pr-reviser.md`** | Workspace-editing agent | Fixes the code and updates the tests based on the PR's `Request changes` feedback (overall review and inline comments) and the Issue spec. |
 | **`revise-pr.yml`** or **`implementer.yml`**<br/>Right after pushing a review revision (including a resume from `Wait`) | **`revision-summarizer.md`** | Read-only tools<br/>+ structured JSON | Generates an overall revision summary of what was fixed and how in response to the review feedback, plus reply text for each inline thread. |
-| **`approve-release.yml`**<br/>When an automatic `git rebase` hits a conflict outside protected paths | **`conflict-resolver.md`** | Workspace-editing agent | Resolves Git rebase conflicts (outside protected paths) from a base-branch update by reconciling the intent of both changes. |
 | **`deploy-and-loop.yml`**<br/>After release completes (or when `discover_only: true`), when within the filing quota | **`issue-discoverer.md`** | Read-only tools<br/>+ structured JSON | Investigates the code in `focusAreas` and recent Issues, and finds and proposes one non-duplicate candidate (title) for the next autonomous improvement Issue. |
+
+#### 3-2. Sonnet (generation / editing / design)
+
+| Trigger (calling workflow and start condition) | Prompt definition (`prompts/*.md`) | Permissions / output format | Reasoning and editing Claude performs |
+| :--- | :--- | :--- | :--- |
+| **`project-decomposer.yml`**<br/>When `status:project` + `AI` is added (after passing the eligibility check) | **`project-decomposer.md`** | Read-only tools<br/>+ structured JSON | Investigates the parent `Project`'s code, splits and designs it into self-contained child Issues within the guardrail line limit, and separates what the AI handles from what needs human judgment. |
+| **`spec-writer.yml`**<br/>When `AI` is added to an empty-body Backlog Issue (after passing the eligibility check) | **`spec-writer.md`** | Read-only tools<br/>+ structured JSON | Drafts the spec, the acceptance-criteria checklist, and the initial `Impact / Severity` from the Issue title, human comments, and an investigation of the related code. |
+| **`implementer.yml`**<br/>After `AI` + `status:ready` is added and Gate 1 / `implement-decide` pass | **`implementer.md`** | Workspace-editing agent | Implements code and adds unit tests based on the spec, `CLAUDE.md`, and human comments (including unaddressed review feedback when resuming from `Wait`). |
+| **`revise-pr.yml`**<br/>When `Request changes` is submitted on a PR within the revision limit and `revise-pr-decide` passes | **`pr-reviser.md`** | Workspace-editing agent | Fixes the code and updates the tests based on the PR's `Request changes` feedback (overall review and inline comments) and the Issue spec. |
+| **`approve-release.yml`**<br/>When an automatic `git rebase` hits a conflict outside protected paths | **`conflict-resolver.md`** | Workspace-editing agent | Resolves Git rebase conflicts (outside protected paths) from a base-branch update by reconciling the intent of both changes. |
 
 ---
 
 ## 5. Directory Structure
 
 - **Direct execution with no build step**: TypeScript runs directly with `tsx` (which supports InversifyJS decorators), so no pre-transpilation is needed.
-- **Separation of Core and 6 layers**: Composed of a standalone `core/` (VOs, DTOs, constants, error / result types, common utilities) and the 6 layers under `src/` (`router` / `handler` / `presenter` / `client` / `repository` / `logic`) plus the launch shims in `stages/`.
-- **Dogfooding setup**: This repository itself also contains the calling workflows (8 files), `.github/toheros.config.json`, and `CLAUDE.md`, and the `reusable-*.yml` files and the calling `*.yml` files coexist in `.github/workflows/`.
+- **Separation of Core and layers**: Composed of a standalone `core/` (VOs, DTOs, constants, error / result types, multilingual `i18n`, and common utilities) and the 6 layers under `src/` (`router` / `handler` / `presenter` / `client` / `repository` / `logic`) plus the Git working-tree layer `workspace/` and the launch shims in `stages/` (22 files in total).
+- **Dogfooding setup**: This repository itself also contains the calling workflows (9 files), `.github/toheros.config.json`, and `CLAUDE.md`; inside `.github/workflows/` (22 files in total), the `reusable-*.yml` files (9), the calling `*.yml` files (9), `translate-readme.yml` (1), and CI workflows (3) coexist.
 
 ### Directory tree
 
 ```text
 toheros/
-├── .github/
+├── .github/                           # Includes internal Composite Actions (prepare-trusted-stage / prepare-isolated-stage / archive-engine / run-stage)
 │   ├── toheros.config.json            # Dogfooding configuration for this repository itself
+│   ├── dependabot.yml                 # Automatic update configuration for GitHub Actions dependencies
 │   ├── scripts/                       # Labels, Kanban, cost dashboard, and smoke test for this repository itself
 │   ├── ISSUE_TEMPLATE/                # Issue templates for this repository itself
-│   └── workflows/                     # Reusable workflows (8) + self-calling (8) + CI (3)
+│   └── workflows/                     # 22 in total: reusable workflows (9) + self-calling (9) + automatic README translation (1) + CI (3)
 │       ├── reusable-kanban-sync.yml       # Label change / Close → reflect on the Kanban board
 │       ├── reusable-project-decomposer.yml # Project + AI: automatically split into multiple child Issues
 │       ├── reusable-spec-writer.yml       # Backlog: write the spec
@@ -890,16 +921,20 @@ toheros/
 │       ├── reusable-review-gate.yml       # InReview: check the diff
 │       ├── reusable-revise-pr.yml         # Request changes → fix
 │       ├── reusable-approve-release.yml   # Approve → merge
+│       ├── reusable-auto-merge-gate3.yml  # Auto-merge eligible PRs under Gate 3 conditions (opt-in)
 │       ├── reusable-deploy-and-loop.yml   # Release: smoke test, close as completed, file the next Issue
-│       └── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,deploy-and-loop}.yml
+│       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
+│       ├── translate-readme.yml           # Automatic README.md → README.en.md translation (on push to develop)
+│       └── {lint,typecheck,test}.yml      # CI (3)
 │
 ├── core/                              # Standalone Core foundation (must not depend on src/)
 │   └── entities/
-│       ├── vo/                        # ValueObject base and domain VOs such as IssueNumber / BranchName / KanbanStatus
-│       ├── dto/                       # VO-based DTOs passed between layers, and tracker-independent Client* DTOs (ClientDto.ts)
-│       ├── constants/                 # Constants such as label names, colors, default guardrails, and Claude CLI settings
+│       ├── vo/                        # ValueObject base and domain VOs such as IssueNumber / BranchName / KanbanStatus / CommitSha / SemVerVo / VersionBumpVo / TagBranchPatternVo / ConfigVo / GuardrailsVo / Transition*Vo
+│       ├── dto/                       # VO-based DTOs passed between layers (AiLoopConfigDto / WorkflowContextDto / PatchArtifactDto / StateTransitionRuleDto / ThinkResultDto, etc.) and ClientDto.ts
+│       ├── constants/                 # LabelsConst, WorkflowDefaultsConst, StateTransitionsConst, WaitReasonConst, MessagesConst
 │       ├── errors/                    # AppError / ErrorCode / LogicResult<T>
-│       └── utility/                   # GitHubHttpClient (only for client/implement and di.config.ts), TemplateRenderer, ShellExecutor, Paths
+│       ├── i18n/                      # Locale (9-locale resolution), MessageCatalog, SectionHeadings, ciFailureDetail, messages/{ja,en,zh-CN,zh-TW,es,fr,de,ko,pt}.ts
+│       └── utility/                   # GitHubHttpClient (only for client/implement and di.config.ts), TemplateRenderer, ShellExecutor, UntrustedExecution, QualityGateFailure, Paths
 │
 ├── src/                               # Layered engine implementation using InversifyJS DI
 │   ├── DITypes.ts                     # DI service identifiers (Symbol.for)
@@ -908,22 +943,25 @@ toheros/
 │   │   ├── interfaces/                # IWorkflowContextLoader, IWorkflowRouter, IStageContextLoader, IStageBundleLoader, IAcceptanceContextLoader, IPromoteReleaseContextLoader, IRevisePrContextLoader, shared/{IRouterConfigSource,ITrustPolicy,IIssueContextResolver,IPrBundleLoader,IParentProjectContextLoader,IThinkPatchArtifactReader}
 │   │   └── implement/                 # WorkflowContextLoader (delegates to each loader), WorkflowRouter, shared/{RouterConfigSource,TrustPolicy,IssueContextResolver,PrBundleLoader,ParentProjectContextLoader,ThinkPatchArtifactReader}, stages/* (per-stage *ContextLoader / *BundleLoader / *BundleSerializer)
 │   ├── handler/                       # Workflow progress-control layer (overall orchestration)
-│   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 16 Handler interfaces (including IImplementDecideHandler / IReviseDecideHandler)
-│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementDecide / ImplementThink / ImplementApply / EvaluateGate / RevisePr / ReviseDecide / PromoteRelease / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject
+│   │   ├── interfaces/                # IAdvanceParentProjectHandler and all 18 Handler interfaces (including IImplementDecideHandler / IReviseDecideHandler / IPromoteRelease{Prepare,Think,Apply}Handler / IRevisePrThinkHandler; I*Support / IPromoteReleaseEffects listed separately)
+│   │   └── implement/                 # SyncKanban / DecomposeProject / WriteSpec / Implement / ImplementDecide / ImplementThink / ImplementApply / EvaluateGate / RevisePr / RevisePrThink / ReviseDecide / PromoteRelease / PromoteRelease{Prepare,Think,Apply} / AutoMergeGate3 / DeployAndDiscover / ResolveCache / TranslateReadme / AdvanceParentProject (20 Handlers + helper classes *Support / PromoteReleaseEffects, TagBaseBranchResolver, configuredBoardOption)
 │   ├── presenter/                     # External-change and display-formatting layer (template rendering + Issue / PR / Kanban / output updates via IClient*)
 │   │   ├── interfaces/                # IIssuePresenter, IPullRequestPresenter, IKanbanPresenter, IActionOutputPresenter
 │   │   └── implement/                 # IssuePresenter, PullRequestPresenter, KanbanPresenter, ActionOutputPresenter
 │   ├── client/                        # External tracker / execution platform connection layer (isolates API / GraphQL / GITHUB_* env vars in IClient* abstractions and GitHub* implementations)
-│   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientRunContext
-│   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubActionsRunContext
+│   │   ├── interfaces/                # IClientIssueApi, IClientPullRequestApi, IClientLabelApi, IClientBoardApi, IClientCheckRunApi, IClientRunContext
+│   │   └── implement/                 # GitHubIssueApi, GitHubPullRequestApi, GitHubLabelApi, GitHubProjectBoardApi, GitHubCheckRunApi, GitHubActionsRunContext
 │   ├── repository/                    # AI agent execution and authentication layer (Anthropic OIDC / Claude Code CLI)
 │   │   ├── interfaces/                # IOidcAuthProvider, IClaudeRepository
 │   │   └── implement/                 # OidcAuthProviderImpl, ClaudeRepositoryImpl
-│   ├── logic/                         # Pure domain-decision layer (no external I/O)
-│   │   ├── interfaces/                # IConfigLogic, IBranchLogic, ICacheLogic, IDiffGuardrailLogic, IRiskLogic, IKanbanLogic, IProjectLogic, IPrMergeLogic
-│   │   └── implement/                 # Config normalization, branch naming, cache planning, diff guardrails, risk gate, Kanban, Project, and PR-merge decisions
-│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 23 in total)
-│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
+│   ├── logic/                         # Pure domain-decision layer (no external I/O; 17 Logics in total)
+│   │   ├── interfaces/                # IBranchLogic, ICacheLogic, IConfigLogic, ICostDashboardLogic, ICostDashboardRenderLogic, IDiffGuardrailLogic, IEngineOriginLogic, IEvaluateGateThinkResultLogic, IKanbanLogic, IPatchVerificationLogic, IPrMergeLogic, IProjectLogic, IReadmeTranslationLogic, IRiskLogic, IStateTransitionLogic, IVersionLogic, IWorkflowPinLogic
+│   │   └── implement/                 # Branch naming, cache planning, config normalization, cost-dashboard aggregation / rendering, diff guardrails, engine-origin verification, Think-result validation, Kanban, patch verification, PR merge / Gate 3 decisions, Project, README translation helpers, risk gate, state transition table & lock resolution, SemVer calculation, workflow SHA pin verification
+│   ├── workspace/                     # Git workspace and publishing layer (separates read and push privileges across Think / Apply in the 3-job split)
+│   │   ├── interfaces/                # IGitWorkspace, IGitPublisher
+│   │   └── implement/                 # GitWorkspace (read & patch export), GitPublisher (verified patch application, push, and rebase; unbound in the Think container)
+│   └── stages/                        # Thin launch shims called from Reusable Workflows (delegate to runWorkflowStage in di.config.ts; 22 in total)
+│       ├── {sync-kanban,resolve-cache,resolve-lock,advance-parent,decompose-project,write-spec,evaluate-gate-think,evaluate-gate-apply,auto-merge-gate3,deploy-and-discover,translate-readme}.ts
 │       └── {implement-prepare,implement-decide,implement-think,implement-apply,revise-pr-prepare,revise-pr-decide,revise-pr-think,revise-pr-apply,promote-release-prepare,promote-release-think,promote-release-apply}.ts
 │
 ├── prompts/                           # Prompts for Claude Code (13)
@@ -938,23 +976,27 @@ toheros/
 │   ├── pr-reviser.md                  # Fix review feedback
 │   ├── revision-summarizer.md         # Generate the review-fix summary and inline replies
 │   ├── conflict-resolver.md           # Resolve merge conflicts
-│   └── issue-discoverer.md            # Look for the next improvement idea
+│   ├── issue-discoverer.md            # Look for the next improvement idea
+│   └── translate-readme.md            # Translate README into English
 │
 ├── templates/
-│   ├── github/                        # Body templates for Issues / PRs created by the AI
-│   │   ├── issue/spec-body.md
-│   │   ├── issue/review-gate-comment.md
-│   │   ├── pull-request/body.md
-│   │   └── pull-request/project-body.md
+│   ├── github/                        # Body and audit-comment templates for Issues / PRs created by the AI (default ja plus en/)
+│   │   ├── issue/{spec-body,review-gate-comment}.md
+│   │   ├── pull-request/{body,project-body,release-body}.md
+│   │   └── en/{issue,pull-request}/*.md
+│   ├── locales/                       # Multilingual templates (8 locales: de / en / es / fr / ko / pt / zh-CN / zh-TW)
+│   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
 │   └── caller-repo/                   # The set of files to copy into the product side
-│       ├── .github/ISSUE_TEMPLATE/    # Issue templates
+│       ├── .github/ISSUE_TEMPLATE/    # Issue templates (config.yml / task-spec.md / task-spec.en.md)
 │       ├── .github/toheros.config.json
-│       ├── .github/workflows/*.yml    # Calling workflows (8)
+│       ├── .github/workflows/*.yml    # Calling workflows (9)
 │       ├── .github/scripts/setup-board.sh   # Create the Kanban board (8 statuses)
-│       ├── .github/scripts/setup-labels.sh  # Create labels (19)
+│       ├── .github/scripts/setup-labels.sh  # Create labels (22)
 │       ├── .github/scripts/cost-dashboard.sh # Aggregate Claude cost & generate HTML dashboard
 │       ├── .github/scripts/smoke-test.sh    # Smoke test template
 │       └── CLAUDE.md                  # Template of development rules for Claude Code
+├── README.md                          # Japanese version (source of truth)
+├── README.en.md                       # English version (auto-translated by translate-readme.yml; do not edit manually)
 ├── CLAUDE.md                          # Claude Code development rules for this repository itself
 └── tests/                             # Unit tests and DI architecture constraint tests (node --import tsx --test)
 ```
@@ -968,8 +1010,8 @@ toheros/
 The arrows in the diagram indicate the direction of "calls / references". Each layer is split into `interfaces/I*.ts` (abstractions) and `implement/*.ts` (`@injectable()` concrete classes), and they are wired together through dependency inversion (DIP).
 
 - **Basic dependency rule**: Each concrete class (`implement/*.ts`) references only the `interfaces/I*.ts` of other layers, and the wiring between concrete classes is consolidated in the Composition Root (`src/di.config.ts`). `core/` can be referenced from every layer, but `core/` never depends on `src/`.
-- **Responsibility boundaries of each layer**: `router` builds VOs / DTOs from the event payload and configuration first, and supplements only the missing related information (comments, linked Issues, review history, sibling Sub-issues, etc.) through `IClient*Api` (it does not read the Kanban state). `logic` is a pure decision layer with no external I/O (FS / HTTP / Shell / `process.env`), `presenter` formats external writes, and `repository` handles communication with Claude.
-- **Naming and isolation rules for the `client` layer**: Client-independent abstractions and DTOs get `IClient*` / `Client*` (`src/client/interfaces/IClient*.ts`, `core/entities/dto/ClientDto.ts`), and GitHub-dependent concrete classes get `GitHub*` (`src/client/implement/GitHub*.ts`). Only `src/client/implement/**` and `src/di.config.ts` may reference `GitHubHttpClient` (and `IGitHubHttpClient` / `GitHubHttpError`), and Git shell operations inside handlers (`git fetch` / `rebase` / `diff` / `commit` / `push`, etc.) are not part of the client layer.
+- **Responsibility boundaries of each layer**: `router` builds VOs / DTOs from the event payload, configuration (`RouterConfigSource`), and trust-boundary verification (`TrustPolicy`) first, and supplements only the missing related information (comments, linked Issues, review history, sibling Sub-issues, etc.) through `IClient*Api` (it does not read the Kanban state). `logic` is a pure decision layer with no external I/O (FS / HTTP / Shell / `process.env`), `presenter` formats external writes, `workspace` handles Git working-tree reads and verified patch publishing (leaving `IGitPublisher` unbound in the Think container to block pushes), and `repository` handles communication with Claude.
+- **Naming and isolation rules for the `client` layer**: Client-independent abstractions and DTOs get `IClient*` / `Client*` (`src/client/interfaces/IClient*.ts`, `core/entities/dto/ClientDto.ts`), and GitHub-dependent concrete classes get `GitHub*` (`src/client/implement/GitHub*.ts`). Only `src/client/implement/**` and `src/di.config.ts` may reference `GitHubHttpClient` (and `IGitHubHttpClient` / `GitHubHttpError`), and Git shell operations (`git fetch` / `rebase` / `diff` / `commit` / `push`, etc.) are not part of the client layer.
 
 ```mermaid
 block-beta
@@ -977,15 +1019,15 @@ block-beta
 
     WF["reusable-*.yml"] space GH[("GitHub API / Actions Env")]
     space:3
-    STAGES["src/stages/*.ts<br/>(thin launch shims)"] space CLIENT["client<br/>IClient* / GitHub*"]
+    STAGES["src/stages/*.ts<br/>(thin launch shims, 22)"] space CLIENT["client<br/>IClient* / GitHub*"]
     space:3
     DI["src/di.config.ts<br/>(Composition Root)"] space:2
     space:3
-    ROUTER["router<br/>WorkflowRouter / WorkflowContextLoader"] space PRESENTER["presenter<br/>Issue / PullRequest / Kanban / ActionOutput"]
+    ROUTER["router<br/>WorkflowRouter / WorkflowContextLoader<br/>RouterConfigSource / TrustPolicy"] space PRESENTER["presenter<br/>Issue / PullRequest / Kanban / ActionOutput"]
     space:3
-    space HANDLER["handler<br/>*Handler (10)"] LOGIC["logic<br/>*Logic (pure functions, no I/O)"]
+    space HANDLER["handler<br/>*Handler (20)"] space
     space:3
-    space REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] space
+    WORKSPACE["workspace<br/>GitWorkspace / GitPublisher"] REPOSITORY["repository<br/>ClaudeRepository / OidcAuthProvider"] LOGIC["logic<br/>*Logic (17, pure functions, no I/O)"]
     space:3
     space CLAUDE[("Claude Code CLI / Anthropic OIDC")] space
 
@@ -995,16 +1037,17 @@ block-beta
     ROUTER --> HANDLER
     HANDLER --> LOGIC
     HANDLER --> PRESENTER
+    HANDLER --> WORKSPACE
     HANDLER --> REPOSITORY
-    ROUTER -- "fetch current state (IClient*)" --> CLIENT
-    PRESENTER -- "update external state (IClient*)" --> CLIENT
+    ROUTER -- "read: fetch current state (IClient*)" --> CLIENT
+    PRESENTER -- "write: update external state (IClient*)" --> CLIENT
     CLIENT -- "REST / GraphQL / GITHUB_*" --> GH
     REPOSITORY --> CLAUDE
 ```
 
 ### Execution sequence (example: `write-spec`)
 
-All 9 stages run through the same launch pipeline. The flow in which `WorkflowRouter.run()` builds the Context DTO with `WorkflowContextLoader` and delegates it to the corresponding Handler is shown using `write-spec` (`WriteSpecHandler`) as an example, for when the `AI` label is added to an empty-body Issue (on error, it posts a comment, adds `human-decision-required`, and removes the `AI` label, then stops in `Backlog`).
+All 22 stages launch via `runWorkflowStage` (21 of them, excluding `translate-readme`, run through the same `WorkflowRouter` pipeline). The flow in which `WorkflowRouter.run()` builds the Context DTO with `WorkflowContextLoader` and delegates it to the corresponding Handler is shown using `write-spec` (`WriteSpecHandler`) as an example, for when the `AI` label is added to an empty-body Issue (on error, it posts a comment, adds `human-decision-required`, and removes the `AI` label, then stops in `Backlog`).
 
 ```mermaid
 sequenceDiagram
@@ -1084,6 +1127,7 @@ chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 | `.github/workflows/review-gate.yml` | When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated (integration PRs without the `AI` label are excluded) |
 | `.github/workflows/revise-pr.yml` | When a PR gets Request changes or when CI (`workflow_run`) fails on an AI PR |
 | `.github/workflows/approve-release.yml` | When a PR is Approved |
+| `.github/workflows/auto-merge-gate3.yml` | Triggered when `AI` + `auto-release:eligible` is added or when CI (`workflow_run`) completes (merges only when `gate3.enabled: true`) |
 | `.github/workflows/deploy-and-loop.yml` | Push to the default branch / manual run (`discover_only` files only the next Issue) |
 | `.github/ISSUE_TEMPLATE/{task-spec.md,config.yml}` | Issue templates |
 | `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | Configuration, initial-setup / smoke-test scripts, development rules |
@@ -1114,9 +1158,11 @@ Have a human review each update PR before merging.
 
 **OIDC for the Prepare-only audience `toheros-engine-ref` (security)**: Only the first Prepare job of a reusable workflow requests a GitHub OIDC token with the audience `toheros-engine-ref`, and derives the repository, ref, and commit SHA of the engine that was actually called from the token's `job_workflow_ref` / `job_workflow_sha`. If the pinned value in `uses:` does not match the OIDC value, the run fails, so the caller side cannot substitute a different engine or revision. This audience is dedicated to Prepare, separated from other OIDC uses such as Claude authentication, and no adopting-repository secret needs to be passed.
 
-**Replacing `uses:`**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` cannot be parameterized with `${{ }}`. When using a private fork, replace **only the repository path** in `uses:` in the following 8 files for each adopting repository (keep `@<40-char SHA> # vX.Y.Z` in the same format, matching the corresponding SHA and tag in your fork).
+**Pre-bundled engine (skipping `pnpm install` / `tsx` in downstream jobs)**: In the four multi-job reusable workflows (`implementer` / `review-gate` / `revise-pr` / `approve-release`), the initial Prepare / `resolve-lock` job bundles the OIDC-verified engine into ESM under `dist/bundled/` using `scripts/bundle-engine.mjs` (`pnpm bundle:engine`, esbuild) and distributes a lightweight `toheros-engine.tar` artifact containing only `dist/bundled`, `.github/actions`, `prompts`, and `templates`. `node_modules` is excluded; downstream jobs unpack the artifact, verify `ENGINE_SHA` parity and the absence of `node_modules`, and run stages directly with `node dist/bundled/stages/<stage>.mjs` without `pnpm install` or `tsx`. The OIDC engine-ref trust boundary is unchanged. When no pre-built bundle is present, execution falls back to the traditional path (`pnpm install` + `tsx`, or `node --experimental-strip-types` if `tsx` is absent).
 
-- `spec-writer.yml` / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `deploy-and-loop.yml` / `kanban-sync.yml` (all under `.github/workflows/`)
+**Replacing `uses:`**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` cannot be parameterized with `${{ }}`. When using a private fork, replace **only the repository path** in `uses:` in the following 9 files for each adopting repository (keep `@<40-char SHA> # vX.Y.Z` in the same format, matching the corresponding SHA and tag in your fork).
+
+- `spec-writer.yml` / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml` (all under `.github/workflows/`)
 
 ```bash
 # Example: replace with <your-org>/toheros-private
@@ -1145,7 +1191,7 @@ If the **owners differ** between the adopting repository and the engine fork, th
 
 ### Step 3. Create labels and the Kanban board
 
-Use the `gh` CLI to create the 19 labels and the Kanban board (8 statuses). Right after a normal `gh auth login`, the **`project` scope** needed for Kanban operations is not attached, so run `gh auth refresh` first.
+Use the `gh` CLI to create the 22 labels and the Kanban board (8 statuses). Right after a normal `gh auth login`, the **`project` scope** needed for Kanban operations is not attached, so run `gh auth refresh` first.
 
 ```bash
 cd /path/to/your-product-repo
@@ -1153,7 +1199,7 @@ cd /path/to/your-product-repo
 # 0. Add the project scope to the gh CLI (first time only; if <product-org> appears on the approval screen, also press "Grant" next to it)
 gh auth refresh -h github.com -s project
 
-# 1. Create the 19 labels
+# 1. Create the 22 labels
 bash .github/scripts/setup-labels.sh <product-org>/<product-repo>
 
 # 2. Create the Kanban board, link the repository, set up the 8 statuses + Impact/Severity, and configure the Board view (also audits the built-in Workflows)
@@ -1199,7 +1245,7 @@ Open the Kanban board on the web (`https://github.com/orgs/<product-org>/project
 | `Code changes requested` | **OFF** | Changes the status on a change request and overwrites `Wait` and the like |
 | `Item reopened` | **OFF** | Rewrites the status when an Issue is reopened and overwrites the label state |
 
-#### The 19 labels that are created
+#### The 22 labels that are created
 
 This is the list of labels created by `setup-labels.sh`. The names, colors, and descriptions match `LABEL_COLORS` / `LABEL_DESCRIPTIONS` in `core/entities/constants/LabelsConst.ts`, and if one has not been created at run time it is created automatically with the same definition (applied by: 👤 human / 🤖 AI).
 
@@ -1266,6 +1312,11 @@ Prepare a Bot account for the AI's operations in the **product-side Organization
 > [!TIP]
 > **When adopting it in a second or later repository in the same Org**
 > No new creation is needed. Just add the target repository under **Configure > Repository access** of the existing App from `https://github.com/organizations/<product-org>/settings/installations`, and you can reuse the same `GH_APP_ID` and `.pem` private key.
+
+> [!NOTE]
+> **Identifying its own App (REVISION_SUMMARY comments)**: The review-revision loop treats as "addressed" only those comments with the `REVISION_SUMMARY` marker that were **written by its own App** (the comment's `performed_via_github_app` `id` / `slug` matches its own App). The same marker written by other bots or humans is ignored. The App's own identifier is obtained from the environment variable `GH_APP_SLUG` (effectively required; set from the `app-slug` input) and the optional `GH_APP_ID` (`GET /app` is not used because it requires an App JWT). If neither can be obtained, a warning is logged and the comment is treated as unaddressed (the safe side).
+>
+> **Determining "addressed" via Check Run**: When a fix is completed, a Check Run `toheros/revision` (`external_id` = the ID of the review that was addressed) is recorded on the head SHA, and only Check Runs **created by its own App** are prioritized as input for the "addressed" decision (Check Runs from other Apps are ignored). `toheros/gate2` is recorded in the same format. Creating and fetching Check Runs requires **`checks: write`** in the workflow `permissions` (a human must add it in the adopting repository). If it is not granted (403), a warning is logged, the decision falls back to the comment-based one above, and the revision loop continues.
 
 1. Open **`https://github.com/organizations/<product-org>/settings/apps/new`** and fill in the basic information.
    - **GitHub App name**: Any unique name (example: `<product>-toheros`. PRs show it as `<product>-toheros[bot]`)
@@ -1337,11 +1388,6 @@ Register them under **Settings > Secrets and variables > Actions** of the produc
 | `ANTHROPIC_WORKSPACE_ID` | ✅ | The Workspace ID from Step 5 (`wrkspc_...`) |
 | `DEPLOY_ENVIRONMENT` | Optional | The name of the GitHub Environment in which the deploy job runs. Setting **Required reviewers** or branch restrictions on the Environment makes human approval mandatory before deployment |
 
-> [!NOTE]
-> **Identifying its own App (REVISION_SUMMARY comments)**: The review-revision loop treats as "addressed" only those comments with the `REVISION_SUMMARY` marker that were **written by its own App** (the comment's `performed_via_github_app` `id` / `slug` matches its own App). The same marker written by other bots or humans is ignored. The App's own identifier is obtained from the environment variable `GH_APP_SLUG` (effectively required; set from the `app-slug` input) and the optional `GH_APP_ID` (`GET /app` is not used because it requires an App JWT). If neither can be obtained, a warning is logged and the comment is treated as unaddressed (the safe side).
->
-> **Determining "addressed" via Check Run**: When a fix is completed, a Check Run `toheros/revision` (`external_id` = the ID of the review that was addressed) is recorded on the head SHA, and only Check Runs **created by its own App** are used as input for the "addressed" decision (Check Runs from other Apps are ignored). `toheros/gate2` is recorded in the same format. Creating and fetching Check Runs requires **`checks: write`** in the workflow `permissions` (a human must add it in the adopting repository). If it is not granted (403), a warning is logged, the decision falls back to the comment-based one above, and the revision loop continues.
-
 #### Secrets (the `Secrets` tab)
 
 | Name | Required | Content |
@@ -1393,7 +1439,8 @@ The workflows start working **only after they are merged into the default branch
 GitHub App permissions cannot be granted on a personal account's Kanban board (`users/<username>/projects/<N>`), so prepare a **dedicated automation GitHub account** and operate with a PAT.
 
 1. Create a dedicated automation GitHub account and invite it to the target repository's **Collaborators** and to the Kanban board's **Manage access (Write)**.
-2. With that account, issue a Personal Access Token (Classic) that has the `repo` and `project` permissions.
+2. With that account, issue a **Fine-grained PAT (limited to the target repositories with least privilege)**. Under Repository access, choose `Only select repositories` and select only the target repository; narrow permissions to Contents / Issues / Pull requests (Read and write) plus Projects (Read and write) when using the Kanban board (the exact same least-privilege scope as the GitHub App).
+   - **Do not use PATs with cross-repository access, such as Classic PATs or PATs covering all repositories** (a leak could otherwise allow unrelated repositories to be manipulated).
 3. Register it in the Secret **`PROJECT_PAT`** instead of `GH_APP_ID` / `GH_APP_PRIVATE_KEY` (no workflow rewrite needed).
 
 </details>
@@ -1405,7 +1452,7 @@ GitHub App permissions cannot be granted on a personal account's Kanban board (`
 This is the list of settings in `.github/toheros.config.json`. Every key is optional, and when omitted the default value stated in the comment is used.
 
 > [!NOTE]
-> The actual `.github/toheros.config.json` is standard JSON, so comments (`// ...`) cannot be written in it. For a template you can use as is, see [`templates/caller-repo/.github/toheros.config.json`](./templates/caller-repo/.github/toheros.config.json).
+> The actual configuration file `.github/toheros.json` (the legacy name `.github/toheros.config.json` is still loaded for backward compatibility, and it also falls back to the older `.github/ai-loop.config.json`) is standard JSON, so comments (`// ...`) cannot be written in it. For a template you can use as is, see [`templates/caller-repo/.github/toheros.config.json`](./templates/caller-repo/.github/toheros.config.json).
 
 ```jsonc
 {
@@ -1555,7 +1602,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     ],
     // string[] (default: []) — test directories (prefix or glob; e.g. ["tests", "src/**/__tests__"]) excluded from the change-size checks (maxChangedFiles / maxChangedLines) of gate1 to gate3 and the pre-patch-application verification. protectedGlobs (protected-path check) and forbidTestDeletion (test-deletion check) are not excluded
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored, and invalid values are treated as Low.
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are parsed ignoring case and surrounding whitespace, and unrecognized values (typos or non-strings) fail safe to High with a warning log.
     // If multiple entries match, the maximum of each axis is used. Not applied to Gate 1; Gate 2 evaluates the risk matrix with max(AI judgment, existing floor, path floor) and Gate 3 with max(label, path floor).
     // Matching is not affected by testDirs (files under testDirs are also matched). If Gate 3 cannot obtain the changed paths, it fails safe with risk_not_allowed (no auto-merge). The default empty array leaves behavior unchanged
     "riskFloors": [
@@ -1575,13 +1622,15 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   "loop": {
     "enabled": true,              // boolean (default: true) — whether to look for the next improvement idea and file an Issue after release
     "maxOpenAiBacklogIssues": 2,  // number (default: 2) — the cap on the number of untouched Issues filed by the AI (prevents creating too many)
+    "discoverOnPush": true,       // boolean (default: true) — whether to explore on every normal deploy (push) (when false, explores only on discover_only runs)
     "focusAreas": ["src"]         // string[] (default: []) — directories to explore with priority for improvement ideas (if empty, everything except protected paths)
   },
 
   "branches": {
     "projectBase": "ai/project-{{ISSUE_NUMBER}}", // string (default: "ai/project-{{ISSUE_NUMBER}}") — the integration branch name of a parent Issue
     "issue": "ai/issue-{{ISSUE_NUMBER}}",         // string (default: "ai/issue-{{ISSUE_NUMBER}}") — the working branch name of a standalone Issue
-    "childIssue": "ai/issue-{{ISSUE_NUMBER}}"     // string (default: same as branches.issue) — the working branch name of a child Issue
+    "childIssue": "ai/issue-{{ISSUE_NUMBER}}",    // string (default: same as branches.issue) — the working branch name of a child Issue
+    "tag": "feature/tag-{{VERSION}}"              // string (default: "feature/tag-{{VERSION}}") — SemVer release-candidate (tag) branch name
   },
 
   "pullRequest": {
@@ -1601,9 +1650,9 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 }
 ```
 
-### Non-Node.js language and runtime setup (`commands.setup`)
+### Runtime setup (`commands.setup`)
 
-In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. For non-Node.js products (Python / Go / Rust / Java / Ruby, etc.), set `packageManager: ""` to disable Corepack and use `commands.setup` to prepare your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
+In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. Prepare your product's runtime (Node.js / Python / Go / Rust / Java / Ruby, etc.) via `packageManager` and `commands.*` regardless of language. When not using Corepack, set `packageManager: ""` and use `commands.setup` to install your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
 
 ```jsonc
 // Example 1: Python (using uv)
@@ -1673,7 +1722,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 | Patch<br>(`patch`) | `version:patch` | `x.y.(z+1)` | Backward-compatible non-breaking change<br>• Bug fixes<br>• Internal refactoring<br>• Documentation-, test-, or wording-only changes |
 | Minor<br>(`minor`)<br>*default* | `version:minor` | `x.(y+1).0` | Backward-compatible feature addition / service-internal incompatible change<br>• Adding new features, or backward-compatible additions to public specifications (configuration keys or outputs)<br>• Internal structural changes or internal interface / DTO signature changes that do not affect external consumers |
 | Major<br>(`major`) | `version:major` | `(x+1).0.0` | Service-external breaking change (breaks backward compatibility)<br>• Removing or incompatibly changing public APIs (such as endpoints) or external contracts<br>• Removing or changing the meaning of user-facing configuration keys or output formats |
-- **4-level branches**: `develop` ← `feature/tag-<x.y.z>` (`branches.tag`, a pattern containing `{{VERSION}}`) ← `feature/base-issue-<parent>` (`branches.projectBase`) ← `feature/issue-<child>` (`branches.childIssue`).
+- **4-level branches**: `develop` ← `feature/tag-<x.y.z>` (`branches.tag`, a pattern containing `{{VERSION}}`, default `feature/tag-{{VERSION}}`) ← integration branch (`branches.projectBase`, default `ai/project-<parent>`) ← child Issue working branch (`branches.childIssue`, default `ai/issue-<child>`). Note that `feature/base-issue-<parent>` / `feature/issue-<child>` are not the defaults, but an example of custom branch names shown below.
 - **Calculating, reusing, and bumping the tag branch**: The next version is calculated by applying the largest level among the target Issues to the latest release tag. If a tag branch for the same version exists it is reused, and when an Issue with a larger level is added it is bumped to a new version.
 - **No direct merges into `develop`**: Integration branches are brought into `develop` only via the tag branch.
 - **Humans decide on the release PR**: A human reviews and merges the release PR from the tag branch into `develop`.
@@ -1682,20 +1731,24 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 
 | Placeholder | Content | Where it can be used |
 | :--- | :--- | :--- |
-| `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.*` (**required, exactly once**), all PR titles and bodies |
+| `{{ISSUE_NUMBER}}` | The Issue number (for the integration branch and integration PR, the parent Issue's number) | `branches.{projectBase,issue,childIssue}` (**required, exactly once**), all PR titles and bodies |
 | `{{VERSION}}` | The next SemVer version string (for example `2.6.0`) | `branches.tag` (**required, exactly once**), the release-candidate PR body |
 | `{{ISSUE_TITLE}}` | The Issue title (for the integration PR, the parent Issue's title) | All PR titles and bodies |
-| `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | All PR bodies |
-| `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name) | PR titles, the integration PR body |
-| `{{BASE_BRANCH}}` | The name of the branch the PR merges into | PR titles, the integration PR body |
+| `{{ISSUE_REFERENCE}}` | Combined Issue reference string with keyword, number (`issueKeyPrefix`-aware), and title (implementation PR: `Refs #<number> <title>`, integration PR: `Closes #<parent Issue number> <title>`) | Implementation PR and integration PR bodies |
+| `{{HEAD_BRANCH}}` | The PR's working branch name (for the integration PR, the integration branch name; for the release-candidate PR, the tag branch name) | PR titles, the integration PR and release-candidate PR bodies |
+| `{{BASE_BRANCH}}` | The name of the branch the PR merges into | PR titles, the integration PR and release-candidate PR bodies |
 | `{{PROJECT_OVERVIEW}}` | The parent Issue's overview (the `## 1. 概要・目的` / `## 概要` section, truncated to 1500 characters) | The integration PR body |
 | `{{SUB_ISSUE_LIST}}` | The list of child Issues pulled into the integration branch (`- Refs #<number> <title>`, in number order) | The integration PR body |
 | `{{BASE_BRANCH_NOTE}}` | A note (with the parent Issue number) for when a child Issue's PR targets the integration branch. Empty otherwise | The body of an Issue implementation PR |
+| `{{VERSION_LABEL}}` | The version-impact label of a release-candidate PR (`version:major` / `version:minor` / `version:patch`) | The release-candidate PR body |
+| `{{INCLUDED_PR_LIST}}` | The list of PRs included in the release-candidate branch | The release-candidate PR body |
 
-- **Branch name validation rules**: `branches.*` (`branches.projectBase` / `branches.issue` / `branches.childIssue`) must contain `{{ISSUE_NUMBER}}` exactly once and must be a valid Git branch name after expansion (on a violation it falls back to the default, and `childIssue` reverts to the value of `branches.issue`).
+- **Branch name validation rules**: `branches.projectBase` / `branches.issue` / `branches.childIssue` must contain `{{ISSUE_NUMBER}}` exactly once and must be a valid Git branch name after expansion (on a violation it falls back to the default, and `childIssue` reverts to the value of `branches.issue`). `branches.tag` must contain `{{VERSION}}` exactly once and must be a valid Git branch name after expansion (a violation results in a configuration error).
 - **What can be customized in PR titles and bodies**: They can be set individually with `pullRequest.issue.titleTemplate` / `pullRequest.issue.bodyTemplatePath` and `pullRequest.projectIntegration.titleTemplate` / `pullRequest.projectIntegration.bodyTemplatePath`.
 
 #### Example: use `feature/`-style branch names
+
+The defaults are `ai/project-*` / `ai/issue-*`. Below is an **example** of changing them to `feature/`-style names (not the defaults).
 
 ```json
 {
@@ -1772,6 +1825,7 @@ pnpm test                                             # Unit tests (node --impor
 bash .github/scripts/smoke-test.sh                    # Run all smoke tests
 bash .github/scripts/setup-board.sh --check-workflows # Audit the Kanban built-in Workflows settings
 bash .github/scripts/cost-dashboard.sh --days 14      # Generate Claude cost dashboard for the past 14 days
+pnpm build:cost-dashboard                             # Regenerate both cost-dashboard.sh scripts from TypeScript (Logic + CLI)
 ```
 
 - **Parallel CI workflows**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) run automatically in parallel.
