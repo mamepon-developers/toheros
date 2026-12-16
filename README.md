@@ -1650,6 +1650,37 @@ gh secret list   --repo "$TARGET_REPO"
 }
 ```
 
+### 親子リポジトリ階層（`repositories`・任意）
+
+複数リポジトリにまたがる親子 Issue（Cross-Repo）を扱うための任意設定です。**未指定（または有効な要素が 0 件）の場合は、従来どおりの単一リポジトリ動作**になります。
+
+```jsonc
+{
+  "repositories": {
+    // 子リポジトリ（このリポジトリの Issue の Sub-issue を持つ側）
+    "children": [
+      {
+        "slug": "my-org/child-repo",          // 必須: `owner/repo` 形式
+        "role": "backend",                     // 任意: 役割
+        "description": "バックエンド API"      // 任意: 説明
+      }
+    ],
+    // 親リポジトリ（このリポジトリの Issue を子として持つ側）
+    "parents": [
+      { "slug": "my-org/parent-repo" }
+    ]
+  }
+}
+```
+
+- `children` / `parents` は配列で、どちらも**複数指定できます（多対多）**。
+- 各要素は `slug`（必須・`owner/repo` 形式）と、`role` / `description`（任意）を持ちます。
+- `slug` が不正な要素、`slug` が重複した要素（大文字小文字を区別しない）、自リポジトリ自身を指す要素は無視されます。
+
+**認証の前提**: Cross-Repo では、親子それぞれのリポジトリが**各自の GitHub App を使い、権限を分離**します。1 つの App・トークンで複数リポジトリを横断させる運用は想定しません（[Step 4](#step-4-github-appbotの準備) の最小権限方針に従います）。
+
+**スコープ**: 本機能は Project 1/4 として、親子階層の設定・Issue の取得・Sub-issue のリンク・コンテキスト構築・カンバン同期までを対象とします。それ以降（後続の Project 2/4〜4/4）で扱う項目は、現時点ではスコープ外です。
+
 ### ランタイムでのセットアップ（`commands.setup`）
 
 Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットアップするのは、エンジン自身と Claude Code CLI を動かすための Node.js のみです。プロダクトのランタイム（Node.js / Python / Go / Rust / Java / Ruby など）は、言語を問わず `packageManager` と `commands.*` で準備してください。Corepack を使わない場合は `packageManager: ""` とし、`commands.setup` で対象ランタイムやツールチェーンを導入します（該当言語のマニフェスト・ロックファイルも `guardrails.protectedGlobs` に追加することを推奨します）。
