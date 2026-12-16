@@ -20,6 +20,7 @@ import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
   PositiveIntVo,
+  RepositorySlug,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
@@ -190,6 +191,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           acceptance_criteria: t.acceptanceCriteria?.getValue(),
           test_plan: t.testPlan?.getValue(),
           risk_rationale: t.riskRationale?.getValue(),
+          target_repository: t.targetRepository?.getValue(),
         }));
       // depends_on の番号はフィルタ後の rawTasks の順序（1 始まり）を基準に解釈する
       const graph = this.projectLogic.resolveChildTaskDependencyGraph(rawTasks);
@@ -256,19 +258,42 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           });
         }
       }
-      const projectBranch = this.projectLogic.buildProjectBaseBranch(
-        num,
-        config.branches.projectBase,
-      );
-      await this.prPresenter.createRemoteBranchFromBase(
-        repo,
-        projectBranch,
-        ctx.defaultBranch,
-      );
-      const branchNote = msg.projectIntegrationBranchNote(
-        projectBranch.getValue(),
-        ctx.defaultBranch.getValue(),
-      );
+      const parentSlug = repo.getValue().toLowerCase(),
+        targets = rawTasks.map((raw) =>
+          this.projectLogic.resolveTargetRepository(
+            raw.target_repository,
+            parentSlug,
+            ctx.childRepositories ?? [],
+          ),
+        ),
+        hasSelfTask = targets.some((t) => t.repository === parentSlug);
+      // 自リポジトリ宛てタスクが 1 件以上ある場合のみ統合ブランチを作成する
+      const projectBranch = hasSelfTask
+        ? this.projectLogic.buildProjectBaseBranch(
+            num,
+            config.branches.projectBase,
+          )
+        : null;
+      if (projectBranch) {
+        await this.prPresenter.createRemoteBranchFromBase(
+          repo,
+          projectBranch,
+          ctx.defaultBranch,
+        );
+      }
+      const branchNote = projectBranch
+        ? msg.projectIntegrationBranchNote(
+            projectBranch.getValue(),
+            ctx.defaultBranch.getValue(),
+          )
+        : "";
+      const fallbackWarnings = targets
+        .map((t, i) =>
+          t.unregistered
+            ? `⚠️ タスク ${i + 1}: 対象リポジトリ \`${t.requested}\` は未登録のため、本リポジトリへフォールバックして起票しました。`
+            : "",
+        )
+        .filter(Boolean);
 
       const prepared = rawTasks.map((raw, idx) => {
         const norm = this.projectLogic.normalizeDecomposedChildTask(
@@ -306,11 +331,22 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
             stripHeading(raw.risk_rationale) ||
             `- Impact: ${norm.impact.getValue()} / Severity: ${norm.severity.getValue()}`,
         };
+        const target = targets[idx].repository;
+        // 他リポジトリ宛ては ai-spec-generated マーカーを含めない要件レベル本文にし、子側 write-spec を起動可能にする
+        const body =
+          target === parentSlug
+            ? this.issuePresenter.renderSpecBody(specVars, locale)
+            : [
+                `## 概要\n\n${specVars.OVERVIEW_SECTION}`,
+                `## 親 Issue\n\n${parentSlug}#${num.getValue()}（統合ドキュメントを参照。詳細仕様は本リポジトリの \`write-spec\` で策定します）`,
+                `## 受け入れ観点メモ\n\n${specVars.ACCEPTANCE_CRITERIA_SECTION}`,
+              ].join("\n\n");
         return {
           idx,
           norm,
           versionBump,
-          body: this.issuePresenter.renderSpecBody(specVars, locale),
+          target: new RepositorySlug(target),
+          body,
         };
       });
       const created: Array<{
@@ -318,7 +354,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         item: (typeof prepared)[number];
       }> = [];
       for (const item of prepared) {
-        const child = await this.issuePresenter.createIssue(repo, {
+        const child = await this.issuePresenter.createIssue(item.target, {
           title: item.norm.title.getValue(),
           body: "",
         });
@@ -333,23 +369,27 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         created.push({ child, item });
       }
       const refOf = (i: number): string =>
-        `#${created[i].child.issueNumber.getValue()}`;
+        this.projectLogic.formatIssueReference(
+          created[i].child.issueNumber,
+          created[i].item.target.getValue(),
+          parentSlug,
+        );
       const lines: string[] = [];
       for (const {
         child,
-        item: { idx, norm, versionBump, body },
+        item: { idx, norm, versionBump, body, target },
       } of created) {
         await this.issuePresenter.updateIssueBody(
-          repo,
+          target,
           child.issueNumber,
           body,
         );
         if (norm.aiEligible.getValue())
-          await this.issuePresenter.addLabels(repo, child.issueNumber, [
+          await this.issuePresenter.addLabels(target, child.issueNumber, [
             config.aiLabel,
           ]);
         await this.kanbanPresenter.syncIssueLabels({
-          repository: repo,
+          repository: target,
           issueNumber: child.issueNumber,
           ...configuredBoardOption(config.board),
           status: norm.initialStatus,
@@ -357,13 +397,13 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           severity: norm.severity,
         });
         await this.kanbanPresenter.syncVersionLabel(
-          repo,
+          target,
           child.issueNumber,
           versionBump,
         );
         const deps = graph.dependencies[idx] ?? [];
         lines.push(
-          `${idx + 1}. #${child.issueNumber.getValue()} ${norm.title.getValue()} — ${norm.aiEligible.getValue() ? `🤖 \`${aiLabel}\`` : msg.humanHandledBadge} (\`${norm.impact.getValue()} × ${norm.severity.getValue()}\`, Status: \`Backlog\`)${deps.length > 0 ? msg.decomposeDependsOnNote(deps.map(refOf).join(", ")) : ""}`,
+          `${idx + 1}. ${refOf(idx)} ${norm.title.getValue()} — ${norm.aiEligible.getValue() ? `🤖 \`${aiLabel}\`` : msg.humanHandledBadge} (\`${norm.impact.getValue()} × ${norm.severity.getValue()}\`, Status: \`Backlog\`)${deps.length > 0 ? msg.decomposeDependsOnNote(deps.map(refOf).join(", ")) : ""}`,
         );
       }
       const baseBody = (
@@ -377,7 +417,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       const section = [
         PROJECT_DECOMPOSED_MARKER,
         msg.decomposedSubIssuesHeading,
-        `${branchNote}\n`,
+        branchNote ? `${branchNote}\n` : "",
         `**Version impact (SemVer)**: \`${parentBump.toLabel()}\`\n`,
         summary ? `${summary}\n` : "",
         ...lines,
@@ -403,7 +443,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           branchNote,
           summary,
           lines.join("\n"),
-        ),
+        ) +
+          (fallbackWarnings.length > 0
+            ? `\n\n${fallbackWarnings.join("\n")}`
+            : ""),
       );
       return ok(ErrorCode.Success, {
         outcome: DecomposeProjectOutcomeVo.Decomposed,
