@@ -1,5 +1,8 @@
 import { injectable } from "inversify";
-import { STATE_TRANSITIONS } from "../../../core/entities/constants/index.ts";
+import {
+  LABEL_PREFIX_STATUS,
+  STATE_TRANSITIONS,
+} from "../../../core/entities/constants/index.ts";
 import type {
   StateTransitionRuleDto,
   TransitionEvaluationResultDto,
@@ -33,22 +36,33 @@ const result = (
 });
 
 const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
-  ["backlog", "B", '"Backlog"'],
   ["project", "PRJ", '"Project"'],
+  ["backlog", "B", '"Backlog"'],
   ["ready", "RD", '"Ready"'],
   ["inprogress", "IP", '"InProgress"'],
   ["inreview", "IR", '"InReview"'],
   ["release", "REL", '"Release"'],
-  ["done", "DN", '"Done"'],
   ["wait", "W", '"Wait"'],
+  ["done", "DN", '"Done"'],
 ];
 
-/** 実際には Wait 退避が起きないため、図上で Wait 点線エッジを描かないステージ。 */
-const DIAGRAM_NO_WAIT_STAGES: ReadonlySet<string> = new Set([
-  "spec-writer",
-  "kanban-sync",
-  "advance-parent",
-]);
+const DIAGRAM_STAGE_META: Readonly<
+  Record<string, { readonly order: number; readonly label: string }>
+> = {
+  "project-decomposer": { order: 1, label: "🤖 1. project-decomposer" },
+  "spec-writer": { order: 2, label: "🤖 2. spec-writer" },
+  implementer: { order: 3, label: "🤖 3. implementer" },
+  "review-gate": { order: 4, label: "🤖 4. review-gate" },
+  "revise-pr": { order: 5, label: "🤖 5. revise-pr" },
+  "approve-release": { order: 6, label: "🤖 6. approve-release" },
+  "advance-parent": { order: 6.5, label: "🤖 6/7/9. advance-parent" },
+  "auto-merge-gate3": { order: 7, label: "🤖 7. auto-merge-gate3" },
+  "deploy-and-loop": { order: 8, label: "🤖 8. deploy-and-loop" },
+};
+
+const DIAGRAM_LABEL_ORDER: ReadonlyMap<string, number> = new Map(
+  Object.values(DIAGRAM_STAGE_META).map((m) => [m.label, m.order]),
+);
 
 const nodeIndex = (status: KanbanStatus): number =>
   DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
@@ -126,8 +140,8 @@ export class StateTransitionLogic implements IStateTransitionLogic {
   }
 
   resolveInProgressStatus(stage: string): KanbanStatus {
-    this.getRulesForStage(stage);
-    return KanbanStatus.InProgress;
+    const rules = this.getRulesForStage(stage);
+    return rules.find((r) => r.via !== null)?.via ?? KanbanStatus.InProgress;
   }
 
   isAllowedFromStatus(
@@ -229,12 +243,18 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     from: KanbanStatus,
     to: KanbanStatus,
   ): StateTransitionRuleDto {
-    const rule = STATE_TRANSITIONS.find(
-      (r) =>
-        r.stage.getValue() === stage &&
-        r.from.some((f) => f.equals(from)) &&
-        (r.to.equals(to) || r.onFailure.equals(to)),
-    );
+    const rule = STATE_TRANSITIONS.find((r) => {
+      if (r.stage.getValue() !== stage) return false;
+      const matchesFrom = r.from.some((f) => f.equals(from));
+      const matchesTarget =
+        r.to.equals(to) ||
+        r.alternateTargets.some((t) => t.equals(to)) ||
+        r.onFailure.equals(to);
+      if (matchesFrom && (matchesTarget || Boolean(r.via?.equals(to)))) {
+        return true;
+      }
+      return Boolean(r.via?.equals(from)) && matchesTarget;
+    });
     if (!rule) {
       throw new Error(
         `状態遷移表にない遷移です: ${stage} ${from.getValue()} -> ${to.getValue()}`,
@@ -244,27 +264,68 @@ export class StateTransitionLogic implements IStateTransitionLogic {
   }
 
   renderReadmeStateDiagramMermaid(): string {
+    const human = new Map<string, Set<string>>();
     const solid = new Map<string, Set<string>>();
     const dotted = new Map<string, Set<string>>();
     const add = (
       map: Map<string, Set<string>>,
       from: KanbanStatus,
       to: KanbanStatus,
-      stage: string,
+      label: string,
     ) => {
       const key = `${nodeIndex(from)}:${nodeIndex(to)}`;
       const set = map.get(key) ?? new Set<string>();
-      set.add(stage);
+      set.add(label);
       map.set(key, set);
     };
     for (const r of STATE_TRANSITIONS) {
+      const stage = r.stage.getValue();
+      const wfLabel = DIAGRAM_STAGE_META[stage]?.label ?? `🤖 ${stage}`;
+      const canWait = r.canEscalateToWait.getValue();
       for (const f of r.from) {
-        add(solid, f, r.to, r.stage.getValue());
-        if (
-          !f.equals(r.onFailure) &&
-          !DIAGRAM_NO_WAIT_STAGES.has(r.stage.getValue())
-        ) {
-          add(dotted, f, r.onFailure, r.stage.getValue());
+        if (stage === "kanban-sync") {
+          if (r.on.getValue() === "issues.labeled") {
+            for (const target of [r.to, ...r.alternateTargets]) {
+              add(
+                human,
+                f,
+                target,
+                `👤 ${LABEL_PREFIX_STATUS}${target.getValue()}`,
+              );
+            }
+          } else if (
+            r.on.getValue() === "issues.closed" &&
+            r.to.equals(KanbanStatus.Done)
+          ) {
+            add(
+              human,
+              f,
+              r.to,
+              `👤 Close → ${LABEL_PREFIX_STATUS}${r.to.getValue()}`,
+            );
+          }
+          continue;
+        }
+        if (r.via) {
+          add(solid, f, r.via, wfLabel);
+          add(solid, r.via, r.to, wfLabel);
+          for (const alt of r.alternateTargets) {
+            add(solid, r.via, alt, wfLabel);
+          }
+          if (canWait && !f.equals(r.onFailure)) {
+            add(dotted, f, r.onFailure, wfLabel);
+          }
+          if (canWait && !r.via.equals(r.onFailure)) {
+            add(dotted, r.via, r.onFailure, wfLabel);
+          }
+        } else {
+          add(solid, f, r.to, wfLabel);
+          for (const alt of r.alternateTargets) {
+            add(solid, f, alt, wfLabel);
+          }
+          if (canWait && !f.equals(r.onFailure)) {
+            add(dotted, f, r.onFailure, wfLabel);
+          }
         }
       }
     }
@@ -280,13 +341,21 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       arrow: string,
     ): string => {
       const [fi = 0, ti = 0] = key.split(":").map(Number);
-      const stages = [...(map.get(key) ?? [])].sort().join("<br/>");
-      return `    ${DIAGRAM_NODES[fi]?.[1]} ${arrow}|"${stages}"| ${DIAGRAM_NODES[ti]?.[1]}`;
+      const labels = [...(map.get(key) ?? [])]
+        .sort(
+          (a, b) =>
+            (DIAGRAM_LABEL_ORDER.get(a) ?? 99) -
+              (DIAGRAM_LABEL_ORDER.get(b) ?? 99) || a.localeCompare(b),
+        )
+        .join("<br/>");
+      return `    ${DIAGRAM_NODES[fi]?.[1]} ${arrow}|"${labels}"| ${DIAGRAM_NODES[ti]?.[1]}`;
     };
     const lines = [
       "```mermaid",
       "flowchart LR",
       ...DIAGRAM_NODES.map(([, id, label]) => `    ${id}[${label}]`),
+      `    ${DIAGRAM_NODES.map(([, id]) => id).join(" ~~~ ")}`,
+      ...sortedKeys(human).map((k) => edge(human, k, "==>")),
       ...sortedKeys(solid).map((k) => edge(solid, k, "-->")),
       ...sortedKeys(dotted).map((k) => edge(dotted, k, "-.->")),
       "```",
