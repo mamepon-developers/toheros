@@ -45,7 +45,7 @@ jobs:
           )
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-revise-pr.yml@e8d259e5f3e3970f40270e072232a4be424bdc9e # v2.12.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-revise-pr.yml@ecfaec4126c2fd54f377cf0e3272e316154044f0 # v2.12.1
     with:
       pr-number: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || '' }}
       review-id: ${{ github.event.review.id || '' }}
