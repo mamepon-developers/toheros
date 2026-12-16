@@ -245,9 +245,50 @@ test("ConfigLogic.normalizeGuardrails: riskFloors の正規化 (#1051)", () => {
     g.riskFloors.map((f) => f.toPlain()),
     [
       { globs: ["src/a/**"], impact: "High", severity: "Medium" },
-      { globs: ["b/**"], impact: "Low", severity: "Low" },
+      { globs: ["b/**"], impact: "High", severity: "Low" },
       { globs: ["c/**"], impact: "Medium", severity: "Low" },
     ],
   );
   assert.ok(g.riskFloors.every((f) => f.isValid()));
+});
+
+test("ConfigLogic.normalizeGuardrails: riskFloors の大小文字・不正値・警告 (#1082)", () => {
+  const cfg = new ConfigLogic(new BranchLogic());
+  const raw = {
+    guardrails: {
+      riskFloors: [
+        { globs: ["a/**"], impact: "high", severity: " MEDIUM " },
+        { globs: ["b/**"], impact: "hgih", severity: 1 },
+        { globs: ["c/**"], impact: null },
+        { globs: ["d/**"], impact: "High" },
+        { globs: [], impact: "x" },
+      ],
+    },
+  };
+  const g = cfg.normalizeGuardrails(raw.guardrails);
+  assert.deepEqual(
+    g.riskFloors.map((f) => f.toPlain()),
+    [
+      { globs: ["a/**"], impact: "High", severity: "Medium" },
+      { globs: ["b/**"], impact: "High", severity: "High" },
+      { globs: ["c/**"], impact: "High", severity: "Low" },
+      { globs: ["d/**"], impact: "High", severity: "Low" },
+    ],
+  );
+  const w = cfg.collectRiskFloorWarnings(raw);
+  assert.equal(w.length, 3);
+  assert.ok(w[0]?.includes("riskFloors[1].impact"));
+  assert.ok(w[1]?.includes("riskFloors[1].severity"));
+  assert.ok(w[2]?.includes("riskFloors[2].impact"));
+  assert.deepEqual(
+    cfg.collectRiskFloorWarnings({
+      guardrails: {
+        riskFloors: [
+          { globs: ["a/**"], impact: "High" },
+          { globs: ["b/**"], severity: "low" },
+        ],
+      },
+    }),
+    [],
+  );
 });

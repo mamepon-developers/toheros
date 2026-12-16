@@ -189,11 +189,19 @@ export class ConfigLogic implements IConfigLogic {
     return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_REVIEW_ITERATIONS;
   }
 
-  /** `riskFloors` を正規化する。globs が空のエントリは除外し、不正な impact / severity は Low にする。 */
+  /**
+   * `riskFloors` を正規化する。globs が空のエントリは除外する。
+   * impact / severity は大文字小文字・前後空白を無視して解釈し、省略（undefined）は Low、
+   * 解釈できない値は安全側の High にする。
+   */
   private normalizeRiskFloors(raw: unknown): readonly RiskFloorVo[] {
     if (!Array.isArray(raw)) return [];
-    const level = (v: unknown): RiskLevelValue =>
-      RISK_LEVEL_VALUES.find((l) => l === v) ?? "Low";
+    const level = (v: unknown): RiskLevelValue => {
+      if (v === undefined) return "Low";
+      if (typeof v !== "string") return "High";
+      const t = v.trim().toLowerCase();
+      return RISK_LEVEL_VALUES.find((l) => l.toLowerCase() === t) ?? "High";
+    };
     return raw.flatMap((entry): RiskFloorVo[] => {
       const e = rec(entry);
       const globs = strArr(e.globs, [])
@@ -208,6 +216,29 @@ export class ConfigLogic implements IConfigLogic {
         }),
       ];
     });
+  }
+
+  collectRiskFloorWarnings(raw?: Readonly<Record<string, unknown>>): string[] {
+    const floors = rec(rec(raw).guardrails ?? raw).riskFloors;
+    if (!Array.isArray(floors)) return [];
+    const warnings: string[] = [];
+    floors.forEach((entry, i) => {
+      const e = rec(entry);
+      const hasGlobs =
+        strArr(e.globs, []).filter((g) => g.trim() !== "").length > 0;
+      if (!hasGlobs) return;
+      for (const field of ["impact", "severity"] as const) {
+        const v = e[field];
+        if (v === undefined) continue;
+        const t = typeof v === "string" ? v.trim().toLowerCase() : null;
+        if (t !== null && RISK_LEVEL_VALUES.some((l) => l.toLowerCase() === t))
+          continue;
+        warnings.push(
+          `guardrails.riskFloors[${i}].${field} の値 ${JSON.stringify(v) ?? String(v)} は不正なため High（安全側）として扱います。Low / Medium / High のいずれかを指定してください。`,
+        );
+      }
+    });
+    return warnings;
   }
 
   normalizeGuardrails(
