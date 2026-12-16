@@ -29,6 +29,15 @@ export type ChildTaskDependencyGraphDto = {
   readonly dependencies: readonly (readonly number[])[];
   readonly criticalPath: readonly number[];
 };
+/** 対象リポジトリ検証の結果。未登録 slug は親へフォールバックし unregistered=true を返す。 */
+export type ResolvedTargetRepositoryDto = {
+  /** 解決後の slug（小文字正規化済み `owner/repo`） */
+  readonly repository: string;
+  /** 指定が許可リスト外だったためフォールバックした場合 true */
+  readonly unregistered: boolean;
+  /** フォールバック前に指定されていた slug（正規化済み。未指定・許可時は null） */
+  readonly requested: string | null;
+};
 export type ProjectDecompositionEligibilityDto = {
   readonly eligible: boolean;
   readonly skipWithoutEscalation: boolean;
@@ -77,6 +86,16 @@ export interface IProjectLogic {
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],
   ): ChildTaskDependencyGraphDto;
+  resolveTargetRepository(
+    targetRepository: string | null | undefined,
+    parentRepository: string,
+    children: readonly string[],
+  ): ResolvedTargetRepositoryDto;
+  formatIssueReference(
+    issueNumber: IssueNumber | number,
+    repository: string,
+    parentRepository: string,
+  ): string;
   buildProjectBaseBranch(
     parentIssueNumber: IssueNumber,
     pattern?: BranchPatternVo | string,
