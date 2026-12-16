@@ -5,7 +5,7 @@ import {
   type LogicResult,
   ok,
 } from "../errors/index.ts";
-import { CountVo, FlagVo, TextVo } from "../vo/index.ts";
+import { CountVo, FlagVo, RepositorySlug, TextVo } from "../vo/index.ts";
 import type { RevisionReplyDto } from "./PrMergeDto.ts";
 
 /** spec-writer の応答。欠落した任意フィールドは null。 */
@@ -31,8 +31,11 @@ export interface DecomposedTaskDto {
   readonly versionBump: TextVo | null;
   readonly aiEligible: FlagVo | null;
   readonly specMarkdown: TextVo | null;
+  /** 起票先リポジトリ（`owner/repo`）。未指定は自リポジトリ。 */
+  readonly targetRepository: RepositorySlug | null;
   /** depends_on が配列で指定されたか（未指定は旧形式の直列チェーン扱い）。 */
   readonly hasDependsOn: FlagVo;
+  /** 同一バッチ内は 1 始まりの番号、既存の外部 Issue は `owner/repo#123`。 */
   readonly dependsOn: readonly TextVo[];
   readonly overview: TextVo | null;
   readonly investigation: TextVo | null;
@@ -159,6 +162,28 @@ export function parseSpecWriterOutput(
   });
 }
 
+/** 既存の外部 Issue への参照（`owner/repo#123`）か判定する。 */
+export function isExternalIssueRef(value: string): boolean {
+  const m = /^([^#\s]+)#([1-9]\d*)$/.exec(value.trim());
+  if (!m) return false;
+  return new RepositorySlug(m[1] as string).isValid();
+}
+
+/**
+ * target_repository の解釈。未指定/null は null（自リポジトリ）、
+ * 不正な形式（空文字・非文字列・`owner/repo` 以外）は undefined（パース失敗）。
+ */
+function optRepositorySlug(
+  raw: Record<string, unknown>,
+  key: string,
+): RepositorySlug | null | undefined {
+  const v = raw[key];
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") return undefined;
+  const slug = new RepositorySlug(v);
+  return slug.isValid() ? slug : undefined;
+}
+
 export function parseProjectDecomposerOutput(
   input: unknown,
 ): LogicResult<ProjectDecomposerOutputDto> {
@@ -181,6 +206,9 @@ export function parseProjectDecomposerOutput(
       firstInvalid(t, ["title", ...SPEC_TEXT_KEYS], "text") ??
       firstInvalid(t, ["ai_eligible"], "flag");
     if (tBad) return bad(label, `invalid task.${tBad}`);
+    const targetRepository = optRepositorySlug(t, "target_repository");
+    if (targetRepository === undefined)
+      return bad(label, "invalid task.target_repository");
     let dependsOn: TextVo[] = [],
       hasDependsOn = false;
     if (t.depends_on !== undefined && t.depends_on !== null) {
@@ -201,6 +229,7 @@ export function parseProjectDecomposerOutput(
       versionBump: optText(t, "version_bump") ?? null,
       aiEligible: optFlag(t, "ai_eligible") ?? null,
       specMarkdown: optText(t, "spec_markdown") ?? null,
+      targetRepository,
       hasDependsOn: new FlagVo(hasDependsOn),
       dependsOn,
       overview: optText(t, "overview") ?? null,
