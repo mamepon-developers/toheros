@@ -124,6 +124,14 @@ export const enMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` / Depends on: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Project Task Decomposition Complete (created ${cnt} sub-issue(s))**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ Task ${step}: Target repository \`${repo}\` is not registered; fell back to creating the sub-issue in this repository.`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## Overview\n\n${overview}\n\n## Parent Issue\n\n${parentRef} (Refer to the integration document. Detailed specifications will be authored by \`write-spec\` in this repository.)\n\n## Acceptance Criteria Notes\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ Already created sub-issues: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>

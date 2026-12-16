@@ -122,6 +122,14 @@ export const jaMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` ／ 前提: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Project タスク分割完了（子 Issue ${cnt} 件を作成）**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ タスク ${step}: 対象リポジトリ \`${repo}\` は未登録のため、本リポジトリへフォールバックして起票しました。`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## 概要\n\n${overview}\n\n## 親 Issue\n\n${parentRef}（統合ドキュメントを参照。詳細仕様は本リポジトリの \`write-spec\` で策定します）\n\n## 受け入れ観点メモ\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ 作成済みの子 Issue: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>

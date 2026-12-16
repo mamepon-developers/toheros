@@ -4,7 +4,6 @@ import {
   CLAUDE_MAX_TURNS,
   CLAUDE_TOOLS_READONLY,
   getMessages,
-  PROJECT_DECOMPOSED_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -20,7 +19,6 @@ import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
   PositiveIntVo,
-  RepositorySlug,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
@@ -28,10 +26,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type {
-  ChildTaskDependencyGraphDto,
-  IProjectLogic,
-} from "../../logic/interfaces/IProjectLogic.ts";
+import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -43,12 +38,11 @@ import type {
   IDecomposeProjectHandler,
 } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
-
-const stripHeading = (t?: string | null): string =>
-  String(t ?? "")
-    .trim()
-    .replace(/^##\s*\d+\..*\r?\n+/, "")
-    .trim();
+import {
+  buildDecomposedParentSection,
+  type PreparedDecomposedChildTask,
+  prepareDecomposedChildTasks,
+} from "./DecomposeProjectSupport.ts";
 
 @injectable()
 export class DecomposeProjectHandler implements IDecomposeProjectHandler {
@@ -289,69 +283,26 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         : "";
       const fallbackWarnings = targets
         .map((t, i) =>
-          t.unregistered
-            ? `⚠️ タスク ${i + 1}: 対象リポジトリ \`${t.requested}\` は未登録のため、本リポジトリへフォールバックして起票しました。`
+          t.unregistered && t.requested
+            ? msg.decomposeUnregisteredRepoFallbackWarning(i + 1, t.requested)
             : "",
         )
         .filter(Boolean);
 
-      const prepared = rawTasks.map((raw, idx) => {
-        const norm = this.projectLogic.normalizeDecomposedChildTask(
-          raw,
-          g.gate1.riskMatrix,
-        );
-        const versionBump = VersionBumpVo.fromValue(raw.version_bump);
-        const banner = !norm.aiEligible.getValue()
-          ? msg.decomposeHumanTaskBanner(aiLabel)
-          : "";
-        const specVars = {
-          AUTHOR_NOTES_BLOCK: msg.decomposeParentProjectNote(
-            num.getValue(),
-            idx + 1,
-            rawTasks.length,
-          ),
-          HUMAN_DECISION_BANNER: banner,
-          AI_LABEL: aiLabel,
-          IMPACT: norm.impact.getValue(),
-          SEVERITY: norm.severity.getValue(),
-          VERSION_BUMP: versionBump.toLabel(),
-          OVERVIEW_SECTION: stripHeading(raw.overview) || norm.title.getValue(),
-          INVESTIGATION_SECTION:
-            stripHeading(raw.investigation) || msg.noInvestigation,
-          ACCEPTANCE_CRITERIA_SECTION:
-            stripHeading(raw.acceptance_criteria) ||
-            msg.defaultAcceptanceCriteriaLine(
-              config.commands.typecheck.getValue(),
-              config.commands.test.getValue(),
-            ),
-          TEST_PLAN_SECTION:
-            stripHeading(raw.test_plan) ||
-            msg.defaultTestPlanLine(config.commands.test.getValue()),
-          RISK_RATIONALE_SECTION:
-            stripHeading(raw.risk_rationale) ||
-            `- Impact: ${norm.impact.getValue()} / Severity: ${norm.severity.getValue()}`,
-        };
-        const target = targets[idx].repository;
-        // 他リポジトリ宛ては ai-spec-generated マーカーを含めない要件レベル本文にし、子側 write-spec を起動可能にする
-        const body =
-          target === parentSlug
-            ? this.issuePresenter.renderSpecBody(specVars, locale)
-            : [
-                `## 概要\n\n${specVars.OVERVIEW_SECTION}`,
-                `## 親 Issue\n\n${parentSlug}#${num.getValue()}（統合ドキュメントを参照。詳細仕様は本リポジトリの \`write-spec\` で策定します）`,
-                `## 受け入れ観点メモ\n\n${specVars.ACCEPTANCE_CRITERIA_SECTION}`,
-              ].join("\n\n");
-        return {
-          idx,
-          norm,
-          versionBump,
-          target: new RepositorySlug(target),
-          body,
-        };
+      const prepared = prepareDecomposedChildTasks({
+        rawTasks,
+        targets,
+        parentSlug,
+        parentIssueNumber: num,
+        config,
+        locale,
+        msg,
+        projectLogic: this.projectLogic,
+        issuePresenter: this.issuePresenter,
       });
       const created: Array<{
         child: ClientCreatedIssueDto;
-        item: (typeof prepared)[number];
+        item: PreparedDecomposedChildTask;
       }> = [];
       for (const item of prepared) {
         const child = await this.issuePresenter.createIssue(item.target, {
@@ -414,17 +365,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         summary = out.decomposition_summary?.trim() ?? "";
       const parentBump = VersionBumpVo.fromValue(out.version_bump);
       await this.kanbanPresenter.syncVersionLabel(repo, num, parentBump);
-      const section = [
-        PROJECT_DECOMPOSED_MARKER,
-        msg.decomposedSubIssuesHeading,
-        branchNote ? `${branchNote}\n` : "",
-        `**Version impact (SemVer)**: \`${parentBump.toLabel()}\`\n`,
-        summary ? `${summary}\n` : "",
-        ...lines,
-        ...this.renderCriticalPath(graph, refOf, msg),
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const section = buildDecomposedParentSection({
+        branchNote,
+        parentBump,
+        summary,
+        lines,
+        graph,
+        refOf,
+        msg,
+      });
       // 統合 PR 行（作成前は「未作成」）は本文の先頭に置き、PR 作成後に同じ位置で置換される。
       const integrationPrLine =
         this.issuePresenter.formatProjectIntegrationPrLine(null, locale);
@@ -486,35 +435,5 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         err instanceof Error ? err.message : String(err),
       );
     }
-  }
-
-  /** 子 Issue 一覧の後に置くクリティカルパス見出し・行・Mermaid 依存グラフを生成する。 */
-  private renderCriticalPath(
-    graph: ChildTaskDependencyGraphDto,
-    refOf: (i: number) => string,
-    msg: ReturnType<typeof getMessages>,
-  ): string[] {
-    const path = graph.criticalPath;
-    if (path.length === 0) return [];
-    const node = (i: number): string => `T${i + 1}["${refOf(i)}"]`;
-    const mermaid = [
-      "\n```mermaid",
-      "flowchart LR",
-      ...graph.dependencies.flatMap((deps, i) =>
-        deps.length > 0
-          ? deps.map((d) => `  ${node(d)} --> ${node(i)}`)
-          : graph.dependencies.some((ds) => ds.includes(i))
-            ? []
-            : [`  ${node(i)}`],
-      ),
-      "  classDef critical stroke:#d73a49,stroke-width:3px",
-      `  class ${path.map((i) => `T${i + 1}`).join(",")} critical`,
-      "```",
-    ];
-    return [
-      `\n${msg.decomposeCriticalPathHeading}`,
-      msg.decomposeCriticalPathLine(path.map(refOf).join(" → "), path.length),
-      ...mermaid,
-    ];
   }
 }

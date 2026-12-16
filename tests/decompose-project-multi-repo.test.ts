@@ -131,9 +131,35 @@ describe("DecomposeProjectHandler multi-repo (#1106)", () => {
     assert.ok(!otherBody?.body.includes(MARKER));
     assert.match(otherBody?.body ?? "", new RegExp(`${PARENT}#264`));
     const parentBody = h.bodies.at(-1)?.body ?? "";
-    assert.match(parentBody, /#701/);
-    assert.match(parentBody, new RegExp(`T2\\["${CHILD}#702"\\]|${CHILD}#702`));
+    assert.match(parentBody, /1\. #701 self/);
+    assert.match(parentBody, new RegExp(`2\\. ${CHILD}#702 other.*前提: #701`));
+    assert.match(parentBody, new RegExp(`#701 → ${CHILD}#702`));
+    assert.match(
+      parentBody,
+      new RegExp(`T1\\["#701"\\] --> T2\\["${CHILD}#702"\\]`),
+    );
     assert.deepEqual(h.branches, [`${PARENT}:ai/project-264`]);
+  });
+
+  it("クリティカルパス・依存表示・英語ロケールで他リポジトリは owner/repo#N、自リポジトリは #N と描画される", async () => {
+    const h = harness({
+      tasks: [
+        { ...task("child-first", CHILD), depends_on: [] },
+        { ...task("self-second", PARENT), depends_on: [1] },
+      ],
+    });
+    const res = await h.run([CHILD]);
+    assert.ok(res.success);
+    const parentBody = h.bodies.at(-1)?.body ?? "";
+    assert.match(
+      parentBody,
+      new RegExp(`2\\. #702 self-second.*前提: ${CHILD}#701`),
+    );
+    assert.match(parentBody, new RegExp(`${CHILD}#701 → #702`));
+    assert.match(
+      parentBody,
+      new RegExp(`T1\\["${CHILD}#701"\\] --> T2\\["#702"\\]`),
+    );
   });
 
   it("全タスクが他リポジトリ宛てなら統合ブランチを作成せず null を返す", async () => {
