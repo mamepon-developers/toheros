@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-label="Toheros 解説デッキ">
+  <defs>
+    <clipPath id="arch-clip">
+      <ellipse cx="640" cy="180" rx="920" ry="120"/>
+    </clipPath>
+  </defs>
+  <!-- Background card with subtle border -->
+  <rect x="1" y="1" width="1278" height="718" rx="8" fill="#ffffff" stroke="#d8d8d8" stroke-width="2"/>
+
+  <!-- Top teal arch (matches .cover .arch in docs/index.html) -->
+  <path d="M 0,0 H 1280 V 180 C 1280,246.27 993.46,300 640,300 C 286.54,300 0,246.27 0,180 Z" fill="#3333b2"/>
+
+  <!-- Title inside arch -->
+  <text x="96" y="236" fill="#ffffff" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="72" font-weight="600" letter-spacing="1.5">Toheros</text>
+
+  <!-- Play / Open deck badge in top-right -->
+  <rect x="976" y="36" width="248" height="48" rx="24" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>
+  <polygon points="1004,52 1004,68 1018,60" fill="#ffffff"/>
+  <text x="1030" y="66" fill="#ffffff" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="18" font-weight="700">解説スライドを開く (44枚)</text>
+
+  <!-- Body text -->
+  <text x="96" y="380" fill="#36373b" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="30" font-weight="700">徒労を減らしタスクを現れなくする魔法のワークフロー🪄</text>
+
+  <text x="96" y="432" fill="#666666" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="20">GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript</text>
+  <text x="96" y="462" fill="#666666" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="20">のループエンジニアリング共通ワークフローモジュール群</text>
+
+  <!-- Links & Author -->
+  <text x="96" y="520" fill="#666666" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">github.com/mamepon-developers/toheros</text>
+  <text x="96" y="548" fill="#666666" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">github.com/orgs/mamepon-developers/projects/1</text>
+
+  <text x="1184" y="660" text-anchor="end" fill="#36373b" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="22" font-weight="700">@mamepone</text>
+
+  <!-- Bottom progress accent bar -->
+  <rect x="2" y="714" width="1276" height="4" fill="#ebebf7"/>
+  <rect x="2" y="714" width="240" height="4" fill="#3333b2"/>
+</svg>

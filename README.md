@@ -4,6 +4,10 @@
 
 **GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScriptのループエンジニアリング共通ワークフローモジュール群**
 
+[![Toheros 解説デッキ](docs/slide-cover.svg)](https://mamepon-developers.github.io/toheros/)
+
+> 📊 **[解説スライドを開く（GitHub Pages）](https://mamepon-developers.github.io/toheros/)** — 矢印キーでスライド操作、`N` キーでスピーカーノート、`F` キーで全画面表示
+
 ## 概要
 
 Issueにラベルを付けるだけでAIが、実装 → PR 作成 → 修正 → マージまで進めてくれる共通ワークフローです。スクリプトを実行するだけでカンバンやラベルを使える状態にし設定をしあとはGitHub APPを作成しリポジトリに入れ、 Claudeの認証を通して連携するだけでカンバン上でAIを使ったIssueの作成からPRの作成を実施し、レビュー対応までを一貫してAIに行わせリリースまでを実現することが出来ます。また大きめのIssueに対してはProjectラベルを振ることでそれを親Issueとした子Issueにタスクを自動で分解する事も出来ます。
