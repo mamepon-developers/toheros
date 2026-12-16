@@ -1026,6 +1026,57 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       parentSubIssues: [],
     });
   });
+
+  it("getHierarchy が各 DTO に repository を設定し、欠落時は引数 repository にフォールバックする", async () => {
+    const node = (num: number, nameWithOwner?: string) => ({
+      id: `I_${num}`,
+      number: num,
+      title: `Issue #${num}`,
+      body: "",
+      state: "OPEN",
+      labels: { nodes: [] },
+      ...(nameWithOwner ? { repository: { nameWithOwner } } : {}),
+    });
+    let includeRepo = true;
+    const queries: string[] = [];
+    const http: IGitHubHttpClient = {
+      async rest<T>(): Promise<T> {
+        throw new Error("unexpected rest");
+      },
+      async graphql<T>(query: string): Promise<T> {
+        queries.push(query);
+        return {
+          repository: {
+            issue: {
+              parent: {
+                ...node(1, includeRepo ? "org/parent-repo" : undefined),
+                subIssues: {
+                  nodes: [node(2, includeRepo ? "org/child-repo" : undefined)],
+                },
+              },
+              subIssues: {
+                nodes: [node(3, includeRepo ? "org/child-repo" : undefined)],
+              },
+            },
+          },
+        } as T;
+      },
+    };
+    const api = new GitHubIssueApi(http),
+      repo = new RepositorySlug("org/arg-repo");
+
+    const h = await api.getHierarchy(repo, new IssueNumber(2));
+    assert.match(queries[0], /repository \{ nameWithOwner \}/);
+    assert.equal(h.parent?.repository?.getValue(), "org/parent-repo");
+    assert.equal(h.subIssues[0].repository?.getValue(), "org/child-repo");
+    assert.equal(h.parentSubIssues[0].repository?.getValue(), "org/child-repo");
+
+    includeRepo = false;
+    const f = await api.getHierarchy(repo, new IssueNumber(2));
+    assert.equal(f.parent?.repository?.getValue(), "org/arg-repo");
+    assert.equal(f.subIssues[0].repository?.getValue(), "org/arg-repo");
+    assert.equal(f.parentSubIssues[0].repository?.getValue(), "org/arg-repo");
+  });
 });
 
 describe("Client layer — GitHubPullRequestApi read operations & loader purity", () => {
