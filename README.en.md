@@ -1555,7 +1555,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     ],
     // string[] (default: []) — test directories (prefix or glob; e.g. ["tests", "src/**/__tests__"]) excluded from the change-size checks (maxChangedFiles / maxChangedLines) of gate1 to gate3 and the pre-patch-application verification. protectedGlobs (protected-path check) and forbidTestDeletion (test-deletion check) are not excluded
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored, and invalid values are treated as Low.
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are matched case-insensitively with surrounding whitespace trimmed; uninterpretable values (typos, non-strings) fail safe to High and a warning is logged.
     // If multiple entries match, the maximum of each axis is used. Not applied to Gate 1; Gate 2 evaluates the risk matrix with max(AI judgment, existing floor, path floor) and Gate 3 with max(label, path floor).
     // Matching is not affected by testDirs (files under testDirs are also matched). If Gate 3 cannot obtain the changed paths, it fails safe with risk_not_allowed (no auto-merge). The default empty array leaves behavior unchanged
     "riskFloors": [
