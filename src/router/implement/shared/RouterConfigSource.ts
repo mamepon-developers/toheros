@@ -36,6 +36,9 @@ export class RouterConfigSource implements IRouterConfigSource {
     this.env = env;
   }
   normalizeRawConfig(raw: unknown): AiLoopConfigDto {
+    for (const w of this.configLogic.collectRiskFloorWarnings(raw as never)) {
+      console.warn(`[config] ${w}`);
+    }
     return this.configLogic.normalizeConfig(raw as never);
   }
   loadConfig(): AiLoopConfigDto {
