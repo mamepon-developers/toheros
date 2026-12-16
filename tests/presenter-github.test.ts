@@ -334,7 +334,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       linkSubIssue: async (_repo, input) => {
         log.push(
-          `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}`,
+          `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}${input.childRepository ? `@${input.childRepository.getValue()}` : ""}`,
         );
       },
     });
@@ -353,6 +353,11 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       parentIssueNumber: parent,
       childIssueNumber: created.issueNumber,
     });
+    await pres.linkSubIssue(repo, {
+      parentIssueNumber: parent,
+      childIssueNumber: new IssueNumber(7),
+      childRepository: new RepositorySlug("org/child-repo"),
+    });
     await pres.updateIssueBody(repo, created.issueNumber, "spec");
     await pres.postWaitComment(repo, created.issueNumber, "needs input");
     await pres.closeIssue(repo, created.issueNumber);
@@ -361,6 +366,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       "ensure:AI",
       "create:Child task",
       "link:200->201",
+      "link:200->7@org/child-repo",
       "updateBody:201:spec",
       "ensure:human-decision-required",
       "addLabels:201:human-decision-required",

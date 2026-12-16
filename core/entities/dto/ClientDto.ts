@@ -56,6 +56,8 @@ export interface ClientLinkSubIssueInputDto {
   readonly childIssueNumber: IssueNumber;
   readonly childNodeId?: TextVo;
   readonly childDatabaseId?: CountVo;
+  /** 子 Issue の所属リポジトリ（未指定時は親と同じ repository 引数を使う）。 */
+  readonly childRepository?: RepositorySlug;
 }
 
 /** Result of creating a remote branch from a base branch via `IClientPullRequestApi.createBranchFromBase`. */

@@ -336,6 +336,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       childIssueNumber,
       childNodeId,
       childDatabaseId,
+      childRepository,
     }: ClientLinkSubIssueInputDto,
   ): Promise<void> {
     const slug = repository.getValue(),
@@ -350,7 +351,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       cDb = childDatabaseId?.getValue();
     if (!cNode || typeof cDb !== "number") {
       const c = await this.http.rest<{ id: number; node_id: string }>(
-        `/repos/${slug}/issues/${childIssueNumber.getValue()}`,
+        `/repos/${childRepository?.getValue() ?? slug}/issues/${childIssueNumber.getValue()}`,
       );
       cNode = cNode || c.node_id;
       cDb = cDb ?? c.id;
