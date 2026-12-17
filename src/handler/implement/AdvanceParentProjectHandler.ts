@@ -11,8 +11,6 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import {
   AdvanceParentProjectActionVo,
-  ItemStateVo,
-  KanbanStatus,
   ProjectIntegrationActionVo,
   type RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
@@ -91,13 +89,11 @@ export class AdvanceParentProjectHandler
           repository: parentRepository,
           issueNumber: parent.issueNumber,
           ...configuredBoardOption(ctx.config.board),
-          status: KanbanStatus.Done,
+          status: this.projectLogic.resolveTerminalStatus({
+            currentLabels: parent.labels,
+            subIssueCount: subIssues.length,
+          }),
         });
-        if (parent.state.equals(ItemStateVo.Open))
-          await this.issuePresenter.closeIssue(
-            parentRepository,
-            parent.issueNumber,
-          );
         return ok(ErrorCode.Success, {
           action: AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
           integrationPrNumber: null,
@@ -207,7 +203,6 @@ export class AdvanceParentProjectHandler
     } catch (err) {
       // 空の統合ブランチ（base との差分 0 件）は 422 にせず、統合 PR 無しの完了更新として扱う。
       if (
-        crossRepo &&
         /no commits between/i.test(
           err instanceof Error ? err.message : String(err),
         )

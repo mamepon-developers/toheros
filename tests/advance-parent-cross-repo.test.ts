@@ -120,7 +120,7 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
       res.success && res.data?.action.getValue(),
       "completed_without_integration_pr",
     );
-    assert.deepEqual(h.calls, ["updateBody", "status:done", "close"]);
+    assert.deepEqual(h.calls, ["updateBody", "status:done"]);
     assert.match(h.bodies[0], /org\/child#3/);
     assert.doesNotMatch(h.bodies[0], /org\/parent#2/);
   });
@@ -141,7 +141,6 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
       "opened_integration_pr",
     );
     assert.ok(h.calls.includes("createPr"));
-    assert.ok(!h.calls.includes("close"));
   });
 
   it("一部の子 Repo の Sub-issue が未完了なら NotReady で何も呼ばない", async () => {
@@ -182,12 +181,7 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
       res.success && res.data?.action.getValue(),
       "completed_without_integration_pr",
     );
-    assert.deepEqual(h.calls, [
-      "createPr",
-      "updateBody",
-      "status:done",
-      "close",
-    ]);
+    assert.deepEqual(h.calls, ["createPr", "updateBody", "status:done"]);
   });
 
   it("親が既に Done なら二重更新しない", async () => {
