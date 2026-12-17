@@ -151,6 +151,9 @@ export class ImplementHandler implements IImplementHandler {
         reason: gate1.reason,
         status: gate1.nextStatusOnReject ?? this.failureStatus(),
       });
+    // 親が別リポジトリなら統合ブランチ・childIssue パターンは使わず、通常 PR とする。
+    const crossRepoParent =
+      ctx.issue.parentInDifferentRepository?.getValue() ?? false;
     const baseDec = this.projectLogic.resolveImplementationBaseBranch({
         defaultBranch: ctx.defaultBranch,
         parentIssueNumber: ctx.parentIssueNumber,
@@ -158,6 +161,7 @@ export class ImplementHandler implements IImplementHandler {
         parentEvents: ctx.parentEvents,
         projectBranchExists: ctx.projectBranchExists,
         projectBranchPattern: config.branches.projectBase,
+        parentInDifferentRepository: crossRepoParent,
       }),
       workingBranch = this.projectLogic.buildIssueWorkingBranch({
         issueNumber: num,

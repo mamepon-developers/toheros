@@ -37,6 +37,10 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       issueEvents: ctx.issueEvents,
       hasParent: ctx.hasParent,
       subIssueCount: ctx.subIssueCount,
+      parentInDifferentRepository:
+        latest.parentInDifferentRepository?.getValue() ??
+        ctx.issue.parentInDifferentRepository?.getValue() ??
+        false,
     });
     if (!intent.shouldSync)
       return ok(ErrorCode.Success, {
