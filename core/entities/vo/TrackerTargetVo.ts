@@ -1,3 +1,4 @@
+import { buildLinkedIssueReferencePattern } from "../constants/WorkflowDefaultsConst.ts";
 import { AppError, ErrorCode } from "../errors/index.ts";
 import { RepositorySlug } from "./GitHubTargetVo.ts";
 import { ValueObject } from "./ValueObject.ts";
@@ -119,6 +120,25 @@ export class IssueKeyVo extends ValueObject<string> {
       return `${repository}#${issueNumber}`;
     }
     return `#${issueNumber}`;
+  }
+
+  /**
+   * `issueKeyPrefix` を trim のみで受け付ける互換整形（Presenter / Logic 用）。
+   * prefix あり → `<PREFIX>-<番号>`、未指定 → `#<番号>`。prefix の書式検証は行わない。
+   */
+  static formatWithPrefix(
+    issueNumber: number,
+    issueKeyPrefix?: string | null,
+  ): string {
+    const prefix = String(issueKeyPrefix ?? "").trim();
+    return prefix
+      ? `${prefix}-${issueNumber}`
+      : IssueKeyVo.formatNumber(issueNumber);
+  }
+
+  /** `Refs` / `Closes` 等のキーワード付き参照を抽出する正規表現（prefix 未指定時は `#N`）。 */
+  static linkedReferencePattern(issueKeyPrefix?: string | null): RegExp {
+    return buildLinkedIssueReferencePattern(issueKeyPrefix);
   }
 
   get provider(): TrackerProvider {
