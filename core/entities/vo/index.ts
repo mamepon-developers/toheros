@@ -188,6 +188,12 @@ export {
 export { BodyVo, TextVo, TitleVo } from "./TextVo.ts";
 export type { ThinkResultStatus } from "./ThinkResultVo.ts";
 export { THINK_RESULT_STATUSES, ThinkResultStatusVo } from "./ThinkResultVo.ts";
+export type { TrackerProvider } from "./TrackerTargetVo.ts";
+export {
+  IssueKeyVo,
+  TRACKER_PROVIDER_VALUES,
+  TrackerScopeVo,
+} from "./TrackerTargetVo.ts";
 export type { TransitionActorPolicyValue } from "./TransitionActorPolicyVo.ts";
 export {
   TRANSITION_ACTOR_POLICY_VALUES,
