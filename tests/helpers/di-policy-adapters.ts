@@ -756,34 +756,70 @@ export function upsertProjectIntegrationPrLine(
   body: string | null | undefined,
   line: string,
 ): string {
-  const m = line.match(/\[#(\d+)\]\(([^)]+)\)|#(\d+)/);
-  return issuePresenter.upsertProjectIntegrationPrLine(
-    String(body ?? ""),
-    m ? { number: Number(m[1] ?? m[3]), htmlUrl: m[2] ?? null } : null,
-  );
+  const linkMatch = line.match(/\[#(\d+)\]\(([^)]+)\)/),
+    bulletUrlMatch = !linkMatch
+      ? line.match(/(?:^|\r?\n)-\s+(https?:\/\/\S+)/)
+      : null,
+    numMatch =
+      !linkMatch && !bulletUrlMatch ? line.match(/(?:^|\s|-)#(\d+)\b/) : null,
+    pr = linkMatch
+      ? { number: Number(linkMatch[1]), htmlUrl: linkMatch[2] }
+      : bulletUrlMatch
+        ? {
+            number: Number(
+              /\/(?:pull|pr)\/(\d+)(?:[/?#]|$)/.exec(bulletUrlMatch[1])?.[1] ??
+                1,
+            ),
+            htmlUrl: bulletUrlMatch[1],
+          }
+        : numMatch
+          ? { number: Number(numMatch[1]), htmlUrl: null }
+          : null;
+  return issuePresenter.upsertProjectIntegrationPrLine(String(body ?? ""), pr);
 }
 export function isProjectIntegrationPrLinePending(
   body: string | null | undefined,
 ): boolean {
   const placeholder = formatProjectIntegrationPrLine(),
-    lines = String(body ?? "").split("\n");
+    lines = String(body ?? "")
+      .replace(/\r\n/g, "\n")
+      .split("\n");
   let inFence = false,
     found = false,
-    pending = false;
-  for (const raw of lines) {
-    const l = raw.replace(/\r$/, "");
+    pending = false,
+    i = 0;
+  while (i < lines.length) {
+    const l = lines[i] ?? "";
     if (/^\s*(`{3,}|~{3,})/.test(l)) {
       inFence = !inFence;
+      i += 1;
       continue;
     }
-    if (
-      !inFence &&
-      !/^\s*>/.test(l) &&
-      l.trimEnd().endsWith("<!-- toheros:project-integration-pr -->")
-    ) {
-      found = true;
-      if (l.trimEnd() === placeholder) pending = true;
+    if (!inFence && !/^\s*>/.test(l)) {
+      if (l.trim() === "<!-- toheros:project-integration-pr -->") {
+        found = true;
+        let end = i + 1;
+        if (
+          end < lines.length &&
+          /^##\s+Pull\s+Request\s*$/i.test((lines[end] ?? "").trim())
+        ) {
+          end += 1;
+          while (end < lines.length && (lines[end] ?? "").trim() === "")
+            end += 1;
+          while (end < lines.length && /^\s*-\s+/.test(lines[end] ?? ""))
+            end += 1;
+        }
+        const chunk = lines.slice(i, end).join("\n").trimEnd();
+        if (chunk === placeholder) pending = true;
+        i = end;
+        continue;
+      }
+      if (l.trimEnd().endsWith("<!-- toheros:project-integration-pr -->")) {
+        found = true;
+        if (l.includes("未作成") || /\bpending\b/i.test(l)) pending = true;
+      }
     }
+    i += 1;
   }
   return !found || pending;
 }

@@ -27,6 +27,14 @@ const routerPath = "src/router/implement/WorkflowRouter.ts";
 const UNREFERENCED_IN_WORKFLOWS_ALLOWLIST: Readonly<Record<string, string>> = {
   "resolve-cache":
     "キャッシュ解決は composite action / 内部処理から利用され、reusable の run-stage には現れない",
+  "resolve-token-scope":
+    "GitHub App トークンのアクセス先解決は prepare-trusted-stage composite action から直接起動され、reusable の run-stage には現れない",
+  "verify-app-repos":
+    "App インストール先の事前検査は prepare-trusted-stage composite action から直接起動され、reusable の run-stage には現れない",
+  "resolve-dispatch-scope":
+    "Cross-Repo 親 dispatch トークンの owner スコープ解決は run-stage composite action 内部から直接起動され、reusable の stage 入力には現れない",
+  "dispatch-cross-parent":
+    "Cross-Repo 親 advance-parent の workflow_dispatch 送信は run-stage composite action 内部から直接起動され、reusable の stage 入力には現れない",
 };
 
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();
@@ -165,8 +173,15 @@ describe("stage 配線整合性", () => {
   });
 
   it("UNREFERENCED_IN_WORKFLOWS_ALLOWLIST は resolve-cache のみである", () => {
-    assert.deepEqual(Object.keys(UNREFERENCED_IN_WORKFLOWS_ALLOWLIST), [
-      "resolve-cache",
-    ]);
+    assert.deepEqual(
+      sorted(Object.keys(UNREFERENCED_IN_WORKFLOWS_ALLOWLIST)),
+      sorted([
+        "dispatch-cross-parent",
+        "resolve-cache",
+        "resolve-dispatch-scope",
+        "resolve-token-scope",
+        "verify-app-repos",
+      ]),
+    );
   });
 });

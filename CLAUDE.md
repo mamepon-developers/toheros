@@ -35,7 +35,7 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - **命名**: 中立なインターフェース・DTO は `IClient*` / `Client*`（例 `IClientIssueApi`, `ClientIssueDto`）、GitHub 依存の具象は `GitHub*`（例 `GitHubIssueApi`, `GitHubActionsRunContext`）。
 - `GitHubHttpClient` / `IGitHubHttpClient` / `GitHubHttpError` を参照してよいのは `src/client/implement/**` と `src/di.config.ts` のみ。
 - Git シェルコマンド（`fetch` / `rebase` / `diff` / `commit` / `push` 等）は client 層に移さない。
-- `prompts/*.md`・`templates/github/**`・`templates/caller-repo/**`（導入先スターター）は仕様・設定項目の変更時に `README.md` と整合させる。
+- `prompts/*.md`・`templates/github/**`・`templates/caller-repo/**`（導入先スターター）は仕様・設定項目の変更時に `README.md`（日本語のみ。`README.en.md` は編集禁止）と整合させる。
 
 ## 3. 変更時チェックリスト
 - [ ] 新規具象は `src/di.config.ts` にバインドし、`src/DITypes.ts` に識別子を追加した
@@ -43,6 +43,7 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - [ ] 型のみの import は `import type`（`verbatimModuleSyntax: true`）
 - [ ] 新規テストケースを `tests/*.test.ts` に追加した（既存ファイル・`it()` / `test()` は削除しない）
 - [ ] 仕様書スコープ外のリファクタリング・無関係な整形を含めていない
+- [ ] `README.en.md` 等の英語 Markdown を変更対象に含めていない（ドキュメント更新は `README.md` のみ）
 - [ ] 保護パスを変更していない／変更規模が上限内
 - [ ] §1 の品質ゲートがすべて通った
 
@@ -52,3 +53,8 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - 自動実装対象は `AI` ラベル付きで、`(Impact, Severity)` が `guardrails.gate1.riskMatrix` で許可されたセル（`Low×Low` / `Low×Medium` / `Medium×Low` / `Medium×Medium`。`gate2` は `Medium×Medium` 不可、`gate3` 自動マージは `Low×Low` のみ）のみ。
 - 規模上限: `gate1`（仕様・分割見積もり）25 ファイル / 500 行、`gate2`（PR 実差分監査）40 ファイル / 800 行、`gate3`（自動マージ）25 ファイル / 500 行。
 - 変更禁止（`guardrails.protectedGlobs`）: `.github/**`、`CLAUDE.md`、`.claude/**`、`prompts/**`、`**/Dockerfile`、`package.json`、ロックファイル、`templates/caller-repo/.github/workflows/**`、`core/entities/utility/ShellExecutor.ts`、`core/entities/utility/UntrustedExecution.ts`、`src/repository/**`、`src/router/implement/WorkflowRouter.ts`。`templates/caller-repo/.github/` のそれ以外は編集可。
+
+## 5. 本リポジトリ固有のドキュメント規約（英語 Markdown 編集禁止）
+- **`README.en.md` 等の英語 Markdown ファイルは直接編集・変更しないこと**。`README.en.md` は `develop` ブランチへの `README.md` 更新 push を契機に `.github/workflows/translate-readme.yml`（`src/stages/translate-readme.ts`）が自動差分翻訳・直接コミットする生成物であり、手動更新や PR での同時編集は競合と不要なトークン消費の原因になる。
+- **全ステージ共通の禁止事項**: Issue 仕様策定（`write-spec`）・Project タスク分割（`decompose-project`）・自律実装（`implement`）・PR 修正（`revise-pr`）・課題発見（`deploy-and-discover`）のいずれにおいても、`README.en.md` を変更対象ファイル・分割子 Issue・受け入れ条件に含めず、ドキュメント更新が必要な場合は日本語の **`README.md` のみ** を変更対象とすること（`translate-readme` ステージが指定された一時出力先ファイルへ翻訳結果を書き出す処理のみ例外）。
+- 多言語テンプレート資産（`templates/github/en/**`・`templates/locales/en/**`・`templates/caller-repo/.github/ISSUE_TEMPLATE/task-spec.en.md`）についても、テンプレートのプレースホルダー追加・変更に伴う全ロケール整合が明示的に必要な場合を除き、英語 Markdown を不要に変更しないこと。

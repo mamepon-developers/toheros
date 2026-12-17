@@ -30,6 +30,7 @@ import type { IResolveCacheHandler } from "../../handler/interfaces/IResolveCach
 import type { IReviseDecideHandler } from "../../handler/interfaces/IReviseDecideHandler.ts";
 import type { IRevisePrHandler } from "../../handler/interfaces/IRevisePrHandler.ts";
 import type { ISyncKanbanHandler } from "../../handler/interfaces/ISyncKanbanHandler.ts";
+import type { ITokenScopeHandler } from "../../handler/interfaces/ITokenScopeHandler.ts";
 import type { IWriteSpecHandler } from "../../handler/interfaces/IWriteSpecHandler.ts";
 import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
@@ -227,12 +228,15 @@ export class WorkflowRouter implements IWorkflowRouter {
     private readonly implementDecide: IImplementDecideHandler,
     @inject(DI_TYPES.ReviseDecideHandler)
     private readonly reviseDecide: IReviseDecideHandler,
+    @inject(DI_TYPES.TokenScopeHandler)
+    private readonly tokenScope: ITokenScopeHandler,
     @inject(DI_TYPES.RouterRequiredStages)
     requiredStages: readonly WorkflowStageName[] = WORKFLOW_STAGES,
   ) {
     this.handlersByToken = new Map<symbol, unknown>([
       [DI_TYPES.SyncKanbanHandler, this.syncKanban],
       [DI_TYPES.ResolveCacheHandler, this.resolveCache],
+      [DI_TYPES.TokenScopeHandler, this.tokenScope],
       [DI_TYPES.AdvanceParentProjectHandler, this.advanceParent],
       [DI_TYPES.DecomposeProjectHandler, this.decomposeProject],
       [DI_TYPES.WriteSpecHandler, this.writeSpec],
@@ -340,6 +344,22 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "resolve-cache":
         return this.resolveCache.handle(
           await this.loader.loadResolveCacheContext(),
+        );
+      case "resolve-token-scope":
+        return this.tokenScope.resolveTokenScope(
+          await this.loader.loadResolveTokenScopeContext(),
+        );
+      case "verify-app-repos":
+        return this.tokenScope.verifyAppRepos(
+          await this.loader.loadVerifyAppReposContext(),
+        );
+      case "resolve-dispatch-scope":
+        return this.tokenScope.resolveDispatchScope(
+          await this.loader.loadResolveDispatchScopeContext(),
+        );
+      case "dispatch-cross-parent":
+        return this.tokenScope.dispatchCrossParent(
+          await this.loader.loadDispatchCrossParentContext(),
         );
       case "resolve-lock": {
         const targetStage = (this.env.STAGE_TARGET_STAGE ?? "").trim();

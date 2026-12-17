@@ -41,7 +41,17 @@ export class SyncKanbanContextLoader
         parentIssueNumber = new IssueNumber(rawNum);
       if (!parentIssueNumber.isValid())
         throw new Error("parent_issue_number が不正です。");
-      const parentRepository = ev?.dispatchParentRepository ?? repo;
+      const dispatchRepository = ev?.dispatchParentRepository;
+      // GitHub のリポジトリ名は大文字小文字を区別しないため正規化して比較する
+      if (
+        dispatchRepository &&
+        dispatchRepository.getValue().toLowerCase() !==
+          repo.getValue().toLowerCase()
+      )
+        throw new Error(
+          "parent_repository は自リポジトリ以外を指定できません。",
+        );
+      const parentRepository = dispatchRepository ?? repo;
       return {
         issue: this.issueResolver.toIssueDto(parentRepository, {
           number: parentIssueNumber.getValue(),

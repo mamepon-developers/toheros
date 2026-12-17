@@ -169,3 +169,219 @@ describe("spec-decider フロー (#634)", () => {
     );
   });
 });
+
+const buildWithLabelRemoval = (
+  responses: Record<string, unknown>,
+  opts: {
+    initialLabels?: readonly string[];
+    failRemove?: boolean;
+  } = {},
+) => {
+  const c = createContainer({}),
+    currentLabels = [...(opts.initialLabels ?? ["AI"])],
+    bodies: string[] = [],
+    comments: string[] = [],
+    addedLabels: string[] = [],
+    removedLabels: string[] = [],
+    order: string[] = [];
+  c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
+    ensureLabel: async () => {},
+    syncVersionLabel: async () => {},
+    syncIssueLabels: async () => {
+      order.push("syncIssueLabels");
+    },
+    syncIssueKanban: async () => ({ projectItemId: "P1" }),
+  });
+  c.rebind(DI_TYPES.ClientLabelApi).toConstantValue({
+    addLabels: async (_r: unknown, _i: unknown, l: readonly string[]) => {
+      const names = l.map((x) => String(x));
+      order.push(`addLabels:${names.join(",")}`);
+      addedLabels.push(...names);
+      for (const n of names) {
+        if (!currentLabels.some((cur) => cur.toLowerCase() === n.toLowerCase()))
+          currentLabels.push(n);
+      }
+    },
+    listLabels: async () => currentLabels.map((n) => new vo.LabelName(n)),
+    removeLabel: async (_r: unknown, _i: unknown, label: unknown) => {
+      const name =
+        label instanceof vo.LabelName ? label.getValue() : String(label);
+      order.push(`removeLabel:${name}`);
+      removedLabels.push(name);
+      if (opts.failRemove) throw new Error("HTTP 404 Not Found");
+      const idx = currentLabels.findIndex(
+        (cur) => cur.toLowerCase() === name.toLowerCase(),
+      );
+      if (idx !== -1) currentLabels.splice(idx, 1);
+    },
+  });
+  c.rebind(DI_TYPES.ClientIssueApi).toConstantValue({
+    updateBody: async (_r: unknown, _i: unknown, b: string) =>
+      void bodies.push(b),
+    createComment: async (_r: unknown, _i: unknown, b: string) => {
+      order.push("postComment");
+      comments.push(b);
+    },
+  });
+  c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
+    extractJson: <T>(s: string) => JSON.parse(s) as T,
+    runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) =>
+      responses[req.promptFileName?.getValue() ?? ""] as T,
+    runAgent: async () => {},
+  });
+  const issue: IssueContextDto = {
+    repository: REPO,
+    issueNumber: new vo.IssueNumber(701),
+    state: vo.ItemStateVo.Open,
+    title: new vo.TextVo("Spec"),
+    body: new vo.BodyVo(""),
+    labels: currentLabels.map((n) => new vo.LabelName(n)),
+    status: vo.KanbanStatus.Backlog,
+    impact: null,
+    severity: null,
+  };
+  const cfg = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
+  return {
+    currentLabels,
+    bodies,
+    comments,
+    addedLabels,
+    removedLabels,
+    order,
+    cfg,
+    run: (config: ReturnType<IConfigLogic["normalizeConfig"]>) =>
+      c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
+        issue,
+        config,
+        eventAction: "labeled",
+      }),
+  };
+};
+
+describe("spec-decider blank decision 時の AI ラベル自動除去 (#1188)", () => {
+  it("needs_human_decision: true（および can_proceed: false）のとき addLabels → removeLabel → syncIssueLabels の順で AI ラベルを 1 回削除する", async () => {
+    for (const deciderOut of [
+      {
+        impact: "Medium",
+        severity: "Low",
+        needs_human_decision: true,
+        reason: "要件の明確化が必要",
+      },
+      {
+        impact: "Medium",
+        severity: "Low",
+        can_proceed: false,
+        reason: "判断待ち",
+      },
+    ]) {
+      const h = buildWithLabelRemoval({
+        "spec-decider.md": deciderOut,
+        "spec-writer.md": SPEC,
+      });
+      const res = await h.run(h.cfg.normalizeConfig({}));
+      assert.equal(
+        res.success && res.data?.outcome.getValue(),
+        "deferred_blank_human_decision",
+      );
+      assert.deepEqual(h.addedLabels, ["human-decision-required"]);
+      assert.deepEqual(h.removedLabels, ["AI"]);
+      assert.equal(h.currentLabels.includes("AI"), false);
+      assert.equal(h.currentLabels.includes("human-decision-required"), true);
+      assert.deepEqual(h.order, [
+        "addLabels:human-decision-required",
+        "removeLabel:AI",
+        "syncIssueLabels",
+        "postComment",
+      ]);
+    }
+  });
+
+  it("config.aiLabel がカスタム値（ai-ok）の場合、大文字小文字を無視して削除する", async () => {
+    const h = buildWithLabelRemoval(
+      {
+        "spec-decider.md": {
+          impact: "Low",
+          severity: "Medium",
+          needs_human_decision: true,
+          reason: "カスタムラベル検証",
+        },
+        "spec-writer.md": SPEC,
+      },
+      { initialLabels: ["AI-OK", "status:backlog"] },
+    );
+    const res = await h.run(h.cfg.normalizeConfig({ aiLabel: "ai-ok" }));
+    assert.equal(
+      res.success && res.data?.outcome.getValue(),
+      "deferred_blank_human_decision",
+    );
+    assert.deepEqual(h.removedLabels, ["AI-OK"]);
+    assert.equal(
+      h.currentLabels.some((l) => l.toLowerCase() === "ai-ok"),
+      false,
+    );
+  });
+
+  it("removeLabel が 404 等で失敗してもコメント投稿と deferred_blank_human_decision 返却を継続する", async () => {
+    const h = buildWithLabelRemoval(
+      {
+        "spec-decider.md": {
+          impact: "Low",
+          severity: "Low",
+          needs_human_decision: true,
+          reason: "404耐性テスト",
+        },
+        "spec-writer.md": SPEC,
+      },
+      { failRemove: true },
+    );
+    const res = await h.run(h.cfg.normalizeConfig({}));
+    assert.equal(
+      res.success && res.data?.outcome.getValue(),
+      "deferred_blank_human_decision",
+    );
+    assert.deepEqual(h.removedLabels, ["AI"]);
+    assert.equal(h.comments.length, 1);
+    assert.match(h.comments[0] ?? "", /404耐性テスト/);
+  });
+
+  it("needs_human_decision: false で仕様が書き込まれる通常経路では AI ラベルを外さない", async () => {
+    const h = buildWithLabelRemoval({
+      "spec-decider.md": {
+        impact: "Low",
+        severity: "Low",
+        needs_human_decision: false,
+        reason: "",
+      },
+      "spec-writer.md": SPEC,
+    });
+    const res = await h.run(h.cfg.normalizeConfig({}));
+    assert.equal(res.success && res.data?.outcome.getValue(), "written");
+    assert.deepEqual(h.removedLabels, []);
+    assert.equal(h.currentLabels.includes("AI"), true);
+    assert.equal(h.bodies.length, 1);
+  });
+
+  it("仕様書き込み後にバナーだけを出す経路（human-decision-required 非付与）では AI ラベルを外さない", async () => {
+    const h = buildWithLabelRemoval({
+      "spec-decider.md": {
+        impact: "Low",
+        severity: "Medium",
+        needs_human_decision: false,
+        reason: "",
+      },
+      "spec-writer.md": {
+        impact: "Low",
+        severity: "Medium",
+        needs_human_decision: true,
+        decision_reason: "詳細方針の確認推奨",
+        overview: "仕様ドラフト",
+      },
+    });
+    const res = await h.run(h.cfg.normalizeConfig({}));
+    assert.equal(res.success && res.data?.outcome.getValue(), "written");
+    assert.deepEqual(h.addedLabels, []);
+    assert.deepEqual(h.removedLabels, []);
+    assert.equal(h.currentLabels.includes("AI"), true);
+    assert.equal(h.bodies.length, 1);
+  });
+});

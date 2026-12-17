@@ -155,6 +155,70 @@ describe("SyncKanbanContextLoader", () => {
     }).load();
     assert.equal(errCtx.issue.parentInDifferentRepository?.getValue(), false);
   });
+
+  describe("workflow_dispatch の parent_repository 検証", () => {
+    const makeDispatch = (
+      selfRepo: RepositorySlug,
+      dispatchRepo: RepositorySlug | undefined,
+    ) =>
+      new SyncKanbanContextLoader(
+        {
+          repo: () => selfRepo,
+          loadConfig: () => ({ tag: "cfg" }),
+          readEventPayload: () => ({
+            dispatchParentIssueNumber: new IssueNumber(9),
+            dispatchParentRepository: dispatchRepo,
+          }),
+        } as never,
+        {
+          toIssueDto: (r: RepositorySlug, i: { number: number }) => ({
+            repository: r,
+            number: i.number,
+          }),
+        } as never,
+        {} as never,
+        { STAGE_EVENT_NAME: "workflow_dispatch" },
+      );
+    it("別リポジトリ指定は reject する", async () => {
+      await assert.rejects(
+        makeDispatch(
+          new RepositorySlug("org/a"),
+          new RepositorySlug("org/b"),
+        ).load(),
+        /parent_repository は自リポジトリ以外/,
+      );
+    });
+    it("自リポジトリ指定は成功する", async () => {
+      const ctx = await makeDispatch(
+        new RepositorySlug("org/a"),
+        new RepositorySlug("org/a"),
+      ).load();
+      assert.equal(
+        ctx.dispatchAdvanceParentTarget?.parentRepository.getValue(),
+        "org/a",
+      );
+    });
+    it("大文字小文字違いは許可する", async () => {
+      const ctx = await makeDispatch(
+        new RepositorySlug("Org/A"),
+        new RepositorySlug("org/a"),
+      ).load();
+      assert.equal(
+        ctx.dispatchAdvanceParentTarget?.parentIssueNumber.getValue(),
+        9,
+      );
+    });
+    it("未指定なら repo にフォールバックする", async () => {
+      const ctx = await makeDispatch(
+        new RepositorySlug("org/a"),
+        undefined,
+      ).load();
+      assert.equal(
+        ctx.dispatchAdvanceParentTarget?.parentRepository.getValue(),
+        "org/a",
+      );
+    });
+  });
 });
 
 describe("ResolveCacheContextLoader", () => {

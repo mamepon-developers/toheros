@@ -52,13 +52,13 @@ inputs:
 outputs:
   token:
     description: "Short-lived GitHub App installation token (empty when app-id is unset)"
-    value: ${{ steps.app-token.outputs.token || steps.app-token-self.outputs.token }}
+    value: ${{ steps.app-token.outputs.token }}
   github-token:
     description: "Effective write-capable GitHub token (app-token || fallback-pat)"
-    value: ${{ steps.app-token.outputs.token || steps.app-token-self.outputs.token || inputs.fallback-pat }}
+    value: ${{ steps.app-token.outputs.token || inputs.fallback-pat }}
   app-slug:
     description: "GitHub App slug for bot commit authorship"
-    value: ${{ steps.app-token.outputs.app-slug || steps.app-token-self.outputs.app-slug }}
+    value: ${{ steps.app-token.outputs.app-slug }}
   claude-prefix:
     description: "Resolved Claude Code CLI cache prefix directory"
     value: ${{ steps.cache-config.outputs.claude-prefix }}
@@ -77,108 +77,6 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "26.15.0"
-    - name: Resolve GitHub App Token Repositories Scope
-      id: token-repos
-      if: ${{ inputs.app-id != '' }}
-      working-directory: ${{ inputs.target-dir }}
-      shell: bash
-      env:
-        CALLER_OWNER: ${{ github.repository_owner }}
-        CALLER_REPOSITORY: ${{ github.repository }}
-        EVENT_REPO_NAME: ${{ github.event.repository.name }}
-        EXPLICIT_REPOS: ${{ inputs.repositories }}
-        CONFIG_PATH: ${{ inputs.config-path }}
-      run: |
-        node --input-type=commonjs -e '
-          const fs = require("node:fs");
-          const owner = String(process.env.CALLER_OWNER || "").trim().toLowerCase();
-          const full = String(process.env.CALLER_REPOSITORY || "").trim();
-          const selfRepo = String(process.env.EVENT_REPO_NAME || (full.includes("/") ? full.split("/")[1] : "") || "").trim();
-          const explicit = String(process.env.EXPLICIT_REPOS || "")
-            .split(/[,\r\n]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-          const isDefault = explicit.length === 0 || (explicit.length === 1 && explicit[0].toLowerCase() === selfRepo.toLowerCase());
-          const seen = new Set();
-          const list = [];
-          const add = (name) => {
-            if (!name || !/^[A-Za-z0-9_.-]+$/.test(name)) return;
-            const key = name.toLowerCase();
-            if (seen.has(key)) return;
-            seen.add(key);
-            list.push(name);
-          };
-          for (const r of (explicit.length > 0 ? explicit : [selfRepo])) add(r);
-          if (isDefault && owner) {
-            const cfgPath = String(process.env.CONFIG_PATH || ".github/toheros.config.json").trim();
-            if (cfgPath && fs.existsSync(cfgPath)) {
-              try {
-                const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-                const repos = raw && typeof raw === "object" ? raw.repositories : null;
-                const links = [
-                  ...(Array.isArray(repos?.children) ? repos.children : []),
-                  ...(Array.isArray(repos?.parents) ? repos.parents : []),
-                ];
-                for (const entry of links) {
-                  const slug = typeof entry?.slug === "string" ? entry.slug.trim() : "";
-                  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(slug);
-                  if (m && m[1].toLowerCase() === owner) add(m[2]);
-                }
-              } catch {
-                /* malformed config is handled downstream by ConfigLogic */
-              }
-            }
-          }
-          const hasRelated = isDefault && list.length > 1;
-          const out = [
-            `repositories=${list.join(",")}`,
-            `self-repository=${selfRepo}`,
-            `has-related=${hasRelated ? "true" : "false"}`,
-          ];
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `${out.join("\n")}\n`);
-        '
-    - name: Generate GitHub App Installation Token
-      id: app-token
-      if: ${{ inputs.app-id != '' }}
-      continue-on-error: ${{ steps.token-repos.outputs.has-related == 'true' }}
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      with:
-        app-id: ${{ inputs.app-id }}
-        private-key: ${{ inputs.private-key }}
-        owner: ${{ github.repository_owner }}
-        repositories: ${{ steps.token-repos.outputs.repositories || inputs.repositories || github.event.repository.name }}
-        permission-contents: ${{ inputs.contents }}
-        permission-issues: ${{ inputs.issues }}
-        permission-pull-requests: ${{ inputs.pull-requests }}
-        permission-organization-projects: ${{ inputs.organization-projects }}
-    - name: Fallback to Single-Repository GitHub App Token
-      id: app-token-self
-      if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-      with:
-        app-id: ${{ inputs.app-id }}
-        private-key: ${{ inputs.private-key }}
-        owner: ${{ github.repository_owner }}
-        repositories: ${{ steps.token-repos.outputs.self-repository }}
-        permission-contents: ${{ inputs.contents }}
-        permission-issues: ${{ inputs.issues }}
-        permission-pull-requests: ${{ inputs.pull-requests }}
-        permission-organization-projects: ${{ inputs.organization-projects }}
-    - name: Warn on Cross-Repo Token Scope Fallback
-      if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
-      shell: bash
-      env:
-        REQUESTED_REPOS: ${{ steps.token-repos.outputs.repositories }}
-        SELF_REPO: ${{ steps.token-repos.outputs.self-repository }}
-      run: |
-        echo "::warning::Cross-Repo GitHub App token request for [${REQUESTED_REPOS}] failed; fell back to single-repository scope (${SELF_REPO}). Ensure the GitHub App installation includes all configured repositories.children / repositories.parents."
-    - name: Configure Git Credential Helper (env-scoped token)
-      if: ${{ inputs.configure-credential-helper == 'true' }}
-      working-directory: ${{ inputs.target-dir }}
-      shell: bash
-      run: |
-        git config --local credential.helper ''
-        git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'
     - name: Install AI Loop Engine Dependencies
       shell: bash
       env:
@@ -195,6 +93,89 @@ runs:
         elif [ -f "${RUNNER_TEMP}/toheros-engine/package-lock.json" ]; then
           npm --prefix "${RUNNER_TEMP}/toheros-engine" ci --omit=dev --no-audit --no-fund
         fi
+    - name: Checkout Default-Branch Config for Token Scope
+      id: default-branch-config
+      if: ${{ inputs.app-id != '' && github.event.repository.default_branch != '' }}
+      continue-on-error: true
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        path: .toheros-default-config
+        persist-credentials: false
+        token: ${{ inputs.fallback-pat || github.token }}
+        fetch-depth: 1
+        sparse-checkout: ${{ inputs.config-path }}
+        sparse-checkout-cone-mode: false
+    - name: Resolve GitHub App Token Repositories Scope
+      id: token-repos
+      if: ${{ inputs.app-id != '' }}
+      shell: bash
+      env:
+        CALLER_OWNER: ${{ github.repository_owner }}
+        CALLER_REPOSITORY: ${{ github.repository }}
+        EVENT_REPO_NAME: ${{ github.event.repository.name }}
+        EXPLICIT_REPOS: ${{ inputs.repositories }}
+        DEFAULT_CONFIG_DIR: ${{ github.workspace }}/.toheros-default-config
+        DEFAULT_CONFIG_OUTCOME: ${{ steps.default-branch-config.outcome }}
+        CONFIG_PATH: ${{ inputs.config-path }}
+      run: |
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-token-scope.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-token-scope.mjs"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-token-scope.ts"
+        else
+          node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-token-scope.ts"
+        fi
+    - name: Generate GitHub App Installation Token
+      id: app-token
+      if: ${{ inputs.app-id != '' }}
+      continue-on-error: ${{ steps.token-repos.outputs.has-related == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: ${{ github.repository_owner }}
+        repositories: ${{ steps.token-repos.outputs.repositories || inputs.repositories || github.event.repository.name }}
+        permission-contents: ${{ inputs.contents }}
+        permission-issues: ${{ inputs.issues }}
+        permission-pull-requests: ${{ inputs.pull-requests }}
+        permission-organization-projects: ${{ inputs.organization-projects }}
+    - name: Mint Diagnostic GitHub App Installation Token
+      id: app-token-self
+      if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: ${{ github.repository_owner }}
+        permission-metadata: read
+    - name: Verify GitHub App Installation Repositories Scope
+      id: verify-app-repos
+      if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
+      shell: bash
+      env:
+        CALLER_OWNER: ${{ github.repository_owner }}
+        REQUESTED_REPOS: ${{ steps.token-repos.outputs.repositories }}
+        SELF_REPO: ${{ steps.token-repos.outputs.self-repository }}
+        HAS_RELATED: ${{ steps.token-repos.outputs.has-related }}
+        INSTALLATION_TOKEN: ${{ steps.app-token-self.outputs.token }}
+        CONFIG_PATH: ${{ inputs.config-path }}
+        GH_API_URL: ${{ github.api_url }}
+      run: |
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/verify-app-repos.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/verify-app-repos.mjs"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/verify-app-repos.ts"
+        else
+          node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/verify-app-repos.ts"
+        fi
+    - name: Configure Git Credential Helper (env-scoped token)
+      if: ${{ inputs.configure-credential-helper == 'true' }}
+      working-directory: ${{ inputs.target-dir }}
+      shell: bash
+      run: |
+        git config --local credential.helper ''
+        git config --local --add credential.helper '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f'
     - name: Resolve Cache Configuration
       id: cache-config
       if: ${{ inputs.cache-mode == 'read-write' }}

@@ -11,6 +11,10 @@ export const STAGE_HANDLER_REQUIREMENTS: Readonly<
 > = {
   "sync-kanban": [DI_TYPES.SyncKanbanHandler],
   "resolve-cache": [DI_TYPES.ResolveCacheHandler],
+  "resolve-token-scope": [DI_TYPES.TokenScopeHandler],
+  "verify-app-repos": [DI_TYPES.TokenScopeHandler],
+  "resolve-dispatch-scope": [DI_TYPES.TokenScopeHandler],
+  "dispatch-cross-parent": [DI_TYPES.TokenScopeHandler],
   "resolve-lock": [],
   "advance-parent": [DI_TYPES.AdvanceParentProjectHandler],
   "decompose-project": [DI_TYPES.DecomposeProjectHandler],

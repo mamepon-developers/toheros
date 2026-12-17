@@ -12,9 +12,9 @@ export const enMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**Detected Hard Guardrail Violations**:",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `Integration PR: ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `Integration PR: Pending (automatically created once all sub-issues reach \`Release\`) ${marker}`,
+    `${marker}\n## Pull Request\n\n- Pending (automatically created once all sub-issues reach \`Release\`)`,
   waitReasonLabels: {
     human_decision_required: "Human decision required",
     gate_rejected: "Rejected by gate",

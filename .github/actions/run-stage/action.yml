@@ -268,12 +268,13 @@ runs:
         CALLER_OWNER: ${{ github.repository_owner }}
         CROSS_REPOS: ${{ steps.run-deterministic.outputs.cross-parent-repository || steps.run-hybrid.outputs.cross-parent-repository }}
       run: |
-        node --input-type=commonjs -e '
-          const fs = require("node:fs");
-          const owner = String(process.env.CALLER_OWNER || "").trim().toLowerCase();
-          const names = [...new Set(String(process.env.CROSS_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean).map((slug) => slug.split("/")).filter((p) => p.length === 2 && p[0].toLowerCase() === owner).map((p) => p[1]))];
-          if (names.length > 0) fs.appendFileSync(process.env.GITHUB_OUTPUT, `owner-repos=${names.join(",")}\n`);
-        '
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-dispatch-scope.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/resolve-dispatch-scope.mjs"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-dispatch-scope.ts"
+        else
+          node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/resolve-dispatch-scope.ts"
+        fi
     - name: Generate Cross-Repo Dispatch Token
       id: cross-dispatch-token
       if: ${{ (inputs.stage == 'sync-kanban' || inputs.stage == 'promote-release-apply' || inputs.stage == 'auto-merge-gate3' || inputs.stage == 'deploy-and-discover') && inputs.dispatch-app-id != '' && steps.cross-dispatch-scope.outputs.owner-repos != '' }}
@@ -294,27 +295,10 @@ runs:
         CROSS_ISSUES: ${{ steps.run-deterministic.outputs.cross-parent-issue-number || steps.run-hybrid.outputs.cross-parent-issue-number }}
         GH_API_URL: ${{ github.api_url }}
       run: |
-        node --input-type=commonjs -e '
-          (async () => {
-            const token = String(process.env.DISPATCH_TOKEN || "").trim();
-            const repos = String(process.env.CROSS_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean);
-            const issues = String(process.env.CROSS_ISSUES || "").split(",").map((s) => s.trim()).filter(Boolean);
-            const api = String(process.env.GH_API_URL || "https://api.github.com").replace(/\/+$/, "");
-            if (!token) { console.error("::error::Cross-Repo advance-parent dispatch requires a GitHub App with Actions: write on the parent repository (or PROJECT_PAT)."); process.exit(1); }
-            const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
-            for (let i = 0; i < repos.length; i++) {
-              const slug = repos[i], num = issues[i] || "";
-              if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(slug) || !/^[1-9][0-9]*$/.test(num)) continue;
-              const metaRes = await fetch(`${api}/repos/${slug}`, { headers });
-              if (!metaRes.ok) { console.error(`::error::Failed to resolve default_branch of ${slug} (${metaRes.status}).`); process.exit(1); }
-              const ref = String((await metaRes.json()).default_branch || "").trim();
-              const res = await fetch(`${api}/repos/${slug}/actions/workflows/kanban-sync.yml/dispatches`, {
-                method: "POST",
-                headers,
-                body: JSON.stringify({ ref, inputs: { parent_issue_number: num, parent_repository: slug } }),
-              });
-              if (!res.ok) { console.error(`::error::Failed to dispatch advance-parent on ${slug}#${num} (${res.status}). Ensure the child GitHub App has Actions: Read and write on ${slug}.`); process.exit(1); }
-              console.log(`[cross-repo] Dispatched advance-parent for ${slug}#${num} (ref=${ref}).`);
-            }
-          })().catch((e) => { console.error(`::error::${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
-        '
+        if [ -f "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/dispatch-cross-parent.mjs" ]; then
+          node "${RUNNER_TEMP}/toheros-engine/dist/bundled/stages/dispatch-cross-parent.mjs"
+        elif [ -x "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" ]; then
+          "${RUNNER_TEMP}/toheros-engine/node_modules/.bin/tsx" "${RUNNER_TEMP}/toheros-engine/src/stages/dispatch-cross-parent.ts"
+        else
+          node --experimental-strip-types "${RUNNER_TEMP}/toheros-engine/src/stages/dispatch-cross-parent.ts"
+        fi

@@ -155,7 +155,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           reason: typeof d.reason === "string" ? d.reason : null,
         });
         if (!evaluation.canDraft) {
-          // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了する。
+          // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了し、AI ラベルを外す。
           const dec = evaluation.decision,
             reason =
               dec.reason.getValue().trim() ||
@@ -165,6 +165,9 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           await this.issuePresenter.addLabels(repo, num, [
             LABEL_HUMAN_DECISION_REQUIRED,
           ]);
+          await Promise.resolve(
+            this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
+          ).catch(() => {});
           await this.kanbanPresenter.syncIssueLabels({
             repository: repo,
             issueNumber: num,

@@ -45,6 +45,7 @@ export {
   THINK_RESULT_SCHEMA_VERSION,
   THINK_RESULT_STATUSES,
 } from "./ThinkResultDto.ts";
+export type * from "./TokenScopeDto.ts";
 export type * from "./TransitionEvaluationResultDto.ts";
 export type * from "./WorkflowAcceptanceDto.ts";
 export type * from "./WorkflowContextDto.ts";
