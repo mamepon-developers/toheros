@@ -57,6 +57,15 @@ export interface IIssuePresenter {
     pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
     locale?: SupportedLocale,
   ): string;
+  /** 子 Issue の進捗リンク節を本文へ冪等に upsert する（別リポジトリは `owner/repo#N`）。 */
+  upsertSubIssueProgressLinks(
+    body: string,
+    subIssues: readonly {
+      readonly issueNumber: number;
+      readonly repository?: string;
+      readonly title?: string;
+    }[],
+  ): string;
   postComment(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
