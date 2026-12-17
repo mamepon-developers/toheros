@@ -51,6 +51,8 @@ export type ImplementationBaseBranchDecisionDto = {
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
   readonly labels: readonly (LabelName | string)[];
+  /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
+  readonly repository?: string;
 };
 export type ParentProjectCompletionDecisionDto = {
   readonly shouldComplete: boolean;
@@ -62,12 +64,14 @@ export interface IProjectLogic {
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): boolean;
   resolveTerminalStatus(input: {
     readonly currentLabels: readonly (LabelName | string)[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): KanbanStatus;
   evaluateDecompositionEligibility(input: {
     readonly issueState: ItemStateVo | string;
@@ -78,6 +82,7 @@ export interface IProjectLogic {
     readonly aiLabel?: LabelName | string;
     readonly hasParent?: boolean;
     readonly existingSubIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
@@ -119,6 +124,7 @@ export interface IProjectLogic {
     readonly parentEvents?: readonly ClientIssueEventDto[];
     readonly projectBranchExists?: boolean;
     readonly projectBranchPattern?: BranchPatternVo | string;
+    readonly parentInDifferentRepository?: boolean;
   }): ImplementationBaseBranchDecisionDto;
   evaluateParentProjectCompletion(input: {
     readonly parentState: ItemStateVo | string;
@@ -129,5 +135,6 @@ export interface IProjectLogic {
   evaluateProjectIntegrationAction(input: {
     readonly projectBranchExists: boolean;
     readonly existingIntegrationPrNumber?: PullRequestNumber | null;
+    readonly completeWithoutIntegrationBranch?: boolean;
   }): ProjectIntegrationActionDto;
 }

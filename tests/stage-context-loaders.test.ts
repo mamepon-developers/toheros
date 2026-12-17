@@ -110,6 +110,51 @@ describe("SyncKanbanContextLoader", () => {
     } as never);
     assert.deepEqual(await ctx.loadLatestIssue?.(), { tag: "latest" } as never);
   });
+  it("hasParent=true のとき親 Issue が別リポジトリなら true、同一リポジトリまたは取得失敗なら false を設定する", async () => {
+    const makeWithHierarchy = (
+      fetchHierarchy: () => Promise<{
+        parent: { repository: RepositorySlug } | null;
+      }>,
+    ) =>
+      new SyncKanbanContextLoader(
+        {
+          repo: () => repo,
+          loadConfig: () => ({ tag: "cfg" }),
+          readEventPayload: () => null,
+        } as never,
+        {
+          resolveTriggerIssue: async () => ({
+            dto: { tag: "issue" },
+            raw: { hasParent: { getValue: () => true } },
+            events: [],
+          }),
+          fetchIssue: async () => ({ dto: { tag: "latest" } }),
+        } as never,
+        {
+          fetchHierarchy,
+          buildParentAdvanceContext: async () => null,
+        } as never,
+        { STAGE_ISSUE_NUMBER: "3" },
+      );
+
+    const crossCtx = await makeWithHierarchy(async () => ({
+      parent: { repository: new RepositorySlug("owner/parent-repo") },
+    })).load();
+    assert.equal(crossCtx.hasParent, true);
+    assert.equal(crossCtx.issue.parentInDifferentRepository?.getValue(), true);
+    const crossLatest = await crossCtx.loadLatestIssue?.();
+    assert.equal(crossLatest?.parentInDifferentRepository?.getValue(), true);
+
+    const sameCtx = await makeWithHierarchy(async () => ({
+      parent: { repository: repo },
+    })).load();
+    assert.equal(sameCtx.issue.parentInDifferentRepository?.getValue(), false);
+
+    const errCtx = await makeWithHierarchy(async () => {
+      throw new Error("network error");
+    }).load();
+    assert.equal(errCtx.issue.parentInDifferentRepository?.getValue(), false);
+  });
 });
 
 describe("ResolveCacheContextLoader", () => {

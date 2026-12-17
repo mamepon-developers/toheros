@@ -139,7 +139,7 @@ export interface ClientIssueDto {
   readonly title?: TextVo;
   readonly body?: BodyVo;
   readonly labels: readonly LabelName[];
-  /** 所属リポジトリ（Cross-Repo 階層で取得できた場合のみ） */
+  /** Issue の所属リポジトリ（Cross-Repo 階層で取得できた場合のみ。未指定なら問い合わせ元リポジトリ）。 */
   readonly repository?: RepositorySlug;
   readonly isPullRequest?: FlagVo;
   readonly hasParent?: FlagVo;
@@ -322,6 +322,10 @@ export interface ClientEventPayloadDto {
   readonly review: Nullable<ClientEventReviewDto>;
   /** `workflow_run` イベント時の完了ワークフロー情報。 */
   readonly workflowRun?: Nullable<ClientEventWorkflowRunDto>;
+  /** `workflow_dispatch` 等で指定された親 Project Issue 番号。 */
+  readonly dispatchParentIssueNumber?: Nullable<IssueNumber>;
+  /** `workflow_dispatch` 等で指定された親 Project リポジトリスラッグ。 */
+  readonly dispatchParentRepository?: Nullable<RepositorySlug>;
 }
 
 /** CI 実行基盤から読み取った実行環境・イベント情報のスナップショット DTO。 */

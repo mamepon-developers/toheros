@@ -314,3 +314,43 @@ describe("WorkflowContextLoader.loadSyncKanbanContext lazy parent context (#257)
     }
   });
 });
+
+describe("SyncKanbanHandler Cross-Repo 親判定の終端ステータス (#1115)", () => {
+  it("親が別リポジトリの子 Project は closed 時に Done、単体子 Issue は Release に同期される", async () => {
+    const sProj = setup();
+    const resProj = await sProj.run({
+      eventAction: "closed",
+      hasParent: true,
+      subIssueCount: 2,
+      issue: {
+        ...issue(246, "closed", ["AI", "status:project"], KanbanStatus.Project),
+        parentInDifferentRepository: new FlagVo(true),
+      },
+    });
+    assert.equal(
+      resProj.success && resProj.data?.status?.equals(KanbanStatus.Done),
+      true,
+    );
+    assert.deepEqual(sProj.events, ["sync:done"]);
+
+    const sTask = setup();
+    const resTask = await sTask.run({
+      eventAction: "closed",
+      hasParent: true,
+      subIssueCount: 0,
+      issue: {
+        ...issue(
+          246,
+          "closed",
+          ["AI", "status:inreview"],
+          KanbanStatus.InReview,
+        ),
+        parentInDifferentRepository: new FlagVo(true),
+      },
+    });
+    assert.equal(
+      resTask.success && resTask.data?.status?.equals(KanbanStatus.Release),
+      true,
+    );
+  });
+});

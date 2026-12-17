@@ -2,6 +2,7 @@ import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
   ClientItemStateDto,
+  CrossRepoParentTargetDto,
   IssueContextDto,
   MergeEligibleOptionsDto,
   PatchArtifactDto,
@@ -33,6 +34,7 @@ export type PromoteReleaseContextDto = {
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
   readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
+  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
   readonly readWorkspaceFile?: (filePath: string) => string;
   readonly runUrl?: string;
   readonly cwd?: string;

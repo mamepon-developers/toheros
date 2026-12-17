@@ -55,10 +55,21 @@ export class WriteSpecContextLoader
         ? Promise.resolve([])
         : this.issueResolver.fetchTrustedIssueComments(repo, num),
     ]);
-    const h =
+    const hasConfirmedParent = Boolean(raw.hasParent?.getValue());
+    let h =
       !fromEvent && raw.subIssueCount === undefined
         ? await this.parentLoader.fetchHierarchy(repo, num)
         : null;
+    if (!h && hasConfirmedParent) {
+      try {
+        h = await this.parentLoader.fetchHierarchy(repo, num);
+      } catch {
+        h = null;
+      }
+    }
+    const initDiffRepo = new FlagVo(
+      h?.parent ? !h.parent.repository.equals(repo) : false,
+    );
     const reloadLatestState = async (): Promise<WriteSpecLatestStateDto> => {
       const fresh = await this.issueResolver.fetchIssue(repo, num),
         names = fresh.dto.labels.map((l) => l.getValue()),
@@ -79,16 +90,29 @@ export class WriteSpecContextLoader
               freshEvents,
             )
           : fresh.dto;
+      const latestHasParent = Boolean(fresh.raw.hasParent?.getValue());
+      let latestDiffRepo = new FlagVo(false);
+      if (latestHasParent) {
+        try {
+          const latestH = await this.parentLoader.fetchHierarchy(repo, num);
+          latestDiffRepo = new FlagVo(
+            latestH.parent ? !latestH.parent.repository.equals(repo) : false,
+          );
+        } catch {
+          latestDiffRepo = initDiffRepo;
+        }
+      }
       return {
-        issue,
-        hasParent: new FlagVo(Boolean(fresh.raw.hasParent?.getValue())),
+        issue: { ...issue, parentInDifferentRepository: latestDiffRepo },
+        hasParent: new FlagVo(latestHasParent),
         subIssueCount: new CountVo(fresh.raw.subIssueCount?.getValue() ?? 0),
+        parentInDifferentRepository: latestDiffRepo,
         issueEvents: freshEvents,
       };
     };
     return {
-      issue: dto,
-      hasParent: h ? Boolean(h.parent) : Boolean(raw.hasParent?.getValue()),
+      issue: { ...dto, parentInDifferentRepository: initDiffRepo },
+      hasParent: h ? Boolean(h.parent) : hasConfirmedParent,
       subIssueCount: h
         ? h.subIssues.length
         : (raw.subIssueCount?.getValue() ?? 0),

@@ -1,5 +1,4 @@
 name: "Reusable - Release Deploy, Verify & Autonomous Loop"
-
 on:
   workflow_call:
     inputs:
@@ -193,6 +192,9 @@ jobs:
           anthropic-service-account-id: ${{ inputs.anthropic-service-account-id }}
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
+          dispatch-app-id: ${{ inputs.gh-app-id }}
+          dispatch-private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          dispatch-fallback-pat: ${{ secrets.PROJECT_PAT }}
   deploy-verify-and-loop-protected:
     name: "Smoke Verification (Release / Wait) & Loop Discovery [${{ inputs.deploy-environment }}]"
     if: ${{ inputs.deploy-environment != '' }}

@@ -91,15 +91,22 @@ export class DecomposeProjectContextLoader
           triggerLabel,
         );
         const rawNodeId =
-          freshIssue.nodeId.getValue() || raw.nodeId.getValue() || undefined;
+            freshIssue.nodeId.getValue() || raw.nodeId.getValue() || undefined,
+          latestDiffRepo = new FlagVo(
+            latestH.parent ? !latestH.parent.repository.equals(repo) : false,
+          );
         return {
-          issue: latestIssue,
+          issue: {
+            ...latestIssue,
+            parentInDifferentRepository: latestDiffRepo,
+          },
           issueNodeId: rawNodeId ? new TextVo(rawNodeId) : undefined,
           issueEvents: freshEvents,
           hasParent: new FlagVo(
             Boolean(latestH.parent) ||
               Boolean(freshIssue.hasParent?.getValue()),
           ),
+          parentInDifferentRepository: latestDiffRepo,
           existingSubIssueCount: new CountVo(
             Math.max(
               latestH.subIssues.length,
@@ -108,8 +115,11 @@ export class DecomposeProjectContextLoader
           ),
         };
       };
+    const initDiffRepo = new FlagVo(
+      h.parent ? !h.parent.repository.equals(repo) : false,
+    );
     return {
-      issue: dto,
+      issue: { ...dto, parentInDifferentRepository: initDiffRepo },
       issueNodeId: raw.nodeId.getValue() || undefined,
       config,
       defaultBranch,
@@ -118,6 +128,13 @@ export class DecomposeProjectContextLoader
       issueComments: comments,
       hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
       existingSubIssueCount: h.subIssues.length,
+      ...(config.repositories?.children.length
+        ? {
+            childRepositories: config.repositories.children.map((c) =>
+              c.slug.getValue(),
+            ),
+          }
+        : {}),
       runUrl: this.configSource.runUrl(repo),
       reloadParentBody: async () =>
         (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),

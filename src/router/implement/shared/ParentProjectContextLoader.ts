@@ -4,12 +4,13 @@ import type {
   AiLoopConfigDto,
   ClientEventPayloadDto,
   ClientIssueDto,
+  CrossRepoParentTargetDto,
   IssueContextDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
   type BranchName,
   IssueNumber,
-  type RepositorySlug,
+  RepositorySlug,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
@@ -70,6 +71,8 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   ): Promise<AdvanceParentProjectContextDto | null> {
     const h = await this.fetchHierarchy(repo, childNum);
     if (!h.parent) return null;
+    // 別リポジトリの親は in-repo の advance-parent 起動対象にしない（同番号の別 Issue 誤爆防止）
+    if (!h.parent.repository.equals(repo)) return null;
     return this.buildAdvanceContext(
       repo,
       config,
@@ -79,6 +82,17 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
       ev,
     );
   }
+  async resolveCrossRepoParentTarget(
+    repo: RepositorySlug,
+    childNum: IssueNumber,
+  ): Promise<CrossRepoParentTargetDto | null> {
+    const h = await this.fetchHierarchy(repo, childNum);
+    if (!h.parent || h.parent.repository.equals(repo)) return null;
+    return {
+      parentRepository: h.parent.repository,
+      parentIssueNumber: h.parent.issueNumber,
+    };
+  }
   async buildAdvanceContext(
     repo: RepositorySlug,
     config: AiLoopConfigDto,
@@ -87,31 +101,36 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
   ): Promise<AdvanceParentProjectContextDto> {
-    // 注: 統合ブランチ・PR・イベント取得（branchExists / findOpenByHead /
-    // fetchIssueEvents）は常に親リポジトリ（引数 repo）を対象とする前提。
-    const defBranch =
+    // 統合ブランチ・PR・イベント取得（branchExists / findOpenByHead / fetchIssueEvents）は常に親リポジトリ（parentRepo）を対象とする。
+    const parentRepo = parent.repository,
+      sameRepo = parentRepo.equals(repo),
+      defBranch =
         defaultBranch ??
-        (await this.configSource.resolveDefaultBranch(repo, ev)),
+        (await this.configSource.resolveDefaultBranch(
+          parentRepo,
+          sameRepo ? ev : null,
+        )),
       intBranch = this.branchLogic.expandPattern(
         config.branches.projectBase.getValue(),
         parent.issueNumber,
       ),
       exists = await this.prApi
-        .branchExists(repo, intBranch)
+        .branchExists(parentRepo, intBranch)
         .catch(() => false);
     const existingPr = exists
       ? await this.prApi
-          .findOpenByHead(repo, intBranch, defBranch)
+          .findOpenByHead(parentRepo, intBranch, defBranch)
           .catch(() => null)
       : null;
     const parentLabels = parent.labels.map((l) => l.getValue()),
       parentEvents = this.kanbanLogic.needsEventsForDisambiguation(parentLabels)
         ? await this.issueResolver
-            .fetchIssueEvents(repo, parent.issueNumber)
+            .fetchIssueEvents(parentRepo, parent.issueNumber)
             .catch(() => [])
         : [];
     return {
       repository: repo,
+      ...(sameRepo ? {} : { parentRepository: parentRepo }),
       config,
       defaultBranch: defBranch,
       hierarchy: {
@@ -123,10 +142,18 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
       existingIntegrationPrNumber: existingPr?.pullRequestNumber ?? null,
     };
   }
-  async loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto> {
+  async loadAdvanceParentContext(
+    parentRepository?: RepositorySlug,
+  ): Promise<AdvanceParentProjectContextDto> {
     const repo = this.configSource.repo(),
+      rawParentRepo = this.env.STAGE_PARENT_REPOSITORY?.trim(),
+      targetRepo =
+        parentRepository ??
+        (rawParentRepo ? new RepositorySlug(rawParentRepo) : repo),
       config = this.configSource.loadConfig(),
-      ev = this.configSource.readEventPayload(),
+      ev = targetRepo.equals(repo)
+        ? this.configSource.readEventPayload()
+        : null,
       n = Number(
         this.env.STAGE_PARENT_ISSUE_NUMBER || this.env.STAGE_ISSUE_NUMBER,
       );
@@ -134,8 +161,8 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
       throw new Error("STAGE_PARENT_ISSUE_NUMBER が不正です。");
     const parentNum = new IssueNumber(n),
       [parent, h] = await Promise.all([
-        this.issueResolver.fetchIssue(repo, parentNum),
-        this.fetchHierarchy(repo, parentNum),
+        this.issueResolver.fetchIssue(targetRepo, parentNum),
+        this.fetchHierarchy(targetRepo, parentNum),
       ]);
     return this.buildAdvanceContext(
       repo,

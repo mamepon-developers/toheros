@@ -84,5 +84,6 @@ export interface IKanbanLogic {
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): KanbanSyncDecisionDto;
 }

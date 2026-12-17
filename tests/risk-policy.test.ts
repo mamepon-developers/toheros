@@ -1347,4 +1347,90 @@ describe("evaluateSpecWriteEligibility (opened / labeled spec generation)", () =
       false,
     );
   });
+
+  it("Cross-Repo 親を持つ子 Repo 側の Project Issue は単体 Issue と誤認せず除外し、空本文の単体子 Issue のみ対象とする (#1115)", () => {
+    // 別リポジトリ親を持つ子 Project（status:project / status:done / subIssueCount > 0）はいずれも不適格
+    assert.equal(
+      evaluateSpecWriteEligibility({
+        ...base,
+        currentLabels: ["AI", "status:project"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 0,
+      }).eligible,
+      false,
+    );
+    assert.equal(
+      evaluateSpecWriteEligibility({
+        ...base,
+        currentLabels: ["AI", "status:backlog"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 2,
+      }).eligible,
+      false,
+    );
+    assert.equal(
+      evaluateSpecWriteEligibility({
+        ...base,
+        currentLabels: ["AI"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 1,
+      }).eligible,
+      false,
+    );
+    // 別リポジトリ親を持つ空本文の単体 Backlog Issue は適格、同一リポジトリ親の Sub-issue は不適格
+    assert.equal(
+      evaluateSpecWriteEligibility({
+        ...base,
+        currentLabels: ["AI", "status:backlog"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 0,
+      }).eligible,
+      true,
+    );
+    assert.equal(
+      evaluateSpecWriteEligibility({
+        ...base,
+        currentLabels: ["AI", "status:backlog"],
+        hasParent: true,
+        parentInDifferentRepository: false,
+        subIssueCount: 0,
+      }).eligible,
+      false,
+    );
+    // クローズ同期でも別リポジトリ親を持つ子 Project は Done、単体子 Issue は Release になる
+    assert.equal(
+      resolveKanbanSyncIntent({
+        eventAction: "closed",
+        currentLabels: ["AI", "status:project"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 0,
+      }).statusKey,
+      "done",
+    );
+    assert.equal(
+      resolveKanbanSyncIntent({
+        eventAction: "closed",
+        currentLabels: ["AI", "status:inreview"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 2,
+      }).statusKey,
+      "done",
+    );
+    assert.equal(
+      resolveKanbanSyncIntent({
+        eventAction: "closed",
+        currentLabels: ["AI", "status:inreview"],
+        hasParent: true,
+        parentInDifferentRepository: true,
+        subIssueCount: 0,
+      }).statusKey,
+      "release",
+    );
+  });
 });

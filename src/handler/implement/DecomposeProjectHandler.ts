@@ -44,6 +44,9 @@ import {
   prepareDecomposedChildTasks,
 } from "./DecomposeProjectSupport.ts";
 
+const diffRepo = (flag?: { getValue(): boolean }): boolean =>
+  flag?.getValue() ?? false;
+
 @injectable()
 export class DecomposeProjectHandler implements IDecomposeProjectHandler {
   constructor(
@@ -87,6 +90,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         existingSubIssueCount: latest
           ? latest.existingSubIssueCount.getValue()
           : ctx.existingSubIssueCount,
+        parentInDifferentRepository: diffRepo(
+          latest?.parentInDifferentRepository ??
+            issue.parentInDifferentRepository,
+        ),
       });
     if (!eligibility.eligible) {
       console.info(
@@ -242,6 +249,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           aiLabel: config.aiLabel,
           hasParent: preWrite.hasParent.getValue(),
           existingSubIssueCount: preSubCount,
+          parentInDifferentRepository: diffRepo(
+            preWrite.parentInDifferentRepository ??
+              preWrite.issue.parentInDifferentRepository,
+          ),
         });
         if (!recheck.eligible) {
           console.info(
@@ -255,11 +266,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         }
       }
       const parentSlug = repo.getValue().toLowerCase(),
+        configuredChildren =
+          ctx.childRepositories ??
+          config.repositories?.children.map((c) => c.slug.getValue()) ??
+          [],
         targets = rawTasks.map((raw) =>
           this.projectLogic.resolveTargetRepository(
             raw.target_repository,
             parentSlug,
-            ctx.childRepositories ?? [],
+            configuredChildren,
           ),
         ),
         hasSelfTask = targets.some((t) => t.repository === parentSlug);
@@ -325,6 +340,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           childIssueNumber: child.issueNumber,
           childNodeId: child.nodeId,
           childDatabaseId: child.id,
+          ...(!item.target.equals(repo)
+            ? { childRepository: item.target }
+            : {}),
         });
         created.push({ child, item });
       }
