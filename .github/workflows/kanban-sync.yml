@@ -53,7 +53,7 @@ jobs:
           )
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@d08a18057ca5d1575683b1cf60ac13e0843e6dc2 # v2.12.2
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@d4713a6f3d6454208f4f55cc858bd2f80f5a546a # v2.13.0
     with:
       issue-number: ${{ github.event.issue.number || inputs.parent_issue_number }}
       event-action: ${{ github.event.action || github.event_name }}
