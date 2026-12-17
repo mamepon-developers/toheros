@@ -47,6 +47,11 @@ export class TrackerScopeVo extends ValueObject<string> {
     return new TrackerScopeVo("github", slug);
   }
 
+  /** コードリポジトリ指定からチケット管理空間（GitHub）を導出する。 */
+  static fromRepository(repository: RepositorySlug): TrackerScopeVo {
+    return TrackerScopeVo.github(repository.getValue());
+  }
+
   static jira(projectKey: string): TrackerScopeVo {
     return new TrackerScopeVo("jira", projectKey);
   }

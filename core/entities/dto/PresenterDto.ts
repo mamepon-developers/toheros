@@ -9,6 +9,7 @@ import type {
   TemplatePathVo,
   TextVo,
   TitleVo,
+  TrackerScopeVo,
 } from "../vo/index.ts";
 import type {
   GuardrailEvaluationDto,
@@ -74,4 +75,9 @@ export interface IssuePrRenderInputDto {
 export interface RenderedPullRequestDto {
   readonly title: TitleVo;
   readonly body: BodyVo;
+}
+
+/** チケット・ボード・チケットラベル操作先（コードリポジトリ・PR 操作先とは別）。未指定時は `repository` から導出する。 */
+export interface PresenterTrackerTargetDto {
+  readonly trackerScope?: TrackerScopeVo;
 }

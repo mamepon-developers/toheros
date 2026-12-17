@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   DEFAULT_FALLBACK_LABEL_COLOR,
   LABEL_COLORS,
@@ -28,12 +28,19 @@ import {
   LabelName,
   LabelTargetVo,
   TextVo,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IClientBoardApi } from "../../client/interfaces/IClientBoardApi.ts";
 import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
+import type { IClientPullRequestLabelApi } from "../../client/interfaces/IClientPullRequestLabelApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
+
+type LabelOptions = {
+  readonly target?: "issue" | "pull_request";
+  readonly trackerScope?: TrackerScopeVo;
+};
 
 const strOf = (l: LabelName | string): string =>
     l instanceof LabelName ? l.getValue() : String(l),
@@ -48,7 +55,29 @@ export class KanbanPresenter implements IKanbanPresenter {
     private readonly boardApi: IClientBoardApi,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
+    @inject(DI_TYPES.ClientPullRequestLabelApi)
+    @optional()
+    private readonly pullRequestLabelApi?: IClientPullRequestLabelApi,
   ) {}
+
+  /**
+   * ラベル操作先を決める。PR 対象はコードリポジトリ側（PR 専用ラベル経路・`RepositorySlug`）、
+   * チケット対象は `TrackerScopeVo`（未指定は repository から導出）。
+   */
+  private labelTarget(
+    repository: RepositorySlug,
+    options?: LabelOptions,
+  ): {
+    readonly api: IClientLabelApi | IClientPullRequestLabelApi;
+    readonly scope: TrackerScopeVo | RepositorySlug;
+  } {
+    if (options?.target === "pull_request" && this.pullRequestLabelApi)
+      return { api: this.pullRequestLabelApi, scope: repository };
+    return {
+      api: this.labelApi,
+      scope: options?.trackerScope ?? TrackerScopeVo.fromRepository(repository),
+    };
+  }
 
   /** 再検索バックオフ用の待機関数（テストでは差し替えて待機を省略できる）。 */
   sleep: (ms: number) => Promise<void> = (ms) =>
@@ -57,12 +86,13 @@ export class KanbanPresenter implements IKanbanPresenter {
   async ensureLabel(
     repository: RepositorySlug,
     label: LabelName | string,
-    options?: { readonly target?: "issue" | "pull_request" },
+    options?: LabelOptions,
   ): Promise<void> {
-    const name = strOf(label).trim(),
+    const { api, scope } = this.labelTarget(repository, options),
+      name = strOf(label).trim(),
       color = LABEL_COLORS[name] ?? DEFAULT_FALLBACK_LABEL_COLOR,
       description = LABEL_DESCRIPTIONS[name];
-    await this.labelApi.ensureLabel(repository, name, {
+    await (api as IClientLabelApi).ensureLabel(scope, name, {
       color: new LabelColorVo(color),
       ...(description ? { description: new TextVo(description) } : {}),
       ...(options?.target ? { target: new LabelTargetVo(options.target) } : {}),
@@ -73,10 +103,11 @@ export class KanbanPresenter implements IKanbanPresenter {
     repository: RepositorySlug,
     itemNumber: IssueNumber | PullRequestNumber,
     bump: VersionBumpVo,
-    options?: { readonly target?: "issue" | "pull_request" },
+    options?: LabelOptions,
   ): Promise<void> {
-    const current = (
-        await this.labelApi.listLabels(repository, itemNumber)
+    const { api, scope } = this.labelTarget(repository, options),
+      current = (
+        await (api as IClientLabelApi).listLabels(scope, itemNumber)
       ).map((l) => l.getValue()),
       target = bump.toLabel();
     await this.applyExclusiveLabel(
@@ -95,19 +126,20 @@ export class KanbanPresenter implements IKanbanPresenter {
     current: readonly string[],
     prefix: string,
     target: string,
-    options?: { readonly target?: "issue" | "pull_request" },
+    options?: LabelOptions,
   ): Promise<void> {
-    const targetLower = target.toLowerCase();
+    const { api, scope } = this.labelTarget(repo, options),
+      targetLower = target.toLowerCase();
     if (!current.some((l) => l.toLowerCase() === targetLower)) {
       // 既に Issue に付与済みならラベルの存在は確定しているため ensureLabel を省略する。
       await this.ensureLabel(repo, target, options);
-      await this.labelApi.addLabels(repo, issueNumber, [target]);
+      await (api as IClientLabelApi).addLabels(scope, issueNumber, [target]);
     }
     for (const stale of current.filter(
       (l) =>
         l.toLowerCase().startsWith(prefix) && l.toLowerCase() !== targetLower,
     ))
-      await this.labelApi.removeLabel(repo, issueNumber, stale);
+      await (api as IClientLabelApi).removeLabel(scope, issueNumber, stale);
   }
 
   private async findProjectItemId(
@@ -150,6 +182,7 @@ export class KanbanPresenter implements IKanbanPresenter {
 
   private async applyIssueLabels(
     repository: RepositorySlug,
+    trackerScope: TrackerScopeVo,
     issueNumber: IssueNumber,
     current: readonly string[],
     status?: KanbanStatus | null,
@@ -163,6 +196,7 @@ export class KanbanPresenter implements IKanbanPresenter {
         current,
         LABEL_PREFIX_STATUS,
         `${LABEL_PREFIX_STATUS}${status.getValue()}`,
+        { trackerScope },
       );
     if (impact)
       await this.applyExclusiveLabel(
@@ -171,6 +205,7 @@ export class KanbanPresenter implements IKanbanPresenter {
         current,
         LABEL_PREFIX_IMPACT,
         `${LABEL_PREFIX_IMPACT}${impact.getValue().toLowerCase()}`,
+        { trackerScope },
       );
     if (severity)
       await this.applyExclusiveLabel(
@@ -179,11 +214,13 @@ export class KanbanPresenter implements IKanbanPresenter {
         current,
         LABEL_PREFIX_SEVERITY,
         `${LABEL_PREFIX_SEVERITY}${severity.getValue().toLowerCase()}`,
+        { trackerScope },
       );
   }
 
   private async syncBoardFields({
     repository,
+    scope,
     nodeId,
     board,
     projectNumberOverride,
@@ -192,6 +229,7 @@ export class KanbanPresenter implements IKanbanPresenter {
     severity,
   }: {
     readonly repository: RepositorySlug;
+    readonly scope: TrackerScopeVo;
     readonly nodeId: TextVo;
     readonly board: KanbanSyncRequestDto["board"];
     readonly projectNumberOverride?: KanbanSyncRequestDto["projectNumberOverride"];
@@ -201,6 +239,7 @@ export class KanbanPresenter implements IKanbanPresenter {
   }): Promise<string | null> {
     const project = await this.boardApi.resolveBoard({
       repository,
+      scope,
       owner: board.owner,
       projectNumber:
         projectNumberOverride !== undefined
@@ -238,6 +277,7 @@ export class KanbanPresenter implements IKanbanPresenter {
 
   async syncIssueLabels({
     repository,
+    trackerScope,
     issueNumber,
     board,
     status,
@@ -245,9 +285,11 @@ export class KanbanPresenter implements IKanbanPresenter {
     severity,
   }: KanbanLabelSyncRequestDto): Promise<void> {
     if (!status && !impact && !severity) return;
-    const issue = await this.issueApi.getIssue(repository, issueNumber);
+    const scope = trackerScope ?? TrackerScopeVo.fromRepository(repository),
+      issue = await this.issueApi.getIssue(scope, issueNumber);
     await this.applyIssueLabels(
       repository,
+      scope,
       issueNumber,
       issue.labels.map((l) => l.getValue()),
       status,
@@ -257,6 +299,7 @@ export class KanbanPresenter implements IKanbanPresenter {
     if (board && typeof this.boardApi?.resolveBoard === "function") {
       await this.syncBoardFields({
         repository,
+        scope,
         nodeId: issue.nodeId,
         board,
         status,
@@ -268,6 +311,7 @@ export class KanbanPresenter implements IKanbanPresenter {
 
   async syncIssueKanban({
     repository,
+    trackerScope,
     issueNumber,
     board,
     projectNumberOverride,
@@ -275,9 +319,11 @@ export class KanbanPresenter implements IKanbanPresenter {
     impact,
     severity,
   }: KanbanSyncRequestDto): Promise<{ readonly projectItemId: string | null }> {
-    const issue = await this.issueApi.getIssue(repository, issueNumber);
+    const scope = trackerScope ?? TrackerScopeVo.fromRepository(repository),
+      issue = await this.issueApi.getIssue(scope, issueNumber);
     await this.applyIssueLabels(
       repository,
+      scope,
       issueNumber,
       issue.labels.map((l) => l.getValue()),
       status,
@@ -286,6 +332,7 @@ export class KanbanPresenter implements IKanbanPresenter {
     );
     const projectItemId = await this.syncBoardFields({
       repository,
+      scope,
       nodeId: issue.nodeId,
       board,
       projectNumberOverride,

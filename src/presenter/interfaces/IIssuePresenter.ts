@@ -12,6 +12,7 @@ import type {
   LabelName,
   RepositorySlug,
   TextVo,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 export interface IIssuePresenter {
   renderSpecBody(
@@ -42,6 +43,7 @@ export interface IIssuePresenter {
     prUrl: string,
     prTitle?: string,
     prNumber?: number,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   extractUncheckedChecklist(markdown: string): readonly ChecklistItemDto[];
   applyVerifiedChecklist(
@@ -61,6 +63,7 @@ export interface IIssuePresenter {
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     body: string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   postWaitComment(
     repository: RepositorySlug,
@@ -69,11 +72,13 @@ export interface IIssuePresenter {
     locale?: SupportedLocale,
     category?: WaitReasonCategory,
     aiLabel?: LabelName | string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   removeAiLabel?(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     aiLabel?: LabelName | string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   createIssue(
     repository: RepositorySlug,
@@ -82,20 +87,24 @@ export interface IIssuePresenter {
       readonly body?: string;
       readonly labels?: readonly (LabelName | string)[];
     },
+    trackerScope?: TrackerScopeVo,
   ): Promise<ClientCreatedIssueDto>;
   updateIssueBody(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     body: string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   closeIssue(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   addLabels(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
   linkSubIssue(
     repository: RepositorySlug,
@@ -106,5 +115,6 @@ export interface IIssuePresenter {
       readonly childNodeId?: TextVo | string;
       readonly childDatabaseId?: CountVo | number;
     },
+    trackerScope?: TrackerScopeVo,
   ): Promise<void>;
 }

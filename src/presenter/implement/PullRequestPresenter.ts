@@ -46,6 +46,7 @@ import {
 import type { IClientCheckRunApi } from "../../client/interfaces/IClientCheckRunApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
+import type { IClientPullRequestLabelApi } from "../../client/interfaces/IClientPullRequestLabelApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
 import type {
@@ -144,11 +145,20 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ClientLabelApi)
-    private readonly labelApi: IClientLabelApi,
+    private readonly ticketLabelApi: IClientLabelApi,
     @inject(DI_TYPES.ClientCheckRunApi)
     @optional()
     private readonly checkRunApi?: IClientCheckRunApi,
+    @inject(DI_TYPES.ClientPullRequestLabelApi)
+    @optional()
+    private readonly pullRequestLabelApi?: IClientPullRequestLabelApi,
   ) {}
+
+  /** PR 自体のラベル操作はコードリポジトリ側（`RepositorySlug`）の PR 専用経路を使う。未バインド時は従来経路へ。 */
+  private get labelApi(): IClientPullRequestLabelApi {
+    return (this.pullRequestLabelApi ??
+      this.ticketLabelApi) as IClientPullRequestLabelApi;
+  }
 
   renderTitle(
     template: TitleVo | string | null | undefined,
