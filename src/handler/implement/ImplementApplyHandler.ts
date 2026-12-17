@@ -1,9 +1,5 @@
 import { inject, injectable, optional } from "inversify";
-import {
-  formatAgentExecutionFailureComment,
-  formatUnmetAcceptanceComment,
-  getMessages,
-} from "../../../core/entities/constants/index.ts";
+import { getMessages } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   ImplementPrepareDto,
@@ -17,22 +13,16 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
-import {
-  extractProtectedPathFailureReason,
-  formatQualityGateFailure,
-} from "../../../core/entities/utility/index.ts";
+import { extractProtectedPathFailureReason } from "../../../core/entities/utility/index.ts";
 import {
   FlagVo,
   GitAuthorVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
-  ItemStateVo,
   type KanbanStatus,
   TextVo,
   ThinkResultStatusVo,
   TrackerScopeVo,
-  TransitionEventVo,
-  TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
@@ -140,6 +130,36 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     });
   }
 
+  private async retreatExecutionWait(
+    ctx: ImplementContextDto | ImplementStageContextDto,
+    ticketScope: TrackerScopeVo,
+    extra = "",
+  ): Promise<void> {
+    const { issue, config } = ctx,
+      locale = config.locale.getValue(),
+      m = getMessages(locale);
+    await this.kanbanPresenter
+      .syncIssueLabels({
+        repository: issue.repository,
+        trackerScope: ticketScope,
+        issueNumber: issue.issueNumber,
+        ...configuredBoardOption(config.board),
+        status: this.failureStatus(),
+      })
+      .catch(() => {});
+    await this.issuePresenter
+      .postWaitComment(
+        issue.repository,
+        issue.issueNumber,
+        `${m.implementErrorWaitReason(m.runLogSuffix(optStr(ctx.runUrl)))}${extra}`,
+        locale,
+        WaitReasonCategory.ExecutionError,
+        config.aiLabel,
+        ticketScope,
+      )
+      .catch(() => {});
+  }
+
   async escalateWait(
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
@@ -186,37 +206,15 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
   ): Promise<LogicResult<ImplementResultDto>> {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
-      m = getMessages(locale),
       repo = issue.repository,
       num = issue.issueNumber,
       ticketScope = TrackerScopeVo.fromRepository(repo),
       cwd = optStr(ctx.cwd),
-      runUrl = optStr(ctx.runUrl),
       repoRoot = optStr(ctx.repoRoot);
     if (prepared.outcome.equals(ImplementPrepareOutcomeVo.EscalatedWait))
       return this.escalateWait(ctx, prepared);
     let createdPrNumber: number | null = null,
       prFailureNotice: string | null = null;
-    const retreatWait = async (extra = "") => {
-      await this.kanbanPresenter
-        .syncIssueLabels({
-          repository: repo,
-          issueNumber: num,
-          ...configuredBoardOption(config.board),
-          status: this.failureStatus(),
-        })
-        .catch(() => {});
-      await this.issuePresenter
-        .postWaitComment(
-          repo,
-          num,
-          `${m.implementErrorWaitReason(m.runLogSuffix(runUrl))}${extra}`,
-          locale,
-          WaitReasonCategory.ExecutionError,
-          config.aiLabel,
-        )
-        .catch(() => {});
-    };
     try {
       const latestCheck = await this.support.inspectLatestState(ctx, true);
       if (latestCheck.stale) return this.staleResult();
@@ -236,7 +234,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       if (!verified.success) {
         const reason = verified.message ?? "Patch verification failed.";
         await this.support.releaseAutoGate(ctx, prepared, reason);
-        await retreatWait(`\n\n${reason}`);
+        await this.retreatExecutionWait(ctx, ticketScope, `\n\n${reason}`);
         return fail(verified.code, reason);
       }
       const currentIssueBodyStr = prepared.currentIssueBody.getValue(),
@@ -369,7 +367,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       if (hasFailure) {
         if (workingBody !== currentIssueBodyStr) {
           await this.issuePresenter
-            .updateIssueBody(repo, num, workingBody)
+            .updateIssueBody(repo, num, workingBody, ticketScope)
             .catch(() => {});
         }
         const failure = this.support.buildFailureNotice({
@@ -469,7 +467,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           : protectedReason !== null
             ? `\n\n${protectedReason}`
             : "";
-      await retreatWait(suffix);
+      await this.retreatExecutionWait(ctx, ticketScope, suffix);
       return fail(
         ErrorCode.ExternalServiceError,
         err instanceof Error ? err.message : String(err),
@@ -482,31 +480,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     prepared: ImplementPrepareDto,
     reason: TextVo | string,
   ): Promise<LogicResult<ImplementResultDto>> {
-    const { issue, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
-      repo = issue.repository,
-      num = issue.issueNumber,
-      runUrl = optStr(ctx.runUrl);
     await this.support.releaseAutoGate(ctx, prepared);
-    await this.kanbanPresenter
-      .syncIssueLabels({
-        repository: repo,
-        issueNumber: num,
-        ...configuredBoardOption(config.board),
-        status: this.failureStatus(),
-      })
-      .catch(() => {});
-    await this.issuePresenter
-      .postWaitComment(
-        repo,
-        num,
-        m.implementErrorWaitReason(m.runLogSuffix(runUrl)),
-        locale,
-        WaitReasonCategory.ExecutionError,
-        config.aiLabel,
-      )
-      .catch(() => {});
+    await this.retreatExecutionWait(
+      ctx,
+      TrackerScopeVo.fromRepository(ctx.issue.repository),
+    );
     return fail(ErrorCode.ExternalServiceError, reason);
   }
 }
