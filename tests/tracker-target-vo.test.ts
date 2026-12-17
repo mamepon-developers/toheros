@@ -98,3 +98,42 @@ describe("TrackerScopeVo", () => {
     );
   });
 });
+
+describe("IssueKeyVo issueKeyPrefix ブリッジ", () => {
+  it("formatWithPrefix は未指定時 #N、指定時 PREFIX-N を返す", () => {
+    assert.equal(IssueKeyVo.formatWithPrefix(12), "#12");
+    assert.equal(IssueKeyVo.formatWithPrefix(12, ""), "#12");
+    assert.equal(IssueKeyVo.formatWithPrefix(12, "  "), "#12");
+    assert.equal(IssueKeyVo.formatWithPrefix(12, " PROJ "), "PROJ-12");
+  });
+
+  it("formatWithPrefix の結果は parse で往復できる", () => {
+    assert.equal(IssueKeyVo.parse(IssueKeyVo.formatWithPrefix(7)).number, 7);
+    assert.equal(
+      IssueKeyVo.parse(IssueKeyVo.formatWithPrefix(7, "PROJ")).projectKey,
+      "PROJ",
+    );
+  });
+
+  it("linkedReferencePattern は prefix 有無で抽出対象を切り替える", () => {
+    const same = [..."Refs #5".matchAll(IssueKeyVo.linkedReferencePattern())];
+    assert.equal(same[0]?.[1], "5");
+    const jira = [
+      ..."- Closes PROJ-9 title".matchAll(
+        IssueKeyVo.linkedReferencePattern("PROJ"),
+      ),
+    ];
+    assert.equal(jira[0]?.[1], "9");
+    assert.equal(
+      [..."Refs #5".matchAll(IssueKeyVo.linkedReferencePattern("PROJ"))].length,
+      0,
+    );
+  });
+
+  it("owner/repo#N 書式の formatNumber と互換を保つ", () => {
+    assert.equal(
+      IssueKeyVo.formatNumber(3, { repository: "owner/repo" }),
+      "owner/repo#3",
+    );
+  });
+});

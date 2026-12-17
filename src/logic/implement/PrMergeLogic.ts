@@ -1,6 +1,5 @@
 import { inject, injectable } from "inversify";
 import {
-  buildLinkedIssueReferencePattern,
   DEFAULT_AI_LABEL,
   DEFAULT_AUTO_REBASE_ON_CONFLICT,
   DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
@@ -9,7 +8,6 @@ import {
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_HUMAN_DECISION_REQUIRED,
   LABEL_STATUS_WAIT,
-  LINKED_ISSUE_REFERENCE_PATTERN,
   REVISION_CHECK_RUN_NAME,
   REVISION_SUMMARY_COMMENT_MARKER,
 } from "../../../core/entities/constants/index.ts";
@@ -45,6 +43,7 @@ import {
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
   HeadCiStateVo,
+  IssueKeyVo,
   IssueNumber,
   MergeConflictActionVo,
   PositiveIntVo,
@@ -107,9 +106,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     issueKeyPrefix?: string,
   ): IssueNumber | null {
     for (const m of String(text ?? "").matchAll(
-      issueKeyPrefix
-        ? buildLinkedIssueReferencePattern(issueKeyPrefix)
-        : LINKED_ISSUE_REFERENCE_PATTERN,
+      IssueKeyVo.linkedReferencePattern(issueKeyPrefix),
     )) {
       const vo = new IssueNumber(Number(m[1]));
       if (vo.isValid()) return vo;
