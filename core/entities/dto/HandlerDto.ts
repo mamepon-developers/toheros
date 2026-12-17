@@ -227,6 +227,7 @@ export interface ImplementStageContextDto {
   readonly config: AiLoopConfigDto;
   readonly defaultBranch: BranchName;
   readonly parentIssueNumber?: Nullable<IssueNumber>;
+  readonly parentInDifferentRepository?: FlagVo;
   readonly parentLabels?: readonly LabelName[];
   readonly parentEvents?: readonly ClientIssueEventDto[];
   readonly projectBranchExists?: FlagVo;

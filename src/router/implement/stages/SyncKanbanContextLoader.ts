@@ -1,5 +1,5 @@
 import { inject, injectable, optional } from "inversify";
-import { IssueNumber } from "../../../../core/entities/vo/index.ts";
+import { FlagVo, IssueNumber } from "../../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { SyncKanbanContextDto } from "../../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
@@ -46,29 +46,32 @@ export class SyncKanbanContextLoader
     // Only an explicit `false` (`parent_issue_url: null`) means "no parent"; `undefined` must still be explored.
     const mayHaveParent = raw.hasParent?.getValue() !== false;
     // 親の存在が確定している場合のみ階層を取得する（不明時は遅延ロードに任せ API を叩かない）
-    let parentInDifferentRepository = false;
-    if (raw.hasParent?.getValue()) {
+    let diffRepo = false;
+    const hasConfirmedParent = Boolean(raw.hasParent?.getValue());
+    if (hasConfirmedParent) {
       try {
         const h = await this.parentLoader.fetchHierarchy(repo, num);
-        parentInDifferentRepository = h.parent
-          ? !h.parent.repository.equals(repo)
-          : false;
+        diffRepo = h.parent ? !h.parent.repository.equals(repo) : false;
       } catch {
-        parentInDifferentRepository = false;
+        diffRepo = false;
       }
     }
+    const parentInDifferentRepository = new FlagVo(diffRepo);
     return {
-      issue: dto,
+      issue: { ...dto, parentInDifferentRepository },
       config,
       eventAction,
       triggerLabel,
       issueEvents: events,
-      hasParent: Boolean(raw.hasParent?.getValue()),
-      parentInDifferentRepository,
+      hasParent: hasConfirmedParent,
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
       // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
-      loadLatestIssue: async () =>
-        (await this.issueResolver.fetchIssue(repo, num)).dto,
+      loadLatestIssue: async () => {
+        const latest = (await this.issueResolver.fetchIssue(repo, num)).dto;
+        return hasConfirmedParent
+          ? { ...latest, parentInDifferentRepository }
+          : latest;
+      },
       loadParentAdvanceContext: mayHaveParent
         ? () =>
             this.parentLoader.buildParentAdvanceContext(

@@ -14,7 +14,6 @@ export interface SyncKanbanContextDto {
   readonly triggerLabel?: string;
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly hasParent?: boolean;
-  readonly parentInDifferentRepository?: boolean;
   readonly subIssueCount?: number;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
   /** 書き込み直前に最新の Issue を再読込する（無ければ ctx.issue を使用）。 */

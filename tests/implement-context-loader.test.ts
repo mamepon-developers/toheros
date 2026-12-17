@@ -66,6 +66,7 @@ describe("ImplementContextLoader", () => {
   describe("親 Issue の所属リポジトリ判定", () => {
     const makeWithParent = (parentRepo: RepositorySlug) => {
       const eventsRepos: string[] = [];
+      const branchRepos: string[] = [];
       const loader = new ImplementContextLoader(
         {
           repo: () => repo,
@@ -85,6 +86,7 @@ describe("ImplementContextLoader", () => {
             fromEvent: true,
           }),
           fetchTrustedIssueComments: async () => [],
+          fetchIssue: async () => ({ dto: { tag: "fresh" } }),
           fetchIssueEvents: async (r: RepositorySlug) => {
             eventsRepos.push(r.getValue());
             return [];
@@ -105,24 +107,35 @@ describe("ImplementContextLoader", () => {
         { expandPattern: () => "feature/base-issue-3" } as never,
         {} as never,
         {} as never,
-        { branchExists: async () => false } as never,
+        {
+          branchExists: async (r: RepositorySlug) => {
+            branchRepos.push(r.getValue());
+            return true;
+          },
+        } as never,
         { STAGE_ISSUE_NUMBER: "7" },
       );
-      return { loader, eventsRepos };
+      return { loader, eventsRepos, branchRepos };
     };
-    it("親が別リポジトリなら parentInDifferentRepository が true で親 Repo のイベントを取得する", async () => {
-      const { loader, eventsRepos } = makeWithParent(
+    it("親が別リポジトリなら issue.parentInDifferentRepository が true で親 Repo のイベントを取得し子 Repo 統合ブランチは照会しない", async () => {
+      const { loader, eventsRepos, branchRepos } = makeWithParent(
         new RepositorySlug("owner/parent"),
       );
       const ctx = await loader.load();
-      assert.equal(ctx.parentInDifferentRepository, true);
+      assert.equal(ctx.issue.parentInDifferentRepository?.getValue(), true);
+      assert.equal(ctx.projectBranchExists, false);
       assert.deepEqual(eventsRepos, ["owner/parent"]);
+      assert.deepEqual(branchRepos, []);
+      const fresh = await ctx.reloadLatestIssue?.();
+      assert.equal(fresh?.parentInDifferentRepository?.getValue(), true);
     });
-    it("親が同一リポジトリなら parentInDifferentRepository は false", async () => {
-      const { loader, eventsRepos } = makeWithParent(repo);
+    it("親が同一リポジトリなら issue.parentInDifferentRepository は false で従来どおり挙動する", async () => {
+      const { loader, eventsRepos, branchRepos } = makeWithParent(repo);
       const ctx = await loader.load();
-      assert.equal(ctx.parentInDifferentRepository, false);
+      assert.equal(ctx.issue.parentInDifferentRepository?.getValue(), false);
+      assert.equal(ctx.projectBranchExists, true);
       assert.deepEqual(eventsRepos, ["owner/repo"]);
+      assert.deepEqual(branchRepos, ["owner/repo"]);
     });
   });
 });

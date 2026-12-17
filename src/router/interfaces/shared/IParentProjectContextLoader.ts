@@ -38,6 +38,8 @@ export interface IParentProjectContextLoader {
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
   ): Promise<AdvanceParentProjectContextDto>;
-  /** `STAGE_PARENT_ISSUE_NUMBER` の親 Issue から統合進行コンテキストを組み立てる（Read-Only）。 */
-  loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto>;
+  /** `STAGE_PARENT_ISSUE_NUMBER`（および任意の親 Repo スラッグ）から統合進行コンテキストを組み立てる（Read-Only）。 */
+  loadAdvanceParentContext(
+    parentRepository?: RepositorySlug,
+  ): Promise<AdvanceParentProjectContextDto>;
 }

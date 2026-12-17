@@ -153,15 +153,69 @@ describe("ParentProjectContextLoader", () => {
       assert.equal("parentRepository" in ctx, false);
       assert.equal(ctx.hierarchy?.parent.issueNumber.getValue(), 9);
     });
-    it("別リポジトリの親から buildAdvanceContext すると parentRepository を保持する", async () => {
-      const l = make({ parent: null, subIssues: [], parentSubIssues: [] });
-      const ctx = await l.buildAdvanceContext(
-        repo,
-        { branches: { projectBase: { getValue: () => "p" } } } as never,
-        inRepo(5, parentRepo) as never,
-        [],
+    it("別リポジトリの親から buildAdvanceContext / loadAdvanceParentContext すると親 Repo 側を照会し parentRepository を保持する", async () => {
+      const queriedRepos: string[] = [];
+      const loader = new ParentProjectContextLoader(
+        {
+          expandPattern: (_p: string, n: IssueNumber) =>
+            new BranchName(`b-${n.getValue()}`),
+        } as never,
+        { needsEventsForDisambiguation: () => true } as never,
+        {
+          loadConfig: () => ({
+            branches: { projectBase: { getValue: () => "p" } },
+          }),
+          readEventPayload: () => null,
+          repo: () => repo,
+          resolveDefaultBranch: async (r: RepositorySlug) => {
+            queriedRepos.push(`default:${r.getValue()}`);
+            return new BranchName("main");
+          },
+        } as never,
+        {
+          toIssueDto: (r: RepositorySlug, raw: { number: number }) => ({
+            repository: r,
+            issueNumber: new IssueNumber(raw.number),
+            labels: [],
+          }),
+          fetchIssueEvents: async (r: RepositorySlug) => {
+            queriedRepos.push(`events:${r.getValue()}`);
+            return [];
+          },
+          fetchIssue: async (r: RepositorySlug, n: IssueNumber) => ({
+            dto: { repository: r, issueNumber: n, labels: [] },
+          }),
+        } as never,
+        {
+          getHierarchy: async () => ({
+            parent: null,
+            subIssues: [inRepo(1, childRepo), inRepo(2, repo)],
+            parentSubIssues: [],
+          }),
+        } as never,
+        {
+          branchExists: async (r: RepositorySlug) => {
+            queriedRepos.push(`branch:${r.getValue()}`);
+            return false;
+          },
+          findOpenByHead: async () => null,
+        } as never,
+        {
+          STAGE_PARENT_ISSUE_NUMBER: "5",
+          STAGE_PARENT_REPOSITORY: "owner/parent-repo",
+        },
       );
+      const ctx = await loader.loadAdvanceParentContext();
       assert.equal(ctx.parentRepository?.getValue(), "owner/parent-repo");
+      assert.deepEqual(
+        ctx.hierarchy?.subIssues.map((s) => s.repository.getValue()),
+        ["owner/child-repo", "owner/repo"],
+      );
+      assert.deepEqual(queriedRepos, [
+        "default:owner/parent-repo",
+        "branch:owner/parent-repo",
+        "events:owner/parent-repo",
+      ]);
     });
   });
 });
