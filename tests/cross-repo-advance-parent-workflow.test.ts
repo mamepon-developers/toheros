@@ -173,6 +173,205 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
     }
   });
 
+  describe("token-repos は既定ブランチ側の設定のみを読む (#1172)", () => {
+    type ActionStep = {
+      id?: string;
+      uses?: string;
+      run?: string;
+      env?: Record<string, unknown>;
+      with?: Record<string, unknown>;
+    };
+    const loadSteps = (): ActionStep[] => {
+      const parsed = parseWorkflowYaml(
+        readFileSync(
+          join(
+            REPO_ROOT,
+            ".github",
+            "actions",
+            "prepare-trusted-stage",
+            "action.yml",
+          ),
+          "utf8",
+        ),
+      ) as YamlObject;
+      return ((parsed.runs as YamlObject)?.steps ?? []) as ActionStep[];
+    };
+
+    /** token-repos を実行し、GITHUB_OUTPUT の内容を返す */
+    const runScope = (opts: {
+      defaultConfig?: string | null;
+      prConfig?: string | null;
+      explicit?: string;
+      outcome?: string;
+    }): string => {
+      const scopeRun = loadSteps().find((s) => s.id === "token-repos")?.run;
+      assert.ok(scopeRun, "token-repos step must exist");
+      const dir = mkdtempSync(join(tmpdir(), "toheros-token-scope-pr-"));
+      try {
+        const defaultDir = join(dir, ".toheros-default-config");
+        const prDir = join(dir, "caller");
+        mkdirSync(join(defaultDir, ".github"), { recursive: true });
+        mkdirSync(join(prDir, ".github"), { recursive: true });
+        if (opts.defaultConfig != null) {
+          writeFileSync(
+            join(defaultDir, ".github", "toheros.config.json"),
+            opts.defaultConfig,
+            "utf8",
+          );
+        }
+        if (opts.prConfig != null) {
+          writeFileSync(
+            join(prDir, ".github", "toheros.config.json"),
+            opts.prConfig,
+            "utf8",
+          );
+        }
+        const out = join(dir, "out.txt");
+        writeFileSync(out, "", "utf8");
+        execFileSync("bash", ["-c", scopeRun], {
+          cwd: prDir,
+          env: {
+            ...process.env,
+            CALLER_OWNER: "my-org",
+            CALLER_REPOSITORY: "my-org/parent-repo",
+            EVENT_REPO_NAME: "parent-repo",
+            EXPLICIT_REPOS: opts.explicit ?? "parent-repo",
+            DEFAULT_CONFIG_DIR: defaultDir,
+            DEFAULT_CONFIG_OUTCOME: opts.outcome ?? "success",
+            CONFIG_PATH: ".github/toheros.config.json",
+            GITHUB_OUTPUT: out,
+          },
+        });
+        return readFileSync(out, "utf8").trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const baseConfig = JSON.stringify({
+      repositories: { children: [{ slug: "my-org/child-a" }] },
+    });
+
+    it("PR 側が evil-repo を追加しても repositories に含まれない", () => {
+      const out = runScope({
+        defaultConfig: baseConfig,
+        prConfig: JSON.stringify({
+          repositories: {
+            children: [
+              { slug: "my-org/child-a" },
+              { slug: "my-org/evil-repo" },
+            ],
+          },
+        }),
+      });
+      assert.equal(
+        out,
+        "repositories=parent-repo,child-a\nself-repository=parent-repo\nhas-related=true",
+      );
+      assert.doesNotMatch(out, /evil-repo/);
+    });
+
+    it("PR 側が repositories を空にしても削除しても既定ブランチのスコープが維持される", () => {
+      const expected =
+        "repositories=parent-repo,child-a\nself-repository=parent-repo\nhas-related=true";
+      for (const prConfig of [
+        JSON.stringify({ repositories: { children: [], parents: [] } }),
+        JSON.stringify({}),
+      ]) {
+        assert.equal(
+          runScope({ defaultConfig: baseConfig, prConfig }),
+          expected,
+        );
+      }
+    });
+
+    it("既定ブランチの設定が取得できない場合は自リポジトリのみ（PR 側設定は無視）", () => {
+      const prConfig = JSON.stringify({
+        repositories: { children: [{ slug: "my-org/evil-repo" }] },
+      });
+      const expected =
+        "repositories=parent-repo\nself-repository=parent-repo\nhas-related=false";
+      // checkout 失敗
+      assert.equal(
+        runScope({ defaultConfig: baseConfig, prConfig, outcome: "failure" }),
+        expected,
+      );
+      // ファイルが存在しない
+      assert.equal(runScope({ defaultConfig: null, prConfig }), expected);
+    });
+
+    it("既定ブランチの設定 JSON が不正な場合は自リポジトリのみ", () => {
+      assert.equal(
+        runScope({ defaultConfig: "{ not json" }),
+        "repositories=parent-repo\nself-repository=parent-repo\nhas-related=false",
+      );
+    });
+
+    it("EXPLICIT_REPOS が自リポジトリ以外なら設定を参照せず custom-only になる", () => {
+      assert.equal(
+        runScope({ defaultConfig: baseConfig, explicit: "custom-only" }),
+        "repositories=custom-only\nself-repository=parent-repo\nhas-related=false",
+      );
+    });
+
+    it("別オーナーの slug は除外され、大文字小文字違いの重複は除去される", () => {
+      const out = runScope({
+        defaultConfig: JSON.stringify({
+          repositories: {
+            children: [
+              { slug: "my-org/child-a" },
+              { slug: "MY-ORG/CHILD-A" },
+              { slug: "other-org/external-repo" },
+            ],
+            parents: [{ slug: "my-org/Parent-Repo" }],
+          },
+        }),
+      });
+      assert.equal(
+        out,
+        "repositories=parent-repo,child-a\nself-repository=parent-repo\nhas-related=true",
+      );
+    });
+
+    it("静的検査: token-repos は ref なし checkout の target-dir を読まず、既定ブランチ checkout が先行し persist-credentials: false", () => {
+      const steps = loadSteps();
+      const scopeIdx = steps.findIndex((s) => s.id === "token-repos");
+      const cfgIdx = steps.findIndex((s) => s.id === "default-branch-config");
+      assert.ok(scopeIdx >= 0, "token-repos step must exist");
+      assert.ok(cfgIdx >= 0, "default-branch-config step must exist");
+      assert.ok(cfgIdx < scopeIdx, "default checkout must precede token-repos");
+
+      const cfgStep = steps[cfgIdx] as ActionStep;
+      assert.match(String(cfgStep.uses ?? ""), /^actions\/checkout@/);
+      assert.equal(String(cfgStep.with?.["persist-credentials"]), "false");
+      assert.match(
+        String(cfgStep.with?.ref ?? ""),
+        /github\.event\.repository\.default_branch/,
+      );
+      assert.doesNotMatch(
+        String(cfgStep.with?.path ?? ""),
+        /inputs\.target-dir/,
+      );
+
+      const scopeStep = steps[scopeIdx] as ActionStep;
+      const scopeText = JSON.stringify([scopeStep.env, scopeStep.run]);
+      assert.doesNotMatch(scopeText, /target-dir/);
+      assert.match(
+        String(scopeStep.env?.DEFAULT_CONFIG_DIR ?? ""),
+        new RegExp(String(cfgStep.with?.path).replace(/\./g, "\\.")),
+      );
+
+      // ref なしで target-dir に checkout するステップは設定の読み取り元ではない
+      const targetCheckout = steps.find(
+        (s) =>
+          /^actions\/checkout@/.test(String(s.uses ?? "")) &&
+          /inputs\.target-dir/.test(String(s.with?.path ?? "")),
+      );
+      assert.ok(targetCheckout, "target-dir checkout must exist");
+      assert.equal(targetCheckout.with?.ref, undefined);
+    });
+  });
+
   it("run-stage passes STAGE_PARENT_REPOSITORY to advance-parent and dispatches workflow_dispatch with actions:write-only token on completion stages", async () => {
     const advExpanded = expandLocalCompositeSteps(
       {
