@@ -10,6 +10,7 @@ import type {
   PromptRepoConfigPlain,
   PullRequestTemplatesVo,
   RiskMatrixPlain,
+  TrackerProvider,
 } from "../../../core/entities/vo/index.ts";
 
 export interface IConfigLogic {
@@ -17,6 +18,7 @@ export interface IConfigLogic {
     text: string,
     sourcePath: string,
   ): Readonly<Record<string, unknown>>;
+  normalizeTrackerProvider(raw: unknown): TrackerProvider;
   normalizeConfig(raw?: Readonly<Record<string, unknown>>): AiLoopConfigDto;
   normalizeGuardrails(
     raw?: Readonly<Record<string, unknown>>,
