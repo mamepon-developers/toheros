@@ -52,13 +52,13 @@ inputs:
 outputs:
   token:
     description: "Short-lived GitHub App installation token (empty when app-id is unset)"
-    value: ${{ steps.app-token.outputs.token || steps.app-token-self.outputs.token }}
+    value: ${{ steps.app-token.outputs.token }}
   github-token:
     description: "Effective write-capable GitHub token (app-token || fallback-pat)"
-    value: ${{ steps.app-token.outputs.token || steps.app-token-self.outputs.token || inputs.fallback-pat }}
+    value: ${{ steps.app-token.outputs.token || inputs.fallback-pat }}
   app-slug:
     description: "GitHub App slug for bot commit authorship"
-    value: ${{ steps.app-token.outputs.app-slug || steps.app-token-self.outputs.app-slug }}
+    value: ${{ steps.app-token.outputs.app-slug }}
   claude-prefix:
     description: "Resolved Claude Code CLI cache prefix directory"
     value: ${{ steps.cache-config.outputs.claude-prefix }}
@@ -151,7 +151,7 @@ runs:
         permission-issues: ${{ inputs.issues }}
         permission-pull-requests: ${{ inputs.pull-requests }}
         permission-organization-projects: ${{ inputs.organization-projects }}
-    - name: Fallback to Single-Repository GitHub App Token
+    - name: Mint Diagnostic GitHub App Installation Token
       id: app-token-self
       if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -159,19 +159,140 @@ runs:
         app-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         owner: ${{ github.repository_owner }}
-        repositories: ${{ steps.token-repos.outputs.self-repository }}
-        permission-contents: ${{ inputs.contents }}
-        permission-issues: ${{ inputs.issues }}
-        permission-pull-requests: ${{ inputs.pull-requests }}
-        permission-organization-projects: ${{ inputs.organization-projects }}
-    - name: Warn on Cross-Repo Token Scope Fallback
+        permission-metadata: read
+    - name: Verify GitHub App Installation Repositories Scope
+      id: verify-app-repos
       if: ${{ inputs.app-id != '' && steps.app-token.outcome == 'failure' && steps.token-repos.outputs.has-related == 'true' }}
       shell: bash
       env:
+        CALLER_OWNER: ${{ github.repository_owner }}
         REQUESTED_REPOS: ${{ steps.token-repos.outputs.repositories }}
         SELF_REPO: ${{ steps.token-repos.outputs.self-repository }}
+        HAS_RELATED: ${{ steps.token-repos.outputs.has-related }}
+        INSTALLATION_TOKEN: ${{ steps.app-token-self.outputs.token }}
+        CONFIG_PATH: ${{ inputs.config-path }}
+        GH_API_URL: ${{ github.api_url }}
       run: |
-        echo "::warning::Cross-Repo GitHub App token request for [${REQUESTED_REPOS}] failed; fell back to single-repository scope (${SELF_REPO}). Ensure the GitHub App installation includes all configured repositories.children / repositories.parents."
+        node --input-type=commonjs -e '
+          (async () => {
+            const fs = require("node:fs");
+            const hasRelated = String(process.env.HAS_RELATED || "").trim().toLowerCase();
+            if (hasRelated === "false") return;
+            const ownerDisplay = String(process.env.CALLER_OWNER || "").trim();
+            const owner = ownerDisplay.toLowerCase();
+            const cfgPath = String(process.env.CONFIG_PATH || ".github/toheros.config.json").trim() || ".github/toheros.config.json";
+            const requested = [];
+            const seenReq = new Set();
+            for (const raw of String(process.env.REQUESTED_REPOS || "")
+              .split(/[,\r\n]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)) {
+              let name = raw;
+              if (raw.includes("/")) {
+                const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(raw);
+                if (!m) continue;
+                if (owner && m[1].toLowerCase() !== owner) continue;
+                name = m[2];
+              } else if (!/^[A-Za-z0-9_.-]+$/.test(raw)) {
+                continue;
+              }
+              const key = name.toLowerCase();
+              if (seenReq.has(key)) continue;
+              seenReq.add(key);
+              requested.push(name);
+            }
+            if (requested.length === 0) return;
+            const summaryPath = String(process.env.GITHUB_STEP_SUMMARY || "").trim();
+            const failWithSummary = (summaryLines, errorMessage) => {
+              if (summaryPath) {
+                fs.appendFileSync(summaryPath, `${summaryLines.join("\n")}\n`, "utf8");
+              }
+              console.error(`::error::${errorMessage}`);
+              process.exit(1);
+            };
+            const token = String(process.env.INSTALLATION_TOKEN || "").trim();
+            const installed = new Set();
+            if (token) {
+              const api = String(process.env.GH_API_URL || "https://api.github.com").replace(/\/+$/, "");
+              const headers = {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+              };
+              let fetched = 0;
+              for (let page = 1; page <= 50; page += 1) {
+                const res = await fetch(`${api}/installation/repositories?per_page=100&page=${page}`, { headers });
+                if (!res.ok) {
+                  const msg = `Failed to list GitHub App installation repositories via GET /installation/repositories (HTTP ${res.status}). Verify the GitHub App installation for ${ownerDisplay || "this owner"}.`;
+                  failWithSummary(["### Cross-Repo GitHub App Repository Access Error", "", msg, ""], msg);
+                }
+                const body = await res.json();
+                const items = Array.isArray(body?.repositories) ? body.repositories : [];
+                for (const repo of items) {
+                  const full = typeof repo?.full_name === "string" ? repo.full_name.trim() : "";
+                  if (full.includes("/")) {
+                    const parts = full.split("/");
+                    if (parts.length === 2 && parts[1] && (!owner || parts[0].toLowerCase() === owner)) {
+                      installed.add(parts[1].toLowerCase());
+                    }
+                  } else if (typeof repo?.name === "string" && repo.name.trim()) {
+                    installed.add(repo.name.trim().toLowerCase());
+                  }
+                }
+                fetched += items.length;
+                const total = typeof body?.total_count === "number" ? body.total_count : 0;
+                if (items.length < 100 || (total > 0 && fetched >= total)) break;
+              }
+            } else if (process.env.INSTALLED_REPOS !== undefined) {
+              for (const raw of String(process.env.INSTALLED_REPOS || "")
+                .split(/[,\r\n]+/)
+                .map((s) => s.trim())
+                .filter(Boolean)) {
+                if (raw.includes("/")) {
+                  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(raw);
+                  if (m && (!owner || m[1].toLowerCase() === owner)) {
+                    installed.add(m[2].toLowerCase());
+                  }
+                } else if (/^[A-Za-z0-9_.-]+$/.test(raw)) {
+                  installed.add(raw.toLowerCase());
+                }
+              }
+            } else {
+              const msg = "Unable to verify GitHub App installation repositories: diagnostic installation token is unavailable.";
+              failWithSummary(["### Cross-Repo GitHub App Repository Access Error", "", msg, ""], msg);
+            }
+            const missing = requested.filter((r) => !installed.has(r.toLowerCase()));
+            if (missing.length === 0) return;
+            const fmt = (r) => (ownerDisplay ? `${ownerDisplay}/${r}` : r);
+            const missingSlugs = missing.map(fmt);
+            const requestedSlugs = requested.map(fmt);
+            const summaryLines = [
+              "### Cross-Repo GitHub App Repository Access Error",
+              "",
+              "The GitHub App installation does not have access to all same-owner repositories required by Cross-Repo configuration.",
+              "",
+              "#### Missing Repositories",
+              ...missingSlugs.map((s) => `- \`${s}\``),
+              "",
+              "#### Cause",
+              `- \`${cfgPath}\` configures \`repositories.children\` / \`repositories.parents\`, requesting token access for: ${requestedSlugs.map((s) => `\`${s}\``).join(", ")}.`,
+              "- The repositories listed above are not included in the GitHub App installation.",
+              "",
+              "#### Remediation",
+              `1. Open the GitHub App installation settings for **${ownerDisplay || "this account"}** and add ${missingSlugs.map((s) => `\`${s}\``).join(", ")} under **Repository access** (**Only select repositories**).`,
+              `2. Or review and update \`repositories.children\` / \`repositories.parents\` in \`${cfgPath}\` to remove repositories that should not be targeted.`,
+              "",
+            ];
+            const errMsg = `Cross-Repo GitHub App installation is missing access to: ${missingSlugs.join(", ")}. Cause: repositories configured in repositories.children / repositories.parents (${cfgPath}) are not granted to this GitHub App installation. Remediation: add [${missingSlugs.join(", ")}] under the GitHub App installation Repository access (Only select repositories), or update repositories.children / repositories.parents in ${cfgPath}.`;
+            failWithSummary(summaryLines, errMsg);
+          })().catch((e) => {
+            const token = String(process.env.INSTALLATION_TOKEN || "").trim();
+            const raw = e instanceof Error ? e.message : String(e);
+            const safe = token ? raw.replaceAll(token, "***") : raw;
+            console.error(`::error::Failed to verify GitHub App installation repositories: ${safe}`);
+            process.exit(1);
+          });
+        '
     - name: Configure Git Credential Helper (env-scoped token)
       if: ${{ inputs.configure-credential-helper == 'true' }}
       working-directory: ${{ inputs.target-dir }}
