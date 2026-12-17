@@ -70,6 +70,7 @@ function buildHarness(opts?: {
   pushError?: string;
   gate1Reject?: boolean;
   parent?: { number: number; crossRepo: boolean };
+  branches?: { issue?: string; childIssue?: string; projectBase?: string };
 }) {
   const c = buildApplyContainer(opts?.env ?? {});
   const log = {
@@ -246,9 +247,10 @@ function buildHarness(opts?: {
   } as unknown as IPullRequestPresenter);
 
   const repo = new RepositorySlug("mamepon-developers/toheros");
-  const config = c
-    .get<IConfigLogic>(DI_TYPES.ConfigLogic)
-    .normalizeConfig({ reviewers: ["alice"] });
+  const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
+    reviewers: ["alice"],
+    ...(opts?.branches ? { branches: opts.branches } : {}),
+  });
   const issue: IssueContextDto = {
     repository: repo,
     issueNumber: new IssueNumber(471),
@@ -742,23 +744,39 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
 });
 
 describe("ImplementHandler Cross-Repo 親判定の配線 (#1115)", () => {
+  const distinctBranches = {
+    projectBase: "feature/base-issue-{{ISSUE_NUMBER}}",
+    issue: "feature/issue-{{ISSUE_NUMBER}}",
+    childIssue: "feature/child-issue-{{ISSUE_NUMBER}}",
+  };
+
   it("親が別リポジトリなら子 Repo のデフォルトブランチを base に通常 issue ブランチを使い、親 Issue 番号のブランチを参照しない", async () => {
-    const h = buildHarness({ parent: { number: 1096, crossRepo: true } });
+    const h = buildHarness({
+      parent: { number: 1096, crossRepo: true },
+      branches: distinctBranches,
+    });
     const prep = await h.handler.prepare(h.makeCtx());
     assert.ok(prep.success && prep.data);
     assert.equal(prep.data.outcome.getValue(), "ready");
     assert.equal(prep.data.baseBranch?.getValue(), "develop");
-    assert.equal(prep.data.workingBranch?.getValue(), "ai/issue-471");
+    assert.equal(prep.data.workingBranch?.getValue(), "feature/issue-471");
     assert.equal(prep.data.isProjectBranch.getValue(), false);
     assert.ok(!h.log.git.join("\n").includes("1096"));
     assert.ok(!prep.data.workingBranch?.getValue().includes("1096"));
   });
 
   it("親が同一リポジトリの Project なら従来どおり統合ブランチ・childIssue パターンを使う", async () => {
-    const h = buildHarness({ parent: { number: 1096, crossRepo: false } });
+    const h = buildHarness({
+      parent: { number: 1096, crossRepo: false },
+      branches: distinctBranches,
+    });
     const prep = await h.handler.prepare(h.makeCtx());
     assert.ok(prep.success && prep.data);
     assert.equal(prep.data.isProjectBranch.getValue(), true);
-    assert.ok(prep.data.baseBranch?.getValue().includes("1096"));
+    assert.equal(prep.data.baseBranch?.getValue(), "feature/base-issue-1096");
+    assert.equal(
+      prep.data.workingBranch?.getValue(),
+      "feature/child-issue-471",
+    );
   });
 });

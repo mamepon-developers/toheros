@@ -165,7 +165,7 @@ export class ImplementHandler implements IImplementHandler {
       }),
       workingBranch = this.projectLogic.buildIssueWorkingBranch({
         issueNumber: num,
-        hasParentProject: baseDec.isProjectBranch,
+        hasParentProject: baseDec.isProjectBranch && !crossRepoParent,
         branches: config.branches,
       });
     let baseBranch = baseDec.baseBranch;

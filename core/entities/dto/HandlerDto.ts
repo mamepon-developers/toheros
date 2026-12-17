@@ -386,6 +386,7 @@ export interface WriteSpecLatestStateDto {
   readonly issue: IssueContextDto;
   readonly hasParent: FlagVo;
   readonly subIssueCount: CountVo;
+  readonly parentInDifferentRepository?: FlagVo;
   readonly issueEvents?: readonly ClientIssueEventDto[];
 }
 

@@ -52,6 +52,67 @@ describe("WriteSpecContextLoader", () => {
     assert.equal(calls.fetchIssue, 1);
     assert.equal(latest?.subIssueCount.getValue(), 0);
   });
+
+  it("hasParent=true のとき親 Issue が別リポジトリか同一リポジトリかを load と reloadLatestState の双方に設定する (#1115)", async () => {
+    let currentParentRepo = new RepositorySlug("owner/parent-repo");
+    const makeWithParent = (
+      fetchHierarchy: () => Promise<{
+        parent: { repository: RepositorySlug } | null;
+        subIssues: unknown[];
+      }>,
+    ) =>
+      new WriteSpecContextLoader(
+        {
+          repo: () => repo,
+          loadConfig: () => ({ c: 1 }),
+          readEventPayload: () => null,
+        } as never,
+        {
+          resolveTriggerIssue: async () => ({
+            dto: { tag: "dto" },
+            raw: { subIssueCount: num(0), hasParent: { getValue: () => true } },
+            events: [],
+            fromEvent: true,
+          }),
+          fetchTrustedIssueComments: async () => [],
+          fetchIssue: async () => ({
+            dto: { tag: "fresh", labels: [] },
+            raw: {
+              hasParent: { getValue: () => true },
+              subIssueCount: num(0),
+            },
+          }),
+        } as never,
+        { fetchHierarchy } as never,
+        { needsEventsForDisambiguation: () => false } as never,
+        { STAGE_ISSUE_NUMBER: "7", STAGE_EVENT_ACTION: "labeled" },
+      );
+
+    const loader = makeWithParent(async () => ({
+      parent: { repository: currentParentRepo },
+      subIssues: [],
+    }));
+    const crossCtx = await loader.load();
+    assert.equal(crossCtx.hasParent, true);
+    assert.equal(crossCtx.issue.parentInDifferentRepository?.getValue(), true);
+    const crossLatest = await crossCtx.reloadLatestState?.();
+    assert.equal(crossLatest?.parentInDifferentRepository?.getValue(), true);
+    assert.equal(
+      crossLatest?.issue.parentInDifferentRepository?.getValue(),
+      true,
+    );
+
+    currentParentRepo = repo;
+    const sameCtx = await loader.load();
+    assert.equal(sameCtx.issue.parentInDifferentRepository?.getValue(), false);
+    const sameLatest = await sameCtx.reloadLatestState?.();
+    assert.equal(sameLatest?.parentInDifferentRepository?.getValue(), false);
+
+    const errCtx = await makeWithParent(async () => {
+      throw new Error("network error");
+    }).load();
+    assert.equal(errCtx.issue.parentInDifferentRepository?.getValue(), false);
+  });
 });
 
 describe("DecomposeProjectContextLoader", () => {

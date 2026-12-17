@@ -243,6 +243,7 @@ export interface IRiskLogic {
       readonly aiLabel?: LabelName | string;
       readonly hasParent?: boolean;
       readonly subIssueCount?: number;
+      readonly parentInDifferentRepository?: boolean;
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
