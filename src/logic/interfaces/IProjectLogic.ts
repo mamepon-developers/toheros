@@ -102,6 +102,7 @@ export interface IProjectLogic {
     readonly parentEvents?: readonly ClientIssueEventDto[];
     readonly projectBranchExists?: boolean;
     readonly projectBranchPattern?: BranchPatternVo | string;
+    readonly parentInDifferentRepository?: boolean;
   }): ImplementationBaseBranchDecisionDto;
   evaluateParentProjectCompletion(input: {
     readonly parentState: ItemStateVo | string;

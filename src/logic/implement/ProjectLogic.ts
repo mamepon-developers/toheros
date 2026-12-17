@@ -238,9 +238,17 @@ export class ProjectLogic implements IProjectLogic {
     parentEvents = [],
     projectBranchExists = false,
     projectBranchPattern = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+    parentInDifferentRepository = false,
   }: Parameters<
     IProjectLogic["resolveImplementationBaseBranch"]
   >[0]): ImplementationBaseBranchDecisionDto {
+    if (parentInDifferentRepository)
+      return {
+        baseBranch: defaultBranch,
+        isProjectBranch: false,
+        reason:
+          "Parent is in a different repository, so no integration branch is used.",
+      };
     if (
       !parentIssueNumber?.isValid() ||
       !this.kanbanLogic
