@@ -202,6 +202,14 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
     );
   });
 
+  it("documents repository-specific prohibition on directly editing README.en.md and English Markdown in CLAUDE.md (Issue #1035)", () => {
+    const claudeMd = readText("CLAUDE.md");
+    assert.match(claudeMd, /README\.en\.md/);
+    assert.match(claudeMd, /translate-readme\.yml/);
+    assert.match(claudeMd, /英語 Markdown/);
+    assert.match(claudeMd, /README\.md` のみ/);
+  });
+
   it("declares esbuild in devDependencies (not dependencies) and defines bundle:engine script (#1003)", () => {
     const pkg = readJson<{
       scripts?: Record<string, string>;
