@@ -52,12 +52,14 @@ export interface IProjectLogic {
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): boolean;
   resolveTerminalStatus(input: {
     readonly currentLabels: readonly (LabelName | string)[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): KanbanStatus;
   evaluateDecompositionEligibility(input: {
     readonly issueState: ItemStateVo | string;
@@ -68,6 +70,7 @@ export interface IProjectLogic {
     readonly aiLabel?: LabelName | string;
     readonly hasParent?: boolean;
     readonly existingSubIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
