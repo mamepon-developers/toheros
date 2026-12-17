@@ -4,7 +4,6 @@ import {
   CLAUDE_MAX_TURNS,
   CLAUDE_TOOLS_READONLY,
   getMessages,
-  PROJECT_DECOMPOSED_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -27,10 +26,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type {
-  ChildTaskDependencyGraphDto,
-  IProjectLogic,
-} from "../../logic/interfaces/IProjectLogic.ts";
+import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -42,15 +38,14 @@ import type {
   IDecomposeProjectHandler,
 } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
+import {
+  buildDecomposedParentSection,
+  type PreparedDecomposedChildTask,
+  prepareDecomposedChildTasks,
+} from "./DecomposeProjectSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
-
-const stripHeading = (t?: string | null): string =>
-  String(t ?? "")
-    .trim()
-    .replace(/^##\s*\d+\..*\r?\n+/, "")
-    .trim();
 
 @injectable()
 export class DecomposeProjectHandler implements IDecomposeProjectHandler {
@@ -125,6 +120,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       ),
     });
     const createdChildNumbers: IssueNumber[] = [];
+    // 部分失敗時の Wait 通知用（他リポジトリは owner/repo#N 形式）
+    const createdChildRefs: string[] = [];
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("project-decomposer.md"),
@@ -197,6 +194,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           acceptance_criteria: t.acceptanceCriteria?.getValue(),
           test_plan: t.testPlan?.getValue(),
           risk_rationale: t.riskRationale?.getValue(),
+          target_repository: t.targetRepository?.getValue(),
         }));
       // depends_on の番号はフィルタ後の rawTasks の順序（1 始まり）を基準に解釈する
       const graph = this.projectLogic.resolveChildTaskDependencyGraph(rawTasks);
@@ -267,73 +265,71 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           });
         }
       }
-      const projectBranch = this.projectLogic.buildProjectBaseBranch(
-        num,
-        config.branches.projectBase,
-      );
-      await this.prPresenter.createRemoteBranchFromBase(
-        repo,
-        projectBranch,
-        ctx.defaultBranch,
-      );
-      const branchNote = msg.projectIntegrationBranchNote(
-        projectBranch.getValue(),
-        ctx.defaultBranch.getValue(),
-      );
-
-      const prepared = rawTasks.map((raw, idx) => {
-        const norm = this.projectLogic.normalizeDecomposedChildTask(
-          raw,
-          g.gate1.riskMatrix,
-        );
-        const versionBump = VersionBumpVo.fromValue(raw.version_bump);
-        const banner = !norm.aiEligible.getValue()
-          ? msg.decomposeHumanTaskBanner(aiLabel)
-          : "";
-        const specVars = {
-          AUTHOR_NOTES_BLOCK: msg.decomposeParentProjectNote(
-            num.getValue(),
-            idx + 1,
-            rawTasks.length,
+      const parentSlug = repo.getValue().toLowerCase(),
+        targets = rawTasks.map((raw) =>
+          this.projectLogic.resolveTargetRepository(
+            raw.target_repository,
+            parentSlug,
+            ctx.childRepositories ?? [],
           ),
-          HUMAN_DECISION_BANNER: banner,
-          AI_LABEL: aiLabel,
-          IMPACT: norm.impact.getValue(),
-          SEVERITY: norm.severity.getValue(),
-          VERSION_BUMP: versionBump.toLabel(),
-          OVERVIEW_SECTION: stripHeading(raw.overview) || norm.title.getValue(),
-          INVESTIGATION_SECTION:
-            stripHeading(raw.investigation) || msg.noInvestigation,
-          ACCEPTANCE_CRITERIA_SECTION:
-            stripHeading(raw.acceptance_criteria) ||
-            msg.defaultAcceptanceCriteriaLine(
-              config.commands.typecheck.getValue(),
-              config.commands.test.getValue(),
-            ),
-          TEST_PLAN_SECTION:
-            stripHeading(raw.test_plan) ||
-            msg.defaultTestPlanLine(config.commands.test.getValue()),
-          RISK_RATIONALE_SECTION:
-            stripHeading(raw.risk_rationale) ||
-            `- Impact: ${norm.impact.getValue()} / Severity: ${norm.severity.getValue()}`,
-        };
-        return {
-          idx,
-          norm,
-          versionBump,
-          body: this.issuePresenter.renderSpecBody(specVars, locale),
-        };
+        ),
+        hasSelfTask = targets.some((t) => t.repository === parentSlug);
+      // 自リポジトリ宛てタスクが 1 件以上ある場合のみ統合ブランチを作成する
+      const projectBranch = hasSelfTask
+        ? this.projectLogic.buildProjectBaseBranch(
+            num,
+            config.branches.projectBase,
+          )
+        : null;
+      if (projectBranch) {
+        await this.prPresenter.createRemoteBranchFromBase(
+          repo,
+          projectBranch,
+          ctx.defaultBranch,
+        );
+      }
+      const branchNote = projectBranch
+        ? msg.projectIntegrationBranchNote(
+            projectBranch.getValue(),
+            ctx.defaultBranch.getValue(),
+          )
+        : "";
+      const fallbackWarnings = targets
+        .map((t, i) =>
+          t.unregistered && t.requested
+            ? msg.decomposeUnregisteredRepoFallbackWarning(i + 1, t.requested)
+            : "",
+        )
+        .filter(Boolean);
+
+      const prepared = prepareDecomposedChildTasks({
+        rawTasks,
+        targets,
+        parentSlug,
+        parentIssueNumber: num,
+        config,
+        locale,
+        msg,
+        projectLogic: this.projectLogic,
+        issuePresenter: this.issuePresenter,
       });
       const created: Array<{
         child: ClientCreatedIssueDto;
-        item: (typeof prepared)[number];
+        item: PreparedDecomposedChildTask;
       }> = [];
       for (const item of prepared) {
-        const child = await this.issuePresenter.createIssue(repo, {
+        const child = await this.issuePresenter.createIssue(item.target, {
           title: item.norm.title.getValue(),
           body: "",
         });
         createdChildNumbers.push(child.issueNumber);
+        createdChildRefs.push(
+          this.projectLogic.formatIssueReference(
+            child.issueNumber,
+            item.target.getValue(),
+            parentSlug,
+          ),
+        );
         await this.issuePresenter.linkSubIssue(repo, {
           parentIssueNumber: num,
           parentNodeId,
@@ -344,23 +340,27 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         created.push({ child, item });
       }
       const refOf = (i: number): string =>
-        `#${created[i].child.issueNumber.getValue()}`;
+        this.projectLogic.formatIssueReference(
+          created[i].child.issueNumber,
+          created[i].item.target.getValue(),
+          parentSlug,
+        );
       const lines: string[] = [];
       for (const {
         child,
-        item: { idx, norm, versionBump, body },
+        item: { idx, norm, versionBump, body, target },
       } of created) {
         await this.issuePresenter.updateIssueBody(
-          repo,
+          target,
           child.issueNumber,
           body,
         );
         if (norm.aiEligible.getValue())
-          await this.issuePresenter.addLabels(repo, child.issueNumber, [
+          await this.issuePresenter.addLabels(target, child.issueNumber, [
             config.aiLabel,
           ]);
         await this.kanbanPresenter.syncIssueLabels({
-          repository: repo,
+          repository: target,
           issueNumber: child.issueNumber,
           ...configuredBoardOption(config.board),
           status: norm.initialStatus,
@@ -368,13 +368,13 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           severity: norm.severity,
         });
         await this.kanbanPresenter.syncVersionLabel(
-          repo,
+          target,
           child.issueNumber,
           versionBump,
         );
         const deps = graph.dependencies[idx] ?? [];
         lines.push(
-          `${idx + 1}. #${child.issueNumber.getValue()} ${norm.title.getValue()} — ${norm.aiEligible.getValue() ? `🤖 \`${aiLabel}\`` : msg.humanHandledBadge} (\`${norm.impact.getValue()} × ${norm.severity.getValue()}\`, Status: \`Backlog\`)${deps.length > 0 ? msg.decomposeDependsOnNote(deps.map(refOf).join(", ")) : ""}`,
+          `${idx + 1}. ${refOf(idx)} ${norm.title.getValue()} — ${norm.aiEligible.getValue() ? `🤖 \`${aiLabel}\`` : msg.humanHandledBadge} (\`${norm.impact.getValue()} × ${norm.severity.getValue()}\`, Status: \`Backlog\`)${deps.length > 0 ? msg.decomposeDependsOnNote(deps.map(refOf).join(", ")) : ""}`,
         );
       }
       const baseBody = (
@@ -385,17 +385,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         summary = out.decomposition_summary?.trim() ?? "";
       const parentBump = VersionBumpVo.fromValue(out.version_bump);
       await this.kanbanPresenter.syncVersionLabel(repo, num, parentBump);
-      const section = [
-        PROJECT_DECOMPOSED_MARKER,
-        msg.decomposedSubIssuesHeading,
-        `${branchNote}\n`,
-        `**Version impact (SemVer)**: \`${parentBump.toLabel()}\`\n`,
-        summary ? `${summary}\n` : "",
-        ...lines,
-        ...this.renderCriticalPath(graph, refOf, msg),
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const section = buildDecomposedParentSection({
+        branchNote,
+        parentBump,
+        summary,
+        lines,
+        graph,
+        refOf,
+        msg,
+      });
       // 統合 PR 行（作成前は「未作成」）は本文の先頭に置き、PR 作成後に同じ位置で置換される。
       const integrationPrLine =
         this.issuePresenter.formatProjectIntegrationPrLine(null, locale);
@@ -414,7 +412,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           branchNote,
           summary,
           lines.join("\n"),
-        ),
+        ) +
+          (fallbackWarnings.length > 0
+            ? `\n\n${fallbackWarnings.join("\n")}`
+            : ""),
       );
       return ok(ErrorCode.Success, {
         outcome: DecomposeProjectOutcomeVo.Decomposed,
@@ -423,10 +424,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       });
     } catch (err) {
       const partial =
-        createdChildNumbers.length > 0
-          ? msg.decomposePartialChildrenNote(
-              createdChildNumbers.map((n) => `#${n.getValue()}`).join(", "),
-            )
+        createdChildRefs.length > 0
+          ? msg.decomposePartialChildrenNote(createdChildRefs.join(", "))
           : "";
       await this.kanbanPresenter
         .syncIssueLabels({
@@ -454,35 +453,5 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         err instanceof Error ? err.message : String(err),
       );
     }
-  }
-
-  /** 子 Issue 一覧の後に置くクリティカルパス見出し・行・Mermaid 依存グラフを生成する。 */
-  private renderCriticalPath(
-    graph: ChildTaskDependencyGraphDto,
-    refOf: (i: number) => string,
-    msg: ReturnType<typeof getMessages>,
-  ): string[] {
-    const path = graph.criticalPath;
-    if (path.length === 0) return [];
-    const node = (i: number): string => `T${i + 1}["${refOf(i)}"]`;
-    const mermaid = [
-      "\n```mermaid",
-      "flowchart LR",
-      ...graph.dependencies.flatMap((deps, i) =>
-        deps.length > 0
-          ? deps.map((d) => `  ${node(d)} --> ${node(i)}`)
-          : graph.dependencies.some((ds) => ds.includes(i))
-            ? []
-            : [`  ${node(i)}`],
-      ),
-      "  classDef critical stroke:#d73a49,stroke-width:3px",
-      `  class ${path.map((i) => `T${i + 1}`).join(",")} critical`,
-      "```",
-    ];
-    return [
-      `\n${msg.decomposeCriticalPathHeading}`,
-      msg.decomposeCriticalPathLine(path.map(refOf).join(" → "), path.length),
-      ...mermaid,
-    ];
   }
 }

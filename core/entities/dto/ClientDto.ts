@@ -56,6 +56,8 @@ export interface ClientLinkSubIssueInputDto {
   readonly childIssueNumber: IssueNumber;
   readonly childNodeId?: TextVo;
   readonly childDatabaseId?: CountVo;
+  /** 子 Issue の所属リポジトリ（未指定時は親と同じ repository 引数を使う）。 */
+  readonly childRepository?: RepositorySlug;
 }
 
 /** Result of creating a remote branch from a base branch via `IClientPullRequestApi.createBranchFromBase`. */
@@ -137,7 +139,7 @@ export interface ClientIssueDto {
   readonly title?: TextVo;
   readonly body?: BodyVo;
   readonly labels: readonly LabelName[];
-  /** Issue の所属リポジトリ（Cross-Repo の親 / 子取得時のみ。未指定なら問い合わせ元リポジトリ）。 */
+  /** Issue の所属リポジトリ（Cross-Repo 階層で取得できた場合のみ。未指定なら問い合わせ元リポジトリ）。 */
   readonly repository?: RepositorySlug;
   readonly isPullRequest?: FlagVo;
   readonly hasParent?: FlagVo;

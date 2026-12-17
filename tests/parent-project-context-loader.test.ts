@@ -27,9 +27,9 @@ const make = (h: {
   parentSubIssues: unknown[];
 }) => {
   const resolver = {
-    toIssueDto: (r: unknown, raw: { number: number }) => ({
-      repository: r,
+    toIssueDto: (r: RepositorySlug, raw: { number: number }) => ({
       issueNumber: new IssueNumber(raw.number),
+      repository: r,
       labels: [],
     }),
     fetchIssueEvents: async () => [],
@@ -83,6 +83,29 @@ describe("ParentProjectContextLoader", () => {
     const h = await l.fetchHierarchy(repo, new IssueNumber(9));
     assert.equal(h.parent?.issueNumber.getValue(), 9);
     assert.deepEqual(h.subIssues, []);
+  });
+  it("Cross-Repo では親・子それぞれの実リポジトリを設定する", async () => {
+    const parentRepo = new RepositorySlug("org/parent-repo"),
+      childRepo = new RepositorySlug("org/child-repo");
+    const l = make({
+      parent: { ...issue(9), repository: parentRepo },
+      subIssues: [{ ...issue(10), repository: childRepo }],
+      parentSubIssues: [{ ...issue(11), repository: childRepo }],
+    });
+    const h = await l.fetchHierarchy(parentRepo, new IssueNumber(10));
+    assert.equal(h.parent?.repository.getValue(), "org/parent-repo");
+    assert.equal(h.subIssues[0]?.repository.getValue(), "org/child-repo");
+    assert.equal(h.parentSubIssues[0]?.repository.getValue(), "org/child-repo");
+  });
+  it("repository が無い場合は引数 repo にフォールバックする", async () => {
+    const l = make({
+      parent: issue(9),
+      subIssues: [issue(10)],
+      parentSubIssues: [],
+    });
+    const h = await l.fetchHierarchy(repo, new IssueNumber(9));
+    assert.equal(h.parent?.repository.getValue(), "owner/repo");
+    assert.equal(h.subIssues[0]?.repository.getValue(), "owner/repo");
   });
   it("複数子を順序通りに変換し advance-parent を組み立てる", async () => {
     const l = make({

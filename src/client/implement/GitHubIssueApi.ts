@@ -67,12 +67,25 @@ type GqlIssueNode = {
   title?: string;
   body?: string | null;
   state?: string;
-  repository?: { nameWithOwner?: string } | null;
   labels?: { nodes?: Array<{ name?: string } | null> };
+  repository?: { nameWithOwner?: string | null } | null;
 };
 
 const toNonNegInt = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+/** 応答のリポジトリ名を RepositorySlug 化する。欠落・不正時は fallback を返す。 */
+const toRepositorySlug = (
+  nameWithOwner: string | null | undefined,
+  fallback: RepositorySlug,
+): RepositorySlug => {
+  if (!nameWithOwner) return fallback;
+  try {
+    return new RepositorySlug(nameWithOwner);
+  } catch {
+    return fallback;
+  }
+};
 
 const toClientIssueDto = (
   issue: RawGitHubIssue,
@@ -195,13 +208,14 @@ export class GitHubIssueApi implements IClientIssueApi {
             state: ItemStateVo.from(x.state),
             title: new TextVo(x.title ?? ""),
             body: new BodyVo(x.body ?? ""),
-            repository: x.repository?.nameWithOwner
-              ? new RepositorySlug(x.repository.nameWithOwner)
-              : undefined,
             labels: (x.labels?.nodes ?? [])
               .map((l) => (l?.name ?? "").trim())
               .filter(Boolean)
               .map((name) => new LabelName(name)),
+            repository: toRepositorySlug(
+              x.repository?.nameWithOwner,
+              repository,
+            ),
           }
         : null;
     return {
@@ -322,6 +336,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       childIssueNumber,
       childNodeId,
       childDatabaseId,
+      childRepository,
     }: ClientLinkSubIssueInputDto,
   ): Promise<void> {
     const slug = repository.getValue(),
@@ -336,7 +351,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       cDb = childDatabaseId?.getValue();
     if (!cNode || typeof cDb !== "number") {
       const c = await this.http.rest<{ id: number; node_id: string }>(
-        `/repos/${slug}/issues/${childIssueNumber.getValue()}`,
+        `/repos/${childRepository?.getValue() ?? slug}/issues/${childIssueNumber.getValue()}`,
       );
       cNode = cNode || c.node_id;
       cDb = cDb ?? c.id;

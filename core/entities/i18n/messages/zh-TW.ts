@@ -118,6 +118,14 @@ export const zhTWMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` ／ 前置依賴：${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Project 任務拆分完成（已建立 ${cnt} 個子 Issue）**：\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ 任務 ${step}：目標儲存庫 \`${repo}\` 未註冊，已退回至本儲存庫建立子 Issue。`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## 概述\n\n${overview}\n\n## 上層 Issue\n\n${parentRef}（請參閱整合文件。詳細規格將由本儲存庫的 \`write-spec\` 制定）\n\n## 驗收要點備註\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ 已建立的子 Issue：${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>

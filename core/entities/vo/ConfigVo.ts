@@ -714,6 +714,13 @@ export class AnthropicConfigVo extends StructVo<{
   }
 }
 
+/** プロンプト向けの親子リポジトリ 1 要素（平文）。 */
+export type PromptRepositoryLinkPlain = {
+  readonly slug: string;
+  readonly role?: string;
+  readonly description?: string;
+};
+
 /** プロンプト（`REPO_CONFIG_JSON`）へ埋め込むための平文リポジトリ設定。 */
 export type PromptRepoConfigPlain = {
   readonly aiLabel: string;
@@ -722,5 +729,9 @@ export type PromptRepoConfigPlain = {
   readonly guardrails: GuardrailsPlain;
   readonly loop: {
     readonly focusAreas: readonly string[];
+  };
+  readonly repositories?: {
+    readonly children: readonly PromptRepositoryLinkPlain[];
+    readonly parents: readonly PromptRepositoryLinkPlain[];
   };
 };

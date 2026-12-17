@@ -47,6 +47,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   ): Promise<ParentHierarchy> {
     const h = await this.issueApi.getHierarchy(repo, num),
       mapDto = (x: ClientIssueDto): IssueContextDto =>
+        // Cross-Repo では各 Issue の実所属リポジトリを使い、無ければ引数 repo にフォールバックする
         this.issueResolver.toIssueDto(x.repository ?? repo, {
           number: x.issueNumber.getValue(),
           title: x.title?.getValue(),
@@ -88,6 +89,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
   ): Promise<AdvanceParentProjectContextDto> {
+    // 統合ブランチ・PR・イベント取得（branchExists / findOpenByHead / fetchIssueEvents）は常に親リポジトリ（parentRepo）を対象とする。
     const parentRepo = parent.repository,
       sameRepo = parentRepo.equals(repo),
       defBranch =

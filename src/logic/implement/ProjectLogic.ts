@@ -34,6 +34,7 @@ import type {
   ParentProjectCompletionDecisionDto,
   ProjectDecompositionEligibilityDto,
   RawChildTaskInputDto,
+  ResolvedTargetRepositoryDto,
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
@@ -158,6 +159,35 @@ export class ProjectLogic implements IProjectLogic {
       specMarkdown: new BodyVo(String(task.spec_markdown ?? "")),
       initialStatus: KanbanStatus.Backlog,
     };
+  }
+  resolveTargetRepository(
+    targetRepository: string | null | undefined,
+    parentRepository: string,
+    children: readonly string[],
+  ): ResolvedTargetRepositoryDto {
+    const parent = parentRepository.trim().toLowerCase();
+    const requested = String(targetRepository ?? "")
+      .trim()
+      .toLowerCase();
+    if (requested === "" || requested === parent) {
+      return { repository: parent, unregistered: false, requested: null };
+    }
+    const allowed = children.some((c) => c.trim().toLowerCase() === requested);
+    return allowed
+      ? { repository: requested, unregistered: false, requested: null }
+      : { repository: parent, unregistered: true, requested };
+  }
+  formatIssueReference(
+    issueNumber: IssueNumber | number,
+    repository: string,
+    parentRepository: string,
+  ): string {
+    const num =
+      typeof issueNumber === "number" ? issueNumber : issueNumber.getValue();
+    const repo = repository.trim().toLowerCase();
+    return repo === "" || repo === parentRepository.trim().toLowerCase()
+      ? `#${num}`
+      : `${repo}#${num}`;
   }
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],

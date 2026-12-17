@@ -125,6 +125,14 @@ export const deMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` / Hängt ab von: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Aufteilung der Project-Aufgaben abgeschlossen (${cnt} Sub-Issue(s) erstellt)**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ Aufgabe ${step}: Ziel-Repository \`${repo}\` ist nicht registriert; auf die Erstellung des Sub-Issues in diesem Repository zurückgefallen.`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## Überblick\n\n${overview}\n\n## Übergeordnetes Issue\n\n${parentRef} (Siehe Integrationsdokument. Detaillierte Spezifikationen werden durch \`write-spec\` in diesem Repository erstellt.)\n\n## Hinweise zu Akzeptanzkriterien\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ Bereits erstellte Sub-Issues: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>

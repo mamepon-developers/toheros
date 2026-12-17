@@ -116,6 +116,14 @@ export const zhCNMessages: MessageCatalog = {
   decomposeDependsOnNote: (refs): string => ` ／ 依赖：${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
     `🗂️ **Project 任务拆分完成（已创建 ${cnt} 个子 Issue）**：\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
+    `⚠️ 任务 ${step}：目标仓库 \`${repo}\` 未注册，已回退为在本仓库创建子 Issue。`,
+  decomposeChildRepositoryRequirementBody: (
+    parentRef,
+    overview,
+    acceptanceCriteria,
+  ): string =>
+    `## 概述\n\n${overview}\n\n## 父 Issue\n\n${parentRef}（请参考集成文档。详细规范将由本仓库的 \`write-spec\` 制定）\n\n## 验收要点备注\n\n${acceptanceCriteria}`,
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ 已创建的子 Issue：${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>
