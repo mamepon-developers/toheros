@@ -166,7 +166,7 @@ jobs:
           artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
       - name: Upload Review Gate Context Artifact
         if: ${{ steps.run-resolve-lock.outputs.lock-key != '' && steps.run-resolve-lock.outputs.outcome != 'skipped_untrusted' && steps.run-resolve-lock.outputs.outcome != 'skipped_unmatched' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-gate-context-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/prepare/evaluate-gate-context.json
@@ -239,7 +239,7 @@ jobs:
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
       - name: Upload Review Gate Think Result Artifact
         if: ${{ steps.run-think.outputs.outcome != 'skipped' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-gate-think-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/evaluate-gate-think-result.json

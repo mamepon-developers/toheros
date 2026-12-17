@@ -167,7 +167,7 @@ jobs:
           artifact-dir: ${{ runner.temp }}/toheros-artifacts/prepare
       - name: Upload Prepare Context Artifact
         if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: revise-pr-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/prepare/revise-pr-context.json
@@ -245,7 +245,7 @@ jobs:
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
       - name: Upload Decide Result Artifact
         if: ${{ steps.run-decide.outputs.outcome == 'proceed' || steps.run-decide.outputs.outcome == 'wait' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: revise-pr-decide-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/decision-result.json
@@ -309,7 +309,7 @@ jobs:
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
       - name: Upload Think Patch & Result Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: revise-pr-think-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
