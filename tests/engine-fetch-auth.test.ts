@@ -158,11 +158,17 @@ describe("reusable workflow のエンジン取得認証", () => {
             );
           } else {
             assert.ok(
-              coSteps.length >= 1,
+              coSteps.some((cs) => cs.with?.path === "caller"),
               `${file} job "${jobId}" must checkout caller repository`,
             );
             for (const cs of coSteps) {
-              assert.equal(cs.with?.path, "caller");
+              assert.ok(
+                cs.with?.path === "caller" ||
+                  (cs.with?.path === ".toheros-default-config" &&
+                    cs.with?.ref ===
+                      `${"$"}{{ github.event.repository.default_branch }}`),
+                `${file} job "${jobId}" unexpected checkout path: ${String(cs.with?.path)}`,
+              );
               assert.equal(cs.with?.["persist-credentials"], false);
             }
           }
