@@ -22,11 +22,21 @@ export type RawChildTaskInputDto = {
   readonly ai_eligible?: boolean | null;
   readonly spec_markdown?: string | null;
   readonly depends_on?: readonly (number | string)[] | null;
+  readonly target_repository?: string | null;
 };
 /** 子タスク間の依存グラフ（いずれも 0 始まりのインデックス）。 */
 export type ChildTaskDependencyGraphDto = {
   readonly dependencies: readonly (readonly number[])[];
   readonly criticalPath: readonly number[];
+};
+/** 対象リポジトリ検証の結果。未登録 slug は親へフォールバックし unregistered=true を返す。 */
+export type ResolvedTargetRepositoryDto = {
+  /** 解決後の slug（小文字正規化済み `owner/repo`） */
+  readonly repository: string;
+  /** 指定が許可リスト外だったためフォールバックした場合 true */
+  readonly unregistered: boolean;
+  /** フォールバック前に指定されていた slug（正規化済み。未指定・許可時は null） */
+  readonly requested: string | null;
 };
 export type ProjectDecompositionEligibilityDto = {
   readonly eligible: boolean;
@@ -41,6 +51,8 @@ export type ImplementationBaseBranchDecisionDto = {
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
   readonly labels: readonly (LabelName | string)[];
+  /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
+  readonly repository?: string;
 };
 export type ParentProjectCompletionDecisionDto = {
   readonly shouldComplete: boolean;
@@ -52,12 +64,14 @@ export interface IProjectLogic {
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): boolean;
   resolveTerminalStatus(input: {
     readonly currentLabels: readonly (LabelName | string)[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): KanbanStatus;
   evaluateDecompositionEligibility(input: {
     readonly issueState: ItemStateVo | string;
@@ -68,6 +82,7 @@ export interface IProjectLogic {
     readonly aiLabel?: LabelName | string;
     readonly hasParent?: boolean;
     readonly existingSubIssueCount?: number;
+    readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
@@ -76,6 +91,16 @@ export interface IProjectLogic {
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],
   ): ChildTaskDependencyGraphDto;
+  resolveTargetRepository(
+    targetRepository: string | null | undefined,
+    parentRepository: string,
+    children: readonly string[],
+  ): ResolvedTargetRepositoryDto;
+  formatIssueReference(
+    issueNumber: IssueNumber | number,
+    repository: string,
+    parentRepository: string,
+  ): string;
   buildProjectBaseBranch(
     parentIssueNumber: IssueNumber,
     pattern?: BranchPatternVo | string,
@@ -99,6 +124,7 @@ export interface IProjectLogic {
     readonly parentEvents?: readonly ClientIssueEventDto[];
     readonly projectBranchExists?: boolean;
     readonly projectBranchPattern?: BranchPatternVo | string;
+    readonly parentInDifferentRepository?: boolean;
   }): ImplementationBaseBranchDecisionDto;
   evaluateParentProjectCompletion(input: {
     readonly parentState: ItemStateVo | string;
@@ -109,5 +135,6 @@ export interface IProjectLogic {
   evaluateProjectIntegrationAction(input: {
     readonly projectBranchExists: boolean;
     readonly existingIntegrationPrNumber?: PullRequestNumber | null;
+    readonly completeWithoutIntegrationBranch?: boolean;
   }): ProjectIntegrationActionDto;
 }

@@ -275,6 +275,43 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .action.getValue(),
       "already_open",
     );
+    const mixed = proj.evaluateParentProjectCompletion({
+      parentState: "open",
+      parentLabels: ["status:project"],
+      subIssues: [
+        {
+          issueNumber: new IssueNumber(1),
+          labels: ["status:release"],
+          repository: "o/a",
+        },
+        {
+          issueNumber: new IssueNumber(2),
+          labels: ["status:done"],
+          repository: "o/b",
+        },
+      ],
+    });
+    assert.equal(mixed.shouldComplete, true);
+    const pendingRepo = proj.evaluateParentProjectCompletion({
+      parentState: "open",
+      parentLabels: ["status:project"],
+      subIssues: [
+        {
+          issueNumber: new IssueNumber(1),
+          labels: ["status:done"],
+          repository: "o/a",
+        },
+        {
+          issueNumber: new IssueNumber(3),
+          labels: ["status:inreview"],
+          repository: "o/b",
+        },
+        { issueNumber: new IssueNumber(4), labels: ["status:inreview"] },
+      ],
+    });
+    assert.equal(pendingRepo.shouldComplete, false);
+    assert.ok(pendingRepo.reason.includes("o/b#3"));
+    assert.ok(pendingRepo.reason.includes(", #4"));
     assert.equal(pr.extractLinkedIssueNumber("Closes #158")?.getValue(), 158);
     const mkRev = (id: number, body: string) => ({
       id: new CountVo(id),
@@ -373,5 +410,107 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.match(humanDecision.reason, /human-decision-required/);
     assert.doesNotMatch(humanDecision.reason, /Carries/);
     assert.match(humanDecision.reason, /人間の対応が必要です/);
+  });
+  it("親が別リポジトリの場合に限り子 Repo 側 Issue を Project として再分解できる", () => {
+    const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const base = {
+      issueState: "open",
+      currentLabels: ["AI", "status:project"],
+      hasParent: true,
+      existingSubIssueCount: 0,
+    };
+    // 子 Repo 側の子 Project（親は別リポジトリ）は 1 段階だけ再分解可能
+    assert.equal(
+      proj.evaluateDecompositionEligibility({
+        ...base,
+        parentInDifferentRepository: true,
+      }).eligible,
+      true,
+    );
+    // 未指定時は既定 false として分解不可（後方互換・同一リポジトリの孫 Project 禁止）
+    assert.equal(proj.evaluateDecompositionEligibility(base).eligible, false);
+    // 子 Repo の Project から分解された孫 Issue（親が同一リポジトリ = false）は分解不可
+    assert.equal(
+      proj.evaluateDecompositionEligibility({
+        ...base,
+        parentInDifferentRepository: false,
+      }).eligible,
+      false,
+    );
+    for (const override of [
+      { existingSubIssueCount: 1 },
+      { issueState: "closed" },
+      { currentLabels: ["status:project"] },
+      { currentLabels: ["AI", "status:backlog"] },
+    ])
+      assert.equal(
+        proj.evaluateDecompositionEligibility({
+          ...base,
+          parentInDifferentRepository: true,
+          ...override,
+        }).eligible,
+        false,
+      );
+  });
+  it("別リポジトリに親を持つ子 Project の終端ステータスは Done になる", () => {
+    const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const childProject = {
+      currentLabels: ["status:project"],
+      hasParent: true,
+      subIssueCount: 2,
+    };
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          ...childProject,
+          parentInDifferentRepository: true,
+        })
+        .equals(KanbanStatus.Done),
+      true,
+    );
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          currentLabels: ["status:project"],
+          hasParent: true,
+          subIssueCount: 0,
+          parentInDifferentRepository: true,
+        })
+        .equals(KanbanStatus.Done),
+      true,
+    );
+    assert.equal(
+      proj.isProjectIssue({
+        ...childProject,
+        parentInDifferentRepository: true,
+      }),
+      true,
+    );
+    // 別リポジトリに親を持つ子 Repo の単体タスク（非 Project）は Release のまま
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          currentLabels: ["AI", "status:inreview"],
+          hasParent: true,
+          subIssueCount: 0,
+          parentInDifferentRepository: true,
+        })
+        .equals(KanbanStatus.Release),
+      true,
+    );
+    // 同一リポジトリに親を持つ子 Issue（未指定 / false）は Release のまま
+    assert.equal(
+      proj.resolveTerminalStatus(childProject).equals(KanbanStatus.Release),
+      true,
+    );
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          ...childProject,
+          parentInDifferentRepository: false,
+        })
+        .equals(KanbanStatus.Release),
+      true,
+    );
   });
 });

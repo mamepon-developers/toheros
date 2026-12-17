@@ -1,5 +1,4 @@
 name: "Reusable - Human Approve to Release"
-
 on:
   workflow_call:
     inputs:
@@ -54,7 +53,6 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
-
 jobs:
   prepare:
     name: "Prepare (Direct Merge Check or Conflict Detection)"
@@ -311,6 +309,9 @@ jobs:
           config-path: ${{ inputs.config-path }}
           artifact-dir: ${{ runner.temp }}/toheros-artifacts
           think-job-result: ${{ needs.think.result }}
+          dispatch-app-id: ${{ inputs.gh-app-id }}
+          dispatch-private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          dispatch-fallback-pat: ${{ secrets.PROJECT_PAT }}
   advance-parent:
     name: "Advance Parent Project Integration"
     needs: [apply]

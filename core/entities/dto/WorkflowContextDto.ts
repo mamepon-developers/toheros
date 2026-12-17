@@ -3,6 +3,7 @@ import type {
   BranchName,
   CommitSha,
   CountVo,
+  FlagVo,
   IssueNumber,
   KanbanStatus,
   LabelName,
@@ -31,6 +32,8 @@ export interface IssueContextDto {
   readonly status: KanbanStatus | null;
   readonly impact: RiskImpact | null;
   readonly severity: RiskSeverity | null;
+  /** 親 Issue が別リポジトリにあるか（Cross-Repo Sub-issue 判定。未解決時は未指定）。 */
+  readonly parentInDifferentRepository?: FlagVo;
 }
 
 /** Pull Request being evaluated / revised. */

@@ -83,6 +83,8 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       aiLabel: config.aiLabel,
       hasParent: ctx.hasParent,
       subIssueCount: ctx.subIssueCount,
+      parentInDifferentRepository:
+        issue.parentInDifferentRepository?.getValue() ?? false,
       locale,
     });
     if (!elig.eligible) {
@@ -280,6 +282,12 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             aiLabel: config.aiLabel,
             hasParent: l.hasParent.getValue(),
             subIssueCount: l.subIssueCount.getValue(),
+            parentInDifferentRepository:
+              (
+                l.parentInDifferentRepository ??
+                l.issue.parentInDifferentRepository ??
+                issue.parentInDifferentRepository
+              )?.getValue() ?? false,
             locale,
           });
         if (!recheck.eligible)

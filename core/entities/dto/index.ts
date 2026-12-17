@@ -7,6 +7,7 @@ export type * from "./ClaudeResponseDto.ts";
 export {
   emptyRevisionSummary,
   filterRevisionReplies,
+  isExternalIssueRef,
   parseAcceptanceCheckOutput,
   parseProjectDecomposerOutput,
   parseReviewJudgeOutput,

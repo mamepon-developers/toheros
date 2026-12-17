@@ -156,6 +156,44 @@ describe("shouldExplicitlyCloseLinkedIssueAfterMerge", () => {
 });
 
 describe("evaluateProjectIntegrationAction", () => {
+  it("completeWithoutIntegrationBranch=true かつ統合ブランチ無しなら complete_without_integration_branch を返す", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: false,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "complete_without_integration_branch",
+    );
+  });
+
+  it("completeWithoutIntegrationBranch=true でも統合ブランチがあれば従来どおり", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: true,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "open_integration_pr",
+    );
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: true,
+        existingIntegrationPrNumber: 5,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "already_open",
+    );
+  });
+
+  it("completeWithoutIntegrationBranch=false なら skip_no_integration_branch のまま", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: false,
+        completeWithoutIntegrationBranch: false,
+      }).action,
+      "skip_no_integration_branch",
+    );
+  });
+
   it("returns skip_no_integration_branch when no integration branch exists", () => {
     const result = evaluateProjectIntegrationAction({
       projectBranchExists: false,
@@ -556,5 +594,44 @@ describe("implement stage branch scenario (base branch × working branch)", () =
       baseBranch: "main",
       branchName: "ai/issue-72",
     });
+  });
+});
+
+describe("resolveImplementationBaseBranch with parentInDifferentRepository", () => {
+  const base = {
+    defaultBranch: "develop",
+    parentIssueNumber: 64,
+    parentLabels: ["AI", "status:project"],
+    projectBranchExists: true,
+  };
+
+  it("別リポジトリの親では統合ブランチ存在時も defaultBranch を返す", () => {
+    const result = resolveImplementationBaseBranch({
+      ...base,
+      parentInDifferentRepository: true,
+    });
+    assert.equal(result.baseBranch, "develop");
+    assert.equal(result.isProjectBranch, false);
+    assert.ok(result.reason.includes("different repository"));
+  });
+
+  it("別リポジトリの親では親 Repo 番号の統合ブランチ名を返さない", () => {
+    const result = resolveImplementationBaseBranch({
+      ...base,
+      parentInDifferentRepository: true,
+    });
+    assert.notEqual(result.baseBranch, "ai/project-64");
+    assert.ok(!result.baseBranch.includes("64"));
+  });
+
+  it("フラグ未指定または false では従来どおり統合ブランチを返す", () => {
+    for (const flag of [undefined, false]) {
+      const result = resolveImplementationBaseBranch({
+        ...base,
+        parentInDifferentRepository: flag,
+      });
+      assert.equal(result.baseBranch, "ai/project-64");
+      assert.equal(result.isProjectBranch, true);
+    }
   });
 });

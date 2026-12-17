@@ -262,6 +262,15 @@ export class GitHubActionsRunContext implements IClientRunContext {
     try {
       const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
       if (!isRecord(parsed)) return null;
+      const rawInputs = isRecord(parsed.inputs) ? parsed.inputs : null,
+        rawParentNum = Number(rawInputs?.parent_issue_number),
+        dispatchParentIssueNumber =
+          Number.isSafeInteger(rawParentNum) && rawParentNum > 0
+            ? new IssueNumber(rawParentNum)
+            : null,
+        dispatchParentRepository = toNullableRepoSlug(
+          rawInputs?.parent_repository,
+        );
       return {
         action: EventActionVo.fromNullable(parsed.action),
         label: toNullableLabel(parsed.label),
@@ -280,6 +289,8 @@ export class GitHubActionsRunContext implements IClientRunContext {
           parsed.repository,
           this.env.GITHUB_REPOSITORY,
         ),
+        dispatchParentIssueNumber,
+        dispatchParentRepository,
       };
     } catch {
       return null;

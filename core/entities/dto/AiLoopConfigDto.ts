@@ -19,6 +19,7 @@ import type {
   PullRequestTemplatesVo,
   PullRequestTemplateVo,
   RepoCommandsVo,
+  RepositorySlug,
   RiskFloorVo,
   RiskMatrixVo,
   StatusOptionMapVo,
@@ -103,6 +104,19 @@ export interface PullRequestTemplatesDto {
   readonly projectIntegration: PullRequestTemplateVo;
 }
 
+/** 親子リポジトリ階層の 1 要素。`slug` のみ必須。 */
+export interface RepositoryLinkDto {
+  readonly slug: RepositorySlug;
+  readonly role?: TextVo;
+  readonly description?: TextVo;
+}
+
+/** 親子リポジトリ階層（多対多）。いずれも未指定なら階層無効。 */
+export interface RepositoryHierarchyConfigDto {
+  readonly children: readonly RepositoryLinkDto[];
+  readonly parents: readonly RepositoryLinkDto[];
+}
+
 /** Fully-resolved `toheros.json` passed between layers. */
 export interface AiLoopConfigDto {
   readonly aiLabel: LabelName;
@@ -121,4 +135,6 @@ export interface AiLoopConfigDto {
   readonly loop: LoopConfigDto;
   readonly branches: BranchPatternsVo;
   readonly pullRequest: PullRequestTemplatesVo;
+  /** 親子リポジトリ階層。有効な要素が 1 件も無い場合は未設定。 */
+  readonly repositories?: RepositoryHierarchyConfigDto;
 }

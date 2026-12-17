@@ -34,6 +34,7 @@ import type {
   ParentProjectCompletionDecisionDto,
   ProjectDecompositionEligibilityDto,
   RawChildTaskInputDto,
+  ResolvedTargetRepositoryDto,
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
@@ -49,12 +50,14 @@ export class ProjectLogic implements IProjectLogic {
     issueEvents = [],
     hasParent = false,
     subIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<IProjectLogic["isProjectIssue"]>[0]): boolean {
-    const latest = !hasParent
+    const parentExcludes = hasParent && !parentInDifferentRepository;
+    const latest = !parentExcludes
       ? this.kanbanLogic.resolveLatestStatus(currentLabels, issueEvents)
       : null;
     return (
-      !hasParent &&
+      !parentExcludes &&
       Boolean(
         latest?.equals(KanbanStatus.Project) ||
           latest?.equals(KanbanStatus.Done) ||
@@ -62,10 +65,20 @@ export class ProjectLogic implements IProjectLogic {
       )
     );
   }
-  resolveTerminalStatus(
-    input: Parameters<IProjectLogic["resolveTerminalStatus"]>[0],
-  ): KanbanStatus {
-    return this.isProjectIssue(input)
+  resolveTerminalStatus({
+    currentLabels,
+    issueEvents = [],
+    hasParent = false,
+    subIssueCount = 0,
+    parentInDifferentRepository = false,
+  }: Parameters<IProjectLogic["resolveTerminalStatus"]>[0]): KanbanStatus {
+    return this.isProjectIssue({
+      currentLabels,
+      issueEvents,
+      hasParent,
+      subIssueCount,
+      parentInDifferentRepository,
+    })
       ? KanbanStatus.Done
       : KanbanStatus.Release;
   }
@@ -77,6 +90,7 @@ export class ProjectLogic implements IProjectLogic {
     aiLabel = DEFAULT_AI_LABEL,
     hasParent = false,
     existingSubIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<
     IProjectLogic["evaluateDecompositionEligibility"]
   >[0]): ProjectDecompositionEligibilityDto {
@@ -110,7 +124,7 @@ export class ProjectLogic implements IProjectLogic {
         skipWithoutEscalation: true,
         reason: "Latest Kanban status is not Project.",
       };
-    if (hasParent)
+    if (hasParent && !parentInDifferentRepository)
       return {
         eligible: false,
         skipWithoutEscalation: true,
@@ -145,6 +159,35 @@ export class ProjectLogic implements IProjectLogic {
       specMarkdown: new BodyVo(String(task.spec_markdown ?? "")),
       initialStatus: KanbanStatus.Backlog,
     };
+  }
+  resolveTargetRepository(
+    targetRepository: string | null | undefined,
+    parentRepository: string,
+    children: readonly string[],
+  ): ResolvedTargetRepositoryDto {
+    const parent = parentRepository.trim().toLowerCase();
+    const requested = String(targetRepository ?? "")
+      .trim()
+      .toLowerCase();
+    if (requested === "" || requested === parent) {
+      return { repository: parent, unregistered: false, requested: null };
+    }
+    const allowed = children.some((c) => c.trim().toLowerCase() === requested);
+    return allowed
+      ? { repository: requested, unregistered: false, requested: null }
+      : { repository: parent, unregistered: true, requested };
+  }
+  formatIssueReference(
+    issueNumber: IssueNumber | number,
+    repository: string,
+    parentRepository: string,
+  ): string {
+    const num =
+      typeof issueNumber === "number" ? issueNumber : issueNumber.getValue();
+    const repo = repository.trim().toLowerCase();
+    return repo === "" || repo === parentRepository.trim().toLowerCase()
+      ? `#${num}`
+      : `${repo}#${num}`;
   }
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],
@@ -225,9 +268,17 @@ export class ProjectLogic implements IProjectLogic {
     parentEvents = [],
     projectBranchExists = false,
     projectBranchPattern = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+    parentInDifferentRepository = false,
   }: Parameters<
     IProjectLogic["resolveImplementationBaseBranch"]
   >[0]): ImplementationBaseBranchDecisionDto {
+    if (parentInDifferentRepository)
+      return {
+        baseBranch: defaultBranch,
+        isProjectBranch: false,
+        reason:
+          "Parent is in a different repository, so no integration branch is used.",
+      };
     if (
       !parentIssueNumber?.isValid() ||
       !this.kanbanLogic
@@ -276,43 +327,51 @@ export class ProjectLogic implements IProjectLogic {
       };
     const pending = subIssues.filter(
       (c) =>
-        !this.kanbanLogic
-          .resolveLatestStatus(c.labels)
-          ?.equals(KanbanStatus.Release),
+        ![KanbanStatus.Release, KanbanStatus.Done].some((s) =>
+          this.kanbanLogic.resolveLatestStatus(c.labels)?.equals(s),
+        ),
     );
     return pending.length > 0
       ? {
           shouldComplete: false,
-          reason: `Pending: ${pending.map((c) => `#${c.issueNumber.getValue()}`).join(", ")}.`,
+          reason: `Pending: ${pending.map((c) => `${c.repository ? c.repository : ""}#${c.issueNumber.getValue()}`).join(", ")}.`,
         }
       : {
           shouldComplete: true,
-          reason: `All ${subIssues.length} sub-issue(s) released (state="${parentState}").`,
+          reason: `All ${subIssues.length} sub-issue(s) released or done (state="${parentState}").`,
         };
   }
   evaluateProjectIntegrationAction({
     projectBranchExists,
     existingIntegrationPrNumber,
+    completeWithoutIntegrationBranch = false,
   }: Parameters<
     IProjectLogic["evaluateProjectIntegrationAction"]
   >[0]): ProjectIntegrationActionDto {
-    return !projectBranchExists
+    return !projectBranchExists && completeWithoutIntegrationBranch
       ? {
-          action: ProjectIntegrationActionVo.SkipNoIntegrationBranch,
+          action: ProjectIntegrationActionVo.CompleteWithoutIntegrationBranch,
           reason: new TextVo(
-            "No Project integration branch exists; parent Project stays open until it is closed manually or an integration PR is merged.",
+            "No Project integration branch exists; skip the integration PR and proceed to complete the parent issue.",
           ),
         }
-      : existingIntegrationPrNumber?.isValid()
+      : !projectBranchExists
         ? {
-            action: ProjectIntegrationActionVo.AlreadyOpen,
+            action: ProjectIntegrationActionVo.SkipNoIntegrationBranch,
             reason: new TextVo(
-              `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+              "No Project integration branch exists; parent Project stays open until it is closed manually or an integration PR is merged.",
             ),
           }
-        : {
-            action: ProjectIntegrationActionVo.OpenIntegrationPr,
-            reason: new TextVo("Ready to open integration PR."),
-          };
+        : existingIntegrationPrNumber?.isValid()
+          ? {
+              action: ProjectIntegrationActionVo.AlreadyOpen,
+              reason: new TextVo(
+                `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+              ),
+            }
+          : {
+              action: ProjectIntegrationActionVo.OpenIntegrationPr,
+              reason: new TextVo("Ready to open integration PR."),
+            };
   }
 }

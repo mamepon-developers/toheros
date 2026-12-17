@@ -104,6 +104,7 @@ export class PromoteReleaseBundleLoader
     const context: dto.PromoteReleaseStageContextDto &
       PromoteReleaseReloadableContext & {
         readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
+        readonly loadCrossRepoParentTarget?: () => Promise<dto.CrossRepoParentTargetDto | null>;
       } = {
       pullRequest: {
         repository: repo,
@@ -136,17 +137,20 @@ export class PromoteReleaseBundleLoader
       runUrl: new vo.TextVo(str(raw.runUrl) || this.cfg.runUrl(repo)),
       artifactDir: new vo.TextVo(artifactDir),
       reloadLatestState: this.ctx.createReloader(repo, prNum, linkedNum),
-      ...(attachParentLoader
+      ...(attachParentLoader && linkedIssue
         ? {
             loadParentAdvanceContext: () =>
-              linkedIssue
-                ? this.parent.buildParentAdvanceContext(
-                    repo,
-                    config,
-                    linkedIssue.issueNumber,
-                    defaultBranch,
-                  )
-                : Promise.resolve(null),
+              this.parent.buildParentAdvanceContext(
+                repo,
+                config,
+                linkedIssue.issueNumber,
+                defaultBranch,
+              ),
+            loadCrossRepoParentTarget: async () =>
+              this.parent.resolveCrossRepoParentTarget?.(
+                repo,
+                linkedIssue.issueNumber,
+              ) ?? null,
           }
         : {}),
     };

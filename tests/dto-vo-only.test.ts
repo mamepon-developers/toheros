@@ -588,6 +588,7 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
           AdvanceParentProjectActionVo.SkipNoIntegrationBranch,
           AdvanceParentProjectActionVo.AlreadyOpen,
           AdvanceParentProjectActionVo.OpenedIntegrationPr,
+          AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
         ],
       },
       {

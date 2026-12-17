@@ -122,6 +122,13 @@ export class AutoMergeGate3ContextLoader
               ev,
             )
           : Promise.resolve(null),
+      loadCrossRepoParentTarget: () =>
+        b.linkedIssue
+          ? (this.parentLoader.resolveCrossRepoParentTarget?.(
+              repo,
+              b.linkedIssue.issueNumber,
+            ) ?? Promise.resolve(null))
+          : Promise.resolve(null),
     };
   }
 }

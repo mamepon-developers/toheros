@@ -197,6 +197,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       renderReviewGateComment: () => "gate",
       upsertPullRequestSection: (b, u) => `${u}\n${b}`,
       upsertChildPullRequestLink: (b: string) => b,
+      upsertSubIssueProgressLinks: (b: string) => b,
       linkChildPullRequestToParent: async () => {},
       extractUncheckedChecklist: () => [],
       applyVerifiedChecklist: (b) => b,

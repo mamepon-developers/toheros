@@ -19,6 +19,7 @@ export const ADVANCE_PARENT_PROJECT_ACTION_VALUES = [
   "skip_no_integration_branch",
   "already_open",
   "opened_integration_pr",
+  "completed_without_integration_pr",
 ] as const;
 export type AdvanceParentProjectActionValue =
   (typeof ADVANCE_PARENT_PROJECT_ACTION_VALUES)[number];
@@ -36,6 +37,9 @@ export class AdvanceParentProjectActionVo extends HandlerEnumVo<AdvanceParentPro
   static readonly OpenedIntegrationPr = new AdvanceParentProjectActionVo(
     "opened_integration_pr",
   );
+  /** 統合ブランチ無し（または空）で統合 PR を作らず、親の進捗リンクと完了更新を行った。 */
+  static readonly CompletedWithoutIntegrationPr =
+    new AdvanceParentProjectActionVo("completed_without_integration_pr");
 
   protected allowedValues(): readonly string[] {
     return ADVANCE_PARENT_PROJECT_ACTION_VALUES;

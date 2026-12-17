@@ -289,6 +289,31 @@ export class IssuePresenter implements IIssuePresenter {
         )
       : msg.projectIntegrationPrPendingLine(PROJECT_INTEGRATION_PR_LINE_MARKER);
   }
+  upsertSubIssueProgressLinks(
+    body: string,
+    subIssues: readonly {
+      readonly issueNumber: number;
+      readonly repository?: string;
+      readonly title?: string;
+    }[],
+  ): string {
+    const start = "<!-- toheros:sub-issue-progress:start -->",
+      end = "<!-- toheros:sub-issue-progress:end -->",
+      cur = String(body ?? ""),
+      eol = cur.includes("\r\n") ? "\r\n" : "\n",
+      list = subIssues.map(
+        (s) =>
+          `- [x] ${s.repository ? `${s.repository}` : ""}#${s.issueNumber}${s.title ? ` ${s.title}` : ""}`,
+      ),
+      block = [start, ...list, end].join(eol),
+      from = cur.indexOf(start),
+      to = cur.indexOf(end);
+    if (from >= 0 && to > from)
+      return cur.slice(0, from) + block + cur.slice(to + end.length);
+    return cur.trimEnd() === ""
+      ? block
+      : `${cur.trimEnd()}${eol}${eol}${block}`;
+  }
   upsertProjectIntegrationPrLine(
     body: string,
     pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
@@ -486,6 +511,9 @@ export class IssuePresenter implements IIssuePresenter {
                 ? input.childDatabaseId
                 : new CountVo(input.childDatabaseId),
           }
+        : {}),
+      ...(input.childRepository !== undefined
+        ? { childRepository: input.childRepository }
         : {}),
     });
   }

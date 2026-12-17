@@ -67,6 +67,7 @@ export type {
   BranchPatternsPlain,
   OidcConfigKey,
   PromptRepoConfigPlain,
+  PromptRepositoryLinkPlain,
   PullRequestTemplatePlain,
   PullRequestTemplatesPlain,
   RepoCommandKey,
