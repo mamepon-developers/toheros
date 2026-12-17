@@ -1198,4 +1198,94 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     assert.equal(boundaryReject.eligible, false);
     assert.match(boundaryReject.reason, /gate1\.maxChangedLines/);
   });
+
+  it("WriteSpecHandler は別リポジトリ親を持つ子 Project（status:project / subIssueCount > 0）を除外し、単体子 Issue と同一リポジトリ親を区別する (#1115)", async () => {
+    const h = createHarness(900);
+    const config = h.configLogic.normalizeConfig({});
+    const makeIssue = (
+      labels: string[],
+      status: KanbanStatus,
+      crossRepo: boolean,
+    ): IssueContextDto => ({
+      repository: h.repo,
+      issueNumber: new IssueNumber(901),
+      state: ItemStateVo.Open,
+      title: new TextVo("Cross-repo child"),
+      body: new BodyVo(""),
+      labels: labels.map((l) => new LabelName(l)),
+      status,
+      impact: null,
+      severity: null,
+      parentInDifferentRepository: new FlagVo(crossRepo),
+    });
+
+    // 別リポジトリ親でも status:project または subIssueCount > 0 の子 Project は skipped になる
+    const crossProjByLabel = await h.writer.handle({
+      issue: makeIssue(["AI", "status:project"], KanbanStatus.Project, true),
+      config,
+      eventAction: "labeled",
+      hasParent: true,
+      subIssueCount: 0,
+    });
+    assert.equal(
+      crossProjByLabel.success &&
+        crossProjByLabel.data?.outcome.getValue() === "skipped",
+      true,
+    );
+
+    const crossProjBySubs = await h.writer.handle({
+      issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, true),
+      config,
+      eventAction: "labeled",
+      hasParent: true,
+      subIssueCount: 2,
+    });
+    assert.equal(
+      crossProjBySubs.success &&
+        crossProjBySubs.data?.outcome.getValue() === "skipped",
+      true,
+    );
+
+    // 同一リポジトリ親の Sub-issue も skipped になる
+    const sameRepoChild = await h.writer.handle({
+      issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, false),
+      config,
+      eventAction: "labeled",
+      hasParent: true,
+      subIssueCount: 0,
+    });
+    assert.equal(
+      sameRepoChild.success &&
+        sameRepoChild.data?.outcome.getValue() === "skipped",
+      true,
+    );
+    assert.equal(h.claudeRequests.length, 0);
+
+    // 別リポジトリ親を持つ空本文の単体 Backlog Issue は仕様起草が実行される
+    h.state.nextJson = {
+      needs_human_decision: false,
+      impact: "Low",
+      severity: "Low",
+      overview: "Child repo spec",
+      acceptance_criteria: "- [ ] AC",
+      test_plan: "- pnpm test",
+    };
+    const crossSingle = await h.writer.handle({
+      issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, true),
+      config,
+      eventAction: "labeled",
+      hasParent: true,
+      subIssueCount: 0,
+      reloadLatestState: async () => ({
+        issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, true),
+        hasParent: new FlagVo(true),
+        subIssueCount: new CountVo(0),
+        parentInDifferentRepository: new FlagVo(true),
+      }),
+    });
+    assert.equal(
+      crossSingle.success && crossSingle.data?.outcome.getValue() === "written",
+      true,
+    );
+  });
 });

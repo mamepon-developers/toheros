@@ -43,6 +43,9 @@ import type {
 } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 
+const diffRepo = (flag?: { getValue(): boolean }): boolean =>
+  flag?.getValue() ?? false;
+
 const stripHeading = (t?: string | null): string =>
   String(t ?? "")
     .trim()
@@ -92,6 +95,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         existingSubIssueCount: latest
           ? latest.existingSubIssueCount.getValue()
           : ctx.existingSubIssueCount,
+        parentInDifferentRepository: diffRepo(
+          latest?.parentInDifferentRepository ??
+            issue.parentInDifferentRepository,
+        ),
       });
     if (!eligibility.eligible) {
       console.info(
@@ -244,6 +251,10 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           aiLabel: config.aiLabel,
           hasParent: preWrite.hasParent.getValue(),
           existingSubIssueCount: preSubCount,
+          parentInDifferentRepository: diffRepo(
+            preWrite.parentInDifferentRepository ??
+              preWrite.issue.parentInDifferentRepository,
+          ),
         });
         if (!recheck.eligible) {
           console.info(
