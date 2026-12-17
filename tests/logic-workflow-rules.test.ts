@@ -374,4 +374,65 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.doesNotMatch(humanDecision.reason, /Carries/);
     assert.match(humanDecision.reason, /人間の対応が必要です/);
   });
+  it("親が別リポジトリの場合に限り子 Repo 側 Issue を Project として再分解できる", () => {
+    const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const base = {
+      issueState: "open",
+      currentLabels: ["AI", "status:project"],
+      hasParent: true,
+    };
+    assert.equal(
+      proj.evaluateDecompositionEligibility({
+        ...base,
+        parentInDifferentRepository: true,
+      }).eligible,
+      true,
+    );
+    // 孫 Project 禁止の回帰（未指定 / false / 同一リポジトリの孫 Issue）
+    assert.equal(proj.evaluateDecompositionEligibility(base).eligible, false);
+    assert.equal(
+      proj.evaluateDecompositionEligibility({
+        ...base,
+        parentInDifferentRepository: false,
+        existingSubIssueCount: 0,
+      }).eligible,
+      false,
+    );
+    for (const override of [
+      { existingSubIssueCount: 1 },
+      { issueState: "closed" },
+      { currentLabels: ["status:project"] },
+      { currentLabels: ["AI", "status:backlog"] },
+    ])
+      assert.equal(
+        proj.evaluateDecompositionEligibility({
+          ...base,
+          parentInDifferentRepository: true,
+          ...override,
+        }).eligible,
+        false,
+      );
+  });
+  it("別リポジトリに親を持つ子 Project の終端ステータスは Done になる", () => {
+    const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const input = {
+      currentLabels: ["status:project"],
+      hasParent: true,
+      subIssueCount: 2,
+    };
+    assert.equal(
+      proj
+        .resolveTerminalStatus({ ...input, parentInDifferentRepository: true })
+        .equals(KanbanStatus.Done),
+      true,
+    );
+    assert.equal(
+      proj.isProjectIssue({ ...input, parentInDifferentRepository: true }),
+      true,
+    );
+    assert.equal(
+      proj.resolveTerminalStatus(input).equals(KanbanStatus.Release),
+      true,
+    );
+  });
 });

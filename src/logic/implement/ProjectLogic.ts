@@ -49,12 +49,14 @@ export class ProjectLogic implements IProjectLogic {
     issueEvents = [],
     hasParent = false,
     subIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<IProjectLogic["isProjectIssue"]>[0]): boolean {
-    const latest = !hasParent
+    const parentExcludes = hasParent && !parentInDifferentRepository;
+    const latest = !parentExcludes
       ? this.kanbanLogic.resolveLatestStatus(currentLabels, issueEvents)
       : null;
     return (
-      !hasParent &&
+      !parentExcludes &&
       Boolean(
         latest?.equals(KanbanStatus.Project) ||
           latest?.equals(KanbanStatus.Done) ||
@@ -77,6 +79,7 @@ export class ProjectLogic implements IProjectLogic {
     aiLabel = DEFAULT_AI_LABEL,
     hasParent = false,
     existingSubIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<
     IProjectLogic["evaluateDecompositionEligibility"]
   >[0]): ProjectDecompositionEligibilityDto {
@@ -110,7 +113,7 @@ export class ProjectLogic implements IProjectLogic {
         skipWithoutEscalation: true,
         reason: "Latest Kanban status is not Project.",
       };
-    if (hasParent)
+    if (hasParent && !parentInDifferentRepository)
       return {
         eligible: false,
         skipWithoutEscalation: true,
