@@ -2,6 +2,8 @@
  * Workflow default values (config, branches, PR titles, Markdown markers, guardrails, Claude CLI, GitHub API).
  * Values mirror `src/core/constants.ts` exactly; this module must not depend on `src/`.
  */
+/** `tracker.provider` の既定値（従来動作と同一の GitHub）。 */
+export const DEFAULT_TRACKER_PROVIDER = "github" as const;
 export const DEFAULT_CONFIG_PATH = ".github/toheros.json";
 /** 旧設定ファイル名（後方互換フォールバック用。新パスが無い場合のみ読む）。 */
 export const LEGACY_CONFIG_PATH = ".github/ai-loop.config.json";

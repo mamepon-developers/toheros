@@ -455,4 +455,28 @@ describe("設定系構造体 VO の等価性・不変性・不正値拒否 (#592
       true,
     );
   });
+
+  it("tracker.provider は trackerProvider へ正規化され、未指定・空・不正値は github になる", () => {
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const pick = (tracker: unknown) =>
+      configLogic
+        .normalizeConfig(tracker === undefined ? {} : { tracker })
+        .trackerProvider.getValue();
+    assert.equal(pick(undefined), "github");
+    assert.equal(pick({}), "github");
+    assert.equal(pick({ provider: "" }), "github");
+    assert.equal(pick({ provider: "gitlab" }), "github");
+    assert.equal(pick({ provider: 1 }), "github");
+    assert.equal(pick("jira"), "github");
+    assert.equal(pick({ provider: "github" }), "github");
+    assert.equal(pick({ provider: "jira" }), "jira");
+    assert.equal(
+      configLogic
+        .normalizeConfig({ issueKeyPrefix: "PROJ-" })
+        .issueKeyPrefix.getValue(),
+      "PROJ",
+    );
+  });
 });

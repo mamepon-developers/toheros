@@ -192,6 +192,7 @@ export type { TrackerProvider } from "./TrackerTargetVo.ts";
 export {
   IssueKeyVo,
   TRACKER_PROVIDER_VALUES,
+  TrackerProviderVo,
   TrackerScopeVo,
 } from "./TrackerTargetVo.ts";
 export type { TransitionActorPolicyValue } from "./TransitionActorPolicyVo.ts";
