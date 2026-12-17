@@ -29,9 +29,13 @@ import {
   LabelName,
   type RepositorySlug,
   TextVo,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IClientIssueApi } from "../interfaces/IClientIssueApi.ts";
+import type {
+  IClientIssueApi,
+  IssueApiScope,
+} from "../interfaces/IClientIssueApi.ts";
 
 type RawGitHubIssue = {
   number?: number;
@@ -145,6 +149,10 @@ export const toClientIssueCommentDto = (
     : {}),
 });
 
+/** スコープを RepositorySlug へ解決する。Jira スコープは AppError。 */
+const resolveRepository = (scope: IssueApiScope): RepositorySlug =>
+  scope instanceof TrackerScopeVo ? scope.toRepositorySlug() : scope;
+
 @injectable()
 export class GitHubIssueApi implements IClientIssueApi {
   constructor(
@@ -153,9 +161,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   ) {}
 
   async getIssue(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueDto> {
+    const repository = resolveRepository(scope);
     const issue = await this.http.rest<RawGitHubIssue>(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}`,
     );
@@ -163,9 +172,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async getHierarchy(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueHierarchyDto> {
+    const repository = resolveRepository(scope);
     const [o, n] = repository.getValue().split("/"),
       f = `id number title body state labels(first: ${PROJECT_V2_ISSUE_LABELS_LIMIT}) { nodes { name } }`;
     const gql = await this.http
@@ -212,9 +222,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listEvents(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
+    const repository = resolveRepository(scope);
     const rows = await this.http.rest<RawGitHubIssueEvent[]>(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}/events?per_page=${GITHUB_MAX_PER_PAGE}`,
     );
@@ -222,9 +233,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listComments(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueCommentDto[]> {
+    const repository = resolveRepository(scope);
     const rows = await this.http.rest<RawGitHubIssueComment[]>(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}/comments?per_page=${GITHUB_MAX_PER_PAGE}`,
     );
@@ -232,13 +244,14 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listByLabels(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     {
       state = IssueStateFilterVo.Open,
       labels = [],
       limit,
     }: ClientListIssuesOptionsDto = {},
   ): Promise<ClientIssueDto[]> {
+    const repository = resolveRepository(scope);
     const names = labels.map((l) => l.getValue().trim()).filter(Boolean),
       parts = [`state=${encodeURIComponent(state.getValue())}`];
     if (names.length > 0)
@@ -253,10 +266,11 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async createComment(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void> {
+    const repository = resolveRepository(scope);
     await this.http.rest(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}/comments`,
       { method: "POST", body: JSON.stringify({ body }) },
@@ -264,20 +278,19 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async updateBody(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void> {
+    const repository = resolveRepository(scope);
     await this.http.rest(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}`,
       { method: "PATCH", body: JSON.stringify({ body }) },
     );
   }
 
-  async close(
-    repository: RepositorySlug,
-    issueNumber: IssueNumber,
-  ): Promise<void> {
+  async close(scope: IssueApiScope, issueNumber: IssueNumber): Promise<void> {
+    const repository = resolveRepository(scope);
     await this.http.rest(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}`,
       { method: "PATCH", body: JSON.stringify({ state: "closed" }) },
@@ -285,9 +298,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async create(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     { title, body, labels = [] }: ClientCreateIssueInputDto,
   ): Promise<ClientCreatedIssueDto> {
+    const repository = resolveRepository(scope);
     const names = labels.map((l) => l.getValue().trim()).filter(Boolean);
     const created = await this.http.rest<{
       id: number;
@@ -311,7 +325,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async linkSubIssue(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     {
       parentIssueNumber,
       parentNodeId,
@@ -320,6 +334,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       childDatabaseId,
     }: ClientLinkSubIssueInputDto,
   ): Promise<void> {
+    const repository = resolveRepository(scope);
     const slug = repository.getValue(),
       pNode =
         parentNodeId?.getValue() ||
@@ -352,9 +367,10 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async getCollaboratorPermission(
-    repository: RepositorySlug,
+    scope: IssueApiScope,
     login: string,
   ): Promise<CollaboratorPermissionVo> {
+    const repository = resolveRepository(scope);
     try {
       const r = await this.http.rest<{ permission?: string }>(
         `/repos/${repository.getValue()}/collaborators/${encodeURIComponent(login)}/permission`,
