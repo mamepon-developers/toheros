@@ -64,10 +64,20 @@ export class ProjectLogic implements IProjectLogic {
       )
     );
   }
-  resolveTerminalStatus(
-    input: Parameters<IProjectLogic["resolveTerminalStatus"]>[0],
-  ): KanbanStatus {
-    return this.isProjectIssue(input)
+  resolveTerminalStatus({
+    currentLabels,
+    issueEvents = [],
+    hasParent = false,
+    subIssueCount = 0,
+    parentInDifferentRepository = false,
+  }: Parameters<IProjectLogic["resolveTerminalStatus"]>[0]): KanbanStatus {
+    return this.isProjectIssue({
+      currentLabels,
+      issueEvents,
+      hasParent,
+      subIssueCount,
+      parentInDifferentRepository,
+    })
       ? KanbanStatus.Done
       : KanbanStatus.Release;
   }

@@ -380,7 +380,9 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       issueState: "open",
       currentLabels: ["AI", "status:project"],
       hasParent: true,
+      existingSubIssueCount: 0,
     };
+    // 子 Repo 側の子 Project（親は別リポジトリ）は 1 段階だけ再分解可能
     assert.equal(
       proj.evaluateDecompositionEligibility({
         ...base,
@@ -388,13 +390,13 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       }).eligible,
       true,
     );
-    // 孫 Project 禁止の回帰（未指定 / false / 同一リポジトリの孫 Issue）
+    // 未指定時は既定 false として分解不可（後方互換・同一リポジトリの孫 Project 禁止）
     assert.equal(proj.evaluateDecompositionEligibility(base).eligible, false);
+    // 子 Repo の Project から分解された孫 Issue（親が同一リポジトリ = false）は分解不可
     assert.equal(
       proj.evaluateDecompositionEligibility({
         ...base,
         parentInDifferentRepository: false,
-        existingSubIssueCount: 0,
       }).eligible,
       false,
     );
@@ -415,23 +417,62 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
   });
   it("別リポジトリに親を持つ子 Project の終端ステータスは Done になる", () => {
     const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
-    const input = {
+    const childProject = {
       currentLabels: ["status:project"],
       hasParent: true,
       subIssueCount: 2,
     };
     assert.equal(
       proj
-        .resolveTerminalStatus({ ...input, parentInDifferentRepository: true })
+        .resolveTerminalStatus({
+          ...childProject,
+          parentInDifferentRepository: true,
+        })
         .equals(KanbanStatus.Done),
       true,
     );
     assert.equal(
-      proj.isProjectIssue({ ...input, parentInDifferentRepository: true }),
+      proj
+        .resolveTerminalStatus({
+          currentLabels: ["status:project"],
+          hasParent: true,
+          subIssueCount: 0,
+          parentInDifferentRepository: true,
+        })
+        .equals(KanbanStatus.Done),
       true,
     );
     assert.equal(
-      proj.resolveTerminalStatus(input).equals(KanbanStatus.Release),
+      proj.isProjectIssue({
+        ...childProject,
+        parentInDifferentRepository: true,
+      }),
+      true,
+    );
+    // 別リポジトリに親を持つ子 Repo の単体タスク（非 Project）は Release のまま
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          currentLabels: ["AI", "status:inreview"],
+          hasParent: true,
+          subIssueCount: 0,
+          parentInDifferentRepository: true,
+        })
+        .equals(KanbanStatus.Release),
+      true,
+    );
+    // 同一リポジトリに親を持つ子 Issue（未指定 / false）は Release のまま
+    assert.equal(
+      proj.resolveTerminalStatus(childProject).equals(KanbanStatus.Release),
+      true,
+    );
+    assert.equal(
+      proj
+        .resolveTerminalStatus({
+          ...childProject,
+          parentInDifferentRepository: false,
+        })
+        .equals(KanbanStatus.Release),
       true,
     );
   });
