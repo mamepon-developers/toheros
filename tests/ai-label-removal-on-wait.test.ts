@@ -234,11 +234,12 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
   it("removes custom aiLabel across all Handler Wait/error paths while keeping normal flows and PR labels intact", async () => {
     const bindClaude = (
       h: ReturnType<typeof createHarness>,
-      fn: () => unknown,
+      fn: (req: Parameters<IClaudeRepository["runJson"]>[0]) => unknown,
     ) =>
       h.c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
         extractJson: <T>(s: string) => JSON.parse(s) as T,
-        runJson: async <T>() => fn() as T,
+        runJson: async <T>(req: Parameters<IClaudeRepository["runJson"]>[0]) =>
+          fn(req) as T,
         runAgent: async () => {},
       });
 
@@ -350,8 +351,16 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     // 3. WriteSpec (#586 normal keeps AI label; catch error removes AI label) & DecomposeProject
     const h4 = createHarness(["ai-task"]);
     let failSpec = false;
-    bindClaude(h4, () => {
+    bindClaude(h4, (req) => {
       if (failSpec) throw new Error("timeout");
+      if (req.promptFileName?.getValue() === "spec-decider.md") {
+        return {
+          impact: "Low",
+          severity: "Medium",
+          needs_human_decision: false,
+          reason: "",
+        };
+      }
       return {
         impact: "Low",
         severity: "Medium",

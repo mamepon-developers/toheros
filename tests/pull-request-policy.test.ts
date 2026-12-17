@@ -271,18 +271,20 @@ describe("project integration PR line", () => {
 
   it("formats a marker-tagged 未作成 placeholder without a PR", () => {
     const line = formatProjectIntegrationPrLine();
-    assert.match(line, /^統合 PR: 未作成/);
-    assert.ok(line.endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER));
+    assert.equal(
+      line,
+      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます）`,
+    );
   });
 
   it("formats the PR number and URL, falling back to the number only", () => {
     assert.equal(
       formatProjectIntegrationPrLine(PR),
-      `統合 PR: [#900](https://github.com/org/repo/pull/900) ${PROJECT_INTEGRATION_PR_LINE_MARKER}`,
+      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/org/repo/pull/900`,
     );
     assert.equal(
       formatProjectIntegrationPrLine({ number: 7 }),
-      `統合 PR: #7 ${PROJECT_INTEGRATION_PR_LINE_MARKER}`,
+      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- #7`,
     );
   });
 
@@ -365,36 +367,67 @@ describe("project integration PR line", () => {
 
   it("preserves CRLF line endings when moving or prepending the line", () => {
     const line = formatProjectIntegrationPrLine(PR);
-    const crlfBody = [
-      "## 分割",
-      formatProjectIntegrationPrLine(),
-      "1. #2 child",
-    ].join("\r\n");
+    const crlfLine = line.replace(/\n/g, "\r\n");
+    const crlfPlaceholder = formatProjectIntegrationPrLine().replace(
+      /\n/g,
+      "\r\n",
+    );
+    const crlfBody = ["## 分割", crlfPlaceholder, "1. #2 child"].join("\r\n");
     assert.equal(
       upsertProjectIntegrationPrLine(crlfBody, line),
-      `${line}\r\n\r\n${["## 分割", "1. #2 child"].join("\r\n")}\r\n`,
+      `${crlfLine}\r\n\r\n${["## 分割", "1. #2 child"].join("\r\n")}\r\n`,
     );
     assert.equal(
       upsertProjectIntegrationPrLine("legacy\r\nbody\r\n", line),
-      `${line}\r\n\r\nlegacy\r\nbody\r\n`,
+      `${crlfLine}\r\n\r\nlegacy\r\nbody\r\n`,
     );
   });
 
   it("ignores marker occurrences inside fenced code blocks and blockquotes", () => {
+    const pendingBlock = formatProjectIntegrationPrLine();
+    const quotedBlock = pendingBlock
+      .split("\n")
+      .map((l) => `> ${l}`)
+      .join("\n");
+    const legacyQuoted = `> 統合 PR: 未作成 ${PROJECT_INTEGRATION_PR_LINE_MARKER}`;
     const quoted = [
       "```",
-      formatProjectIntegrationPrLine(),
+      pendingBlock,
       "```",
-      `> ${formatProjectIntegrationPrLine()}`,
-      formatProjectIntegrationPrLine(),
+      quotedBlock,
+      legacyQuoted,
+      pendingBlock,
     ].join("\n");
     const line = formatProjectIntegrationPrLine(PR);
-    const result = upsertProjectIntegrationPrLine(quoted, line).split("\n");
-    assert.equal(result[0], line);
-    assert.equal(result[1], "");
-    assert.equal(result[3], formatProjectIntegrationPrLine());
-    assert.equal(result[5], `> ${formatProjectIntegrationPrLine()}`);
-    assert.equal(result.filter((l) => l === line).length, 1);
+    const result = upsertProjectIntegrationPrLine(quoted, line);
+    assert.ok(
+      result.startsWith(`${line}\n\n\`\`\`\n${pendingBlock}\n\`\`\`\n`),
+    );
+    assert.ok(result.includes(quotedBlock));
+    assert.ok(result.includes(legacyQuoted));
+    assert.equal(result.split(line).length - 1, 1);
+  });
+
+  it("migrates legacy single-line 統合 PR marker lines to the new ## Pull Request block without leaving duplicate blank lines (#1152)", () => {
+    const line = formatProjectIntegrationPrLine({
+      number: 1151,
+      html_url: "https://github.com/mamepon-developers/toheros/pull/1151",
+    });
+    assert.equal(
+      line,
+      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/mamepon-developers/toheros/pull/1151`,
+    );
+    const legacyBody = [
+      `統合 PR: 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます） ${PROJECT_INTEGRATION_PR_LINE_MARKER}`,
+      "",
+      "## 1. 概要・目的",
+      "親 Project の概要",
+      "",
+      `統合 PR: [#1150](https://github.com/mamepon-developers/toheros/pull/1150) ${PROJECT_INTEGRATION_PR_LINE_MARKER}`,
+    ].join("\n");
+    const migrated = upsertProjectIntegrationPrLine(legacyBody, line);
+    assert.equal(migrated, `${line}\n\n## 1. 概要・目的\n親 Project の概要\n`);
+    assert.equal(upsertProjectIntegrationPrLine(migrated, line), migrated);
   });
 
   it("reports whether the integration PR line is still pending", () => {

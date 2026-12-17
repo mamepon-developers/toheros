@@ -235,7 +235,7 @@ block-beta
 | ステータス | ラベル | 動かす人 | きっかけ | 役割と起動するワークフロー |
 | :--- | :--- | :---: | :--- | :--- |
 | **`Project`** | `status:project` | 👤🤖 | `status:project`（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
-| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記し（`spec-writer.yml`。記入済みなら上書きなし）、要判断時も `human-decision-required` ラベルは付与せず `Backlog` のまま本文のバナーで注意喚起します。 |
+| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。起草前の判定（`spec-decider`）で人間の判断が必要な場合は、本文を変更せず `Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、確認事項をコメントします（仕様を書き込めた上での要確認事項は `human-decision-required` を付与せず本文のバナーで注意喚起します）。 |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` を付与 | `AI` 付き Issue のみ実装を開始します（`implementer.yml`）。開始前に `human-decision-required` の残存とリスク表を検査し、不適格なら `Wait` へ退避します（`AI` がなければカンバン同期のみ）。 |
 | **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`implementer.yml` / `revise-pr.yml`）。 |
 | **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成、レビュアー指定、受け入れ条件更新、差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
@@ -302,7 +302,7 @@ flowchart LR
 
 | # | タイトル | 誰が | やること | ステータス |
 | :---: | :--- | :---: | :--- | :--- |
-| 0 | **Project 分割** | 👤🤖 | （大きな開発の場合）`status:project` 付きで親Issue を作り `AI` を付ける → AI が複数の子Issue（Sub-issues）に自動分割し、統合ブランチ `ai/project-<親Issue番号>` を作成（親Issue 本文に「統合 PR: 未作成」行を追記） | `Project` → 子は `Backlog` |
+| 0 | **Project 分割** | 👤🤖 | （大きな開発の場合）`status:project` 付きで親Issue を作り `AI` を付ける → AI が複数の子Issue（Sub-issues）に自動分割し、統合ブランチ `ai/project-<親Issue番号>` を作成（親Issue 本文先頭に `## Pull Request` 見出し配下の未作成プレースホルダーを追記） | `Project` → 子は `Backlog` |
 | 1 | **Issue 起票** | 👤 | （単体タスクの場合）本文を空にして Issue を作り（補足内容はコメントに書き）、`AI` ラベルを付ける | `Backlog` |
 | 2 | **仕様作成** | 🤖 | コードと Issue コメントを読んで、仕様・受け入れ条件を Issue 本文に追記し、`status:backlog` と Impact / Severity ラベルを付ける | `Backlog` |
 | 3 | **仕様承認** | 👤 | 内容を確認し、`status:ready` ラベルを付ける（`AI` ラベルは付いたまま） | `Ready` |
@@ -857,8 +857,8 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | :--- | :--- | :--- |
 | **`issues: [labeled]`**<br/>`status:*` / `impact:*` / `severity:*` ラベル付与時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・同種プレフィックスの排他ラベル整理（最新ラベル1つのみ保持）<br/>・Projects v2 GraphQL への書き込み一本化（アイテム検索 → アーカイブ解除・追加 → `Status` / `Impact` / `Severity` 反映）<br/>・全子Issue が `Release` 揃いになった場合、親 `Project` の統合 PR を自動作成 |
 | **`issues: [closed]`**<br/>Issue クローズ時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・完了ステータスの振り分けと同期（単体・子Issue → `status:release`、親 `Project` Issue → `status:done`）<br/>・子Issue Close により全子Issue が `Release` 到達となった場合、親 `Project` の統合 PR を自動作成 |
-| **`issues: [opened, labeled]`**<br/>`status:project` と `AI` ラベルが揃ったとき | **`project-decomposer.yml`**<br/>（`reusable-project-decomposer.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* 子Issue 一括作成（各タスクの `target_repository`（`owner/repo` 形式、省略時は自リポジトリ）の宛先リポジトリへ起票。`repositories.children` 未登録の宛先は自リポジトリへフォールバック）・Sub-issues API 親子紐付け（他リポジトリ宛ては Cross-Repo Sub-issue、同一 Projects v2 ボードへ登録）・親Issue 本文への分割一覧＆「統合 PR: 未作成」追記（要判断時は `status:wait` + `human-decision-required` で退避。Cross-Repo の紐付け・ボード登録が一部失敗した場合も `Wait` で通知）<br/>・自リポジトリ宛ての子タスクが 0 件の場合は、親 Repository に空の統合ブランチを作成しない |
-| **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`spec-writer.yml`**<br/>（`reusable-spec-writer.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（要判断時もラベルは付与せず `Backlog` のまま本文バナーで注意喚起） |
+| **`issues: [opened, labeled]`**<br/>`status:project` と `AI` ラベルが揃ったとき | **`project-decomposer.yml`**<br/>（`reusable-project-decomposer.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* 子Issue 一括作成（各タスクの `target_repository`（`owner/repo` 形式、省略時は自リポジトリ）の宛先リポジトリへ起票。`repositories.children` 未登録の宛先は自リポジトリへフォールバック）・Sub-issues API 親子紐付け（他リポジトリ宛ては Cross-Repo Sub-issue、同一 Projects v2 ボードへ登録）・親Issue 本文への分割一覧＆`## Pull Request`（未作成）セクション追記（要判断時は `status:wait` + `human-decision-required` で退避。Cross-Repo の紐付け・ボード登録が一部失敗した場合も `Wait` で通知）<br/>・自リポジトリ宛ての子タスクが 0 件の場合は、親 Repository に空の統合ブランチを作成しない |
+| **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`spec-writer.yml`**<br/>（`reusable-spec-writer.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(起草前 `spec-decider` 要判断時)* 本文を変更せず `Backlog` のまま `human-decision-required` 付与・`AI` ラベル削除・コメント投稿で保留<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（起草後の要確認事項はラベルを付与せず `Backlog` のまま本文バナーで注意喚起） |
 | **`issues: [labeled]`**<br/>`AI` と `status:ready` ラベルが揃ったとき | **`implementer.yml`**<br/>（`reusable-implementer.yml` / `ImplementHandler`・`ImplementDecideHandler`・`ImplementThinkHandler`・`ImplementApplyHandler`） | ・**チェック①（Gate 1 / `RiskLogic`）**: `human-decision-required` 残存・必須リスクラベル・リスク表照合（不可なら Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、作業ブランチ準備（既定: `ai/issue-<N>`。子Issue は統合ブランチ起点、`Wait` 再開時は既存 PR 引継ぎ）、既存フォーマッタ差分記録<br/>・**`implement-decide`（`Prepare` と `Think` の間）**: 隔離コンテナで進行可否と推定リスク（Issue ラベルと `mergeRiskLevels` で高い側を採用）・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `decision-result.json` から `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 実装・検収後)* 未編集ファイル差分巻き戻し、品質ゲート実行、変更があればパッチ検証後に Push・PR 作成（`AI` 付与。全達成時は `reviewers` 指定・`status:inreview` 更新、未完了・品質ゲート失敗・必須項目未達時は PR に理由をコメントし `Wait` 退避） |
 | **`pull_request: [opened, synchronize, labeled]`**<br/>`AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新・`AI` ラベル付与時 | **`review-gate.yml`**<br/>（`reusable-review-gate.yml` / `EvaluateGateHandler`） | ・**チェック② ハード制約検査（Gate 2 / `DiffGuardrailLogic`）**: `protectedGlobs`・`maxChangedFiles`・`maxChangedLines`・`forbidTestDeletion` を検査（ハード違反時や AI 意味監査無効時は Claude 未起動で短絡評価）<br/>・監査結果を Issue に投稿し、合格なら PR に `auto-release:eligible` 付与、不合格なら `auto-release:blocked` 付与＋`status:wait` 退避 |
 | **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>PR に `auto-release:eligible` が付与されたとき、または CI が完了したとき（`AI` ラベル付き） | **`auto-merge-gate3.yml`**<br/>（`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `PrMergeLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。CI `pending` 中は保留して完了時に再評価し、不許可時は人間 Approve 待ち） |
@@ -1334,10 +1334,10 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
    | Organization permissions（任意） | `Projects: Read and write` | **Organization のカンバンを使う場合のみ**。カンバン更新に使用 |
 
    - **Where can this GitHub App be installed?**: `Only on this account`
-   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**（単一リポジトリ運用では `Actions` 権限も不要です。Cross-Repo 運用で子リポジトリ側から親リポジトリへ完了通知ディスパッチを行う子側 App にのみ `Actions: Read and write` を追加します。詳細は [親子リポジトリ階層（`repositories`）](#親子リポジトリ階層repositories任意) を参照）。
+   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**（単一リポジトリ運用では `Actions` 権限も不要です。Cross-Repo 運用で子リポジトリ側から親リポジトリへ完了通知ディスパッチを行う子側 App にのみ `Actions: Read and write` を追加します。この App は親リポジトリにもインストールし、親リポジトリ単体で `actions: write` の短命トークンを発行できるようにします。詳細は [親子リポジトリ階層（`repositories`）](#親子リポジトリ階層repositories任意) を参照）。
    - **Subscribe to events**: 何も選択しません（Webhook は無効のため不要）。
    - カンバンを使わず App に `Projects` 権限を付けない場合は、各 Reusable Workflow の入力 `gh-app-organization-projects-permission` に `""` を渡してください。
-   - ワークフローが発行するトークンは、呼び出し元リポジトリ（および `toheros.config.json` の `repositories.children` / `repositories.parents` に設定された同一オーナー内の関連リポジトリ）だけに限定（`repositories:`）されます。`spec-writer` と `kanban-sync` は `contents: read` で動作しますが、他のワークフローが `contents: write` を要求するため、App 自体には上記の和集合の権限が必要です。
+   - ワークフローが発行するトークンは、呼び出し元リポジトリ（および `toheros.config.json` の `repositories.children` / `repositories.parents` に設定された同一オーナー内の関連リポジトリ）だけに限定（`repositories:`）されます。このスコープ判定は**既定ブランチ**の `toheros.config.json` に基づくため、PR 上での `repositories` 設定の変更は反映されません（設定を取得できない場合や JSON が不正な場合は自リポジトリ単体スコープになります。`repositories` 入力で明示した場合は従来どおり設定を参照しません）。設定した関連リポジトリが App の Repository access に含まれていない場合は、警告のみで単一リポジトリへ縮退せず、事前検査でエラーとなり Job Summary に不足リポジトリを出力します。`spec-writer` と `kanban-sync` は `contents: read` で動作しますが、他のワークフローが `contents: write` を要求するため、App 自体には上記の和集合の権限が必要です。
 3. 作成後に次の3つを実施します。
    - 画面上部の **App ID**（数字）を控える
    - **Private keys > Generate a private key** で `.pem` ファイルを **1つだけ** ダウンロードして保管する
@@ -1696,12 +1696,40 @@ gh secret list   --repo "$TARGET_REPO"
 
 | 対象 | GitHub App の権限 | インストール対象（`Only select repositories`） | 動作とトークンスコープ |
 | :--- | :--- | :--- | :--- |
-| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。**`Actions` 権限は不要**） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
+| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。親リポジトリ用 App 自身には `Actions` 権限は不要。親リポジトリへの `actions: write` は下記の子リポジトリ用 App が担います） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
 | **子リポジトリ用 App** | Step 4 の標準権限 **+ `Actions: Read and write`** | **当該子リポジトリ + `repositories.parents` の全親リポジトリ** | 各ステージでは `prepare-trusted-stage` が `repositories.parents` を含めて `getHierarchy` で親階層を参照します。子 Issue が `Release` / `Done` に達した際は、`run-stage` が**親リポジトリ単体かつ `permission-actions: write` のみ**に絞った短命トークンを別途発行し（親リポジトリの `contents: write` は渡しません）、親リポジトリの `kanban-sync.yml` を `workflow_dispatch` で起動します |
 
-1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成・インストールし、各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY`（PAT 代替時は対象リポジトリと最小権限に絞った Fine-grained PAT `PROJECT_PAT`）を登録します。
-2. 親リポジトリの `.github/toheros.config.json` に `repositories.children` を、各子リポジトリの `.github/toheros.config.json` に `repositories.parents` を設定します（App のインストール対象に未追加の関連リポジトリがある場合は、警告を出して自リポジトリ単体スコープへ安全にフォールバックします）。
+1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成し、上表の**インストール対象のとおり親子すべてのリポジトリにインストール**します（親用 App は親 + 全子、子用 App は子 + 全親）。各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY` を登録します。
+2. 親リポジトリの `.github/toheros.config.json` に `repositories.children` を、各子リポジトリの `.github/toheros.config.json` に `repositories.parents` を設定します（App のインストール対象（Repository access）に未追加の関連リポジトリがある場合は、単一リポジトリへフォールバックせず、トークン発行後の事前検査（`Verify GitHub App Installation Repositories Scope`）でエラー終了し、不足リポジトリと対処手順を Job Summary に出力します。対処は、App の **Repository access**（Only select repositories）へ不足リポジトリを追加するか、`repositories.children` / `repositories.parents` から対象外のリポジトリを外すかのいずれかです）。スコープ判定は既定ブランチの `toheros.config.json` に基づき、PR での変更は反映されません。設定を取得できない場合や JSON が不正な場合も自リポジトリ単体スコープになります。`repositories` 入力で明示した場合は、従来どおり設定を参照しません。
 3. 親リポジトリと各子リポジトリの `.github/workflows/kanban-sync.yml` が最新のスターター（`on.workflow_dispatch` 付き）に更新されていることを確認します。手動で親 Project の進行判定を再実行したい場合は、親リポジトリの Actions タブから **`Kanban Label Sync (Label / Close -> Board)` > Run workflow** で `parent_issue_number` を指定して実行できます（冪等）。
+
+**親リポジトリに `actions: write` が必要な理由**: 子 Issue が `Release` / `Done` に達すると、子側のワークフローが親リポジトリの `kanban-sync.yml` を `workflow_dispatch` して完了を通知します。このディスパッチ用トークンは、子リポジトリ用 App から**親リポジトリ単体・`actions: write` のみ**で発行される短命トークンで、`contents: write` は渡されません。そのため、子リポジトリ用 App には `Actions: Read and write` の付与と親リポジトリへのインストールが必要です。
+
+**PAT（`PROJECT_PAT` / `dispatch-fallback-pat`）は非推奨の予備手段**: App トークンを発行できない場合に限り、Secret `PROJECT_PAT` が `run-stage` の `dispatch-fallback-pat` としてフォールバック利用されます。PAT は権限が広くなりやすいため、**GitHub App の利用を推奨し、PAT は非推奨**です。やむを得ず使う場合は、対象リポジトリを限定し最小権限に絞った Fine-grained PAT にしてください。
+
+**設定例（親リポジトリの `.github/toheros.config.json`）**:
+
+```jsonc
+{
+  "repositories": {
+    "children": [
+      { "slug": "my-org/child-repo", "role": "backend", "description": "バックエンド API" }
+    ]
+  }
+}
+```
+
+**設定例（子リポジトリの `.github/toheros.config.json`）**:
+
+```jsonc
+{
+  "repositories": {
+    "parents": [
+      { "slug": "my-org/parent-repo" }
+    ]
+  }
+}
+```
 
 ### ランタイムでのセットアップ（`commands.setup`）
 

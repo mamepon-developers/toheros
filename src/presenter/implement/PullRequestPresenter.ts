@@ -90,18 +90,79 @@ const SUB_ISSUES_HEADING_RE = new RegExp(
   "i",
 );
 
+const FENCE_RE = /^\s*(`{3,}|~{3,})/;
+
+function stripProjectIntegrationPrEntries(source: string): string {
+  const rawLines = source.split("\n"),
+    lineAt = (idx: number): string => rawLines[idx] ?? "",
+    kept: string[] = [];
+  let inFence = false,
+    i = 0;
+  while (i < rawLines.length) {
+    const l = lineAt(i);
+    if (FENCE_RE.test(l)) {
+      inFence = !inFence;
+      kept.push(l);
+      i += 1;
+      continue;
+    }
+    if (!inFence && !/^\s*>/.test(l)) {
+      if (l.trim() === PROJECT_INTEGRATION_PR_LINE_MARKER) {
+        let cursor = i + 1;
+        if (
+          cursor < rawLines.length &&
+          !FENCE_RE.test(lineAt(cursor)) &&
+          !/^\s*>/.test(lineAt(cursor)) &&
+          /^##\s+Pull\s+Request\s*$/i.test(lineAt(cursor).trim())
+        ) {
+          cursor += 1;
+          let afterBlanks = cursor;
+          while (
+            afterBlanks < rawLines.length &&
+            lineAt(afterBlanks).trim() === ""
+          ) {
+            afterBlanks += 1;
+          }
+          if (
+            afterBlanks < rawLines.length &&
+            !FENCE_RE.test(lineAt(afterBlanks)) &&
+            !/^\s*>/.test(lineAt(afterBlanks)) &&
+            /^\s*-\s+/.test(lineAt(afterBlanks))
+          ) {
+            cursor = afterBlanks;
+            while (
+              cursor < rawLines.length &&
+              !FENCE_RE.test(lineAt(cursor)) &&
+              !/^\s*>/.test(lineAt(cursor)) &&
+              /^\s*-\s+/.test(lineAt(cursor))
+            ) {
+              cursor += 1;
+            }
+          }
+        }
+        i = cursor;
+        continue;
+      }
+      if (l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER)) {
+        i += 1;
+        continue;
+      }
+    }
+    kept.push(l);
+    i += 1;
+  }
+  return kept.join("\n");
+}
+
 export function extractOverview(
   body: string | null | undefined,
   maxChars = 1500,
   locale: SupportedLocale = DEFAULT_LOCALE,
 ): string {
-  const cleaned = String(body ?? "")
-      .replace(/\r\n?/g, "\n")
-      // 親 Issue 先頭の統合 PR 行は概要ではないため、統合 PR 本文へ転記しない。
-      .split("\n")
-      .filter((l) => !l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER))
-      .join("\n")
-      .replace(/<!--[\s\S]*?-->/g, ""),
+  // 親 Issue 先頭の統合 PR ブロック（および旧 1 行形式）は概要ではないため、統合 PR 本文へ転記しない。
+  const cleaned = stripProjectIntegrationPrEntries(
+      String(body ?? "").replace(/\r\n?/g, "\n"),
+    ).replace(/<!--[\s\S]*?-->/g, ""),
     lines = cleaned.split("\n"),
     h = lines.findIndex((l) => OVERVIEW_HEADING_RE.test(l.trim()));
   let sec = cleaned;

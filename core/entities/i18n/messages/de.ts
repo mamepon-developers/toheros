@@ -12,9 +12,9 @@ export const deMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**Erkannte harte Guardrail-Verstöße**:",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `Integrations-PR: ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `Integrations-PR: Ausstehend (wird automatisch erstellt, sobald alle Sub-Issues \`Release\` erreichen) ${marker}`,
+    `${marker}\n## Pull Request\n\n- Ausstehend (wird automatisch erstellt, sobald alle Sub-Issues \`Release\` erreichen)`,
   waitReasonLabels: {
     human_decision_required: "Menschliche Entscheidung erforderlich",
     gate_rejected: "Vom Gate abgelehnt",

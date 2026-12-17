@@ -12,9 +12,9 @@ export const koMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**감지된 하드 가드레일 위반**:",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `통합 PR: ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `통합 PR: 대기 중 (모든 하위 Issue가 \`Release\`에 도달하면 자동으로 생성됩니다) ${marker}`,
+    `${marker}\n## Pull Request\n\n- 대기 중 (모든 하위 Issue가 \`Release\`에 도달하면 자동으로 생성됩니다)`,
   waitReasonLabels: {
     human_decision_required: "사람의 판단 필요",
     gate_rejected: "게이트에서 거부됨",

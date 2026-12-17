@@ -1,5 +1,6 @@
 import type {
   AdvanceParentProjectContextDto,
+  DispatchCrossParentContextDto,
   EvaluateGateThinkResultDto,
   ImplementApplyStageInputDto,
   ImplementPrepareDto,
@@ -8,10 +9,13 @@ import type {
   PromoteReleasePrepareDto,
   PromoteReleaseThinkStageInputDto,
   ResolveCacheContextDto,
+  ResolveDispatchScopeContextDto,
+  ResolveTokenScopeInputDto,
   RevisePrApplyStageInputDto,
   RevisePrContextDto,
   RevisePrPrepareDto,
   RevisePrThinkStageInputDto,
+  VerifyAppReposContextDto,
   WorkflowAcceptanceDto,
 } from "../../../core/entities/dto/index.ts";
 import type { TransitionEventVo } from "../../../core/entities/vo/index.ts";
@@ -30,6 +34,10 @@ export interface IWorkflowContextLoader {
   /** 親統合進行ステージの入力（`STAGE_PARENT_ISSUE_NUMBER`）。Read-Only。 */
   loadAdvanceParentContext(): Promise<AdvanceParentProjectContextDto>;
   loadResolveCacheContext(): Promise<ResolveCacheContextDto>;
+  loadResolveTokenScopeContext(): Promise<ResolveTokenScopeInputDto>;
+  loadVerifyAppReposContext(): Promise<VerifyAppReposContextDto>;
+  loadResolveDispatchScopeContext(): Promise<ResolveDispatchScopeContextDto>;
+  loadDispatchCrossParentContext(): Promise<DispatchCrossParentContextDto>;
   loadDecomposeProjectContext(): Promise<DecomposeProjectContextDto>;
   loadWriteSpecContext(): Promise<WriteSpecContextDto>;
   loadImplementContext(): Promise<ImplementContextDto>;

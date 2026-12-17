@@ -9,6 +9,7 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
+import { SUPPORTED_LOCALES } from "../../../core/entities/i18n/index.ts";
 import {
   AdvanceParentProjectActionVo,
   ProjectIntegrationActionVo,
@@ -55,14 +56,16 @@ export class AdvanceParentProjectHandler
     const { parent, subIssues, integrationBranch } = ctx.hierarchy,
       locale = ctx.config.locale.getValue(),
       m = getMessages(locale),
-      isPendingBody = (body: string): boolean =>
-        !body.includes(PROJECT_INTEGRATION_PR_LINE_MARKER) ||
-        body.includes(
-          this.issuePresenter.formatProjectIntegrationPrLine(null, "ja"),
-        ) ||
-        body.includes(
-          this.issuePresenter.formatProjectIntegrationPrLine(null, "en"),
-        );
+      isPendingBody = (body: string): boolean => {
+        const norm = body.replace(/\r\n/g, "\n");
+        if (!norm.includes(PROJECT_INTEGRATION_PR_LINE_MARKER)) return true;
+        return SUPPORTED_LOCALES.some((loc) => {
+          const pendingBlock = this.issuePresenter
+            .formatProjectIntegrationPrLine(null, loc)
+            .replace(/\r\n/g, "\n");
+          return pendingBlock.length > 0 && norm.includes(pendingBlock);
+        });
+      };
     const parentRepository = ctx.parentRepository ?? ctx.repository,
       isCrossRepo = (s: { repository: RepositorySlug }): boolean =>
         !s.repository.equals(parentRepository),
@@ -254,17 +257,16 @@ export class AdvanceParentProjectHandler
         number: pr.pullRequestNumber.getValue(),
         htmlUrl: prUrl,
       },
-      // 同じ PR 行が既に記録済みなら、本文を書き換えない（不要な PATCH を避ける）。
-      alreadyRecorded =
-        parent.body.getValue().includes(PROJECT_INTEGRATION_PR_LINE_MARKER) &&
-        parent.body
-          .getValue()
-          .includes(
-            this.issuePresenter.formatProjectIntegrationPrLine(
-              createdPr,
-              locale,
-            ),
-          ),
+      // 同じ PR ブロックが既に記録済みなら、本文を書き換えない（不要な PATCH を避ける）。
+      normParentBody = parent.body.getValue().replace(/\r\n/g, "\n"),
+      alreadyRecorded = (() => {
+        if (!normParentBody.includes(PROJECT_INTEGRATION_PR_LINE_MARKER))
+          return false;
+        const formatted = this.issuePresenter
+          .formatProjectIntegrationPrLine(createdPr, locale)
+          .replace(/\r\n/g, "\n");
+        return formatted.length > 0 && normParentBody.includes(formatted);
+      })(),
       nextBody = alreadyRecorded
         ? parent.body.getValue()
         : this.issuePresenter.upsertProjectIntegrationPrLine(

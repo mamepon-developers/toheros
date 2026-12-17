@@ -5,6 +5,7 @@ import {
   LABEL_HUMAN_DECISION_REQUIRED,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
 } from "../core/entities/constants/index.ts";
+import { SUPPORTED_LOCALES } from "../core/entities/i18n/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -131,15 +132,54 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
         "en",
       );
     assert.ok(enBody.includes(PROJECT_INTEGRATION_PR_LINE_MARKER));
-    assert.match(enBody, /Integration PR: #350/);
+    assert.match(
+      enBody,
+      /^<!-- toheros:project-integration-pr -->\n## Pull Request\n\n- #350\n\nTop\n$/,
+    );
     assert.equal(enBody.includes("統合 PR:"), false);
-    assert.ok(enBody.startsWith("Integration PR: #350"));
+    assert.equal(enBody.includes("未作成"), false);
     assert.ok(
       iss
         .upsertProjectIntegrationPrLine("Top\n", { number: 351 }, "ja")
         .startsWith(
-          `統合 PR: #351 ${PROJECT_INTEGRATION_PR_LINE_MARKER}\n\nTop`,
+          `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- #351\n\nTop`,
         ),
+    );
+
+    const urlPr = {
+      number: 1151,
+      htmlUrl: "https://github.com/mamepon-developers/toheros/pull/1151",
+    };
+    for (const loc of SUPPORTED_LOCALES) {
+      const pending = iss.formatProjectIntegrationPrLine(null, loc),
+        created = iss.formatProjectIntegrationPrLine(urlPr, loc);
+      assert.match(
+        pending,
+        /^<!-- toheros:project-integration-pr -->\n## Pull Request\n\n- .+$/,
+        `pending format for ${loc}`,
+      );
+      assert.equal(
+        created,
+        `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/mamepon-developers/toheros/pull/1151`,
+        `created format for ${loc}`,
+      );
+    }
+
+    assert.equal(
+      extractOverview(
+        `${iss.formatProjectIntegrationPrLine(urlPr, "ja")}\n\n親 Project の概要テキスト\n\n---\n\n## 分割された子 Issue（Sub-issues）\n1. #1 child`,
+        1500,
+        "ja",
+      ),
+      "親 Project の概要テキスト",
+    );
+    assert.equal(
+      extractOverview(
+        `${iss.formatProjectIntegrationPrLine(null, "en")}\n\nParent overview text\n\n---\n\n## Decomposed Sub-issues\n1. #1 child`,
+        1500,
+        "en",
+      ),
+      "Parent overview text",
     );
   });
 });
