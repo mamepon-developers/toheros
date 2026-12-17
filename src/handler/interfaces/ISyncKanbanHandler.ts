@@ -2,6 +2,7 @@ import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
   ClientIssueEventDto,
+  CrossRepoParentTargetDto,
   IssueContextDto,
   SyncKanbanResultDto,
 } from "../../../core/entities/dto/index.ts";
@@ -20,6 +21,10 @@ export interface SyncKanbanContextDto {
   readonly loadLatestIssue?: () => Promise<IssueContextDto>;
   /** Lazily resolves the parent Project context after the Kanban sync (only when reaching Release). */
   readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
+  /** Lazily resolves a Cross-Repo parent target when a child Issue reaches Release / Done. */
+  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
+  /** workflow_dispatch 等で親 Repo の advance-parent を直接起動する場合の親ターゲット。 */
+  readonly dispatchAdvanceParentTarget?: CrossRepoParentTargetDto | null;
 }
 
 export interface ISyncKanbanHandler {

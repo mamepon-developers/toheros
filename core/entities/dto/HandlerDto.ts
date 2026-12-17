@@ -71,6 +71,12 @@ export interface AdvanceParentProjectResultDto {
   readonly integrationPrNumber: Nullable<PullRequestNumber>;
 }
 
+/** 別リポジトリにある親 Project Issue の連携起動ターゲット。 */
+export interface CrossRepoParentTargetDto {
+  readonly parentRepository: RepositorySlug;
+  readonly parentIssueNumber: IssueNumber;
+}
+
 /** PromoteReleaseHandler の終端結果。 */
 export interface PromoteReleaseResultDto {
   readonly outcome: PromoteReleaseOutcomeVo;
@@ -181,6 +187,8 @@ export interface DeployAndDiscoverResultDto {
   readonly parentIssueNumbers?: readonly IssueNumber[];
   /** 最新状態が既に閉じられている等で書き込みを行わなかった Issue（skipped_stale_state）。 */
   readonly skippedStaleIssueNumbers?: readonly IssueNumber[];
+  /** Release / Done へ到達した子のうち別リポジトリの親 Project 一覧（重複なし）。 */
+  readonly crossRepoParentTargets?: readonly CrossRepoParentTargetDto[];
 }
 
 /** EvaluateGateHandler の純粋データ入力コンテキスト。 */
@@ -364,6 +372,10 @@ export interface SyncKanbanResultDto {
   readonly advancedParent: FlagVo;
   /** 子が Release に達し、親が単一解決できた場合の親 Issue 番号（親統合は advance-parent ステージが担う）。 */
   readonly parentIssueNumber?: Nullable<IssueNumber>;
+  /** workflow_dispatch 等で親 Repo の advance-parent を起動する際の親 Repo スラッグ。 */
+  readonly parentRepository?: Nullable<RepositorySlug>;
+  /** 子が Release / Done に達し、親が別リポジトリにある場合の連携起動ターゲット。 */
+  readonly crossRepoParentTarget?: Nullable<CrossRepoParentTargetDto>;
 }
 
 /** TranslateReadmeHandler の純粋データ入力コンテキスト。 */

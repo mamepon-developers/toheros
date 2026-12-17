@@ -1334,10 +1334,10 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
    | Organization permissions（任意） | `Projects: Read and write` | **Organization のカンバンを使う場合のみ**。カンバン更新に使用 |
 
    - **Where can this GitHub App be installed?**: `Only on this account`
-   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Actions` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**。
+   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**（単一リポジトリ運用では `Actions` 権限も不要です。Cross-Repo 運用で子リポジトリ側から親リポジトリへ完了通知ディスパッチを行う子側 App にのみ `Actions: Read and write` を追加します。詳細は [親子リポジトリ階層（`repositories`）](#親子リポジトリ階層repositories任意) を参照）。
    - **Subscribe to events**: 何も選択しません（Webhook は無効のため不要）。
    - カンバンを使わず App に `Projects` 権限を付けない場合は、各 Reusable Workflow の入力 `gh-app-organization-projects-permission` に `""` を渡してください。
-   - ワークフローが発行するトークンは、呼び出し元リポジトリだけに限定（`repositories:`）されます。`spec-writer` と `kanban-sync` は `contents: read` で動作しますが、他のワークフローが `contents: write` を要求するため、App 自体には上記の和集合の権限が必要です。
+   - ワークフローが発行するトークンは、呼び出し元リポジトリ（および `toheros.config.json` の `repositories.children` / `repositories.parents` に設定された同一オーナー内の関連リポジトリ）だけに限定（`repositories:`）されます。`spec-writer` と `kanban-sync` は `contents: read` で動作しますが、他のワークフローが `contents: write` を要求するため、App 自体には上記の和集合の権限が必要です。
 3. 作成後に次の3つを実施します。
    - 画面上部の **App ID**（数字）を控える
    - **Private keys > Generate a private key** で `.pem` ファイルを **1つだけ** ダウンロードして保管する
@@ -1687,9 +1687,16 @@ gh secret list   --repo "$TARGET_REPO"
 - 各要素は `slug`（必須・`owner/repo` 形式）と、`role` / `description`（任意）を持ちます。
 - `slug` が不正な要素、`slug` が重複した要素（大文字小文字を区別しない）、自リポジトリ自身を指す要素は無視されます。
 
-**認証の前提**: Cross-Repo では、親子それぞれのリポジトリが**各自の GitHub App を使い、権限を分離**します。1 つの App・トークンで複数リポジトリを横断させる運用は想定しません（[Step 4](#step-4-github-appbotの準備) の最小権限方針に従います）。
+**認証と最小権限の導入手順（Cross-Repo）**: Cross-Repo では、親子それぞれのリポジトリが**各自の GitHub App を使い、権限を分離**します（[Step 4](#step-4-github-appbotの準備) の最小権限方針を拡張）。
 
-**スコープ**: 本機能は Project 1/4 として、親子階層の設定・Issue の取得・Sub-issue のリンク・コンテキスト構築・カンバン同期までを対象とします。それ以降（後続の Project 2/4〜4/4）で扱う項目は、現時点ではスコープ外です。
+| 対象 | GitHub App の権限 | インストール対象（`Only select repositories`） | 動作とトークンスコープ |
+| :--- | :--- | :--- | :--- |
+| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。**`Actions` 権限は不要**） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
+| **子リポジトリ用 App** | Step 4 の標準権限 **+ `Actions: Read and write`** | **当該子リポジトリ + `repositories.parents` の全親リポジトリ** | 各ステージでは `prepare-trusted-stage` が `repositories.parents` を含めて `getHierarchy` で親階層を参照します。子 Issue が `Release` / `Done` に達した際は、`run-stage` が**親リポジトリ単体かつ `permission-actions: write` のみ**に絞った短命トークンを別途発行し（親リポジトリの `contents: write` は渡しません）、親リポジトリの `kanban-sync.yml` を `workflow_dispatch` で起動します |
+
+1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成・インストールし、各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY`（PAT 代替時は対象リポジトリと最小権限に絞った Fine-grained PAT `PROJECT_PAT`）を登録します。
+2. 親リポジトリの `.github/toheros.config.json` に `repositories.children` を、各子リポジトリの `.github/toheros.config.json` に `repositories.parents` を設定します（App のインストール対象に未追加の関連リポジトリがある場合は、警告を出して自リポジトリ単体スコープへ安全にフォールバックします）。
+3. 親リポジトリと各子リポジトリの `.github/workflows/kanban-sync.yml` が最新のスターター（`on.workflow_dispatch` 付き）に更新されていることを確認します。手動で親 Project の進行判定を再実行したい場合は、親リポジトリの Actions タブから **`Kanban Label Sync (Label / Close -> Board)` > Run workflow** で `parent_issue_number` を指定して実行できます（冪等）。
 
 ### ランタイムでのセットアップ（`commands.setup`）
 
@@ -1820,7 +1827,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **子 Repo 側のブランチ運用**: 子 Repo の `Project` は `feature/base-issue-<子 Repo の Project 番号>` を統合ブランチとして使い、その配下の子 Issue PR を積み上げます。親が別リポジトリの単体 Issue は、統合ブランチを介さず子 Repo のデフォルトブランチ向けの通常 PR になります。
 - **親 Repo の完了ロールアップ条件**: 親 Issue の全 Sub-issues（別リポジトリ分を含む）が `Release` または `Done` になったとき完了と判定します。未完了の Sub-issue は `owner/repo#N` 形式の進捗リンクで一覧表示されます。親 Repo に統合ブランチがない場合は統合 PR の作成をスキップし、そのまま親 Issue を完了（`Done`）に更新します。
 - **対象外**: `CostDashboardLogic` の集計では Cross-Repo のロールアップは対象外です。
-- **ワークフロートリガー**: Cross-Repo 向けのワークフロートリガーは、人間対応で別途整備します。
+- **ワークフロートリガー連携**: 子 Repo 側で Sub-issue が `Release` または `Done` に到達すると（`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`）、親 Repo 単体・`permission-actions: write` のみの短命トークンで親 Repo の `kanban-sync.yml` を `workflow_dispatch`（`parent_issue_number` / `parent_repository`）起動し、親 Repo 側で排他ロック（`toheros-<親Repo>-issue-<親番号>`）のもと `advance-parent` ステージ（`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`）を実行します。
 
 #### カスタム本文テンプレートの配置とフォールバック
 

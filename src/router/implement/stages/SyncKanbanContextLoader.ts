@@ -1,4 +1,5 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
+import type { CrossRepoParentTargetDto } from "../../../../core/entities/dto/index.ts";
 import { FlagVo, IssueNumber } from "../../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { SyncKanbanContextDto } from "../../../handler/interfaces/ISyncKanbanHandler.ts";
@@ -28,13 +29,37 @@ export class SyncKanbanContextLoader
     const repo = this.configSource.repo(),
       config = this.configSource.loadConfig(),
       ev = this.configSource.readEventPayload(),
-      num = new IssueNumber(
+      eventAction =
+        this.env.STAGE_EVENT_ACTION || ev?.action?.getValue() || "labeled",
+      isDispatch =
+        (this.env.STAGE_EVENT_NAME ?? "").trim() === "workflow_dispatch" ||
+        eventAction.trim().toLowerCase() === "workflow_dispatch";
+    if (isDispatch) {
+      const rawNum =
+          ev?.dispatchParentIssueNumber?.getValue() ??
+          Number(this.env.STAGE_ISSUE_NUMBER),
+        parentIssueNumber = new IssueNumber(rawNum);
+      if (!parentIssueNumber.isValid())
+        throw new Error("parent_issue_number が不正です。");
+      const parentRepository = ev?.dispatchParentRepository ?? repo;
+      return {
+        issue: this.issueResolver.toIssueDto(parentRepository, {
+          number: parentIssueNumber.getValue(),
+          labels: [],
+        }),
+        config,
+        eventAction: "workflow_dispatch",
+        dispatchAdvanceParentTarget: {
+          parentRepository,
+          parentIssueNumber,
+        },
+      };
+    }
+    const num = new IssueNumber(
         Number(
           this.env.STAGE_ISSUE_NUMBER || ev?.issue?.issueNumber.getValue(),
         ),
       ),
-      eventAction =
-        this.env.STAGE_EVENT_ACTION || ev?.action?.getValue() || "labeled",
       triggerLabel =
         this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
     const { dto, raw, events } = await this.issueResolver.resolveTriggerIssue(
@@ -46,12 +71,20 @@ export class SyncKanbanContextLoader
     // Only an explicit `false` (`parent_issue_url: null`) means "no parent"; `undefined` must still be explored.
     const mayHaveParent = raw.hasParent?.getValue() !== false;
     // 親の存在が確定している場合のみ階層を取得する（不明時は遅延ロードに任せ API を叩かない）
-    let diffRepo = false;
+    let diffRepo = false,
+      cachedCrossTarget: CrossRepoParentTargetDto | null | undefined;
     const hasConfirmedParent = Boolean(raw.hasParent?.getValue());
     if (hasConfirmedParent) {
       try {
         const h = await this.parentLoader.fetchHierarchy(repo, num);
         diffRepo = h.parent ? !h.parent.repository.equals(repo) : false;
+        cachedCrossTarget =
+          h.parent && diffRepo
+            ? {
+                parentRepository: h.parent.repository,
+                parentIssueNumber: h.parent.issueNumber,
+              }
+            : null;
       } catch {
         diffRepo = false;
       }
@@ -81,6 +114,13 @@ export class SyncKanbanContextLoader
               undefined,
               ev,
             )
+        : undefined,
+      loadCrossRepoParentTarget: mayHaveParent
+        ? () =>
+            cachedCrossTarget !== undefined
+              ? Promise.resolve(cachedCrossTarget)
+              : (this.parentLoader.resolveCrossRepoParentTarget?.(repo, num) ??
+                Promise.resolve(null))
         : undefined,
     };
   }

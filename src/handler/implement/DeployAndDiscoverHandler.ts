@@ -7,7 +7,10 @@ import {
   LABEL_AI_DISCOVERED,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type { DeployAndDiscoverResultDto } from "../../../core/entities/dto/index.ts";
+import type {
+  CrossRepoParentTargetDto,
+  DeployAndDiscoverResultDto,
+} from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
   fail,
@@ -66,6 +69,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       msg = getMessages(locale),
       releasedIssueNumbers: IssueNumber[] = [];
     const skippedStaleIssueNumbers: IssueNumber[] = [];
+    const crossRepoParentTargets: CrossRepoParentTargetDto[] = [];
+    const seenCrossParents = new Set<string>();
     const advancedParentCount = 0;
     if (!ctx.discoverOnly) {
       try {
@@ -133,6 +138,18 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           });
           await this.issuePresenter.closeIssue(repo, target.issueNumber);
           releasedIssueNumbers.push(target.issueNumber);
+          if (ctx.loadCrossRepoParentTarget) {
+            const cross = await ctx
+              .loadCrossRepoParentTarget(target.issueNumber)
+              .catch(() => null);
+            if (cross) {
+              const key = `${cross.parentRepository.getValue().toLowerCase()}#${cross.parentIssueNumber.getValue()}`;
+              if (!seenCrossParents.has(key)) {
+                seenCrossParents.add(key);
+                crossRepoParentTargets.push(cross);
+              }
+            }
+          }
         }
       } catch (err) {
         const waitStatus =
@@ -175,6 +192,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
         skippedStaleIssueNumbers,
+        ...(crossRepoParentTargets.length > 0
+          ? { crossRepoParentTargets }
+          : {}),
         discoveredIssueNumber: null,
       });
     const discovery = await this.claudeRepo.runJson<{ title?: string }>({
@@ -206,6 +226,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
         skippedStaleIssueNumbers,
+        ...(crossRepoParentTargets.length > 0
+          ? { crossRepoParentTargets }
+          : {}),
         discoveredIssueNumber: null,
       });
     const created = await this.issuePresenter.createIssue(repo, {
@@ -217,6 +240,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       releasedIssueNumbers,
       advancedParentCount: new CountVo(advancedParentCount),
       skippedStaleIssueNumbers,
+      ...(crossRepoParentTargets.length > 0 ? { crossRepoParentTargets } : {}),
       discoveredIssueNumber: created.issueNumber,
     });
   }

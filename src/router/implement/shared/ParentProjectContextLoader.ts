@@ -4,6 +4,7 @@ import type {
   AiLoopConfigDto,
   ClientEventPayloadDto,
   ClientIssueDto,
+  CrossRepoParentTargetDto,
   IssueContextDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
@@ -80,6 +81,17 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
       defaultBranch,
       ev,
     );
+  }
+  async resolveCrossRepoParentTarget(
+    repo: RepositorySlug,
+    childNum: IssueNumber,
+  ): Promise<CrossRepoParentTargetDto | null> {
+    const h = await this.fetchHierarchy(repo, childNum);
+    if (!h.parent || h.parent.repository.equals(repo)) return null;
+    return {
+      parentRepository: h.parent.repository,
+      parentIssueNumber: h.parent.issueNumber,
+    };
   }
   async buildAdvanceContext(
     repo: RepositorySlug,
