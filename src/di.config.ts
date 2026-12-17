@@ -253,6 +253,10 @@ export function buildBaseContainer(
       .bind(token)
       .to(impl as never)
       .inSingletonScope();
+  // PR 専用ラベル契約。既定(github)では ClientLabelApi と同一実体。#1125 で GitHubLabelApi 固定にする。
+  container
+    .bind(DI_TYPES.ClientPullRequestLabelApi)
+    .toDynamicValue((ctx) => ctx.container.get(DI_TYPES.ClientLabelApi));
   container
     .bind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
     .toConstantValue(BASE_ROUTER_STAGES);
