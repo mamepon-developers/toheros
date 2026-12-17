@@ -312,6 +312,11 @@ export class GitHubActionsRunContext implements IClientRunContext {
     return p ? new TextVo(p) : null;
   }
 
+  stepSummaryFilePath(): Nullable<TextVo> {
+    const p = (this.env.GITHUB_STEP_SUMMARY ?? "").trim();
+    return p ? new TextVo(p) : null;
+  }
+
   toDto(): ClientRunContextDto {
     const repository = this.repository();
     return {

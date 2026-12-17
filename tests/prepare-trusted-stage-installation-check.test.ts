@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +18,22 @@ import {
 } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
+
+const linkSourceEngine = (dir: string): void => {
+  const engineDir = join(dir, "toheros-engine");
+  mkdirSync(engineDir, { recursive: true });
+  for (const entry of [
+    "node_modules",
+    "src",
+    "core",
+    "prompts",
+    "templates",
+    "package.json",
+    "tsconfig.json",
+  ]) {
+    symlinkSync(join(REPO_ROOT, entry), join(engineDir, entry));
+  }
+};
 
 type Step = { id?: string; name?: string; if?: string; run?: string };
 
@@ -51,12 +69,14 @@ const runCheck = (
   const step = findCheckStep();
   const dir = mkdtempSync(join(tmpdir(), "toheros-install-check-"));
   try {
+    linkSourceEngine(dir);
     const summaryPath = join(dir, "summary.md");
     const res = spawnSync("bash", ["-c", step.run as string], {
       cwd: dir,
       encoding: "utf8",
       env: {
         PATH: process.env.PATH ?? "",
+        RUNNER_TEMP: dir,
         CALLER_OWNER: "my-org",
         CONFIG_PATH: ".github/toheros.config.json",
         GITHUB_STEP_SUMMARY: summaryPath,

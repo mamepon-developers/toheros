@@ -60,6 +60,7 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.ConfigLogic,
       DI_TYPES.BranchLogic,
       DI_TYPES.CacheLogic,
+      DI_TYPES.TokenScopeLogic,
       DI_TYPES.DiffGuardrailLogic,
       DI_TYPES.RiskLogic,
       DI_TYPES.KanbanLogic,
@@ -71,14 +72,17 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.ClientIssueApi,
       DI_TYPES.ClientPullRequestApi,
       DI_TYPES.ClientBoardApi,
+      DI_TYPES.ClientWorkflowDispatchApi,
       DI_TYPES.ClientRunContext,
       DI_TYPES.IssuePresenter,
       DI_TYPES.PullRequestPresenter,
       DI_TYPES.KanbanPresenter,
       DI_TYPES.ActionOutputPresenter,
+      DI_TYPES.CrossRepoDispatchPresenter,
       DI_TYPES.AdvanceParentProjectHandler,
       DI_TYPES.SyncKanbanHandler,
       DI_TYPES.ResolveCacheHandler,
+      DI_TYPES.TokenScopeHandler,
       DI_TYPES.DecomposeProjectHandler,
       DI_TYPES.WriteSpecHandler,
       DI_TYPES.EvaluateGateHandler,
@@ -115,6 +119,14 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
         loadSyncKanbanContext: async () => ({ tag: "sync-kanban" }) as never,
         loadResolveCacheContext: async () =>
           ({ tag: "resolve-cache" }) as never,
+        loadResolveTokenScopeContext: async () =>
+          ({ tag: "resolve-token-scope" }) as never,
+        loadVerifyAppReposContext: async () =>
+          ({ tag: "verify-app-repos" }) as never,
+        loadResolveDispatchScopeContext: async () =>
+          ({ tag: "resolve-dispatch-scope" }) as never,
+        loadDispatchCrossParentContext: async () =>
+          ({ tag: "dispatch-cross-parent" }) as never,
         loadDecomposeProjectContext: async () =>
           ({ tag: "decompose-project" }) as never,
         loadWriteSpecContext: async () => ({ tag: "write-spec" }) as never,
@@ -194,6 +206,24 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
         },
       });
     }
+    container.rebind(DI_TYPES.TokenScopeHandler).toConstantValue({
+      resolveTokenScope: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+      verifyAppRepos: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+      resolveDispatchScope: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+      dispatchCrossParent: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+    });
     container.rebind(DI_TYPES.EvaluateGateHandler).toConstantValue({
       handle: async (ctx: { tag: string }) => {
         dispatched.push(ctx.tag);

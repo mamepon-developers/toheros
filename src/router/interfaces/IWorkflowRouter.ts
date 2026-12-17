@@ -2,6 +2,10 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 export const WORKFLOW_STAGES = [
   "sync-kanban",
   "resolve-cache",
+  "resolve-token-scope",
+  "verify-app-repos",
+  "resolve-dispatch-scope",
+  "dispatch-cross-parent",
   "resolve-lock",
   "advance-parent",
   "decompose-project",

@@ -38,6 +38,7 @@ import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "./client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "./client/implement/GitHubPullRequestApi.ts";
 import { GitHubPullRequestLabelApi } from "./client/implement/GitHubPullRequestLabelApi.ts";
+import { GitHubWorkflowDispatchApi } from "./client/implement/GitHubWorkflowDispatchApi.ts";
 import { DI_TYPES } from "./DITypes.ts";
 import { AdvanceParentProjectHandler } from "./handler/implement/AdvanceParentProjectHandler.ts";
 import { AutoMergeGate3Handler } from "./handler/implement/AutoMergeGate3Handler.ts";
@@ -61,6 +62,7 @@ import { RevisePrApplySupport } from "./handler/implement/RevisePrApplySupport.t
 import { RevisePrHandler } from "./handler/implement/RevisePrHandler.ts";
 import { RevisePrThinkHandler } from "./handler/implement/RevisePrThinkHandler.ts";
 import { SyncKanbanHandler } from "./handler/implement/SyncKanbanHandler.ts";
+import { TokenScopeHandler } from "./handler/implement/TokenScopeHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
 import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateReadmeHandler.ts";
@@ -79,11 +81,13 @@ import { ProjectLogic } from "./logic/implement/ProjectLogic.ts";
 import { ReadmeTranslationLogic } from "./logic/implement/ReadmeTranslationLogic.ts";
 import { RiskLogic } from "./logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "./logic/implement/StateTransitionLogic.ts";
+import { TokenScopeLogic } from "./logic/implement/TokenScopeLogic.ts";
 import { VersionLogic } from "./logic/implement/VersionLogic.ts";
 import { WorkflowPinLogic } from "./logic/implement/WorkflowPinLogic.ts";
 import type { ICacheLogic } from "./logic/interfaces/ICacheLogic.ts";
 import type { IConfigLogic } from "./logic/interfaces/IConfigLogic.ts";
 import { ActionOutputPresenter } from "./presenter/implement/ActionOutputPresenter.ts";
+import { CrossRepoDispatchPresenter } from "./presenter/implement/CrossRepoDispatchPresenter.ts";
 import { IssuePresenter } from "./presenter/implement/IssuePresenter.ts";
 import { KanbanPresenter } from "./presenter/implement/KanbanPresenter.ts";
 import { PullRequestPresenter } from "./presenter/implement/PullRequestPresenter.ts";
@@ -109,6 +113,7 @@ import { ResolveCacheContextLoader } from "./router/implement/stages/ResolveCach
 import { RevisePrBundleLoader } from "./router/implement/stages/RevisePrBundleLoader.ts";
 import { RevisePrContextLoader } from "./router/implement/stages/RevisePrContextLoader.ts";
 import { SyncKanbanContextLoader } from "./router/implement/stages/SyncKanbanContextLoader.ts";
+import { TokenScopeContextLoader } from "./router/implement/stages/TokenScopeContextLoader.ts";
 import { WriteSpecContextLoader } from "./router/implement/stages/WriteSpecContextLoader.ts";
 import { WorkflowContextLoader } from "./router/implement/WorkflowContextLoader.ts";
 import { WorkflowRouter } from "./router/implement/WorkflowRouter.ts";
@@ -206,7 +211,19 @@ export function buildBaseContainer(
   const container = new Container();
   let http: GitHubHttpClient | null = null;
   const getHttp = (): GitHubHttpClient =>
-    (http ??= new GitHubHttpClient(env.GH_TOKEN || env.PROJECT_PAT || ""));
+    (http ??= new GitHubHttpClient(
+      (
+        env.DISPATCH_TOKEN ||
+        env.INSTALLATION_TOKEN ||
+        env.GH_TOKEN ||
+        env.PROJECT_PAT ||
+        ""
+      ).trim(),
+      {
+        baseUrl:
+          (env.GH_API_URL || env.GITHUB_API_URL || "").trim() || undefined,
+      },
+    ));
   container.bind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv).toConstantValue(env);
   container
     .bind<IRunContext>(DI_TYPES.RunContext)
@@ -243,6 +260,7 @@ export function buildBaseContainer(
     [DI_TYPES.CostDashboardRenderLogic, CostDashboardRenderLogic],
     [DI_TYPES.ReadmeTranslationLogic, ReadmeTranslationLogic],
     [DI_TYPES.CacheLogic, CacheLogic],
+    [DI_TYPES.TokenScopeLogic, TokenScopeLogic],
     [DI_TYPES.EngineOriginLogic, EngineOriginLogic],
     [DI_TYPES.WorkflowPinLogic, WorkflowPinLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
@@ -259,14 +277,17 @@ export function buildBaseContainer(
     ...trackerBindings,
     [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
     [DI_TYPES.ClientCheckRunApi, GitHubCheckRunApi],
+    [DI_TYPES.ClientWorkflowDispatchApi, GitHubWorkflowDispatchApi],
     [DI_TYPES.ClientRunContext, GitHubActionsRunContext],
     [DI_TYPES.KanbanPresenter, KanbanPresenter],
     [DI_TYPES.IssuePresenter, IssuePresenter],
     [DI_TYPES.PullRequestPresenter, PullRequestPresenter],
     [DI_TYPES.ActionOutputPresenter, ActionOutputPresenter],
+    [DI_TYPES.CrossRepoDispatchPresenter, CrossRepoDispatchPresenter],
     [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
     [DI_TYPES.SyncKanbanHandler, SyncKanbanHandler],
     [DI_TYPES.ResolveCacheHandler, ResolveCacheHandler],
+    [DI_TYPES.TokenScopeHandler, TokenScopeHandler],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
     [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
     [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
@@ -277,6 +298,7 @@ export function buildBaseContainer(
     [DI_TYPES.IssueContextResolver, IssueContextResolver],
     [DI_TYPES.ParentProjectContextLoader, ParentProjectContextLoader],
     [DI_TYPES.ResolveCacheContextLoader, ResolveCacheContextLoader],
+    [DI_TYPES.TokenScopeContextLoader, TokenScopeContextLoader],
     [DI_TYPES.SyncKanbanContextLoader, SyncKanbanContextLoader],
     [DI_TYPES.EvaluateGateContextLoader, EvaluateGateContextLoader],
     [DI_TYPES.EvaluateGateBundleLoader, EvaluateGateBundleLoader],
@@ -334,6 +356,7 @@ export function buildBaseContainer(
         c.get(DI_TYPES.ProcessEnv),
         getIfBound(c, DI_TYPES.ImplementDecideHandler),
         getIfBound(c, DI_TYPES.ReviseDecideHandler),
+        c.get(DI_TYPES.TokenScopeHandler),
         c.get(DI_TYPES.RouterRequiredStages),
       );
     })
@@ -356,6 +379,10 @@ const bindSingletons = (
 const BASE_ROUTER_STAGES: readonly WorkflowStageName[] = [
   "sync-kanban",
   "resolve-cache",
+  "resolve-token-scope",
+  "verify-app-repos",
+  "resolve-dispatch-scope",
+  "dispatch-cross-parent",
   "resolve-lock",
   "advance-parent",
   "decompose-project",
@@ -551,8 +578,9 @@ export async function runWorkflowStage(
           .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
           .run(stage);
   if (!res.success) {
+    const msg = res.message ?? res.code;
     (options.logError ?? console.error)(
-      `[${stage}] ${res.message ?? res.code}`,
+      msg.startsWith("::error::") ? msg : `[${stage}] ${msg}`,
     );
     (options.exitFn ?? process.exit)(1);
   }

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -53,6 +54,22 @@ import {
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 
+const linkSourceEngine = (dir: string): void => {
+  const engineDir = join(dir, "toheros-engine");
+  mkdirSync(engineDir, { recursive: true });
+  for (const entry of [
+    "node_modules",
+    "src",
+    "core",
+    "prompts",
+    "templates",
+    "package.json",
+    "tsconfig.json",
+  ]) {
+    symlinkSync(join(REPO_ROOT, entry), join(engineDir, entry));
+  }
+};
+
 describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
   it("prepare-trusted-stage expands GitHub App token repositories to same-owner repositories.children / parents with single-repo fallback", () => {
     const actionRaw = readFileSync(
@@ -91,6 +108,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
 
     const dir = mkdtempSync(join(tmpdir(), "toheros-token-scope-"));
     try {
+      linkSourceEngine(dir);
       const defaultConfigDir = join(dir, "default-branch-config");
       mkdirSync(join(defaultConfigDir, ".github"), { recursive: true });
       const out1 = join(dir, "out1.txt");
@@ -99,6 +117,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         cwd: dir,
         env: {
           ...process.env,
+          RUNNER_TEMP: dir,
           CALLER_OWNER: "my-org",
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "",
@@ -134,6 +153,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         cwd: dir,
         env: {
           ...process.env,
+          RUNNER_TEMP: dir,
           CALLER_OWNER: "my-org",
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "parent-repo",
@@ -155,6 +175,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         cwd: dir,
         env: {
           ...process.env,
+          RUNNER_TEMP: dir,
           CALLER_OWNER: "my-org",
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "parent-repo",
@@ -208,6 +229,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       assert.ok(scopeRun, "token-repos step must exist");
       const dir = mkdtempSync(join(tmpdir(), "toheros-token-scope-pr-"));
       try {
+        linkSourceEngine(dir);
         const defaultDir = join(dir, ".toheros-default-config");
         const prDir = join(dir, "caller");
         mkdirSync(join(defaultDir, ".github"), { recursive: true });
@@ -232,6 +254,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
           cwd: prDir,
           env: {
             ...process.env,
+            RUNNER_TEMP: dir,
             CALLER_OWNER: "my-org",
             CALLER_REPOSITORY: "my-org/parent-repo",
             EVENT_REPO_NAME: "parent-repo",
@@ -486,11 +509,16 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
     await new Promise<void>((resolve) =>
       server.listen(0, "127.0.0.1", resolve),
     );
+    const runnerDir = mkdtempSync(join(tmpdir(), "toheros-dispatch-runner-"));
+    linkSourceEngine(runnerDir);
     try {
       const port = (server.address() as AddressInfo).port;
       await execFileAsync("bash", ["-c", dispatchScript], {
         env: {
           ...process.env,
+          RUNNER_TEMP: runnerDir,
+          GH_TOKEN: "",
+          PROJECT_PAT: "",
           DISPATCH_TOKEN: "ghs_test_minimal_token",
           CROSS_REPOS: "my-org/parent-repo",
           CROSS_ISSUES: "100",
@@ -514,6 +542,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         },
       });
     } finally {
+      rmSync(runnerDir, { recursive: true, force: true });
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });

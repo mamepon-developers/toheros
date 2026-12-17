@@ -38,4 +38,19 @@ export class ActionOutputPresenter implements IActionOutputPresenter {
       f = this.formatOutputs(outputs);
     if (t && f) appendFileSync(t, f, "utf8");
   }
+  writeStepSummary(
+    markdown: ValueObject<string> | string,
+    summaryFilePath?: TextVo | string | null,
+  ): void {
+    const pathStr =
+        summaryFilePath instanceof TextVo
+          ? summaryFilePath.getValue()
+          : (summaryFilePath ?? ""),
+      text =
+        markdown instanceof ValueObject
+          ? markdown.getValue()
+          : String(markdown),
+      target = pathStr.trim();
+    if (target && text) appendFileSync(target, text, "utf8");
+  }
 }
