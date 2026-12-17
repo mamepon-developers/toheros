@@ -128,6 +128,13 @@ export class DecomposeProjectContextLoader
       issueComments: comments,
       hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
       existingSubIssueCount: h.subIssues.length,
+      ...(config.repositories?.children.length
+        ? {
+            childRepositories: config.repositories.children.map((c) =>
+              c.slug.getValue(),
+            ),
+          }
+        : {}),
       runUrl: this.configSource.runUrl(repo),
       reloadParentBody: async () =>
         (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),

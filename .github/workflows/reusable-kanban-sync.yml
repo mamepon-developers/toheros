@@ -1,5 +1,4 @@
 name: "Reusable - Real-time Label to Kanban Sync"
-
 on:
   workflow_call:
     inputs:
@@ -39,7 +38,6 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
-
 jobs:
   sync-kanban:
     name: "Label -> Kanban Sync"
@@ -53,6 +51,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       parent-issue-number: ${{ steps.run-sync-kanban.outputs.parent-issue-number }}
+      parent-repository: ${{ steps.run-sync-kanban.outputs.parent-repository }}
     steps:
       - name: Resolve Engine Origin from OIDC
         id: engine-repo
@@ -148,6 +147,9 @@ jobs:
           event-action: ${{ inputs.event-action }}
           trigger-label: ${{ inputs.trigger-label }}
           config-path: ${{ inputs.config-path }}
+          dispatch-app-id: ${{ inputs.gh-app-id }}
+          dispatch-private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          dispatch-fallback-pat: ${{ secrets.PROJECT_PAT }}
       - name: Archive & Upload Prepared Engine Modules
         if: ${{ steps.run-sync-kanban.outputs.parent-issue-number != '' }}
         uses: ./.toheros/.github/actions/archive-engine
@@ -210,4 +212,5 @@ jobs:
           github-token: ${{ steps.stage-env.outputs.github-token }}
           app-slug: ${{ steps.stage-env.outputs.app-slug }}
           parent-issue-number: ${{ needs.sync-kanban.outputs.parent-issue-number }}
+          parent-repository: ${{ needs.sync-kanban.outputs.parent-repository }}
           config-path: ${{ inputs.config-path }}

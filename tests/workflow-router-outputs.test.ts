@@ -801,14 +801,18 @@ describe(".github/actions/run-stage/action.yml outputs & deterministic stages (#
     readFileSync(actionPath, "utf8"),
   ) as YamlObject;
 
-  it("outputs に outcome・lock-key・parent-issue-number を公開する", () => {
+  it("outputs に outcome・lock-key・parent-issue-number（および Cross-Repo 親連携用出力）を公開する", () => {
     const outputs = (parsed.outputs ?? {}) as YamlObject;
-    assert.deepEqual(Object.keys(outputs).sort(), [
+    const expectedKeys = [
+      "cross-parent-issue-number",
+      "cross-parent-repository",
       "lock-key",
       "outcome",
       "parent-issue-number",
-    ]);
-    for (const key of ["outcome", "lock-key", "parent-issue-number"]) {
+      "parent-repository",
+    ];
+    assert.deepEqual(Object.keys(outputs).sort(), expectedKeys);
+    for (const key of expectedKeys) {
       const val = String((outputs[key] as YamlObject | undefined)?.value ?? "");
       assert.match(
         val,

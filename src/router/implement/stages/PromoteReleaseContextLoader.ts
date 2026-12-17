@@ -74,7 +74,8 @@ export class PromoteReleaseContextLoader
         this.env.STAGE_CONFLICT_AI_ENABLED ??
         this.env.STAGE_HAS_ANTHROPIC_AUTH ??
         ""
-      ).trim();
+      ).trim(),
+      issueNum = b.linkedIssue?.issueNumber;
     return {
       pullRequest: b.pr,
       prState: b.prState,
@@ -99,16 +100,20 @@ export class PromoteReleaseContextLoader
         b.pr.pullRequestNumber,
         b.pr.linkedIssueNumber,
       ),
-      loadParentAdvanceContext: () =>
-        b.linkedIssue
+      loadParentAdvanceContext: async () =>
+        issueNum
           ? this.parentLoader.buildParentAdvanceContext(
               repo,
               config,
-              b.linkedIssue.issueNumber,
+              issueNum,
               defaultBranch,
               ev,
             )
-          : Promise.resolve(null),
+          : null,
+      loadCrossRepoParentTarget: async () =>
+        (issueNum &&
+          this.parentLoader.resolveCrossRepoParentTarget?.(repo, issueNum)) ??
+        null,
     };
   }
   createReloader(
@@ -155,12 +160,9 @@ export class PromoteReleaseContextLoader
     if (typeof prState === "string" && prState.toLowerCase() !== "open")
       return false;
     const list = Array.isArray(labels) ? labels : [],
-      has = (n: string) =>
-        list.some(
-          (l) =>
-            (typeof l === "string" ? l : l.getValue()).trim().toLowerCase() ===
-            n.toLowerCase(),
-        );
+      norm = (l: LabelName | string) =>
+        (typeof l === "string" ? l : l.getValue()).trim().toLowerCase(),
+      has = (n: string) => list.some((l) => norm(l) === n.toLowerCase());
     return has(LABEL_AUTO_RELEASE_BLOCKED) || !has(LABEL_AUTO_RELEASE_ELIGIBLE);
   }
   private async resolveHeadCiStateIfNeeded(

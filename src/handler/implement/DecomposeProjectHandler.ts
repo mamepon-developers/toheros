@@ -266,11 +266,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         }
       }
       const parentSlug = repo.getValue().toLowerCase(),
+        configuredChildren =
+          ctx.childRepositories ??
+          config.repositories?.children.map((c) => c.slug.getValue()) ??
+          [],
         targets = rawTasks.map((raw) =>
           this.projectLogic.resolveTargetRepository(
             raw.target_repository,
             parentSlug,
-            ctx.childRepositories ?? [],
+            configuredChildren,
           ),
         ),
         hasSelfTask = targets.some((t) => t.repository === parentSlug);
@@ -336,6 +340,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           childIssueNumber: child.issueNumber,
           childNodeId: child.nodeId,
           childDatabaseId: child.id,
+          ...(!item.target.equals(repo)
+            ? { childRepository: item.target }
+            : {}),
         });
         created.push({ child, item });
       }

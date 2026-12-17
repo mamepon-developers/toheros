@@ -132,6 +132,9 @@ export class DeployAndDiscoverContextLoader
           undefined,
           ev,
         ),
+      loadCrossRepoParentTarget: (n) =>
+        this.parentLoader.resolveCrossRepoParentTarget?.(repo, n) ??
+        Promise.resolve(null),
     };
   }
 }

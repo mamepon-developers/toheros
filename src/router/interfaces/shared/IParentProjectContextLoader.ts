@@ -2,6 +2,7 @@ import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
   ClientEventPayloadDto,
+  CrossRepoParentTargetDto,
   IssueContextDto,
 } from "../../../../core/entities/dto/index.ts";
 import type {
@@ -30,6 +31,11 @@ export interface IParentProjectContextLoader {
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
   ): Promise<AdvanceParentProjectContextDto | null>;
+  /** 親 Issue が別リポジトリにある場合のみ連携起動用の親ターゲットを返す（同一リポジトリ・親なしは null）。 */
+  resolveCrossRepoParentTarget?(
+    repo: RepositorySlug,
+    childNum: IssueNumber,
+  ): Promise<CrossRepoParentTargetDto | null>;
   buildAdvanceContext(
     repo: RepositorySlug,
     config: AiLoopConfigDto,
