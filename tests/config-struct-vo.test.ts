@@ -461,8 +461,9 @@ describe("設定系構造体 VO の等価性・不変性・不正値拒否 (#592
       DI_TYPES.ConfigLogic,
     );
     const pick = (tracker: unknown) =>
-      configLogic.normalizeConfig(tracker === undefined ? {} : { tracker })
-        .trackerProvider;
+      configLogic
+        .normalizeConfig(tracker === undefined ? {} : { tracker })
+        .trackerProvider.getValue();
     assert.equal(pick(undefined), "github");
     assert.equal(pick({}), "github");
     assert.equal(pick({ provider: "" }), "github");

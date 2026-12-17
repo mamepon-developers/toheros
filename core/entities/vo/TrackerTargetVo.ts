@@ -6,6 +6,13 @@ import { ValueObject } from "./ValueObject.ts";
 export const TRACKER_PROVIDER_VALUES = ["github", "jira"] as const;
 export type TrackerProvider = (typeof TRACKER_PROVIDER_VALUES)[number];
 
+/** チケット管理基盤の種別 VO（`tracker.provider` の正規化結果）。 */
+export class TrackerProviderVo extends ValueObject<TrackerProvider> {
+  protected validator(value: TrackerProvider): boolean {
+    return (TRACKER_PROVIDER_VALUES as readonly string[]).includes(value);
+  }
+}
+
 /** Jira プロジェクトキー（大文字英字始まり、大文字英数字とアンダースコア）。 */
 const JIRA_PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const SAME_REPO_ISSUE_PATTERN = /^#(\d+)$/;

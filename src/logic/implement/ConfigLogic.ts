@@ -68,6 +68,7 @@ import {
   TitleVo,
   TRACKER_PROVIDER_VALUES,
   type TrackerProvider,
+  TrackerProviderVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../interfaces/IBranchLogic.ts";
@@ -464,7 +465,9 @@ export class ConfigLogic implements IConfigLogic {
       issueKeyPrefix: new TextVo(
         this.normalizeIssueKeyPrefix(s.issueKeyPrefix),
       ),
-      trackerProvider: this.normalizeTrackerProvider(rec(s.tracker).provider),
+      trackerProvider: new TrackerProviderVo(
+        this.normalizeTrackerProvider(rec(s.tracker).provider),
+      ),
       locale: DisplayLocale.from(locale),
       anthropic: new AnthropicConfigVo({
         oidc: AnthropicOidcVo.fromPlain({
