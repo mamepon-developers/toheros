@@ -100,6 +100,9 @@ export class DecomposeProjectContextLoader
             Boolean(latestH.parent) ||
               Boolean(freshIssue.hasParent?.getValue()),
           ),
+          parentInDifferentRepository: new FlagVo(
+            latestH.parent ? !latestH.parent.repository.equals(repo) : false,
+          ),
           existingSubIssueCount: new CountVo(
             Math.max(
               latestH.subIssues.length,
@@ -117,6 +120,9 @@ export class DecomposeProjectContextLoader
       issueEvents: events,
       issueComments: comments,
       hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
+      parentInDifferentRepository: h.parent
+        ? !h.parent.repository.equals(repo)
+        : false,
       existingSubIssueCount: h.subIssues.length,
       runUrl: this.configSource.runUrl(repo),
       reloadParentBody: async () =>

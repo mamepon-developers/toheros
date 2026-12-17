@@ -47,7 +47,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   ): Promise<ParentHierarchy> {
     const h = await this.issueApi.getHierarchy(repo, num),
       mapDto = (x: ClientIssueDto): IssueContextDto =>
-        this.issueResolver.toIssueDto(repo, {
+        this.issueResolver.toIssueDto(x.repository ?? repo, {
           number: x.issueNumber.getValue(),
           title: x.title?.getValue(),
           body: x.body?.getValue(),
@@ -69,6 +69,8 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   ): Promise<AdvanceParentProjectContextDto | null> {
     const h = await this.fetchHierarchy(repo, childNum);
     if (!h.parent) return null;
+    // 別リポジトリの親は in-repo の advance-parent 起動対象にしない（同番号の別 Issue 誤爆防止）
+    if (!h.parent.repository.equals(repo)) return null;
     return this.buildAdvanceContext(
       repo,
       config,
@@ -109,6 +111,9 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
         : [];
     return {
       repository: repo,
+      ...(parent.repository.equals(repo)
+        ? {}
+        : { parentRepository: parent.repository }),
       config,
       defaultBranch: defBranch,
       hierarchy: {

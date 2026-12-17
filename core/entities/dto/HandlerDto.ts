@@ -61,6 +61,8 @@ export interface AdvanceParentProjectContextDto {
   readonly parentEvents?: readonly ClientIssueEventDto[];
   readonly existingIntegrationPrNumber?: Nullable<PullRequestNumber>;
   readonly repoRoot?: TextVo;
+  /** 親 Issue が別リポジトリにある場合のみ設定する親 Repo スラッグ（同一リポジトリなら未指定）。 */
+  readonly parentRepository?: RepositorySlug;
 }
 
 /** AdvanceParentProjectHandler の実行結果。 */
@@ -145,6 +147,7 @@ export interface DecomposeProjectLatestStateDto {
   readonly issueEvents: readonly ClientIssueEventDto[];
   readonly hasParent: FlagVo;
   readonly existingSubIssueCount: CountVo;
+  readonly parentInDifferentRepository?: FlagVo;
 }
 
 /** DecomposeProjectHandler の実行結果。 */

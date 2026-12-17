@@ -27,7 +27,7 @@ import {
   IssueStateFilterVo,
   ItemStateVo,
   LabelName,
-  type RepositorySlug,
+  RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -67,6 +67,7 @@ type GqlIssueNode = {
   title?: string;
   body?: string | null;
   state?: string;
+  repository?: { nameWithOwner?: string } | null;
   labels?: { nodes?: Array<{ name?: string } | null> };
 };
 
@@ -167,7 +168,7 @@ export class GitHubIssueApi implements IClientIssueApi {
     issueNumber: IssueNumber,
   ): Promise<ClientIssueHierarchyDto> {
     const [o, n] = repository.getValue().split("/"),
-      f = `id number title body state labels(first: ${PROJECT_V2_ISSUE_LABELS_LIMIT}) { nodes { name } }`;
+      f = `id number title body state repository { nameWithOwner } labels(first: ${PROJECT_V2_ISSUE_LABELS_LIMIT}) { nodes { name } }`;
     const gql = await this.http
       .graphql<{
         repository?: {
@@ -194,6 +195,9 @@ export class GitHubIssueApi implements IClientIssueApi {
             state: ItemStateVo.from(x.state),
             title: new TextVo(x.title ?? ""),
             body: new BodyVo(x.body ?? ""),
+            repository: x.repository?.nameWithOwner
+              ? new RepositorySlug(x.repository.nameWithOwner)
+              : undefined,
             labels: (x.labels?.nodes ?? [])
               .map((l) => (l?.name ?? "").trim())
               .filter(Boolean)

@@ -26,6 +26,7 @@ export type ImplementContextDto = {
   readonly config: AiLoopConfigDto;
   readonly defaultBranch: BranchName;
   readonly parentIssueNumber?: IssueNumber | null;
+  readonly parentInDifferentRepository?: boolean;
   readonly parentLabels?: readonly (LabelName | string)[];
   readonly parentEvents?: readonly ClientIssueEventDto[];
   readonly projectBranchExists?: boolean;

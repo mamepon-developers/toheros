@@ -27,13 +27,14 @@ const make = (h: {
   parentSubIssues: unknown[];
 }) => {
   const resolver = {
-    toIssueDto: (_r: unknown, raw: { number: number }) => ({
+    toIssueDto: (r: unknown, raw: { number: number }) => ({
+      repository: r,
       issueNumber: new IssueNumber(raw.number),
       labels: [],
     }),
     fetchIssueEvents: async () => [],
     fetchIssue: async (_r: unknown, n: IssueNumber) => ({
-      dto: { issueNumber: n, labels: [] },
+      dto: { repository: _r, issueNumber: n, labels: [] },
     }),
   };
   const l = new ParentProjectContextLoader(
@@ -100,5 +101,67 @@ describe("ParentProjectContextLoader", () => {
     assert.equal(ctx.hierarchy?.integrationBranch, null);
     assert.equal(ctx.defaultBranch.getValue(), "main");
     assert.equal(ctx.existingIntegrationPrNumber, null);
+  });
+
+  describe("Cross-Repo (親が別リポジトリ)", () => {
+    const parentRepo = new RepositorySlug("owner/parent-repo");
+    const childRepo = new RepositorySlug("owner/child-repo");
+    const inRepo = (n: number, r: RepositorySlug) => ({
+      ...issue(n),
+      repository: r,
+    });
+    it("親・子 Repo の Sub-issues を各リポジトリ付きで区別して返す", async () => {
+      const l = make({
+        parent: inRepo(5, parentRepo),
+        subIssues: [],
+        parentSubIssues: [inRepo(1, childRepo), inRepo(2, repo)],
+      });
+      const h = await l.fetchHierarchy(repo, new IssueNumber(1));
+      assert.equal(h.parent?.repository.getValue(), "owner/parent-repo");
+      assert.deepEqual(
+        h.parentSubIssues.map((s) => s.repository.getValue()),
+        ["owner/child-repo", "owner/repo"],
+      );
+    });
+    it("親が別リポジトリなら buildParentAdvanceContext は null（誤爆防止）", async () => {
+      const l = make({
+        parent: inRepo(1, parentRepo),
+        subIssues: [],
+        parentSubIssues: [],
+      });
+      assert.equal(
+        await l.buildParentAdvanceContext(
+          repo,
+          {} as never,
+          new IssueNumber(1),
+        ),
+        null,
+      );
+    });
+    it("親が同一リポジトリなら従来どおり構築され parentRepository は付かない", async () => {
+      const l = make({
+        parent: inRepo(9, repo),
+        subIssues: [],
+        parentSubIssues: [inRepo(10, repo)],
+      });
+      const ctx = await l.buildParentAdvanceContext(
+        repo,
+        { branches: { projectBase: { getValue: () => "p" } } } as never,
+        new IssueNumber(10),
+      );
+      assert.ok(ctx);
+      assert.equal("parentRepository" in ctx, false);
+      assert.equal(ctx.hierarchy?.parent.issueNumber.getValue(), 9);
+    });
+    it("別リポジトリの親から buildAdvanceContext すると parentRepository を保持する", async () => {
+      const l = make({ parent: null, subIssues: [], parentSubIssues: [] });
+      const ctx = await l.buildAdvanceContext(
+        repo,
+        { branches: { projectBase: { getValue: () => "p" } } } as never,
+        inRepo(5, parentRepo) as never,
+        [],
+      );
+      assert.equal(ctx.parentRepository?.getValue(), "owner/parent-repo");
+    });
   });
 });

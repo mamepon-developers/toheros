@@ -137,6 +137,8 @@ export interface ClientIssueDto {
   readonly title?: TextVo;
   readonly body?: BodyVo;
   readonly labels: readonly LabelName[];
+  /** Issue の所属リポジトリ（Cross-Repo の親 / 子取得時のみ。未指定なら問い合わせ元リポジトリ）。 */
+  readonly repository?: RepositorySlug;
   readonly isPullRequest?: FlagVo;
   readonly hasParent?: FlagVo;
   readonly subIssueCount?: CountVo;

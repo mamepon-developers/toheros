@@ -18,6 +18,7 @@ export type DecomposeProjectContextDto = {
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly issueComments?: readonly ClientIssueCommentDto[];
   readonly hasParent?: boolean;
+  readonly parentInDifferentRepository?: boolean;
   readonly existingSubIssueCount?: number;
   readonly runUrl?: string;
   readonly reloadParentBody?: () => Promise<string>;

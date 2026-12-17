@@ -78,7 +78,7 @@ export class ImplementContextLoader
         h.parent.labels.map((l) => l.getValue()),
       )
         ? await this.issueResolver
-            .fetchIssueEvents(repo, h.parent.issueNumber)
+            .fetchIssueEvents(h.parent.repository, h.parent.issueNumber)
             .catch(() => [])
         : undefined;
     const projectBranchExists = h?.parent
@@ -148,6 +148,9 @@ export class ImplementContextLoader
       config,
       defaultBranch,
       parentIssueNumber: h?.parent?.issueNumber ?? null,
+      parentInDifferentRepository: h?.parent
+        ? !h.parent.repository.equals(repo)
+        : false,
       parentLabels: h?.parent?.labels,
       parentEvents,
       projectBranchExists,

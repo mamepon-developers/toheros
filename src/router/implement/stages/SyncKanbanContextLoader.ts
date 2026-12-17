@@ -45,6 +45,18 @@ export class SyncKanbanContextLoader
     );
     // Only an explicit `false` (`parent_issue_url: null`) means "no parent"; `undefined` must still be explored.
     const mayHaveParent = raw.hasParent?.getValue() !== false;
+    // 親の存在が確定している場合のみ階層を取得する（不明時は遅延ロードに任せ API を叩かない）
+    let parentInDifferentRepository = false;
+    if (raw.hasParent?.getValue()) {
+      try {
+        const h = await this.parentLoader.fetchHierarchy(repo, num);
+        parentInDifferentRepository = h.parent
+          ? !h.parent.repository.equals(repo)
+          : false;
+      } catch {
+        parentInDifferentRepository = false;
+      }
+    }
     return {
       issue: dto,
       config,
@@ -52,6 +64,7 @@ export class SyncKanbanContextLoader
       triggerLabel,
       issueEvents: events,
       hasParent: Boolean(raw.hasParent?.getValue()),
+      parentInDifferentRepository,
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
       // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
       loadLatestIssue: async () =>
