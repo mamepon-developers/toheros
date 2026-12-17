@@ -284,7 +284,7 @@ export class IssuePresenter implements IIssuePresenter {
       url = String(pr?.htmlUrl ?? "").trim();
     return pr
       ? msg.projectIntegrationPrCreatedLine(
-          url ? `[#${pr.number}](${url})` : `#${pr.number}`,
+          url || `#${pr.number}`,
           PROJECT_INTEGRATION_PR_LINE_MARKER,
         )
       : msg.projectIntegrationPrPendingLine(PROJECT_INTEGRATION_PR_LINE_MARKER);
@@ -319,42 +319,91 @@ export class IssuePresenter implements IIssuePresenter {
     pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
-    // 統合 PR 行は Issue を開いた直後に目に入るよう、常に本文の先頭へ配置する。
-    // 既存のマーカー行（旧形式で本文下部にあるものを含む）は除去してから先頭へ再挿入するため、
-    // 何度 upsert しても行は 1 行だけになる（冪等）。フェンス内・引用内のマーカー行は対象外。
-    const line = this.formatProjectIntegrationPrLine(pr, locale),
-      cur = String(body ?? ""),
+    // 統合 PR ブロックは Issue を開いた直後に目に入るよう、常に本文の先頭へ配置する。
+    // 既存のマーカーブロックおよび旧 1 行形式（本文下部にあるものを含む）は除去してから先頭へ再挿入するため、
+    // 何度 upsert しても 1 ブロックだけになる（冪等）。フェンス内・引用内のマーカーは対象外。
+    const cur = String(body ?? ""),
       eol = cur.includes("\r\n") ? "\r\n" : "\n",
+      block = this.formatProjectIntegrationPrLine(pr, locale).replace(
+        /\r?\n/g,
+        eol,
+      ),
+      rawLines = cur.split("\n"),
+      lineAt = (idx: number): string =>
+        (rawLines[idx] ?? "").replace(/\r$/, ""),
       kept: string[] = [];
     let inFence = false,
-      dropNextBlank = false;
-    for (const raw of cur.split("\n")) {
-      const l = raw.replace(/\r$/, "");
+      dropNextBlank = false,
+      i = 0;
+    while (i < rawLines.length) {
+      const raw = rawLines[i] ?? "",
+        l = raw.replace(/\r$/, "");
       if (FENCE_RE.test(l)) {
         inFence = !inFence;
         kept.push(raw);
         dropNextBlank = false;
+        i += 1;
         continue;
       }
-      if (
-        !inFence &&
-        !/^\s*>/.test(l) &&
-        l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER)
-      ) {
-        // 除去した行の前後が空行なら空行が二重にならないよう後ろ側を詰める。
-        const prev = kept[kept.length - 1];
-        dropNextBlank = prev === undefined || prev.trim() === "";
-        continue;
+      if (!inFence && !/^\s*>/.test(l)) {
+        const trimmed = l.trim();
+        if (trimmed === PROJECT_INTEGRATION_PR_LINE_MARKER) {
+          let cursor = i + 1;
+          if (
+            cursor < rawLines.length &&
+            !FENCE_RE.test(lineAt(cursor)) &&
+            !/^\s*>/.test(lineAt(cursor)) &&
+            /^##\s+Pull\s+Request\s*$/i.test(lineAt(cursor).trim())
+          ) {
+            cursor += 1;
+            let afterBlanks = cursor;
+            while (
+              afterBlanks < rawLines.length &&
+              lineAt(afterBlanks).trim() === ""
+            ) {
+              afterBlanks += 1;
+            }
+            if (
+              afterBlanks < rawLines.length &&
+              !FENCE_RE.test(lineAt(afterBlanks)) &&
+              !/^\s*>/.test(lineAt(afterBlanks)) &&
+              /^\s*-\s+/.test(lineAt(afterBlanks))
+            ) {
+              cursor = afterBlanks;
+              while (
+                cursor < rawLines.length &&
+                !FENCE_RE.test(lineAt(cursor)) &&
+                !/^\s*>/.test(lineAt(cursor)) &&
+                /^\s*-\s+/.test(lineAt(cursor))
+              ) {
+                cursor += 1;
+              }
+            }
+          }
+          const prev = kept[kept.length - 1];
+          dropNextBlank = prev === undefined || prev.trim() === "";
+          i = cursor;
+          continue;
+        }
+        if (l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER)) {
+          // 除去した旧 1 行形式の前後が空行なら空行が二重にならないよう後ろ側を詰める。
+          const prev = kept[kept.length - 1];
+          dropNextBlank = prev === undefined || prev.trim() === "";
+          i += 1;
+          continue;
+        }
       }
       if (dropNextBlank && l.trim() === "") {
         dropNextBlank = false;
+        i += 1;
         continue;
       }
       dropNextBlank = false;
       kept.push(raw);
+      i += 1;
     }
     const rest = kept.join("\n").replace(/^\s+/, "").replace(/\s+$/, "");
-    return rest ? `${line}${eol}${eol}${rest}${eol}` : `${line}${eol}`;
+    return rest ? `${block}${eol}${eol}${rest}${eol}` : `${block}${eol}`;
   }
   async postComment(
     repository: RepositorySlug,

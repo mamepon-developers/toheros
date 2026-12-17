@@ -12,9 +12,9 @@ export const zhCNMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**检测到的硬性约束违规**：",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `集成 PR：${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `集成 PR：未创建（所有子 Issue 到达 \`Release\` 后将自动创建） ${marker}`,
+    `${marker}\n## Pull Request\n\n- 未创建（所有子 Issue 到达 \`Release\` 后将自动创建）`,
   waitReasonLabels: {
     human_decision_required: "需要人工判断",
     gate_rejected: "被门禁拒绝",

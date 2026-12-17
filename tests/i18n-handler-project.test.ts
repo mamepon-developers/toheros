@@ -212,7 +212,9 @@ describe("Project handlers i18n (#311)", () => {
     assert.match(h.prs[0].title, /Merge integration branch/);
     assert.match(h.prs[0].body, /Unified i18n goal/);
     assert.doesNotMatch(h.prs[0].body, /分割された子 Issue/);
-    assert.match(h.bodies[0].body, /Integration PR: \[#910\]/);
+    assert.doesNotMatch(h.prs[0].body, /## Pull Request/);
+    assert.doesNotMatch(h.prs[0].body, /未作成/);
+    assert.match(h.bodies[0].body, /## Pull Request\n\n- https:\/\/e\/pr\/910/);
     assert.doesNotMatch(h.bodies[0].body, /未作成/);
     assert.match(h.comments[0], /all sub-issues reached `Release`/i);
   });

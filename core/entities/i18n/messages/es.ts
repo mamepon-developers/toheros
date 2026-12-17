@@ -13,9 +13,9 @@ export const esMessages: MessageCatalog = {
   detectedHardViolationsHeader:
     "**Infracciones de guardrails estrictos detectadas**:",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `PR de integración: ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `PR de integración: Pendiente (se crea automáticamente cuando todos los sub-issues lleguen a \`Release\`) ${marker}`,
+    `${marker}\n## Pull Request\n\n- Pendiente (se crea automáticamente cuando todos los sub-issues lleguen a \`Release\`)`,
   waitReasonLabels: {
     human_decision_required: "Se requiere decisión humana",
     gate_rejected: "Rechazado por el gate",

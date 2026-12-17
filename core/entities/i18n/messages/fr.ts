@@ -13,9 +13,9 @@ export const frMessages: MessageCatalog = {
   detectedHardViolationsHeader:
     "**Violations de garde-fous stricts détectées** :",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `PR d'intégration : ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `PR d'intégration : en attente (créée automatiquement lorsque toutes les sous-issues atteignent \`Release\`) ${marker}`,
+    `${marker}\n## Pull Request\n\n- En attente (créée automatiquement lorsque toutes les sous-issues atteignent \`Release\`)`,
   waitReasonLabels: {
     human_decision_required: "Décision humaine requise",
     gate_rejected: "Rejeté par le gate",
