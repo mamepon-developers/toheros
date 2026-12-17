@@ -30,6 +30,7 @@ import {
   type KanbanStatus,
   TextVo,
   ThinkResultStatusVo,
+  TrackerScopeVo,
   TransitionEventVo,
   TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
@@ -146,12 +147,14 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
-      num = issue.issueNumber;
+      num = issue.issueNumber,
+      ticketScope = TrackerScopeVo.fromRepository(repo);
     if ((await this.support.inspectLatestState(ctx, false)).stale)
       return this.staleResult();
     await this.support.releaseAutoGate(ctx, prepared);
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
+      trackerScope: ticketScope,
       issueNumber: num,
       ...configuredBoardOption(config.board),
       status: prepared.escalationStatus ?? this.failureStatus(),
@@ -166,6 +169,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         WaitReasonCategory.GateRejected,
       ),
       config.aiLabel,
+      ticketScope,
     );
     return ok(ErrorCode.Success, {
       outcome: ImplementOutcomeVo.EscalatedWait,
@@ -185,6 +189,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       m = getMessages(locale),
       repo = issue.repository,
       num = issue.issueNumber,
+      ticketScope = TrackerScopeVo.fromRepository(repo),
       cwd = optStr(ctx.cwd),
       runUrl = optStr(ctx.runUrl),
       repoRoot = optStr(ctx.repoRoot);
@@ -298,6 +303,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       }
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
+        trackerScope: ticketScope,
         issueNumber: num,
         status: this.inProgressStatus(),
       });
@@ -401,7 +407,12 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         pr.pullRequestNumber.getValue(),
       );
       if (nextBody !== currentIssueBodyStr)
-        await this.issuePresenter.updateIssueBody(repo, num, nextBody);
+        await this.issuePresenter.updateIssueBody(
+          repo,
+          num,
+          nextBody,
+          ticketScope,
+        );
       if (isProjectBranch && ctx.parentIssueNumber)
         await this.issuePresenter
           .linkChildPullRequestToParent(
@@ -411,6 +422,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             prUrl,
             rendered.title.getValue(),
             pr.pullRequestNumber.getValue(),
+            ticketScope,
           )
           .catch(() => {});
       const elevation = resolveUpwardRiskUpdate({
@@ -424,6 +436,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       });
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
+        trackerScope: ticketScope,
         issueNumber: num,
         ...configuredBoardOption(config.board),
         status: this.targetStatus(),
@@ -431,7 +444,12 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         ...(elevation.severity ? { severity: elevation.severity } : {}),
       });
       if (elevation.elevated && elevation.comment) {
-        await this.issuePresenter.postComment(repo, num, elevation.comment);
+        await this.issuePresenter.postComment(
+          repo,
+          num,
+          elevation.comment,
+          ticketScope,
+        );
       }
       return ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.Implemented,

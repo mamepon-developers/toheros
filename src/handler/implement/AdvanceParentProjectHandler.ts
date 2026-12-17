@@ -12,6 +12,7 @@ import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import {
   AdvanceParentProjectActionVo,
   ProjectIntegrationActionVo,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
@@ -105,6 +106,7 @@ export class AdvanceParentProjectHandler
             ctx.repository,
             parent.issueNumber,
             nextBody,
+            TrackerScopeVo.fromRepository(ctx.repository),
           );
       }
       return ok(ErrorCode.Success, {
@@ -166,6 +168,7 @@ export class AdvanceParentProjectHandler
             ctx.repository,
             parent.issueNumber,
             nextBody,
+            TrackerScopeVo.fromRepository(ctx.repository),
           );
       }
       return ok(ErrorCode.Success, {
@@ -210,6 +213,7 @@ export class AdvanceParentProjectHandler
         ctx.repository,
         parent.issueNumber,
         nextBody,
+        TrackerScopeVo.fromRepository(ctx.repository),
       );
     await this.issuePresenter.postComment(
       ctx.repository,
@@ -219,6 +223,7 @@ export class AdvanceParentProjectHandler
         expectedBranch.getValue(),
         integrationBase.getValue(),
       ),
+      TrackerScopeVo.fromRepository(ctx.repository),
     );
     return ok(ErrorCode.Success, {
       action: AdvanceParentProjectActionVo.OpenedIntegrationPr,

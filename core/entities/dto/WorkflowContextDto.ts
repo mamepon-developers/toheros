@@ -12,10 +12,10 @@ import type {
   RiskImpact,
   RiskSeverity,
   TextVo,
-  TrackerScopeVo,
 } from "../vo/index.ts";
 import type { BoardConfigDto } from "./AiLoopConfigDto.ts";
 import type { ClientItemStateDto } from "./ClientDto.ts";
+import type { PresenterTrackerTargetDto } from "./PresenterDto.ts";
 
 /** @deprecated Use `ClientItemStateDto` instead. */
 export type GitHubItemStateDto = ClientItemStateDto;
@@ -58,10 +58,8 @@ export interface KanbanSyncDto {
 }
 
 /** 排他ラベル（`status:` / `impact:` / `severity:`）の同期リクエスト。`board` 指定時は Projects v2 ボードも同一プロセスで同期する。 */
-export interface KanbanLabelSyncRequestDto {
+export interface KanbanLabelSyncRequestDto extends PresenterTrackerTargetDto {
   readonly repository: RepositorySlug;
-  /** チケット・ボード・ラベル操作先。未指定時は `repository` から導出する。 */
-  readonly trackerScope?: TrackerScopeVo;
   readonly issueNumber: IssueNumber;
   readonly status?: Nullable<KanbanStatus>;
   readonly impact?: Nullable<RiskImpact>;
