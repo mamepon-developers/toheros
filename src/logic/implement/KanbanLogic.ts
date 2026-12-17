@@ -248,6 +248,7 @@ export class KanbanLogic implements IKanbanLogic {
     issueEvents = [],
     hasParent = false,
     subIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<
     IKanbanLogic["resolveKanbanSyncIntent"]
   >[0]): KanbanSyncDecisionDto {
@@ -273,7 +274,7 @@ export class KanbanLogic implements IKanbanLogic {
     if (action === "closed") {
       const prev = this.resolveLatestStatus(currentLabels, issueEvents),
         isProj =
-          !hasParent &&
+          (!hasParent || parentInDifferentRepository) &&
           (prev?.equals(KanbanStatus.Project) ||
             prev?.equals(KanbanStatus.Done) ||
             subIssueCount > 0);

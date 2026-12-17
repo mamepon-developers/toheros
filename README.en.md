@@ -1333,10 +1333,10 @@ Prepare a Bot account for the AI's operations in the **product-side Organization
    | Organization permissions (optional) | `Projects: Read and write` | **Only when using the Organization's Kanban board**. Used to update the Kanban board |
 
    - **Where can this GitHub App be installed?**: `Only on this account`
-   - **Permissions not to grant**: Do **not** grant `Workflows` (so that the AI cannot push to `.github/workflows/**`), any other Repository / Organization permissions such as `Administration` / `Actions` / `Secrets` / `Members`, or any User permissions / Account permissions.
+   - **Permissions not to grant**: Do **not** grant `Workflows` (so that the AI cannot push to `.github/workflows/**`), any other Repository / Organization permissions such as `Administration` / `Secrets` / `Members`, or any User permissions / Account permissions (`Actions` is not needed for single-repository operation either; grant `Actions: Read and write` **only** to child-repository Apps that dispatch completion events to a parent repository in Cross-Repo setups — see [Parent/child repository hierarchy (`repositories`)](#parentchild-repository-hierarchy-repositories-optional)).
    - **Subscribe to events**: Select nothing (not needed, because the Webhook is disabled).
    - If you do not use the Kanban board and do not give the App the `Projects` permission, pass `""` to the `gh-app-organization-projects-permission` input of each Reusable Workflow.
-   - The token issued by the workflows is limited to the calling repository only (`repositories:`). `spec-writer` and `kanban-sync` work with `contents: read`, but other workflows request `contents: write`, so the App itself needs the union of the permissions above.
+   - The token issued by the workflows is limited (`repositories:`) to the calling repository (plus same-owner related repositories configured under `repositories.children` / `repositories.parents` in `toheros.config.json`). `spec-writer` and `kanban-sync` work with `contents: read`, but other workflows request `contents: write`, so the App itself needs the union of the permissions above.
 3. After creating it, do the following three things.
    - Note the **App ID** (a number) at the top of the screen
    - Under **Private keys > Generate a private key**, download **only one** `.pem` file and store it safely
@@ -1467,6 +1467,11 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   // string (default: "") — key prefix when used together with an external ticket system (such as Jira) (for example "PROJ"). A trailing "-" and surrounding whitespace are removed, and anything other than alphanumerics / _ starting with a letter is treated as ""
   // With an empty string, PR bodies use `- Refs #123 <title>` / `- Closes #123 <title>`. When specified, it outputs / extracts `- Refs PROJ-123 <title>` / `- Closes PROJ-123 <title>`, and the fallback extraction from commit messages also targets only PROJ-123 (a trailing `(#45)` from a Squash Merge is not extracted by mistake)
   // "issueKeyPrefix": "PROJ",
+
+  // string (default: "github") — Backend for ticket (Issue), board and label operations: "github" | "jira". Missing, empty or invalid values fall back to "github"
+  // "jira" has no concrete implementation yet, so the Composition Root (src/di.config.ts) fails explicitly with an AppError and never falls back to GitHub
+  // Pull Requests, Check Runs, RunContext and PR label operations always stay on the GitHub code repository regardless of the provider
+  // "tracker": { "provider": "github" },
 
   // The deprecated compatibility key "locale" (for example "locale": "ja") is still accepted, and if the value is valid it takes precedence over the display locale derived from language
 
@@ -1650,6 +1655,44 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
 }
 ```
 
+### Parent/child repository hierarchy (`repositories`, optional)
+
+An optional setting for handling parent/child Issues that span multiple repositories (Cross-Repo). **When omitted (or when it has no valid entries), behavior stays the same as the existing single-repository operation.**
+
+```jsonc
+{
+  "repositories": {
+    // Child repositories (the side that holds Sub-issues of this repository's Issues)
+    "children": [
+      {
+        "slug": "my-org/child-repo",          // required: `owner/repo` format
+        "role": "backend",                     // optional: role
+        "description": "Backend API"           // optional: description
+      }
+    ],
+    // Parent repositories (the side that holds this repository's Issues as children)
+    "parents": [
+      { "slug": "my-org/parent-repo" }
+    ]
+  }
+}
+```
+
+- `children` / `parents` are arrays, and both accept **multiple entries (many-to-many)**.
+- Each entry has `slug` (required, `owner/repo` format) and `role` / `description` (optional).
+- Entries with an invalid `slug`, duplicate `slug`s (case-insensitive), or a `slug` pointing at the repository itself are ignored.
+
+**Authentication and least-privilege setup procedure (Cross-Repo)**: In Cross-Repo setups, each of the parent and child repositories uses **its own GitHub App, keeping permissions separated** (extending the least-privilege policy in [Step 4](#step-4-prepare-the-github-app-bot)).
+
+| Target | GitHub App permissions | Installation scope (`Only select repositories`) | Behavior and token scope |
+| :--- | :--- | :--- | :--- |
+| **Parent-repository App** | Standard Step 4 permissions (`Contents` / `Issues` / `Pull requests`: Read & write, plus `Projects`: Read & write when using Kanban; **`Actions` is not needed**) | **Parent repository + all child repositories in `repositories.children`** | `prepare-trusted-stage` automatically expands the token scope to same-Org `repositories.children`, enabling `decompose-project` to create Issues and attach the `AI` label in child repositories (which automatically chain-triggers the child repository's `spec-writer.yml`), run `linkSubIssue`, and read cross-repo `getHierarchy` in `advance-parent` |
+| **Child-repository App** | Standard Step 4 permissions **+ `Actions: Read and write`** | **That child repository + all parent repositories in `repositories.parents`** | During stages, `prepare-trusted-stage` includes `repositories.parents` so `getHierarchy` can resolve the parent Issue. When a child Issue reaches `Release` / `Done`, `run-stage` mints a separate short-lived token scoped **only to the parent repository with `permission-actions: write` alone** (no `contents: write` on the parent repository) and triggers the parent repository's `kanban-sync.yml` via `workflow_dispatch` |
+
+1. Create and install dedicated GitHub Apps for the parent repository and each child repository, and register `GH_APP_ID` and `GH_APP_PRIVATE_KEY` (or a repository-scoped, least-privilege Fine-grained PAT `PROJECT_PAT`) in each repository's Variables / Secrets.
+2. Configure `repositories.children` in the parent repository's `.github/toheros.config.json` and `repositories.parents` in each child repository's `.github/toheros.config.json` (if a configured related repository has not yet been added to the App's installation access list, a warning is logged and token minting safely falls back to single-repository scope).
+3. Ensure `.github/workflows/kanban-sync.yml` in the parent and child repositories is updated to the latest starter (with `on.workflow_dispatch`). To manually re-run parent Project progression at any time, open **Actions > `Kanban Label Sync (Label / Close -> Board)` > Run workflow** on the parent repository and pass `parent_issue_number` (idempotent).
+
 ### Runtime setup (`commands.setup`)
 
 In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. Prepare your product's runtime (Node.js / Python / Go / Rust / Java / Ruby, etc.) via `packageManager` and `commands.*` regardless of language. When not using Corepack, set `packageManager: ""` and use `commands.setup` to install your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
@@ -1770,6 +1813,16 @@ The defaults are `ai/project-*` / `ai/issue-*`. Below is an **example** of chang
 ```
 
 With this configuration, the integration branch of parent Issue #10 becomes `feature/base-issue-10`, and the working branch of child Issue #11 becomes `feature/issue-11` (when `childIssue` is omitted, it uses the same pattern as `issue`).
+
+#### Branch operation and completion rollup in Cross-Repo setups (parent Issue in another repository)
+
+In a Cross-Repo setup where the parent `Project` Issue and child Issues live in different repositories, the behavior is as follows.
+
+- **Re-decomposition condition on the child Repo**: Only when a child Repo Issue has `status:project` + `AI` and its parent is in another repository, it can be re-decomposed one level on the child Repo side (grandchild Issues are not decomposed any further).
+- **Branch operation on the child Repo**: A `Project` on the child Repo uses `feature/base-issue-<child Repo's Project number>` as its integration branch and stacks its child Issue PRs onto it. A standalone Issue whose parent is in another repository becomes a normal PR against the child Repo's default branch, without an integration branch.
+- **Completion rollup condition on the parent Repo**: The parent Issue is considered complete when all of its Sub-issues (including those in other repositories) are `Release` or `Done`. Incomplete Sub-issues are listed as `owner/repo#N` progress links. When the parent Repo has no integration branch, creation of the integration PR is skipped and the parent Issue is updated directly to completion (`Done`).
+- **Out of scope**: The Cross-Repo rollup is not covered by the `CostDashboardLogic` aggregation.
+- **Workflow trigger integration**: When a Sub-issue on a child Repo reaches `Release` or `Done` (`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`), a short-lived token scoped solely to the parent Repo with `permission-actions: write` dispatches `workflow_dispatch` (`parent_issue_number` / `parent_repository`) on the parent Repo's `kanban-sync.yml`, running the `advance-parent` stage (`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`) under the parent Issue lock (`toheros-<parentRepo>-issue-<parentNumber>`).
 
 #### Placement of custom body templates and fallbacks
 

@@ -35,6 +35,7 @@ import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "../src/client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "../src/client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "../src/client/implement/GitHubPullRequestLabelApi.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
@@ -143,6 +144,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     );
     for (const [t, impl] of [
       [DI_TYPES.ClientLabelApi, GitHubLabelApi],
+      [DI_TYPES.ClientPullRequestLabelApi, GitHubPullRequestLabelApi],
       [DI_TYPES.ClientIssueApi, GitHubIssueApi],
       [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
       [DI_TYPES.ClientBoardApi, GitHubProjectBoardApi],
@@ -334,7 +336,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       linkSubIssue: async (_repo, input) => {
         log.push(
-          `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}`,
+          `link:${input.parentIssueNumber.getValue()}->${input.childIssueNumber.getValue()}${input.childRepository ? `@${input.childRepository.getValue()}` : ""}`,
         );
       },
     });
@@ -353,6 +355,11 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       parentIssueNumber: parent,
       childIssueNumber: created.issueNumber,
     });
+    await pres.linkSubIssue(repo, {
+      parentIssueNumber: parent,
+      childIssueNumber: new IssueNumber(7),
+      childRepository: new RepositorySlug("org/child-repo"),
+    });
     await pres.updateIssueBody(repo, created.issueNumber, "spec");
     await pres.postWaitComment(repo, created.issueNumber, "needs input");
     await pres.closeIssue(repo, created.issueNumber);
@@ -361,6 +368,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       "ensure:AI",
       "create:Child task",
       "link:200->201",
+      "link:200->7@org/child-repo",
       "updateBody:201:spec",
       "ensure:human-decision-required",
       "addLabels:201:human-decision-required",

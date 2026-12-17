@@ -17,10 +17,13 @@ import {
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   DEFAULT_PROTECTED_GLOBS,
+  DEFAULT_TRACKER_PROVIDER,
 } from "../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
   GuardrailsConfigDto,
+  RepositoryHierarchyConfigDto,
+  RepositoryLinkDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import {
@@ -52,9 +55,11 @@ import {
   LabelName,
   PositiveIntVo,
   type PromptRepoConfigPlain,
+  type PromptRepositoryLinkPlain,
   PullRequestTemplatesVo,
   type RepoCommandsPlain,
   RepoCommandsVo,
+  RepositorySlug,
   RISK_LEVEL_VALUES,
   RiskFloorVo,
   type RiskLevelValue,
@@ -65,10 +70,16 @@ import {
   TagBranchPatternVo,
   TextVo,
   TitleVo,
+  TRACKER_PROVIDER_VALUES,
+  type TrackerProvider,
+  TrackerProviderVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../interfaces/IBranchLogic.ts";
-import type { IConfigLogic } from "../interfaces/IConfigLogic.ts";
+import type {
+  IConfigLogic,
+  NormalizeConfigOptions,
+} from "../interfaces/IConfigLogic.ts";
 
 const isRec = (v: unknown): v is Readonly<Record<string, unknown>> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -432,8 +443,60 @@ export class ConfigLogic implements IConfigLogic {
     return /^[A-Za-z][A-Za-z0-9_]*$/.test(v) ? v : "";
   }
 
+  normalizeTrackerProvider(raw: unknown): TrackerProvider {
+    const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return (TRACKER_PROVIDER_VALUES as readonly string[]).includes(v)
+      ? (v as TrackerProvider)
+      : DEFAULT_TRACKER_PROVIDER;
+  }
+
+  private normalizeRepositoryLinks(
+    raw: unknown,
+    selfSlug: string | null,
+  ): readonly RepositoryLinkDto[] {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: RepositoryLinkDto[] = [];
+    for (const entry of raw) {
+      const e = rec(entry);
+      if (typeof e.slug !== "string") continue;
+      const slugText = e.slug.trim();
+      if (!slugText || !new RepositorySlug(slugText).isValid()) continue;
+      const key = slugText.toLowerCase();
+      if (key === selfSlug || seen.has(key)) continue;
+      seen.add(key);
+      const role = trimmed(e.role, "");
+      const description = trimmed(e.description, "");
+      out.push({
+        slug: new RepositorySlug(slugText),
+        ...(role ? { role: new TextVo(role) } : {}),
+        ...(description ? { description: new TextVo(description) } : {}),
+      });
+    }
+    return out;
+  }
+
+  normalizeRepositoryHierarchy(
+    raw: unknown,
+    options?: NormalizeConfigOptions,
+  ): RepositoryHierarchyConfigDto | undefined {
+    const s = rec(raw);
+    const self = options?.selfRepository;
+    const selfText =
+      self === undefined
+        ? ""
+        : (typeof self === "string" ? self : self.getValue()).trim();
+    const selfSlug = selfText ? selfText.toLowerCase() : null;
+    const children = this.normalizeRepositoryLinks(s.children, selfSlug);
+    const parents = this.normalizeRepositoryLinks(s.parents, selfSlug);
+    return children.length === 0 && parents.length === 0
+      ? undefined
+      : { children, parents };
+  }
+
   normalizeConfig(
     raw: Readonly<Record<string, unknown>> = {},
+    options?: NormalizeConfigOptions,
   ): AiLoopConfigDto {
     const s = rec(raw),
       language = this.normalizeOutputLanguage(s.language),
@@ -447,12 +510,16 @@ export class ConfigLogic implements IConfigLogic {
       c = rec(s.commands),
       l = rec(s.loop),
       mb = l.maxOpenAiBacklogIssues,
-      projectNumber = positiveIntOrNull(b.projectNumber);
+      projectNumber = positiveIntOrNull(b.projectNumber),
+      repositories = this.normalizeRepositoryHierarchy(s.repositories, options);
     return {
       aiLabel: new LabelName(trimmed(s.aiLabel, DEFAULT_AI_LABEL)),
       language: new TitleVo(language),
       issueKeyPrefix: new TextVo(
         this.normalizeIssueKeyPrefix(s.issueKeyPrefix),
+      ),
+      trackerProvider: new TrackerProviderVo(
+        this.normalizeTrackerProvider(rec(s.tracker).provider),
       ),
       locale: DisplayLocale.from(locale),
       anthropic: new AnthropicConfigVo({
@@ -515,6 +582,7 @@ export class ConfigLogic implements IConfigLogic {
       },
       branches: this.normalizeBranches(rec(s.branches)),
       pullRequest: this.normalizePullRequest(rec(s.pullRequest), locale),
+      ...(repositories ? { repositories } : {}),
     };
   }
 
@@ -531,6 +599,20 @@ export class ConfigLogic implements IConfigLogic {
       : (g as unknown as GuardrailsPlain);
   }
 
+  private resolvePlainRepositories(
+    config: AiLoopConfigDto,
+  ): PromptRepoConfigPlain["repositories"] {
+    const r = config.repositories;
+    if (!r || (r.children.length === 0 && r.parents.length === 0))
+      return undefined;
+    const plain = (l: RepositoryLinkDto): PromptRepositoryLinkPlain => ({
+      slug: l.slug.getValue(),
+      ...(l.role ? { role: l.role.getValue() } : {}),
+      ...(l.description ? { description: l.description.getValue() } : {}),
+    });
+    return { children: r.children.map(plain), parents: r.parents.map(plain) };
+  }
+
   buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {
     const aiLabel =
       typeof config.aiLabel === "string"
@@ -540,6 +622,7 @@ export class ConfigLogic implements IConfigLogic {
       typeof config.language === "string"
         ? config.language
         : config.language.getValue();
+    const repositories = this.resolvePlainRepositories(config);
     return {
       aiLabel,
       language,
@@ -550,6 +633,7 @@ export class ConfigLogic implements IConfigLogic {
           typeof area === "string" ? area : area.getValue(),
         ),
       },
+      ...(repositories ? { repositories } : {}),
     };
   }
 
@@ -562,11 +646,13 @@ export class ConfigLogic implements IConfigLogic {
       typeof config.language === "string"
         ? config.language
         : config.language.getValue();
+    const repositories = this.resolvePlainRepositories(config);
     return JSON.stringify({
       aiLabel,
       language,
       commands: this.resolvePlainCommands(config),
       guardrails: this.resolvePlainGuardrails(config),
+      ...(repositories ? { repositories } : {}),
     });
   }
 }

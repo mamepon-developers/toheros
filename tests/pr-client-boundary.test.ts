@@ -170,7 +170,7 @@ function buildHarness(opts?: {
     squashMerge: noop,
   });
 
-  c.rebind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue({
+  const labelApiMock: IClientLabelApi = {
     ensureLabel: noop,
     addLabels: async (_r, t, ls) => {
       const labels = ls.map((l) =>
@@ -187,7 +187,13 @@ function buildHarness(opts?: {
       t instanceof vo.PullRequestNumber
         ? [new vo.LabelName("version:minor")]
         : [],
-  });
+  };
+  c.rebind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue(
+    labelApiMock,
+  );
+  c.rebind(DI_TYPES.ClientPullRequestLabelApi).toConstantValue(
+    labelApiMock as never,
+  );
 
   c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,

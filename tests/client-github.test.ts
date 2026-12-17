@@ -28,12 +28,14 @@ import {
   RepositorySlug,
   TextVo,
   TitleVo,
+  TrackerScopeVo,
 } from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "../src/client/implement/GitHubActionsRunContext.ts";
 import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "../src/client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "../src/client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "../src/client/implement/GitHubPullRequestLabelApi.ts";
 
 type RecordedRestCall = { path: string; method: string; body?: unknown };
 
@@ -68,7 +70,7 @@ describe("Client layer — GitHubLabelApi & interface purity", () => {
       },
     };
     const api = new GitHubLabelApi(http),
-      repo = new RepositorySlug("org/repo");
+      repo = TrackerScopeVo.github("org/repo");
 
     await api.ensureLabel(repo, new LabelName("AI"), {
       color: new LabelColorVo("5319e7"),
@@ -125,19 +127,21 @@ describe("Client layer — GitHubLabelApi & interface purity", () => {
       },
     };
     const api = new GitHubLabelApi(http),
-      repo = new RepositorySlug("org/repo");
+      prApi = new GitHubPullRequestLabelApi(http),
+      repo = new RepositorySlug("org/repo"),
+      scope = TrackerScopeVo.fromRepository(repo);
 
-    await api.addLabels(repo, new IssueNumber(15), []);
-    await api.addLabels(repo, new IssueNumber(15), [
+    await api.addLabels(scope, new IssueNumber(15), []);
+    await api.addLabels(scope, new IssueNumber(15), [
       new LabelName("AI"),
       "status:ready",
     ]);
-    await api.setLabels(repo, new PullRequestNumber(42), [
+    await prApi.setLabels(repo, new PullRequestNumber(42), [
       "AI",
       "auto-release:eligible",
     ]);
-    await api.removeLabel(repo, new IssueNumber(15), "status:backlog");
-    const listed = await api.listLabels(repo, new PullRequestNumber(42));
+    await api.removeLabel(scope, new IssueNumber(15), "status:backlog");
+    const listed = await prApi.listLabels(repo, new PullRequestNumber(42));
 
     assert.deepEqual(
       listed.map((l) => l.getValue()),
@@ -190,7 +194,7 @@ describe("Client layer — GitHubIssueApi write operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("org/repo"),
+      repo = TrackerScopeVo.github("org/repo"),
       issueNum = new IssueNumber(25);
 
     await api.createComment(repo, issueNum, "hello comment");
@@ -273,7 +277,7 @@ describe("Client layer — GitHubIssueApi write operations", () => {
     const api = new GitHubIssueApi(http),
       repo = new RepositorySlug("org/repo");
 
-    await api.linkSubIssue(repo, {
+    await api.linkSubIssue(TrackerScopeVo.fromRepository(repo), {
       parentIssueNumber: new IssueNumber(100),
       parentNodeId: new TextVo("I_parent_100"),
       childIssueNumber: new IssueNumber(102),
@@ -290,7 +294,7 @@ describe("Client layer — GitHubIssueApi write operations", () => {
     assert.deepEqual(gqlCalls[0].headers, { "GraphQL-Features": "sub_issues" });
 
     shouldFailGql = true;
-    await api.linkSubIssue(repo, {
+    await api.linkSubIssue(TrackerScopeVo.fromRepository(repo), {
       parentIssueNumber: new IssueNumber(100),
       childIssueNumber: new IssueNumber(101),
     });
@@ -302,6 +306,70 @@ describe("Client layer — GitHubIssueApi write operations", () => {
         path: "/repos/org/repo/issues/100/sub_issues",
         method: "POST",
         body: { sub_issue_id: 5101 },
+      },
+    ]);
+  });
+
+  it("linkSubIssue は childRepository 指定時に子の node_id/databaseId を子リポジトリで解決し、REST フォールバックも Cross-Repo で動作する", async () => {
+    const restCalls: RecordedRestCall[] = [],
+      gqlCalls: Array<{ variables?: Record<string, unknown> }> = [];
+    let shouldFailGql = false;
+    const http: IGitHubHttpClient = {
+      async rest<T>(path: string, init: RequestInit = {}): Promise<T> {
+        const method = init.method ?? "GET",
+          body = init.body ? JSON.parse(String(init.body)) : undefined;
+        restCalls.push({ path, method, body });
+        if (method === "GET" && path === "/repos/org/parent-repo/issues/1")
+          return { node_id: "I_parent_1" } as T;
+        if (method === "GET" && path === "/repos/org/child-repo/issues/5")
+          return { id: 9005, node_id: "I_child_5" } as T;
+        return {} as T;
+      },
+      async graphql<T>(
+        _query: string,
+        variables?: Record<string, unknown>,
+      ): Promise<T> {
+        gqlCalls.push({ variables });
+        if (shouldFailGql) throw new Error("sub_issues GraphQL unavailable");
+        return { addSubIssue: { issue: { id: "I_parent_1" } } } as T;
+      },
+    };
+    const api = new GitHubIssueApi(http),
+      parentRepo = new RepositorySlug("org/parent-repo"),
+      input = {
+        parentIssueNumber: new IssueNumber(1),
+        childIssueNumber: new IssueNumber(5),
+        childRepository: new RepositorySlug("org/child-repo"),
+      };
+
+    await api.linkSubIssue(TrackerScopeVo.fromRepository(parentRepo), input);
+    assert.deepEqual(
+      restCalls.map((c) => c.path),
+      ["/repos/org/parent-repo/issues/1", "/repos/org/child-repo/issues/5"],
+    );
+    assert.deepEqual(gqlCalls[0].variables, {
+      parentId: "I_parent_1",
+      childId: "I_child_5",
+    });
+
+    restCalls.length = 0;
+    shouldFailGql = true;
+    await api.linkSubIssue(TrackerScopeVo.fromRepository(parentRepo), input);
+    assert.deepEqual(restCalls, [
+      {
+        path: "/repos/org/parent-repo/issues/1",
+        method: "GET",
+        body: undefined,
+      },
+      {
+        path: "/repos/org/child-repo/issues/5",
+        method: "GET",
+        body: undefined,
+      },
+      {
+        path: "/repos/org/parent-repo/issues/1/sub_issues",
+        method: "POST",
+        body: { sub_issue_id: 9005 },
       },
     ]);
   });
@@ -640,7 +708,7 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
       repository = new RepositorySlug("acme/repo");
 
     const orgBoard = await api.resolveBoard({
-      repository,
+      scope: TrackerScopeVo.fromRepository(repository),
       owner: new TextVo("acme-org"),
       projectNumber: new CountVo(3),
     });
@@ -656,7 +724,7 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
     assert.equal(
       (
         await api.resolveBoard({
-          repository,
+          scope: TrackerScopeVo.fromRepository(repository),
           projectNumber: new CountVo(3),
         })
       )?.id.getValue(),
@@ -664,7 +732,11 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
     );
     hitAt = "repo";
     assert.equal(
-      (await api.resolveBoard({ repository }))?.id.getValue(),
+      (
+        await api.resolveBoard({
+          scope: TrackerScopeVo.fromRepository(repository),
+        })
+      )?.id.getValue(),
       "PVT_repo",
     );
 
@@ -744,7 +816,7 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
       issueApi = new GitHubIssueApi(http);
 
     const issue = await issueApi.getIssue(
-      new RepositorySlug("acme/repo"),
+      TrackerScopeVo.github("acme/repo"),
       new IssueNumber(273),
     );
     assert.equal(issue.nodeId.getValue(), "I_273");
@@ -903,7 +975,7 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("org/repo"),
+      repo = TrackerScopeVo.github("org/repo"),
       num = new IssueNumber(275);
 
     const got = await api.getIssue(repo, num);
@@ -995,7 +1067,7 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("acme/repo");
+      repo = TrackerScopeVo.github("acme/repo");
 
     const h = await api.getHierarchy(repo, new IssueNumber(276));
     assert.equal(gqlCalls.length, 1);
@@ -1025,6 +1097,57 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       subIssues: [],
       parentSubIssues: [],
     });
+  });
+
+  it("getHierarchy が各 DTO に repository を設定し、欠落時は引数 repository にフォールバックする", async () => {
+    const node = (num: number, nameWithOwner?: string) => ({
+      id: `I_${num}`,
+      number: num,
+      title: `Issue #${num}`,
+      body: "",
+      state: "OPEN",
+      labels: { nodes: [] },
+      ...(nameWithOwner ? { repository: { nameWithOwner } } : {}),
+    });
+    let includeRepo = true;
+    const queries: string[] = [];
+    const http: IGitHubHttpClient = {
+      async rest<T>(): Promise<T> {
+        throw new Error("unexpected rest");
+      },
+      async graphql<T>(query: string): Promise<T> {
+        queries.push(query);
+        return {
+          repository: {
+            issue: {
+              parent: {
+                ...node(1, includeRepo ? "org/parent-repo" : undefined),
+                subIssues: {
+                  nodes: [node(2, includeRepo ? "org/child-repo" : undefined)],
+                },
+              },
+              subIssues: {
+                nodes: [node(3, includeRepo ? "org/child-repo" : undefined)],
+              },
+            },
+          },
+        } as T;
+      },
+    };
+    const api = new GitHubIssueApi(http),
+      repo = TrackerScopeVo.github("org/arg-repo");
+
+    const h = await api.getHierarchy(repo, new IssueNumber(2));
+    assert.match(queries[0], /repository \{ nameWithOwner \}/);
+    assert.equal(h.parent?.repository?.getValue(), "org/parent-repo");
+    assert.equal(h.subIssues[0].repository?.getValue(), "org/child-repo");
+    assert.equal(h.parentSubIssues[0].repository?.getValue(), "org/child-repo");
+
+    includeRepo = false;
+    const f = await api.getHierarchy(repo, new IssueNumber(2));
+    assert.equal(f.parent?.repository?.getValue(), "org/arg-repo");
+    assert.equal(f.subIssues[0].repository?.getValue(), "org/arg-repo");
+    assert.equal(f.parentSubIssues[0].repository?.getValue(), "org/arg-repo");
   });
 });
 

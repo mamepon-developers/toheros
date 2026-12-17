@@ -640,6 +640,7 @@ export class RiskLogic implements IRiskLogic {
     aiLabel = DEFAULT_AI_LABEL,
     hasParent = false,
     subIssueCount = 0,
+    parentInDifferentRepository = false,
   }: Parameters<
     IRiskLogic["evaluateSpecWriteEligibility"]
   >[0]): SpecWriteEligibilityDto {
@@ -667,8 +668,9 @@ export class RiskLogic implements IRiskLogic {
         syncProjectBoard: false,
         reason: `Carries "${LABEL_HUMAN_DECISION_REQUIRED}"; skipping labeled spec generation.`,
       };
-    const isProject =
-        !hasParent &&
+    const parentExcludes = hasParent && !parentInDifferentRepository,
+      isProject =
+        !parentExcludes &&
         (labelStatus?.equals(KanbanStatus.Project) ||
           labelStatus?.equals(KanbanStatus.Done) ||
           subIssueCount > 0),
@@ -682,7 +684,7 @@ export class RiskLogic implements IRiskLogic {
         .toLowerCase() === "open" &&
       this.hasLabel(currentLabels, aiLabel) &&
       !isProject &&
-      !hasParent &&
+      !parentExcludes &&
       !hasMarker &&
       isUnsetOrBacklog &&
       this.isIssueBodyEmptyOrCommentsOnly(issueBody);

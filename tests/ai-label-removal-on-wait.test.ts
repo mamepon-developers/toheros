@@ -60,7 +60,7 @@ function createHarness(
     syncIssueLabels: async () => {},
     syncIssueKanban: async () => ({ projectItemId: null }),
   });
-  c.rebind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue({
+  const labelApiMock: IClientLabelApi = {
     ensureLabel: async () => {},
     setLabels: async () => {},
     addLabels: async (_r, num, labels) => {
@@ -78,7 +78,13 @@ function createHarness(
     },
     listLabels: async (_r, num) =>
       bucketOf(num).map((n) => new vo.LabelName(n)),
-  });
+  };
+  c.rebind<IClientLabelApi>(DI_TYPES.ClientLabelApi).toConstantValue(
+    labelApiMock,
+  );
+  c.rebind(DI_TYPES.ClientPullRequestLabelApi).toConstantValue(
+    labelApiMock as never,
+  );
   c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
     getIssue: async (_r: vo.RepositorySlug, num: vo.IssueNumber) => ({
       issueNumber: num,

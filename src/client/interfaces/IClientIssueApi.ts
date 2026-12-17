@@ -11,52 +11,52 @@ import type {
 import type {
   CollaboratorPermissionVo,
   IssueNumber,
-  RepositorySlug,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 
 export interface IClientIssueApi {
   getIssue(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueDto>;
   getHierarchy(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueHierarchyDto>;
   listEvents(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueEventDto[]>;
   listComments(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueCommentDto[]>;
   listByLabels(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     options?: ClientListIssuesOptionsDto,
   ): Promise<ClientIssueDto[]>;
   createComment(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void>;
   updateBody(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void>;
-  close(repository: RepositorySlug, issueNumber: IssueNumber): Promise<void>;
+  close(scope: TrackerScopeVo, issueNumber: IssueNumber): Promise<void>;
   create(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     input: ClientCreateIssueInputDto,
   ): Promise<ClientCreatedIssueDto>;
   linkSubIssue(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     input: ClientLinkSubIssueInputDto,
   ): Promise<void>;
   /** ユーザーのリポジトリ権限。404・取得失敗は none にフェイルクローズする。 */
   getCollaboratorPermission(
-    repository: RepositorySlug,
+    scope: TrackerScopeVo,
     login: string,
   ): Promise<CollaboratorPermissionVo>;
 }

@@ -2,6 +2,7 @@ import { inject, injectable } from "inversify";
 import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
+  CrossRepoParentTargetDto,
   EvaluateGateThinkResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
@@ -121,49 +122,58 @@ const resolvePrepareLockKey = (
 type ParentAdvanceBearer = {
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
   readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
+  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
 };
 
-/** Handler コンテキストから親統合リゾルバを切り離し、ジョブ出力 `parent-issue-number` 解決用関数を返す。 */
+/** Handler コンテキストから親統合リゾルバを切り離し、ジョブ出力 `parent-issue-number` / Cross-Repo 親解決用関数を返す。 */
 const detachInProcessParentAdvance = <T>(
   ctx: T,
 ): {
   readonly context: T;
   readonly hasParentResolver: boolean;
   readonly resolveParentIssueNumber: () => Promise<string | null>;
+  readonly resolveCrossRepoParentTarget: () => Promise<CrossRepoParentTargetDto | null>;
 } => {
   if (!isObj(ctx)) {
     return {
       context: ctx,
       hasParentResolver: false,
       resolveParentIssueNumber: async () => null,
+      resolveCrossRepoParentTarget: async () => null,
     };
   }
   const bearer = ctx as unknown as ParentAdvanceBearer;
   const origCtx = bearer.parentAdvanceContext;
   const origLoader = bearer.loadParentAdvanceContext;
+  const origCrossLoader = bearer.loadCrossRepoParentTarget;
   const hasParentResolver =
     origCtx !== undefined || typeof origLoader === "function";
-  if (!hasParentResolver) {
+  const hasCrossResolver = typeof origCrossLoader === "function";
+  if (!hasParentResolver && !hasCrossResolver) {
     return {
       context: ctx,
       hasParentResolver: false,
       resolveParentIssueNumber: async () => null,
+      resolveCrossRepoParentTarget: async () => null,
     };
   }
   const clean = {
     ...(ctx as Record<string, unknown>),
     parentAdvanceContext: null,
     loadParentAdvanceContext: undefined,
+    loadCrossRepoParentTarget: undefined,
   } as unknown as T;
   return {
     context: clean,
-    hasParentResolver: true,
+    hasParentResolver,
     resolveParentIssueNumber: async () => {
       const adv =
         origCtx ??
         (typeof origLoader === "function" ? await origLoader() : null);
       return toOutputStr(adv?.hierarchy?.parent.issueNumber);
     },
+    resolveCrossRepoParentTarget: async () =>
+      typeof origCrossLoader === "function" ? await origCrossLoader() : null,
   };
 };
 
@@ -314,9 +324,15 @@ export class WorkflowRouter implements IWorkflowRouter {
           await this.loader.loadSyncKanbanContext(),
         );
         if (res.success && isObj(res.data)) {
+          const cross = isObj(res.data.crossRepoParentTarget)
+            ? res.data.crossRepoParentTarget
+            : null;
           this.writeNonEmptyOutputs({
             outcome: toOutputStr(res.data.outcome),
             "parent-issue-number": toOutputStr(res.data.parentIssueNumber),
+            "parent-repository": toOutputStr(res.data.parentRepository),
+            "cross-parent-repository": toOutputStr(cross?.parentRepository),
+            "cross-parent-issue-number": toOutputStr(cross?.parentIssueNumber),
           });
         }
         return res;
@@ -620,8 +636,12 @@ export class WorkflowRouter implements IWorkflowRouter {
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         const directBypass =
           prepOutcome === "ready_direct" || prepOutcome === "escalated_wait";
-        const { context, hasParentResolver, resolveParentIssueNumber } =
-          detachInProcessParentAdvance(input.context);
+        const {
+          context,
+          hasParentResolver,
+          resolveParentIssueNumber,
+          resolveCrossRepoParentTarget,
+        } = detachInProcessParentAdvance(input.context);
         if (!input.patch && !directBypass) {
           const reason = input.thinkFailedReason ?? "Think stage failed.";
           if (this.promoteRelease.failThink)
@@ -644,9 +664,19 @@ export class WorkflowRouter implements IWorkflowRouter {
               ? await resolveParentIssueNumber()
               : null
             : toOutputStr(res.data.parentIssueNumber);
+          const crossParent =
+            outcome === "merged" && !parentIssueNumber
+              ? await resolveCrossRepoParentTarget()
+              : null;
           this.writeNonEmptyOutputs({
             outcome,
             "parent-issue-number": parentIssueNumber,
+            "cross-parent-repository": toOutputStr(
+              crossParent?.parentRepository,
+            ),
+            "cross-parent-issue-number": toOutputStr(
+              crossParent?.parentIssueNumber,
+            ),
           });
         }
         return res;
@@ -658,8 +688,12 @@ export class WorkflowRouter implements IWorkflowRouter {
           return this.skipUntrusted(stage, rejected);
         }
         const rawCtx = await this.loader.loadAutoMergeGate3Context();
-        const { context, hasParentResolver, resolveParentIssueNumber } =
-          detachInProcessParentAdvance(rawCtx);
+        const {
+          context,
+          hasParentResolver,
+          resolveParentIssueNumber,
+          resolveCrossRepoParentTarget,
+        } = detachInProcessParentAdvance(rawCtx);
         const res = await this.autoMergeGate3.handle(context);
         if (res.success && isObj(res.data)) {
           const outcome = toOutputStr(res.data.outcome);
@@ -675,17 +709,48 @@ export class WorkflowRouter implements IWorkflowRouter {
               ? await resolveParentIssueNumber()
               : null
             : fallbackParent;
+          const crossParent =
+            outcome === "merged" && !parentIssueNumber
+              ? await resolveCrossRepoParentTarget()
+              : null;
           this.writeNonEmptyOutputs({
             outcome,
             "parent-issue-number": parentIssueNumber,
+            "cross-parent-repository": toOutputStr(
+              crossParent?.parentRepository,
+            ),
+            "cross-parent-issue-number": toOutputStr(
+              crossParent?.parentIssueNumber,
+            ),
           });
         }
         return res;
       }
       case "deploy-and-discover": {
-        return this.deployAndDiscover.handle(
+        const res = await this.deployAndDiscover.handle(
           await this.loader.loadDeployAndDiscoverContext(),
         );
+        if (
+          res.success &&
+          isObj(res.data) &&
+          Array.isArray(res.data.crossRepoParentTargets) &&
+          res.data.crossRepoParentTargets.length > 0
+        ) {
+          const targets = res.data.crossRepoParentTargets.filter(isObj);
+          const repos = targets
+            .map((t) => toOutputStr(t.parentRepository))
+            .filter((v): v is string => Boolean(v));
+          const nums = targets
+            .map((t) => toOutputStr(t.parentIssueNumber))
+            .filter((v): v is string => Boolean(v));
+          if (repos.length > 0 && repos.length === nums.length) {
+            this.writeNonEmptyOutputs({
+              "cross-parent-repository": repos.join(","),
+              "cross-parent-issue-number": nums.join(","),
+            });
+          }
+        }
+        return res;
       }
       default: {
         const exhaustive: never = stage;

@@ -1,5 +1,4 @@
 name: "Reusable - Gate 3 Auto Merge"
-
 on:
   workflow_call:
     inputs:
@@ -30,7 +29,6 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
-
 jobs:
   resolve-lock:
     name: "Resolve Concurrency Lock"
@@ -206,6 +204,9 @@ jobs:
           app-slug: ${{ steps.stage-env.outputs.app-slug }}
           pr-number: ${{ inputs.pr-number }}
           config-path: ${{ inputs.config-path }}
+          dispatch-app-id: ${{ inputs.gh-app-id }}
+          dispatch-private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          dispatch-fallback-pat: ${{ secrets.PROJECT_PAT }}
   advance-parent:
     name: "Advance Parent Project Integration"
     needs: [auto-merge-gate3]

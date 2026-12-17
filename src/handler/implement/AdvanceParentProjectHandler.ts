@@ -12,14 +12,18 @@ import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import {
   AdvanceParentProjectActionVo,
   ProjectIntegrationActionVo,
+  type RepositorySlug,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
+import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IAdvanceParentProjectHandler } from "../interfaces/IAdvanceParentProjectHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
@@ -36,6 +40,8 @@ export class AdvanceParentProjectHandler
     private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.KanbanPresenter)
+    private readonly kanbanPresenter: IKanbanPresenter,
   ) {}
 
   async handle(
@@ -57,6 +63,45 @@ export class AdvanceParentProjectHandler
         body.includes(
           this.issuePresenter.formatProjectIntegrationPrLine(null, "en"),
         );
+    const parentRepository = ctx.parentRepository ?? ctx.repository,
+      isCrossRepo = (s: { repository: RepositorySlug }): boolean =>
+        !s.repository.equals(parentRepository),
+      crossRepo =
+        ctx.parentRepository !== undefined || subIssues.some(isCrossRepo),
+      // 統合 PR 無しの完了更新（進捗リンク更新 + Done 進行）。親が既に Done なら completion が NotReady を返すため冪等。
+      completeWithoutPr = async (): Promise<
+        LogicResult<AdvanceParentProjectResultDto>
+      > => {
+        const nextBody = this.issuePresenter.upsertSubIssueProgressLinks(
+          parent.body.getValue(),
+          subIssues.map((s) => ({
+            issueNumber: s.issueNumber.getValue(),
+            title: s.title.getValue(),
+            ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
+          })),
+        );
+        if (nextBody !== parent.body.getValue())
+          await this.issuePresenter.updateIssueBody(
+            parentRepository,
+            parent.issueNumber,
+            nextBody,
+            TrackerScopeVo.fromRepository(parentRepository),
+          );
+        await this.kanbanPresenter.syncIssueLabels({
+          repository: parentRepository,
+          trackerScope: TrackerScopeVo.fromRepository(parentRepository),
+          issueNumber: parent.issueNumber,
+          ...configuredBoardOption(ctx.config.board),
+          status: this.projectLogic.resolveTerminalStatus({
+            currentLabels: parent.labels,
+            subIssueCount: subIssues.length,
+          }),
+        });
+        return ok(ErrorCode.Success, {
+          action: AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
+          integrationPrNumber: null,
+        });
+      };
     this.stateTransition?.getRulesForStage("advance-parent");
     const completion = this.projectLogic.evaluateParentProjectCompletion({
       parentState: parent.state,
@@ -65,6 +110,7 @@ export class AdvanceParentProjectHandler
       subIssues: subIssues.map((s) => ({
         issueNumber: s.issueNumber,
         labels: s.labels,
+        ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
       })),
     });
     if (!completion.shouldComplete)
@@ -82,7 +128,15 @@ export class AdvanceParentProjectHandler
     const decision = this.projectLogic.evaluateProjectIntegrationAction({
       projectBranchExists,
       existingIntegrationPrNumber: ctx.existingIntegrationPrNumber,
+      ...(crossRepo ? { completeWithoutIntegrationBranch: true } : {}),
     });
+
+    if (
+      decision.action.equals(
+        ProjectIntegrationActionVo.CompleteWithoutIntegrationBranch,
+      )
+    )
+      return completeWithoutPr();
 
     if (
       decision.action.equals(ProjectIntegrationActionVo.SkipNoIntegrationBranch)
@@ -105,6 +159,7 @@ export class AdvanceParentProjectHandler
             ctx.repository,
             parent.issueNumber,
             nextBody,
+            TrackerScopeVo.fromRepository(ctx.repository),
           );
       }
       return ok(ErrorCode.Success, {
@@ -138,17 +193,28 @@ export class AdvanceParentProjectHandler
       locale: ctx.config.locale,
       issueKeyPrefix: ctx.config.issueKeyPrefix,
     });
-    const prRes = await this.prPresenter.createOrUpdatePullRequest(
-        ctx.repository,
-        {
-          headBranch: expectedBranch,
-          baseBranch: integrationBase,
-          title: rendered.title,
-          body: rendered.body,
-          skipExistingLookup: true,
-        },
-      ),
-      pr = prRes.pullRequest;
+    let prRes: Awaited<
+      ReturnType<IPullRequestPresenter["createOrUpdatePullRequest"]>
+    >;
+    try {
+      prRes = await this.prPresenter.createOrUpdatePullRequest(ctx.repository, {
+        headBranch: expectedBranch,
+        baseBranch: integrationBase,
+        title: rendered.title,
+        body: rendered.body,
+        skipExistingLookup: true,
+      });
+    } catch (err) {
+      // 空の統合ブランチ（base との差分 0 件）は 422 にせず、統合 PR 無しの完了更新として扱う。
+      if (
+        /no commits between/i.test(
+          err instanceof Error ? err.message : String(err),
+        )
+      )
+        return completeWithoutPr();
+      throw err;
+    }
+    const pr = prRes.pullRequest;
     if (!pr) throw new Error("Integration pull request was not returned.");
     const prUrl = pr.htmlUrl.getValue();
     if (!prRes.created.getValue()) {
@@ -166,6 +232,7 @@ export class AdvanceParentProjectHandler
             ctx.repository,
             parent.issueNumber,
             nextBody,
+            TrackerScopeVo.fromRepository(ctx.repository),
           );
       }
       return ok(ErrorCode.Success, {
@@ -210,6 +277,7 @@ export class AdvanceParentProjectHandler
         ctx.repository,
         parent.issueNumber,
         nextBody,
+        TrackerScopeVo.fromRepository(ctx.repository),
       );
     await this.issuePresenter.postComment(
       ctx.repository,
@@ -219,6 +287,7 @@ export class AdvanceParentProjectHandler
         expectedBranch.getValue(),
         integrationBase.getValue(),
       ),
+      TrackerScopeVo.fromRepository(ctx.repository),
     );
     return ok(ErrorCode.Success, {
       action: AdvanceParentProjectActionVo.OpenedIntegrationPr,

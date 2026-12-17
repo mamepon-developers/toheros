@@ -29,13 +29,14 @@ import {
   RepositorySlug,
   TextVo,
   TitleVo,
+  TrackerScopeVo,
   ValueObject,
 } from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "../src/client/implement/GitHubActionsRunContext.ts";
 import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
-import { GitHubLabelApi } from "../src/client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "../src/client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "../src/client/implement/GitHubPullRequestLabelApi.ts";
 
 describe("ClientVo 単体テスト（等価性・不変性・不正値拒否）(#594)", () => {
   it("ItemStateVo / IssueStateFilterVo / BranchCreateResultVo / LabelTargetVo / LabelColorVo の妥当性と等価性", () => {
@@ -153,7 +154,10 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
       },
     };
     const api = new GitHubIssueApi(http);
-    const issue = await api.getIssue(repo, new IssueNumber(10));
+    const issue = await api.getIssue(
+      TrackerScopeVo.fromRepository(repo),
+      new IssueNumber(10),
+    );
     assert.ok(issue.issueNumber instanceof IssueNumber);
     assert.ok(issue.nodeId instanceof TextVo && issue.nodeId.isValid());
     assert.ok(issue.state instanceof ItemStateVo && issue.state.isValid());
@@ -171,7 +175,10 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
     assert.ok(issue.authorAssociation instanceof AuthorAssociationVo);
     assert.ok(issue.user instanceof ClientActorVo && issue.user.isValid());
 
-    const [ev] = await api.listEvents(repo, new IssueNumber(10));
+    const [ev] = await api.listEvents(
+      TrackerScopeVo.fromRepository(repo),
+      new IssueNumber(10),
+    );
     assert.ok(ev.id instanceof CountVo && ev.id.getValue() === 7);
     assert.ok(
       ev.event instanceof IssueEventTypeVo && ev.event.getValue() === "labeled",
@@ -181,7 +188,10 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
       ev.label instanceof LabelName && ev.label.getValue() === "status:ready",
     );
 
-    const [cm] = await api.listComments(repo, new IssueNumber(10));
+    const [cm] = await api.listComments(
+      TrackerScopeVo.fromRepository(repo),
+      new IssueNumber(10),
+    );
     assert.ok(
       cm.body instanceof BodyVo && cm.body.getValue() === "human comment",
     );
@@ -191,7 +201,7 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
     );
     assert.ok(cm.user instanceof ClientActorVo && cm.user.isValid());
 
-    const created = await api.create(repo, {
+    const created = await api.create(TrackerScopeVo.fromRepository(repo), {
       title: new TitleVo("New"),
       body: new BodyVo("Body"),
       labels: [new LabelName("AI")],
@@ -257,7 +267,7 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
       },
     };
     const prApi = new GitHubPullRequestApi(http),
-      labelApi = new GitHubLabelApi(http),
+      prLabelApi = new GitHubPullRequestLabelApi(http),
       boardApi = new GitHubProjectBoardApi(http),
       prNum = new PullRequestNumber(99);
 
@@ -298,10 +308,12 @@ describe("GitHub 具象クライアントの VO 生成検証 (#594)", () => {
     assert.equal(conflictPr.created.getValue(), false);
     assert.ok(conflictPr.conflictReason instanceof TextVo);
 
-    const labels = await labelApi.listLabels(repo, prNum);
+    const labels = await prLabelApi.listLabels(repo, prNum);
     assert.ok(labels.every((l) => l instanceof LabelName && l.isValid()));
 
-    const board = await boardApi.resolveBoard({ repository: repo });
+    const board = await boardApi.resolveBoard({
+      scope: TrackerScopeVo.fromRepository(repo),
+    });
     assert.ok(board);
     assert.ok(
       board.id instanceof ValueObject && board.number instanceof CountVo,

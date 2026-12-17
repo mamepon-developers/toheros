@@ -27,6 +27,7 @@ function buildHarness(opts?: {
   initialLabels?: string[];
   triggerLabel?: string;
   initialSubIssues?: ClientIssueDto[];
+  parent?: { repository: string; issueNumber: number };
   onBeforeClaude?: (state: { subIssues: ClientIssueDto[] }) => void;
 }) {
   const triggerLabel = opts?.triggerLabel ?? "status:project",
@@ -63,6 +64,7 @@ function buildHarness(opts?: {
     nextIssueNum: 600,
     claudeCalls: 0,
     branchCreates: 0,
+    createdBranches: [] as string[],
   };
   const c = createContainer({
     STAGE_ISSUE_NUMBER: "567",
@@ -90,7 +92,14 @@ function buildHarness(opts?: {
       user: actor,
     }),
     getHierarchy: async () => ({
-      parent: null,
+      parent: opts?.parent
+        ? {
+            issueNumber: new vo.IssueNumber(opts.parent.issueNumber),
+            nodeId: new vo.TextVo("I_parent"),
+            repository: new vo.RepositorySlug(opts.parent.repository),
+            labels: [new vo.LabelName("status:project")],
+          }
+        : null,
       subIssues: [...live.subIssues],
       parentSubIssues: [],
     }),
@@ -144,8 +153,9 @@ function buildHarness(opts?: {
     DI_TYPES.ClientPullRequestApi,
   ).toConstantValue({
     branchExists: async () => false,
-    createBranchFromBase: async () => {
+    createBranchFromBase: async (_r: unknown, branch: vo.BranchName) => {
       live.branchCreates++;
+      live.createdBranches.push(branch.getValue());
       return vo.BranchCreateResultVo.Created;
     },
   } as unknown as IClientPullRequestApi);
@@ -174,6 +184,29 @@ function buildHarness(opts?: {
         ),
   };
 }
+
+describe("DecomposeProject Cross-Repo 親判定の配線 (#1115)", () => {
+  it("親が別リポジトリの Issue は再分解可能で、統合ブランチは自 Repo の Issue 番号で作られる", async () => {
+    const h = buildHarness({
+      parent: { repository: "other-org/parent-repo", issueNumber: 10 },
+    });
+    const r = await h.runOnce();
+    assert.ok(r.success && r.data?.outcome.getValue() === "decomposed");
+    assert.equal(h.live.createdBranches.length, 1);
+    assert.ok(h.live.createdBranches[0]?.endsWith("567"));
+    assert.ok(!h.live.createdBranches[0]?.endsWith("10"));
+  });
+
+  it("親が同一リポジトリの孫 Issue の再分解は拒否される", async () => {
+    const h = buildHarness({
+      parent: { repository: "mamepon-developers/toheros", issueNumber: 10 },
+    });
+    const r = await h.runOnce();
+    assert.ok(r.success && r.data?.outcome.getValue() === "skipped");
+    assert.equal(h.live.claudeCalls, 0);
+    assert.equal(h.live.branchCreates, 0);
+  });
+});
 
 describe("DecomposeProject single-execution guarantees (#567)", () => {
   it("skips 2nd run via API with stale event payload and when marker was deleted by human", async () => {

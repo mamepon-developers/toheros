@@ -940,7 +940,14 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
     ) as YamlObject;
     assert.deepEqual(
       Object.keys((runDoc.outputs as YamlObject | undefined) ?? {}).sort(),
-      ["lock-key", "outcome", "parent-issue-number"],
+      [
+        "cross-parent-issue-number",
+        "cross-parent-repository",
+        "lock-key",
+        "outcome",
+        "parent-issue-number",
+        "parent-repository",
+      ],
     );
     const runSteps = ((runDoc.runs as YamlObject | undefined)?.steps ??
       []) as Array<{

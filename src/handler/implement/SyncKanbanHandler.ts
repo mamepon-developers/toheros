@@ -1,5 +1,8 @@
 import { inject, injectable } from "inversify";
-import type { SyncKanbanResultDto } from "../../../core/entities/dto/index.ts";
+import type {
+  CrossRepoParentTargetDto,
+  SyncKanbanResultDto,
+} from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
@@ -26,6 +29,15 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
   async handle(
     ctx: SyncKanbanContextDto,
   ): Promise<LogicResult<SyncKanbanResultDto>> {
+    if (ctx.dispatchAdvanceParentTarget) {
+      return ok(ErrorCode.Success, {
+        synced: new FlagVo(false),
+        status: null,
+        advancedParent: new FlagVo(false),
+        parentIssueNumber: ctx.dispatchAdvanceParentTarget.parentIssueNumber,
+        parentRepository: ctx.dispatchAdvanceParentTarget.parentRepository,
+      });
+    }
     // 書き込み直前に最新状態を再読込し、最新ラベルへ収束させる（取得失敗時は起動時点の状態）。
     const latest = ctx.loadLatestIssue
       ? await ctx.loadLatestIssue().catch(() => ctx.issue)
@@ -37,6 +49,10 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       issueEvents: ctx.issueEvents,
       hasParent: ctx.hasParent,
       subIssueCount: ctx.subIssueCount,
+      parentInDifferentRepository:
+        latest.parentInDifferentRepository?.getValue() ??
+        ctx.issue.parentInDifferentRepository?.getValue() ??
+        false,
     });
     if (!intent.shouldSync)
       return ok(ErrorCode.Success, {
@@ -46,7 +62,11 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       });
 
     const parentTriggerStatus =
-      this.stateTransition.resolveTargetStatus("approve-release");
+        this.stateTransition.resolveTargetStatus("approve-release"),
+      projectDoneStatus = this.stateTransition.resolveTargetStatus(
+        "kanban-sync",
+        this.stateTransition.resolveTargetStatus("project-decomposer"),
+      );
     await this.kanbanPresenter.syncIssueKanban({
       repository: ctx.issue.repository,
       issueNumber: ctx.issue.issueNumber,
@@ -66,11 +86,21 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
           : null);
       parentIssueNumber = parentCtx?.hierarchy?.parent.issueNumber ?? null;
     }
+    let crossRepoParentTarget: CrossRepoParentTargetDto | null = null;
+    if (
+      !parentIssueNumber &&
+      ctx.loadCrossRepoParentTarget &&
+      (intent.status?.equals(parentTriggerStatus) ||
+        intent.status?.equals(projectDoneStatus))
+    ) {
+      crossRepoParentTarget = await ctx.loadCrossRepoParentTarget();
+    }
     return ok(ErrorCode.Success, {
       synced: new FlagVo(true),
       status: intent.status,
       advancedParent: new FlagVo(false),
       parentIssueNumber,
+      ...(crossRepoParentTarget ? { crossRepoParentTarget } : {}),
     });
   }
 }

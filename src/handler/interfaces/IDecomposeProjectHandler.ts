@@ -20,6 +20,8 @@ export type DecomposeProjectContextDto = {
   readonly hasParent?: boolean;
   readonly existingSubIssueCount?: number;
   readonly runUrl?: string;
+  /** 起票先として許可する子 Repository の slug（`owner/repo`）。未指定時は自リポジトリのみ */
+  readonly childRepositories?: readonly string[];
   readonly reloadParentBody?: () => Promise<string>;
   readonly reloadLatestState?: () => Promise<DecomposeProjectLatestStateDto>;
 };

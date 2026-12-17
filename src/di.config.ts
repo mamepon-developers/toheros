@@ -7,9 +7,14 @@ import {
   CLAUDE_CLI_CACHE_DIR_SUFFIX,
   CLAUDE_CODE_NPM_PACKAGE,
   CONFIG_PATH_CANDIDATES,
+  DEFAULT_TRACKER_PROVIDER,
 } from "../core/entities/constants/index.ts";
 import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
-import type { LogicResult } from "../core/entities/errors/index.ts";
+import {
+  AppError,
+  ErrorCode,
+  type LogicResult,
+} from "../core/entities/errors/index.ts";
 import {
   type ClaudeCliSetupFn,
   GitHubHttpClient,
@@ -21,13 +26,18 @@ import {
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
-import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
+import {
+  CommitSha,
+  TextVo,
+  type TrackerProvider,
+} from "../core/entities/vo/index.ts";
 import { GitHubActionsRunContext } from "./client/implement/GitHubActionsRunContext.ts";
 import { GitHubCheckRunApi } from "./client/implement/GitHubCheckRunApi.ts";
 import { GitHubIssueApi } from "./client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "./client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "./client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "./client/implement/GitHubPullRequestLabelApi.ts";
 import { DI_TYPES } from "./DITypes.ts";
 import { AdvanceParentProjectHandler } from "./handler/implement/AdvanceParentProjectHandler.ts";
 import { AutoMergeGate3Handler } from "./handler/implement/AutoMergeGate3Handler.ts";
@@ -149,13 +159,50 @@ export function createClaudeCliSetup(
   };
 }
 
+/** 設定ファイルから `tracker.provider` を解決する（未指定・読込不能・不正値は `github`）。 */
+export function resolveTrackerProvider(
+  env: NodeJS.ProcessEnv = process.env,
+): TrackerProvider {
+  const logic = new ConfigLogic(new BranchLogic());
+  try {
+    const p =
+      env.STAGE_CONFIG_PATH ||
+      (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
+        CONFIG_PATH_CANDIDATES[0]);
+    if (!existsSync(p)) return DEFAULT_TRACKER_PROVIDER;
+    return logic
+      .normalizeConfig(logic.parseConfigJson(readFileSync(p, "utf8"), p))
+      .trackerProvider.getValue();
+  } catch {
+    return DEFAULT_TRACKER_PROVIDER;
+  }
+}
+
+/** チケット・ボード・ラベル系 `IClient*` の provider 別バインド先。jira は具象未実装のため明示エラー。 */
+function resolveTrackerBindings(
+  provider: TrackerProvider,
+): ReadonlyArray<readonly [symbol, unknown]> {
+  if (provider === "github")
+    return [
+      [DI_TYPES.ClientLabelApi, GitHubLabelApi],
+      [DI_TYPES.ClientIssueApi, GitHubIssueApi],
+      [DI_TYPES.ClientBoardApi, GitHubProjectBoardApi],
+    ];
+  throw new AppError(
+    ErrorCode.ValidationError,
+    `tracker.provider="${provider}" は未実装です（現在サポート: github）。GitHub へのフォールバックは行いません。`,
+  );
+}
+
 /**
  * Composition Root: sole file binding interfaces (`DI_TYPES`) to `@injectable()` concrete implementations.
  * 共通バインド。IGitWorkspace / IGitPublisher / PatchVerificationLogic は含まない。
  */
 export function buildBaseContainer(
   env: NodeJS.ProcessEnv = process.env,
+  trackerProvider: TrackerProvider = resolveTrackerProvider(env),
 ): Container {
+  const trackerBindings = resolveTrackerBindings(trackerProvider);
   const container = new Container();
   let http: GitHubHttpClient | null = null;
   const getHttp = (): GitHubHttpClient =>
@@ -209,11 +256,9 @@ export function buildBaseContainer(
     [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.OidcAuthProvider, OidcAuthProviderImpl],
     [DI_TYPES.ClaudeRepository, ClaudeRepositoryImpl],
-    [DI_TYPES.ClientLabelApi, GitHubLabelApi],
-    [DI_TYPES.ClientIssueApi, GitHubIssueApi],
+    ...trackerBindings,
     [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
     [DI_TYPES.ClientCheckRunApi, GitHubCheckRunApi],
-    [DI_TYPES.ClientBoardApi, GitHubProjectBoardApi],
     [DI_TYPES.ClientRunContext, GitHubActionsRunContext],
     [DI_TYPES.KanbanPresenter, KanbanPresenter],
     [DI_TYPES.IssuePresenter, IssuePresenter],
@@ -253,6 +298,11 @@ export function buildBaseContainer(
       .bind(token)
       .to(impl as never)
       .inSingletonScope();
+  // PR 専用ラベル契約はコードリポジトリ(GitHub)固定で、tracker.provider の切替対象外。
+  container
+    .bind(DI_TYPES.ClientPullRequestLabelApi)
+    .to(GitHubPullRequestLabelApi as never)
+    .inSingletonScope();
   container
     .bind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
     .toConstantValue(BASE_ROUTER_STAGES);

@@ -107,6 +107,15 @@ export interface MessageCatalog {
     sum: string,
     list: string,
   ) => string;
+  readonly decomposeUnregisteredRepoFallbackWarning: (
+    step: number | string,
+    repo: string,
+  ) => string;
+  readonly decomposeChildRepositoryRequirementBody: (
+    parentRef: string,
+    overview: string,
+    acceptanceCriteria: string,
+  ) => string;
   readonly decomposePartialChildrenNote: (childRefs: string) => string;
   readonly decomposeErrorWaitReason: (log: string, partial: string) => string;
   readonly releaseDeploySuccessComment: string;

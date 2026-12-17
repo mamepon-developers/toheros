@@ -19,6 +19,7 @@ import type {
   PullRequestTemplatesVo,
   PullRequestTemplateVo,
   RepoCommandsVo,
+  RepositorySlug,
   RiskFloorVo,
   RiskMatrixVo,
   StatusOptionMapVo,
@@ -26,6 +27,7 @@ import type {
   TemplatePathVo,
   TextVo,
   TitleVo,
+  TrackerProviderVo,
 } from "../vo/index.ts";
 
 export type { ClaudeRoleKey };
@@ -102,12 +104,27 @@ export interface PullRequestTemplatesDto {
   readonly projectIntegration: PullRequestTemplateVo;
 }
 
+/** 親子リポジトリ階層の 1 要素。`slug` のみ必須。 */
+export interface RepositoryLinkDto {
+  readonly slug: RepositorySlug;
+  readonly role?: TextVo;
+  readonly description?: TextVo;
+}
+
+/** 親子リポジトリ階層（多対多）。いずれも未指定なら階層無効。 */
+export interface RepositoryHierarchyConfigDto {
+  readonly children: readonly RepositoryLinkDto[];
+  readonly parents: readonly RepositoryLinkDto[];
+}
+
 /** Fully-resolved `toheros.json` passed between layers. */
 export interface AiLoopConfigDto {
   readonly aiLabel: LabelName;
   readonly language: TitleVo;
   /** 外部チケットキー接頭辞（例: `PROJ`）。空文字は従来の `#123` 形式。 */
   readonly issueKeyPrefix: TextVo;
+  /** チケット管理基盤（設定 JSON の `tracker.provider`）。未指定・空・不正値は `github`。 */
+  readonly trackerProvider: TrackerProviderVo;
   readonly locale: DisplayLocale;
   readonly anthropic: AnthropicConfigVo;
   readonly board: BoardConfigDto;
@@ -118,4 +135,6 @@ export interface AiLoopConfigDto {
   readonly loop: LoopConfigDto;
   readonly branches: BranchPatternsVo;
   readonly pullRequest: PullRequestTemplatesVo;
+  /** 親子リポジトリ階層。有効な要素が 1 件も無い場合は未設定。 */
+  readonly repositories?: RepositoryHierarchyConfigDto;
 }

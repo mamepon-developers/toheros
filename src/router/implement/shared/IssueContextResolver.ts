@@ -14,6 +14,7 @@ import {
   LabelName,
   type RepositorySlug,
   TextVo,
+  TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -77,7 +78,10 @@ export class IssueContextResolver implements IIssueContextResolver {
     triggerLabel = "",
     screenAuthor = false,
   ): Promise<FetchedIssue> {
-    const raw = await this.issueApi.getIssue(repo, num);
+    const raw = await this.issueApi.getIssue(
+      TrackerScopeVo.fromRepository(repo),
+      num,
+    );
     return {
       raw,
       dto: this.toIssueDto(
@@ -101,7 +105,7 @@ export class IssueContextResolver implements IIssueContextResolver {
     repo: RepositorySlug,
     num: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
-    return this.issueApi.listEvents(repo, num);
+    return this.issueApi.listEvents(TrackerScopeVo.fromRepository(repo), num);
   }
   fetchTrustedIssueComments(
     repo: RepositorySlug,

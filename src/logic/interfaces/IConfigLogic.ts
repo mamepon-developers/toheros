@@ -1,6 +1,7 @@
 import type {
   AiLoopConfigDto,
   GuardrailsConfigDto,
+  RepositoryHierarchyConfigDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
@@ -9,15 +10,35 @@ import type {
   DisplayLocale,
   PromptRepoConfigPlain,
   PullRequestTemplatesVo,
+  RepositorySlug,
   RiskMatrixPlain,
+  TrackerProvider,
 } from "../../../core/entities/vo/index.ts";
+
+/** 設定正規化の任意オプション。`src/logic/` は環境変数を読めないため呼び出し側から渡す。 */
+export interface NormalizeConfigOptions {
+  /** 自リポジトリの slug。指定時のみ親子設定の自己参照を除外する。 */
+  readonly selfRepository?: RepositorySlug | string;
+}
 
 export interface IConfigLogic {
   parseConfigJson(
     text: string,
     sourcePath: string,
   ): Readonly<Record<string, unknown>>;
-  normalizeConfig(raw?: Readonly<Record<string, unknown>>): AiLoopConfigDto;
+  normalizeTrackerProvider(raw: unknown): TrackerProvider;
+  normalizeConfig(
+    raw?: Readonly<Record<string, unknown>>,
+    options?: NormalizeConfigOptions,
+  ): AiLoopConfigDto;
+  /**
+   * `repositories`（children / parents）を正規化する。`owner/name` 形式でない slug・重複・自己参照は除外し、
+   * 有効な要素が無ければ `undefined`（階層無効）を返す。
+   */
+  normalizeRepositoryHierarchy(
+    raw: unknown,
+    options?: NormalizeConfigOptions,
+  ): RepositoryHierarchyConfigDto | undefined;
   normalizeGuardrails(
     raw?: Readonly<Record<string, unknown>>,
   ): GuardrailsConfigDto;

@@ -1,6 +1,7 @@
 import type {
   AdvanceParentProjectContextDto,
   AiLoopConfigDto,
+  CrossRepoParentTargetDto,
   DeployAndDiscoverResultDto,
   IssueContextDto,
   ReleaseTargetInputDto,
@@ -22,6 +23,9 @@ export type DeployAndDiscoverContextDto = {
   readonly loadParentAdvanceContext?: (
     issueNumber: IssueNumber,
   ) => Promise<AdvanceParentProjectContextDto | null>;
+  readonly loadCrossRepoParentTarget?: (
+    issueNumber: IssueNumber,
+  ) => Promise<CrossRepoParentTargetDto | null>;
   /** 書き込み直前に対象 Issue の最新状態を再読込する。 */
   readonly loadLatestIssue?: (
     issueNumber: IssueNumber,

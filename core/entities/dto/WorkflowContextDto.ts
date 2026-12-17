@@ -3,6 +3,7 @@ import type {
   BranchName,
   CommitSha,
   CountVo,
+  FlagVo,
   IssueNumber,
   KanbanStatus,
   LabelName,
@@ -15,6 +16,7 @@ import type {
 } from "../vo/index.ts";
 import type { BoardConfigDto } from "./AiLoopConfigDto.ts";
 import type { ClientItemStateDto } from "./ClientDto.ts";
+import type { PresenterTrackerTargetDto } from "./PresenterDto.ts";
 
 /** @deprecated Use `ClientItemStateDto` instead. */
 export type GitHubItemStateDto = ClientItemStateDto;
@@ -30,6 +32,8 @@ export interface IssueContextDto {
   readonly status: KanbanStatus | null;
   readonly impact: RiskImpact | null;
   readonly severity: RiskSeverity | null;
+  /** 親 Issue が別リポジトリにあるか（Cross-Repo Sub-issue 判定。未解決時は未指定）。 */
+  readonly parentInDifferentRepository?: FlagVo;
 }
 
 /** Pull Request being evaluated / revised. */
@@ -57,7 +61,7 @@ export interface KanbanSyncDto {
 }
 
 /** 排他ラベル（`status:` / `impact:` / `severity:`）の同期リクエスト。`board` 指定時は Projects v2 ボードも同一プロセスで同期する。 */
-export interface KanbanLabelSyncRequestDto {
+export interface KanbanLabelSyncRequestDto extends PresenterTrackerTargetDto {
   readonly repository: RepositorySlug;
   readonly issueNumber: IssueNumber;
   readonly status?: Nullable<KanbanStatus>;
