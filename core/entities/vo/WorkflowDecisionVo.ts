@@ -104,6 +104,7 @@ export const PROJECT_INTEGRATION_ACTION_VALUES = [
   "skip_no_integration_branch",
   "already_open",
   "open_integration_pr",
+  "complete_without_integration_branch",
 ] as const;
 export type ProjectIntegrationActionValue =
   (typeof PROJECT_INTEGRATION_ACTION_VALUES)[number];
@@ -117,6 +118,8 @@ export class ProjectIntegrationActionVo extends WorkflowEnumVo<ProjectIntegratio
   static readonly OpenIntegrationPr = new ProjectIntegrationActionVo(
     "open_integration_pr",
   );
+  static readonly CompleteWithoutIntegrationBranch =
+    new ProjectIntegrationActionVo("complete_without_integration_branch");
 
   protected allowedValues(): readonly string[] {
     return PROJECT_INTEGRATION_ACTION_VALUES;
