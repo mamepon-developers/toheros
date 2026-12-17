@@ -5,6 +5,7 @@ import type {
 } from "../../../../core/entities/dto/index.ts";
 import {
   CountVo,
+  FlagVo,
   IssueNumber,
   type PullRequestNumber,
   PullRequestReviewStateVo,
@@ -72,26 +73,28 @@ export class ImplementContextLoader
       !fromEvent || raw.hasParent?.getValue()
         ? await this.parentLoader.fetchHierarchy(repo, num)
         : null;
+    const diffRepo = Boolean(h?.parent && !h.parent.repository.equals(repo));
     const parentEvents =
       h?.parent &&
       this.kanbanLogic.needsEventsForDisambiguation(
         h.parent.labels.map((l) => l.getValue()),
       )
         ? await this.issueResolver
-            .fetchIssueEvents(repo, h.parent.issueNumber)
+            .fetchIssueEvents(h.parent.repository, h.parent.issueNumber)
             .catch(() => [])
         : undefined;
-    const projectBranchExists = h?.parent
-      ? await this.prApi
-          .branchExists(
-            repo,
-            this.branchLogic.expandPattern(
-              config.branches.projectBase.getValue(),
-              h.parent.issueNumber,
-            ),
-          )
-          .catch(() => false)
-      : false;
+    const projectBranchExists =
+      h?.parent && !diffRepo
+        ? await this.prApi
+            .branchExists(
+              repo,
+              this.branchLogic.expandPattern(
+                config.branches.projectBase.getValue(),
+                h.parent.issueNumber,
+              ),
+            )
+            .catch(() => false)
+        : false;
     const detectReviewResume: NonNullable<
       ImplementContextDto["detectReviewResume"]
     > = async (workingBranch) => {
@@ -144,7 +147,9 @@ export class ImplementContextLoader
       };
     };
     return {
-      issue: dto,
+      issue: h?.parent
+        ? { ...dto, parentInDifferentRepository: new FlagVo(diffRepo) }
+        : dto,
       config,
       defaultBranch,
       parentIssueNumber: h?.parent?.issueNumber ?? null,
@@ -155,8 +160,12 @@ export class ImplementContextLoader
       commitAuthor: this.configSource.commitAuthor(),
       runUrl: this.configSource.runUrl(repo),
       artifactDir: this.env.STAGE_ARTIFACT_DIR?.trim() || undefined,
-      reloadLatestIssue: async () =>
-        (await this.issueResolver.fetchIssue(repo, num)).dto,
+      reloadLatestIssue: async () => {
+        const latest = (await this.issueResolver.fetchIssue(repo, num)).dto;
+        return h?.parent
+          ? { ...latest, parentInDifferentRepository: new FlagVo(diffRepo) }
+          : latest;
+      },
       reloadIssueBody: async () =>
         (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),
       detectReviewResume,
