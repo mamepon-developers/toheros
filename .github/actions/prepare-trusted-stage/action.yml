@@ -77,20 +77,35 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "26.15.0"
+    - name: Checkout Default-Branch Config for Token Scope
+      id: default-branch-config
+      if: ${{ inputs.app-id != '' && github.event.repository.default_branch != '' }}
+      continue-on-error: true
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        path: .toheros-default-config
+        persist-credentials: false
+        token: ${{ inputs.fallback-pat || github.token }}
+        fetch-depth: 1
+        sparse-checkout: ${{ inputs.config-path }}
+        sparse-checkout-cone-mode: false
     - name: Resolve GitHub App Token Repositories Scope
       id: token-repos
       if: ${{ inputs.app-id != '' }}
-      working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:
         CALLER_OWNER: ${{ github.repository_owner }}
         CALLER_REPOSITORY: ${{ github.repository }}
         EVENT_REPO_NAME: ${{ github.event.repository.name }}
         EXPLICIT_REPOS: ${{ inputs.repositories }}
+        DEFAULT_CONFIG_DIR: ${{ github.workspace }}/.toheros-default-config
+        DEFAULT_CONFIG_OUTCOME: ${{ steps.default-branch-config.outcome }}
         CONFIG_PATH: ${{ inputs.config-path }}
       run: |
         node --input-type=commonjs -e '
           const fs = require("node:fs");
+          const path = require("node:path");
           const owner = String(process.env.CALLER_OWNER || "").trim().toLowerCase();
           const full = String(process.env.CALLER_REPOSITORY || "").trim();
           const selfRepo = String(process.env.EVENT_REPO_NAME || (full.includes("/") ? full.split("/")[1] : "") || "").trim();
@@ -109,23 +124,44 @@ runs:
             list.push(name);
           };
           for (const r of (explicit.length > 0 ? explicit : [selfRepo])) add(r);
-          if (isDefault && owner) {
-            const cfgPath = String(process.env.CONFIG_PATH || ".github/toheros.config.json").trim();
-            if (cfgPath && fs.existsSync(cfgPath)) {
+          const outcome = String(process.env.DEFAULT_CONFIG_OUTCOME || "").trim();
+          if (isDefault && owner && (!outcome || outcome === "success")) {
+            const cfgDir = String(process.env.DEFAULT_CONFIG_DIR || "").trim();
+            const cfgRel = String(process.env.CONFIG_PATH || ".github/toheros.config.json").trim();
+            if (cfgDir && cfgRel && !path.isAbsolute(cfgRel)) {
               try {
-                const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-                const repos = raw && typeof raw === "object" ? raw.repositories : null;
-                const links = [
-                  ...(Array.isArray(repos?.children) ? repos.children : []),
-                  ...(Array.isArray(repos?.parents) ? repos.parents : []),
-                ];
-                for (const entry of links) {
-                  const slug = typeof entry?.slug === "string" ? entry.slug.trim() : "";
-                  const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(slug);
-                  if (m && m[1].toLowerCase() === owner) add(m[2]);
+                const realBase = fs.realpathSync(cfgDir);
+                const candidate = path.resolve(realBase, cfgRel);
+                const relCandidate = path.relative(realBase, candidate);
+                if (
+                  relCandidate &&
+                  !relCandidate.startsWith("..") &&
+                  !path.isAbsolute(relCandidate) &&
+                  fs.existsSync(candidate)
+                ) {
+                  const realCfg = fs.realpathSync(candidate);
+                  const relReal = path.relative(realBase, realCfg);
+                  if (
+                    relReal &&
+                    !relReal.startsWith("..") &&
+                    !path.isAbsolute(relReal) &&
+                    fs.statSync(realCfg).isFile()
+                  ) {
+                    const raw = JSON.parse(fs.readFileSync(realCfg, "utf8"));
+                    const repos = raw && typeof raw === "object" ? raw.repositories : null;
+                    const links = [
+                      ...(Array.isArray(repos?.children) ? repos.children : []),
+                      ...(Array.isArray(repos?.parents) ? repos.parents : []),
+                    ];
+                    for (const entry of links) {
+                      const slug = typeof entry?.slug === "string" ? entry.slug.trim() : "";
+                      const m = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(slug);
+                      if (m && m[1].toLowerCase() === owner) add(m[2]);
+                    }
+                  }
                 }
               } catch {
-                /* malformed config is handled downstream by ConfigLogic */
+                /* missing or malformed default-branch config falls back to single-repository scope */
               }
             }
           }
