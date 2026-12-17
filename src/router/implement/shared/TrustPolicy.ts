@@ -13,6 +13,7 @@ import {
   EventActionVo,
   type IssueNumber,
   type RepositorySlug,
+  TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -81,7 +82,10 @@ export class TrustPolicy implements ITrustPolicy {
     // 外部ユーザーのコメントは AI プロンプトへ渡さない（プロンプトインジェクション対策）。
     return this.filterTrusted(
       repo,
-      await this.issueApi.listComments(repo, num),
+      await this.issueApi.listComments(
+        TrackerScopeVo.fromRepository(repo),
+        num,
+      ),
     );
   }
   /**
