@@ -1334,7 +1334,7 @@ AI 操作用の Bot アカウントを、**プロダクト側の Organization** 
    | Organization permissions（任意） | `Projects: Read and write` | **Organization のカンバンを使う場合のみ**。カンバン更新に使用 |
 
    - **Where can this GitHub App be installed?**: `Only on this account`
-   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**（単一リポジトリ運用では `Actions` 権限も不要です。Cross-Repo 運用で子リポジトリ側から親リポジトリへ完了通知ディスパッチを行う子側 App にのみ `Actions: Read and write` を追加します。詳細は [親子リポジトリ階層（`repositories`）](#親子リポジトリ階層repositories任意) を参照）。
+   - **付与しない権限**: `Workflows`（AI が `.github/workflows/**` を push できないようにするため）、`Administration` / `Secrets` / `Members` などその他の Repository・Organization 権限、および User permissions / Account permissions はすべて **付与しないでください**（単一リポジトリ運用では `Actions` 権限も不要です。Cross-Repo 運用で子リポジトリ側から親リポジトリへ完了通知ディスパッチを行う子側 App にのみ `Actions: Read and write` を追加します。この App は親リポジトリにもインストールし、親リポジトリ単体で `actions: write` の短命トークンを発行できるようにします。詳細は [親子リポジトリ階層（`repositories`）](#親子リポジトリ階層repositories任意) を参照）。
    - **Subscribe to events**: 何も選択しません（Webhook は無効のため不要）。
    - カンバンを使わず App に `Projects` 権限を付けない場合は、各 Reusable Workflow の入力 `gh-app-organization-projects-permission` に `""` を渡してください。
    - ワークフローが発行するトークンは、呼び出し元リポジトリ（および `toheros.config.json` の `repositories.children` / `repositories.parents` に設定された同一オーナー内の関連リポジトリ）だけに限定（`repositories:`）されます。`spec-writer` と `kanban-sync` は `contents: read` で動作しますが、他のワークフローが `contents: write` を要求するため、App 自体には上記の和集合の権限が必要です。
@@ -1696,12 +1696,40 @@ gh secret list   --repo "$TARGET_REPO"
 
 | 対象 | GitHub App の権限 | インストール対象（`Only select repositories`） | 動作とトークンスコープ |
 | :--- | :--- | :--- | :--- |
-| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。**`Actions` 権限は不要**） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
+| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。親リポジトリ用 App 自身には `Actions` 権限は不要。親リポジトリへの `actions: write` は下記の子リポジトリ用 App が担います） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
 | **子リポジトリ用 App** | Step 4 の標準権限 **+ `Actions: Read and write`** | **当該子リポジトリ + `repositories.parents` の全親リポジトリ** | 各ステージでは `prepare-trusted-stage` が `repositories.parents` を含めて `getHierarchy` で親階層を参照します。子 Issue が `Release` / `Done` に達した際は、`run-stage` が**親リポジトリ単体かつ `permission-actions: write` のみ**に絞った短命トークンを別途発行し（親リポジトリの `contents: write` は渡しません）、親リポジトリの `kanban-sync.yml` を `workflow_dispatch` で起動します |
 
-1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成・インストールし、各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY`（PAT 代替時は対象リポジトリと最小権限に絞った Fine-grained PAT `PROJECT_PAT`）を登録します。
+1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成し、上表の**インストール対象のとおり親子すべてのリポジトリにインストール**します（親用 App は親 + 全子、子用 App は子 + 全親）。各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY` を登録します。
 2. 親リポジトリの `.github/toheros.config.json` に `repositories.children` を、各子リポジトリの `.github/toheros.config.json` に `repositories.parents` を設定します（App のインストール対象に未追加の関連リポジトリがある場合は、警告を出して自リポジトリ単体スコープへ安全にフォールバックします）。
 3. 親リポジトリと各子リポジトリの `.github/workflows/kanban-sync.yml` が最新のスターター（`on.workflow_dispatch` 付き）に更新されていることを確認します。手動で親 Project の進行判定を再実行したい場合は、親リポジトリの Actions タブから **`Kanban Label Sync (Label / Close -> Board)` > Run workflow** で `parent_issue_number` を指定して実行できます（冪等）。
+
+**親リポジトリに `actions: write` が必要な理由**: 子 Issue が `Release` / `Done` に達すると、子側のワークフローが親リポジトリの `kanban-sync.yml` を `workflow_dispatch` して完了を通知します。このディスパッチ用トークンは、子リポジトリ用 App から**親リポジトリ単体・`actions: write` のみ**で発行される短命トークンで、`contents: write` は渡されません。そのため、子リポジトリ用 App には `Actions: Read and write` の付与と親リポジトリへのインストールが必要です。
+
+**PAT（`PROJECT_PAT` / `dispatch-fallback-pat`）は非推奨の予備手段**: App トークンを発行できない場合に限り、Secret `PROJECT_PAT` が `run-stage` の `dispatch-fallback-pat` としてフォールバック利用されます。PAT は権限が広くなりやすいため、**GitHub App の利用を推奨し、PAT は非推奨**です。やむを得ず使う場合は、対象リポジトリを限定し最小権限に絞った Fine-grained PAT にしてください。
+
+**設定例（親リポジトリの `.github/toheros.config.json`）**:
+
+```jsonc
+{
+  "repositories": {
+    "children": [
+      { "slug": "my-org/child-repo", "role": "backend", "description": "バックエンド API" }
+    ]
+  }
+}
+```
+
+**設定例（子リポジトリの `.github/toheros.config.json`）**:
+
+```jsonc
+{
+  "repositories": {
+    "parents": [
+      { "slug": "my-org/parent-repo" }
+    ]
+  }
+}
+```
 
 ### ランタイムでのセットアップ（`commands.setup`）
 
