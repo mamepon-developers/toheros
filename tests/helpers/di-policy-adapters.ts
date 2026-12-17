@@ -1073,6 +1073,7 @@ export function resolveImplementationBaseBranch(inp: {
   parentEvents?: GitHubIssueEvent[];
   projectBranchExists?: boolean;
   projectBranchPattern?: string;
+  parentInDifferentRepository?: boolean;
 }) {
   const pNum =
     typeof inp.parentIssueNumber === "number"

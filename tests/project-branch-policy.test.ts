@@ -558,3 +558,42 @@ describe("implement stage branch scenario (base branch × working branch)", () =
     });
   });
 });
+
+describe("resolveImplementationBaseBranch with parentInDifferentRepository", () => {
+  const base = {
+    defaultBranch: "develop",
+    parentIssueNumber: 64,
+    parentLabels: ["AI", "status:project"],
+    projectBranchExists: true,
+  };
+
+  it("別リポジトリの親では統合ブランチ存在時も defaultBranch を返す", () => {
+    const result = resolveImplementationBaseBranch({
+      ...base,
+      parentInDifferentRepository: true,
+    });
+    assert.equal(result.baseBranch, "develop");
+    assert.equal(result.isProjectBranch, false);
+    assert.ok(result.reason.includes("different repository"));
+  });
+
+  it("別リポジトリの親では親 Repo 番号の統合ブランチ名を返さない", () => {
+    const result = resolveImplementationBaseBranch({
+      ...base,
+      parentInDifferentRepository: true,
+    });
+    assert.notEqual(result.baseBranch, "ai/project-64");
+    assert.ok(!result.baseBranch.includes("64"));
+  });
+
+  it("フラグ未指定または false では従来どおり統合ブランチを返す", () => {
+    for (const flag of [undefined, false]) {
+      const result = resolveImplementationBaseBranch({
+        ...base,
+        parentInDifferentRepository: flag,
+      });
+      assert.equal(result.baseBranch, "ai/project-64");
+      assert.equal(result.isProjectBranch, true);
+    }
+  });
+});
