@@ -25,6 +25,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IHierarchyTermLogic } from "../../logic/interfaces/IHierarchyTermLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
@@ -47,6 +48,15 @@ import {
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
 
+/** 先頭の見出し段落のみ呼称を置換する（Issue タイトル等のユーザー由来文字列は変えない）。 */
+const localizeHeading = (
+  text: string,
+  term: (text: string) => string,
+): string => {
+  const i = text.indexOf("\n\n");
+  return i < 0 ? term(text) : term(text.slice(0, i)) + text.slice(i);
+};
+
 @injectable()
 export class DecomposeProjectHandler implements IDecomposeProjectHandler {
   constructor(
@@ -64,6 +74,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     private readonly kanbanPresenter: IKanbanPresenter,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.HierarchyTermLogic)
+    private readonly hierarchyTerm: IHierarchyTermLogic,
   ) {}
 
   async handle(
@@ -105,6 +117,13 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
+    // 親が別リポジトリ（Cross-Repo の子リポジトリ側）では Project を Task と表示する（ラベル／ボード値は不変）
+    const isChildRepo = diffRepo(
+        latest?.parentInDifferentRepository ??
+          issue.parentInDifferentRepository,
+      ),
+      term = (text: string): string =>
+        this.hierarchyTerm.localizeParentTerm(text, isChildRepo);
     const fromStatus = this.kanbanLogic.resolveLatestStatus(
       issue.labels,
       latest?.issueEvents ?? ctx.issueEvents,
@@ -212,7 +231,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           repo,
           num,
           msg.decomposeNeedsDecisionReason(
-            out.decision_reason || msg.decomposeNeedsDecisionDefault,
+            out.decision_reason || term(msg.decomposeNeedsDecisionDefault),
             aiLabel,
           ),
           locale,
@@ -414,11 +433,14 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       await this.issuePresenter.postComment(
         repo,
         num,
-        msg.decomposedCompleteComment(
-          lines.length,
-          branchNote,
-          summary,
-          lines.join("\n"),
+        localizeHeading(
+          msg.decomposedCompleteComment(
+            lines.length,
+            branchNote,
+            summary,
+            lines.join("\n"),
+          ),
+          term,
         ) +
           (fallbackWarnings.length > 0
             ? `\n\n${fallbackWarnings.join("\n")}`
@@ -449,7 +471,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         .postWaitComment(
           repo,
           num,
-          msg.decomposeErrorWaitReason(msg.runLogSuffix(ctx.runUrl), partial),
+          term(
+            msg.decomposeErrorWaitReason(msg.runLogSuffix(ctx.runUrl), partial),
+          ),
           locale,
           WaitReasonCategory.ExecutionError,
           config.aiLabel,

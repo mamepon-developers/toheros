@@ -20,6 +20,7 @@ export const DI_TYPES = {
   EvaluateGateThinkResultLogic: Symbol.for("DI.EvaluateGateThinkResultLogic"),
   RiskLogic: Symbol.for("DI.RiskLogic"),
   StateTransitionLogic: Symbol.for("DI.StateTransitionLogic"),
+  HierarchyTermLogic: Symbol.for("DI.HierarchyTermLogic"),
   KanbanLogic: Symbol.for("DI.KanbanLogic"),
   ProjectLogic: Symbol.for("DI.ProjectLogic"),
   PrMergeLogic: Symbol.for("DI.PrMergeLogic"),
