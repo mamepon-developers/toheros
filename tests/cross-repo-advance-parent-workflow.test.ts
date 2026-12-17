@@ -91,7 +91,8 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
 
     const dir = mkdtempSync(join(tmpdir(), "toheros-token-scope-"));
     try {
-      mkdirSync(join(dir, ".github"), { recursive: true });
+      const defaultConfigDir = join(dir, "default-branch-config");
+      mkdirSync(join(defaultConfigDir, ".github"), { recursive: true });
       const out1 = join(dir, "out1.txt");
       writeFileSync(out1, "", "utf8");
       execFileSync("bash", ["-c", scopeStep.run], {
@@ -102,6 +103,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "",
           EXPLICIT_REPOS: "",
+          DEFAULT_CONFIG_DIR: defaultConfigDir,
           CONFIG_PATH: ".github/toheros.config.json",
           GITHUB_OUTPUT: out1,
         },
@@ -112,7 +114,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       );
 
       writeFileSync(
-        join(dir, ".github", "toheros.config.json"),
+        join(defaultConfigDir, ".github", "toheros.config.json"),
         JSON.stringify({
           repositories: {
             children: [
@@ -136,6 +138,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "parent-repo",
           EXPLICIT_REPOS: "parent-repo",
+          DEFAULT_CONFIG_DIR: defaultConfigDir,
           CONFIG_PATH: ".github/toheros.config.json",
           GITHUB_OUTPUT: out2,
         },
@@ -156,6 +159,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
           CALLER_REPOSITORY: "my-org/parent-repo",
           EVENT_REPO_NAME: "parent-repo",
           EXPLICIT_REPOS: "custom-only",
+          DEFAULT_CONFIG_DIR: defaultConfigDir,
           CONFIG_PATH: ".github/toheros.config.json",
           GITHUB_OUTPUT: out3,
         },
