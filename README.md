@@ -1468,6 +1468,11 @@ gh secret list   --repo "$TARGET_REPO"
   // 空文字なら従来どおり PR 本文は `- Refs #123 <タイトル>` / `- Closes #123 <タイトル>`。指定時は `- Refs PROJ-123 <タイトル>` / `- Closes PROJ-123 <タイトル>` を出力・抽出し、コミットメッセージのフォールバック抽出も PROJ-123 のみを対象にする（Squash Merge 末尾の `(#45)` は誤抽出しない）
   // "issueKeyPrefix": "PROJ",
 
+  // string (default: "github") — チケット（Issue）・ボード・ラベル操作の基盤。"github" | "jira"。未指定・空・不正値は "github"
+  // "jira" は具象が未実装のため、Composition Root（src/di.config.ts）が AppError で明示的に失敗し、GitHub へはフォールバックしない
+  // Pull Request・Check Run・RunContext・PR ラベル操作は provider によらず常に GitHub のコードリポジトリ側を使う
+  // "tracker": { "provider": "github" },
+
   // 非推奨の互換キー "locale"（例: "locale": "ja"）は引き続き受け付け、有効な値なら language から導出した表示ロケールより優先する
 
   // object (任意) — OIDC 設定（通常は GitHub Actions Variables で渡す）および役割別の Claude モデル・推論強度の任意オーバーライド
