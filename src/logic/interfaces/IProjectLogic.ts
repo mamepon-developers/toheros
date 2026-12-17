@@ -41,6 +41,8 @@ export type ImplementationBaseBranchDecisionDto = {
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
   readonly labels: readonly (LabelName | string)[];
+  /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
+  readonly repository?: string;
 };
 export type ParentProjectCompletionDecisionDto = {
   readonly shouldComplete: boolean;
@@ -113,5 +115,6 @@ export interface IProjectLogic {
   evaluateProjectIntegrationAction(input: {
     readonly projectBranchExists: boolean;
     readonly existingIntegrationPrNumber?: PullRequestNumber | null;
+    readonly completeWithoutIntegrationBranch?: boolean;
   }): ProjectIntegrationActionDto;
 }

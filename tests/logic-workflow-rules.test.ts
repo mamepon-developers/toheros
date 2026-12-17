@@ -275,6 +275,43 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .action.getValue(),
       "already_open",
     );
+    const mixed = proj.evaluateParentProjectCompletion({
+      parentState: "open",
+      parentLabels: ["status:project"],
+      subIssues: [
+        {
+          issueNumber: new IssueNumber(1),
+          labels: ["status:release"],
+          repository: "o/a",
+        },
+        {
+          issueNumber: new IssueNumber(2),
+          labels: ["status:done"],
+          repository: "o/b",
+        },
+      ],
+    });
+    assert.equal(mixed.shouldComplete, true);
+    const pendingRepo = proj.evaluateParentProjectCompletion({
+      parentState: "open",
+      parentLabels: ["status:project"],
+      subIssues: [
+        {
+          issueNumber: new IssueNumber(1),
+          labels: ["status:done"],
+          repository: "o/a",
+        },
+        {
+          issueNumber: new IssueNumber(3),
+          labels: ["status:inreview"],
+          repository: "o/b",
+        },
+        { issueNumber: new IssueNumber(4), labels: ["status:inreview"] },
+      ],
+    });
+    assert.equal(pendingRepo.shouldComplete, false);
+    assert.ok(pendingRepo.reason.includes("o/b#3"));
+    assert.ok(pendingRepo.reason.includes(", #4"));
     assert.equal(pr.extractLinkedIssueNumber("Closes #158")?.getValue(), 158);
     const mkRev = (id: number, body: string) => ({
       id: new CountVo(id),

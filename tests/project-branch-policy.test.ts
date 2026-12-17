@@ -156,6 +156,44 @@ describe("shouldExplicitlyCloseLinkedIssueAfterMerge", () => {
 });
 
 describe("evaluateProjectIntegrationAction", () => {
+  it("completeWithoutIntegrationBranch=true かつ統合ブランチ無しなら complete_without_integration_branch を返す", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: false,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "complete_without_integration_branch",
+    );
+  });
+
+  it("completeWithoutIntegrationBranch=true でも統合ブランチがあれば従来どおり", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: true,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "open_integration_pr",
+    );
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: true,
+        existingIntegrationPrNumber: 5,
+        completeWithoutIntegrationBranch: true,
+      }).action,
+      "already_open",
+    );
+  });
+
+  it("completeWithoutIntegrationBranch=false なら skip_no_integration_branch のまま", () => {
+    assert.equal(
+      evaluateProjectIntegrationAction({
+        projectBranchExists: false,
+        completeWithoutIntegrationBranch: false,
+      }).action,
+      "skip_no_integration_branch",
+    );
+  });
+
   it("returns skip_no_integration_branch when no integration branch exists", () => {
     const result = evaluateProjectIntegrationAction({
       projectBranchExists: false,

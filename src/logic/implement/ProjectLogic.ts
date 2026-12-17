@@ -297,43 +297,51 @@ export class ProjectLogic implements IProjectLogic {
       };
     const pending = subIssues.filter(
       (c) =>
-        !this.kanbanLogic
-          .resolveLatestStatus(c.labels)
-          ?.equals(KanbanStatus.Release),
+        ![KanbanStatus.Release, KanbanStatus.Done].some((s) =>
+          this.kanbanLogic.resolveLatestStatus(c.labels)?.equals(s),
+        ),
     );
     return pending.length > 0
       ? {
           shouldComplete: false,
-          reason: `Pending: ${pending.map((c) => `#${c.issueNumber.getValue()}`).join(", ")}.`,
+          reason: `Pending: ${pending.map((c) => `${c.repository ? c.repository : ""}#${c.issueNumber.getValue()}`).join(", ")}.`,
         }
       : {
           shouldComplete: true,
-          reason: `All ${subIssues.length} sub-issue(s) released (state="${parentState}").`,
+          reason: `All ${subIssues.length} sub-issue(s) released or done (state="${parentState}").`,
         };
   }
   evaluateProjectIntegrationAction({
     projectBranchExists,
     existingIntegrationPrNumber,
+    completeWithoutIntegrationBranch = false,
   }: Parameters<
     IProjectLogic["evaluateProjectIntegrationAction"]
   >[0]): ProjectIntegrationActionDto {
-    return !projectBranchExists
+    return !projectBranchExists && completeWithoutIntegrationBranch
       ? {
-          action: ProjectIntegrationActionVo.SkipNoIntegrationBranch,
+          action: ProjectIntegrationActionVo.CompleteWithoutIntegrationBranch,
           reason: new TextVo(
-            "No Project integration branch exists; parent Project stays open until it is closed manually or an integration PR is merged.",
+            "No Project integration branch exists; skip the integration PR and proceed to complete the parent issue.",
           ),
         }
-      : existingIntegrationPrNumber?.isValid()
+      : !projectBranchExists
         ? {
-            action: ProjectIntegrationActionVo.AlreadyOpen,
+            action: ProjectIntegrationActionVo.SkipNoIntegrationBranch,
             reason: new TextVo(
-              `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+              "No Project integration branch exists; parent Project stays open until it is closed manually or an integration PR is merged.",
             ),
           }
-        : {
-            action: ProjectIntegrationActionVo.OpenIntegrationPr,
-            reason: new TextVo("Ready to open integration PR."),
-          };
+        : existingIntegrationPrNumber?.isValid()
+          ? {
+              action: ProjectIntegrationActionVo.AlreadyOpen,
+              reason: new TextVo(
+                `PR #${existingIntegrationPrNumber.getValue()} already open.`,
+              ),
+            }
+          : {
+              action: ProjectIntegrationActionVo.OpenIntegrationPr,
+              reason: new TextVo("Ready to open integration PR."),
+            };
   }
 }

@@ -1037,7 +1037,12 @@ export const evaluateParentProjectCompletion = (inp: {
   parentState: string;
   parentLabels?: string[];
   parentEvents?: GitHubIssueEvent[];
-  subIssues?: Array<{ number: number; state?: string; labels: string[] }>;
+  subIssues?: Array<{
+    number: number;
+    state?: string;
+    labels: string[];
+    repository?: string;
+  }>;
 }) =>
   projectLogic.evaluateParentProjectCompletion({
     ...inp,
@@ -1046,6 +1051,7 @@ export const evaluateParentProjectCompletion = (inp: {
     subIssues: (inp.subIssues ?? []).map((s) => ({
       issueNumber: new IssueNumber(s.number),
       labels: s.labels,
+      repository: s.repository,
     })),
   });
 export const buildProjectBaseBranchName = (
@@ -1098,9 +1104,11 @@ export const shouldExplicitlyCloseLinkedIssueAfterMerge = (inp: {
 export const evaluateProjectIntegrationAction = (inp: {
   projectBranchExists: boolean;
   existingIntegrationPrNumber?: number | null;
+  completeWithoutIntegrationBranch?: boolean;
 }) => {
   const d = projectLogic.evaluateProjectIntegrationAction({
     projectBranchExists: inp.projectBranchExists,
+    completeWithoutIntegrationBranch: inp.completeWithoutIntegrationBranch,
     existingIntegrationPrNumber:
       typeof inp.existingIntegrationPrNumber === "number"
         ? new PullRequestNumber(inp.existingIntegrationPrNumber)
