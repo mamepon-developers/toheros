@@ -1771,6 +1771,16 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 
 この設定では、親Issue #10 の統合ブランチは `feature/base-issue-10`、子Issue #11 の作業ブランチは `feature/issue-11` になります（`childIssue` 省略時は `issue` と同じパターンになります）。
 
+#### Cross-Repo（親 Issue が別リポジトリにある場合）のブランチ運用と完了ロールアップ
+
+親 `Project` Issue と子 Issue が別リポジトリに分かれる Cross-Repo 構成では、次のとおり動作します。
+
+- **子 Repo 側の再分解条件**: 子 Repo の Issue が `status:project` + `AI` で、かつ親が別リポジトリの場合に限り、子 Repo 側で 1 段階だけ再分解できます（孫 Issue のさらなる再分解は行いません）。
+- **子 Repo 側のブランチ運用**: 子 Repo の `Project` は `feature/base-issue-<子 Repo の Project 番号>` を統合ブランチとして使い、その配下の子 Issue PR を積み上げます。親が別リポジトリの単体 Issue は、統合ブランチを介さず子 Repo のデフォルトブランチ向けの通常 PR になります。
+- **親 Repo の完了ロールアップ条件**: 親 Issue の全 Sub-issues（別リポジトリ分を含む）が `Release` または `Done` になったとき完了と判定します。未完了の Sub-issue は `owner/repo#N` 形式の進捗リンクで一覧表示されます。親 Repo に統合ブランチがない場合は統合 PR の作成をスキップし、そのまま親 Issue を完了（`Done`）に更新します。
+- **対象外**: `CostDashboardLogic` の集計では Cross-Repo のロールアップは対象外です。
+- **ワークフロートリガー**: Cross-Repo 向けのワークフロートリガーは、人間対応で別途整備します。
+
 #### カスタム本文テンプレートの配置とフォールバック
 
 - **相対パス指定**: `bodyTemplatePath` には導入先リポジトリのルートからの相対パス（例: `.github/toheros/pr-body.md`）を指定し、プレースホルダーを含む Markdown を配置します。

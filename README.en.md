@@ -1771,6 +1771,16 @@ The defaults are `ai/project-*` / `ai/issue-*`. Below is an **example** of chang
 
 With this configuration, the integration branch of parent Issue #10 becomes `feature/base-issue-10`, and the working branch of child Issue #11 becomes `feature/issue-11` (when `childIssue` is omitted, it uses the same pattern as `issue`).
 
+#### Branch operation and completion rollup in Cross-Repo setups (parent Issue in another repository)
+
+In a Cross-Repo setup where the parent `Project` Issue and child Issues live in different repositories, the behavior is as follows.
+
+- **Re-decomposition condition on the child Repo**: Only when a child Repo Issue has `status:project` + `AI` and its parent is in another repository, it can be re-decomposed one level on the child Repo side (grandchild Issues are not decomposed any further).
+- **Branch operation on the child Repo**: A `Project` on the child Repo uses `feature/base-issue-<child Repo's Project number>` as its integration branch and stacks its child Issue PRs onto it. A standalone Issue whose parent is in another repository becomes a normal PR against the child Repo's default branch, without an integration branch.
+- **Completion rollup condition on the parent Repo**: The parent Issue is considered complete when all of its Sub-issues (including those in other repositories) are `Release` or `Done`. Incomplete Sub-issues are listed as `owner/repo#N` progress links. When the parent Repo has no integration branch, creation of the integration PR is skipped and the parent Issue is updated directly to completion (`Done`).
+- **Out of scope**: The Cross-Repo rollup is not covered by the `CostDashboardLogic` aggregation.
+- **Workflow triggers**: Workflow triggers for Cross-Repo are to be prepared separately by humans.
+
 #### Placement of custom body templates and fallbacks
 
 - **Relative path specification**: For `bodyTemplatePath`, specify a path relative to the root of the adopting repository (for example `.github/toheros/pr-body.md`) and place a Markdown file containing the placeholders there.
