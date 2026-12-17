@@ -32,6 +32,7 @@ export type GitHubHttpClientOptions = {
   maxRetries?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
+  baseUrl?: string;
 };
 
 /** Error raised for a non-2xx GitHub REST response (after retries). */
@@ -110,7 +111,8 @@ export function computeRetryDelayMs(
 /** Low-level GitHub REST / GraphQL transport: auth headers + retries only (no business logic). */
 export class GitHubHttpClient implements IGitHubHttpClient {
   private readonly headers: Record<string, string>;
-  private readonly opts: Required<GitHubHttpClientOptions>;
+  private readonly baseUrl: string;
+  private readonly opts: Required<Omit<GitHubHttpClientOptions, "baseUrl">>;
 
   constructor(token: string, options: GitHubHttpClientOptions = {}) {
     if (!token)
@@ -122,6 +124,9 @@ export class GitHubHttpClient implements IGitHubHttpClient {
       "X-GitHub-Api-Version": GITHUB_API_VERSION,
       "User-Agent": GITHUB_USER_AGENT,
     };
+    const rawBase = (options.baseUrl ?? "").trim().replace(/\/+$/, "");
+    this.baseUrl = rawBase || GITHUB_API_BASE_URL;
+    const { baseUrl: _ignoredBaseUrl, ...restOpts } = options;
     this.opts = {
       fetchFn: fetch,
       sleepFn: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
@@ -130,15 +135,15 @@ export class GitHubHttpClient implements IGitHubHttpClient {
       baseDelayMs: DEFAULT_GITHUB_RETRY_BASE_DELAY_MS,
       maxDelayMs: DEFAULT_GITHUB_RETRY_MAX_DELAY_MS,
       ...Object.fromEntries(
-        Object.entries(options).filter(([, v]) => v !== undefined),
+        Object.entries(restOpts).filter(([, v]) => v !== undefined),
       ),
     };
   }
 
-  // Full URLs must stay on GITHUB_API_BASE_URL so the token never leaks to another origin.
+  // Full URLs must stay on configured baseUrl so the token never leaks to another origin.
   async rest<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
-    const url = path.startsWith("/") ? `${GITHUB_API_BASE_URL}${path}` : path;
-    if (!url.startsWith(`${GITHUB_API_BASE_URL}/`))
+    const url = path.startsWith("/") ? `${this.baseUrl}${path}` : path;
+    if (!url.startsWith(`${this.baseUrl}/`))
       throw new AppError(
         ErrorCode.ValidationError,
         `Refusing to send GitHub token to non-GitHub API URL: ${path}`,
@@ -167,8 +172,8 @@ export class GitHubHttpClient implements IGitHubHttpClient {
    * without forwarding the GitHub `Authorization` header to external blob storage origins.
    */
   async restText(path: string, init: RequestInit = {}): Promise<string> {
-    const url = path.startsWith("/") ? `${GITHUB_API_BASE_URL}${path}` : path;
-    if (!url.startsWith(`${GITHUB_API_BASE_URL}/`))
+    const url = path.startsWith("/") ? `${this.baseUrl}${path}` : path;
+    if (!url.startsWith(`${this.baseUrl}/`))
       throw new AppError(
         ErrorCode.ValidationError,
         `Refusing to send GitHub token to non-GitHub API URL: ${path}`,

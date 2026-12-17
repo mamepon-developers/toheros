@@ -223,7 +223,7 @@ describe("WorkflowRouter の必須依存化と対応表による起動時検証 
   it("STAGE_HANDLER_REQUIREMENTS と WorkflowRouter.ts の全 case で使用する Handler が一致する", () => {
     const { handlerFieldToToken, caseHandlerTokens } =
       analyzeWorkflowRouterCases(routerSource);
-    assert.equal(handlerFieldToToken.size, 13);
+    assert.equal(handlerFieldToToken.size, 14);
     assert.deepEqual(
       [...caseHandlerTokens.keys()].sort(),
       [...Object.keys(STAGE_HANDLER_REQUIREMENTS)].sort(),
@@ -255,6 +255,7 @@ describe("WorkflowRouter の必須依存化と対応表による起動時検証 
       DI_TYPES.AdvanceParentProjectHandler,
       DI_TYPES.ImplementDecideHandler,
       DI_TYPES.ReviseDecideHandler,
+      DI_TYPES.TokenScopeHandler,
     ] as const;
 
     const makeRouter = (
@@ -281,6 +282,7 @@ describe("WorkflowRouter の必須依存化と対応表による起動時検証 
         c.get(DI_TYPES.ProcessEnv),
         getDep(DI_TYPES.ImplementDecideHandler),
         getDep(DI_TYPES.ReviseDecideHandler),
+        getDep(DI_TYPES.TokenScopeHandler),
         requiredStages,
       );
     };
@@ -331,6 +333,7 @@ describe("WorkflowRouter の必須依存化と対応表による起動時検証 
         c.get(DI_TYPES.ProcessEnv),
         getDep(DI_TYPES.ImplementDecideHandler),
         getDep(DI_TYPES.ReviseDecideHandler),
+        getDep(DI_TYPES.TokenScopeHandler),
         ["resolve-lock"],
       );
       const res = await router.run(stage);

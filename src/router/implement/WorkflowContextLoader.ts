@@ -24,6 +24,7 @@ import type { IPromoteReleaseContextLoader } from "../interfaces/IPromoteRelease
 import type { IRevisePrContextLoader } from "../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../interfaces/IStageContextLoader.ts";
+import type { ITokenScopeContextLoader } from "../interfaces/ITokenScopeContextLoader.ts";
 import type { IWorkflowContextLoader } from "../interfaces/IWorkflowContextLoader.ts";
 import type { IParentProjectContextLoader } from "../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../interfaces/shared/IRouterConfigSource.ts";
@@ -82,12 +83,26 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     private readonly acceptanceLoader: IAcceptanceContextLoader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
+    @inject(DI_TYPES.TokenScopeContextLoader)
+    private readonly tokenScopeLoader: ITokenScopeContextLoader,
   ) {}
   loadAdvanceParentContext(): Promise<dto.AdvanceParentProjectContextDto> {
     return this.parentLoader.loadAdvanceParentContext();
   }
   loadResolveCacheContext(): Promise<dto.ResolveCacheContextDto> {
     return this.resolveCacheLoader.load();
+  }
+  loadResolveTokenScopeContext(): Promise<dto.ResolveTokenScopeInputDto> {
+    return this.tokenScopeLoader.loadResolveTokenScopeContext();
+  }
+  loadVerifyAppReposContext(): Promise<dto.VerifyAppReposContextDto> {
+    return this.tokenScopeLoader.loadVerifyAppReposContext();
+  }
+  loadResolveDispatchScopeContext(): Promise<dto.ResolveDispatchScopeContextDto> {
+    return this.tokenScopeLoader.loadResolveDispatchScopeContext();
+  }
+  loadDispatchCrossParentContext(): Promise<dto.DispatchCrossParentContextDto> {
+    return this.tokenScopeLoader.loadDispatchCrossParentContext();
   }
   loadSyncKanbanContext(): Promise<SyncKanbanContextDto> {
     return this.syncKanbanLoader.load();
