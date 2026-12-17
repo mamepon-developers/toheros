@@ -32,7 +32,7 @@ describe("GitHubLabelApi / GitHubProjectBoardApi スコープ解決", () => {
     const n = new IssueNumber(3);
     for (const [h, r] of [
       [a, TrackerScopeVo.github("o/r")],
-      [b, new RepositorySlug("o/r")],
+      [b, TrackerScopeVo.fromRepository(new RepositorySlug("o/r"))],
     ] as const) {
       const api = new GitHubLabelApi(h.http);
       await api.addLabels(r, n, ["x"]);
@@ -64,11 +64,10 @@ describe("GitHubLabelApi / GitHubProjectBoardApi スコープ解決", () => {
     const a = makeHttp();
     const b = makeHttp();
     await new GitHubProjectBoardApi(a.http).resolveBoard({
-      repository: new RepositorySlug("x/y"),
       scope: TrackerScopeVo.github("o/r"),
     });
     await new GitHubProjectBoardApi(b.http).resolveBoard({
-      repository: new RepositorySlug("o/r"),
+      scope: TrackerScopeVo.fromRepository(new RepositorySlug("o/r")),
     });
     assert.deepEqual(a.calls, b.calls);
   });
@@ -77,7 +76,6 @@ describe("GitHubLabelApi / GitHubProjectBoardApi スコープ解決", () => {
     const h = makeHttp();
     await assert.rejects(
       new GitHubProjectBoardApi(h.http).resolveBoard({
-        repository: new RepositorySlug("o/r"),
         scope: TrackerScopeVo.jira("PROJ"),
       }),
       AppError,

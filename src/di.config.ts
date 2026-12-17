@@ -37,6 +37,7 @@ import { GitHubIssueApi } from "./client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "./client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "./client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "./client/implement/GitHubPullRequestLabelApi.ts";
 import { DI_TYPES } from "./DITypes.ts";
 import { AdvanceParentProjectHandler } from "./handler/implement/AdvanceParentProjectHandler.ts";
 import { AutoMergeGate3Handler } from "./handler/implement/AutoMergeGate3Handler.ts";
@@ -297,19 +298,11 @@ export function buildBaseContainer(
       .bind(token)
       .to(impl as never)
       .inSingletonScope();
-  // PR 専用ラベル契約はコードリポジトリ(GitHub)固定。
-  // github プロバイダ時は ClientLabelApi（同一の GitHubLabelApi / テスト時の rebind 先）を共有し、
-  // 非 github プロバイダ時は tracker 側 ClientLabelApi に巻き込まれないよう GitHubLabelApi を直接解決する。
-  if (trackerProvider === "github") {
-    container
-      .bind(DI_TYPES.ClientPullRequestLabelApi)
-      .toDynamicValue((ctx) => ctx.container.get(DI_TYPES.ClientLabelApi));
-  } else {
-    container
-      .bind(DI_TYPES.ClientPullRequestLabelApi)
-      .to(GitHubLabelApi as never)
-      .inSingletonScope();
-  }
+  // PR 専用ラベル契約はコードリポジトリ(GitHub)固定で、tracker.provider の切替対象外。
+  container
+    .bind(DI_TYPES.ClientPullRequestLabelApi)
+    .to(GitHubPullRequestLabelApi as never)
+    .inSingletonScope();
   container
     .bind<readonly WorkflowStageName[]>(DI_TYPES.RouterRequiredStages)
     .toConstantValue(BASE_ROUTER_STAGES);

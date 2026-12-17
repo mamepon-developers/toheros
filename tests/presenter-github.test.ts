@@ -35,6 +35,7 @@ import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "../src/client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "../src/client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "../src/client/implement/GitHubPullRequestLabelApi.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
@@ -143,6 +144,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     );
     for (const [t, impl] of [
       [DI_TYPES.ClientLabelApi, GitHubLabelApi],
+      [DI_TYPES.ClientPullRequestLabelApi, GitHubPullRequestLabelApi],
       [DI_TYPES.ClientIssueApi, GitHubIssueApi],
       [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
       [DI_TYPES.ClientBoardApi, GitHubProjectBoardApi],

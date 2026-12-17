@@ -33,7 +33,11 @@ function buildHarness(failGate = false, cleanStatus = false) {
     gateLabels: boolean[] = [],
     statuses: string[] = [],
     promptVars: Record<string, unknown>[] = [],
-    bind = (t: symbol, v: unknown) => c.rebind(t).toConstantValue(v);
+    bind = (t: symbol, v: unknown) => {
+      c.rebind(t).toConstantValue(v);
+      if (t === DI_TYPES.ClientLabelApi)
+        c.rebind(DI_TYPES.ClientPullRequestLabelApi).toConstantValue(v);
+    };
   bind(DI_TYPES.KanbanPresenter, {
     ensureLabel: noop,
     syncIssueLabels: async (req: { status?: vo.KanbanStatus | null }) =>

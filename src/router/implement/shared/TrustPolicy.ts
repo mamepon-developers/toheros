@@ -39,7 +39,13 @@ export class TrustPolicy implements ITrustPolicy {
   lookupPermission(
     repo: RepositorySlug,
     login: string,
-    api: TrustPermissionApi = this.issueApi,
+    api: TrustPermissionApi = {
+      getCollaboratorPermission: (r, l) =>
+        this.issueApi.getCollaboratorPermission(
+          TrackerScopeVo.fromRepository(r),
+          l,
+        ),
+    },
   ): Promise<CollaboratorPermissionVo> {
     const key = `${repo.getValue().toLowerCase()}\u0000${login.toLowerCase()}`;
     let p = this.permissionCache.get(key);

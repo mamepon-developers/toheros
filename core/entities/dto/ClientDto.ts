@@ -115,10 +115,8 @@ export interface ClientBoardDto {
 }
 
 export interface ClientResolveBoardInputDto {
-  /** 従来互換のリポジトリ指定。`scope` 指定時は `scope` を優先する。 */
-  readonly repository: RepositorySlug;
-  /** チケット管理空間。指定時は `repository` より優先される（Jira は GitHub 具象で AppError）。 */
-  readonly scope?: TrackerScopeVo;
+  /** チケット管理空間（Jira は GitHub 具象で AppError）。 */
+  readonly scope: TrackerScopeVo;
   readonly owner?: TextVo;
   readonly projectNumber?: CountVo | null;
 }

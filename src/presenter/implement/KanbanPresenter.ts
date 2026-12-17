@@ -11,6 +11,7 @@ import {
   PROJECT_ITEM_RESEARCH_BACKOFF_MS,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  ClientLabelDefinitionDto,
   KanbanLabelSyncRequestDto,
   KanbanSyncRequestDto,
 } from "../../../core/entities/dto/index.ts";
@@ -36,6 +37,22 @@ import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts
 import type { IClientPullRequestLabelApi } from "../../client/interfaces/IClientPullRequestLabelApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
+
+type LabelOps = {
+  ensureLabel(
+    label: LabelName | string,
+    options: ClientLabelDefinitionDto,
+  ): Promise<void>;
+  listLabels(itemNumber: IssueNumber | PullRequestNumber): Promise<LabelName[]>;
+  addLabels(
+    itemNumber: IssueNumber | PullRequestNumber,
+    labels: readonly (LabelName | string)[],
+  ): Promise<void>;
+  removeLabel(
+    itemNumber: IssueNumber | PullRequestNumber,
+    label: LabelName | string,
+  ): Promise<void>;
+};
 
 type LabelOptions = {
   readonly target?: "issue" | "pull_request";
@@ -64,18 +81,29 @@ export class KanbanPresenter implements IKanbanPresenter {
    * ラベル操作先を決める。PR 対象はコードリポジトリ側（PR 専用ラベル経路・`RepositorySlug`）、
    * チケット対象は `TrackerScopeVo`（未指定は repository から導出）。
    */
+  /** 対象（チケット / PR）に応じてラベル API を切り替える統一インターフェース。 */
   private labelTarget(
     repository: RepositorySlug,
     options?: LabelOptions,
-  ): {
-    readonly api: IClientLabelApi | IClientPullRequestLabelApi;
-    readonly scope: TrackerScopeVo | RepositorySlug;
-  } {
-    if (options?.target === "pull_request" && this.pullRequestLabelApi)
-      return { api: this.pullRequestLabelApi, scope: repository };
+  ): LabelOps {
+    const pr = this.pullRequestLabelApi;
+    if (options?.target === "pull_request" && pr)
+      return {
+        ensureLabel: (l, o) => pr.ensureLabel(repository, l, o),
+        listLabels: (n) => pr.listLabels(repository, n as PullRequestNumber),
+        addLabels: (n, ls) =>
+          pr.addLabels(repository, n as PullRequestNumber, ls),
+        removeLabel: (n, l) =>
+          pr.removeLabel(repository, n as PullRequestNumber, l),
+      };
+    const scope =
+        options?.trackerScope ?? TrackerScopeVo.fromRepository(repository),
+      api = this.labelApi;
     return {
-      api: this.labelApi,
-      scope: options?.trackerScope ?? TrackerScopeVo.fromRepository(repository),
+      ensureLabel: (l, o) => api.ensureLabel(scope, l, o),
+      listLabels: (n) => api.listLabels(scope, n as IssueNumber),
+      addLabels: (n, ls) => api.addLabels(scope, n as IssueNumber, ls),
+      removeLabel: (n, l) => api.removeLabel(scope, n as IssueNumber, l),
     };
   }
 
@@ -88,11 +116,11 @@ export class KanbanPresenter implements IKanbanPresenter {
     label: LabelName | string,
     options?: LabelOptions,
   ): Promise<void> {
-    const { api, scope } = this.labelTarget(repository, options),
+    const ops = this.labelTarget(repository, options),
       name = strOf(label).trim(),
       color = LABEL_COLORS[name] ?? DEFAULT_FALLBACK_LABEL_COLOR,
       description = LABEL_DESCRIPTIONS[name];
-    await (api as IClientLabelApi).ensureLabel(scope, name, {
+    await ops.ensureLabel(name, {
       color: new LabelColorVo(color),
       ...(description ? { description: new TextVo(description) } : {}),
       ...(options?.target ? { target: new LabelTargetVo(options.target) } : {}),
@@ -105,9 +133,8 @@ export class KanbanPresenter implements IKanbanPresenter {
     bump: VersionBumpVo,
     options?: LabelOptions,
   ): Promise<void> {
-    const { api, scope } = this.labelTarget(repository, options),
-      current = (
-        await (api as IClientLabelApi).listLabels(scope, itemNumber)
+    const current = (
+        await this.labelTarget(repository, options).listLabels(itemNumber)
       ).map((l) => l.getValue()),
       target = bump.toLabel();
     await this.applyExclusiveLabel(
@@ -128,18 +155,18 @@ export class KanbanPresenter implements IKanbanPresenter {
     target: string,
     options?: LabelOptions,
   ): Promise<void> {
-    const { api, scope } = this.labelTarget(repo, options),
+    const ops = this.labelTarget(repo, options),
       targetLower = target.toLowerCase();
     if (!current.some((l) => l.toLowerCase() === targetLower)) {
       // 既に Issue に付与済みならラベルの存在は確定しているため ensureLabel を省略する。
       await this.ensureLabel(repo, target, options);
-      await (api as IClientLabelApi).addLabels(scope, issueNumber, [target]);
+      await ops.addLabels(issueNumber, [target]);
     }
     for (const stale of current.filter(
       (l) =>
         l.toLowerCase().startsWith(prefix) && l.toLowerCase() !== targetLower,
     ))
-      await (api as IClientLabelApi).removeLabel(scope, issueNumber, stale);
+      await ops.removeLabel(issueNumber, stale);
   }
 
   private async findProjectItemId(
@@ -219,7 +246,6 @@ export class KanbanPresenter implements IKanbanPresenter {
   }
 
   private async syncBoardFields({
-    repository,
     scope,
     nodeId,
     board,
@@ -228,7 +254,6 @@ export class KanbanPresenter implements IKanbanPresenter {
     impact,
     severity,
   }: {
-    readonly repository: RepositorySlug;
     readonly scope: TrackerScopeVo;
     readonly nodeId: TextVo;
     readonly board: KanbanSyncRequestDto["board"];
@@ -238,7 +263,6 @@ export class KanbanPresenter implements IKanbanPresenter {
     readonly severity?: RiskSeverity | null;
   }): Promise<string | null> {
     const project = await this.boardApi.resolveBoard({
-      repository,
       scope,
       owner: board.owner,
       projectNumber:
@@ -298,7 +322,6 @@ export class KanbanPresenter implements IKanbanPresenter {
     );
     if (board && typeof this.boardApi?.resolveBoard === "function") {
       await this.syncBoardFields({
-        repository,
         scope,
         nodeId: issue.nodeId,
         board,
@@ -331,7 +354,6 @@ export class KanbanPresenter implements IKanbanPresenter {
       severity,
     );
     const projectItemId = await this.syncBoardFields({
-      repository,
       scope,
       nodeId: issue.nodeId,
       board,

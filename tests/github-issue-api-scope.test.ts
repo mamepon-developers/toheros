@@ -31,8 +31,15 @@ describe("GitHubIssueApi スコープ解決", () => {
     const n = new IssueNumber(5);
     await a.api.getIssue(TrackerScopeVo.github("o/r"), n);
     await a.api.updateBody(TrackerScopeVo.github("o/r"), n, "x");
-    await b.api.getIssue(new RepositorySlug("o/r"), n);
-    await b.api.updateBody(new RepositorySlug("o/r"), n, "x");
+    await b.api.getIssue(
+      TrackerScopeVo.fromRepository(new RepositorySlug("o/r")),
+      n,
+    );
+    await b.api.updateBody(
+      TrackerScopeVo.fromRepository(new RepositorySlug("o/r")),
+      n,
+      "x",
+    );
     assert.deepEqual(a.calls, b.calls);
     assert.equal(a.calls[0]?.path, "/repos/o/r/issues/5");
   });
