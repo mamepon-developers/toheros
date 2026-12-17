@@ -39,13 +39,20 @@ export class TrustPolicy implements ITrustPolicy {
   lookupPermission(
     repo: RepositorySlug,
     login: string,
-    api: TrustPermissionApi = this.issueApi,
+    api?: TrustPermissionApi,
   ): Promise<CollaboratorPermissionVo> {
     const key = `${repo.getValue().toLowerCase()}\u0000${login.toLowerCase()}`;
     let p = this.permissionCache.get(key);
     if (!p) {
       p = Promise.resolve()
-        .then(() => api.getCollaboratorPermission(repo, login))
+        .then(() =>
+          api
+            ? api.getCollaboratorPermission(repo, login)
+            : this.issueApi.getCollaboratorPermission(
+                TrackerScopeVo.fromRepository(repo),
+                login,
+              ),
+        )
         .catch(() => CollaboratorPermissionVo.None);
       this.permissionCache.set(key, p);
     }
@@ -116,22 +123,19 @@ export class TrustPolicy implements ITrustPolicy {
       const wr = ev.workflowRun;
       if (
         wr.isFork.getValue() ||
-        !wr.headRepositoryFullName ||
-        wr.headRepositoryFullName.getValue().toLowerCase() !==
+        wr.headRepositoryFullName?.getValue().toLowerCase() !==
           repo.getValue().toLowerCase()
-      ) {
+      )
         throw new Error(
           'Ignored review by untrusted author "fork" (workflow_run from fork or mismatched repository).',
         );
-      }
       const actors = [wr.actor, ev.sender].filter((a): a is ClientActorVo =>
         Boolean(a && (a.login?.getValue() ?? "").trim().length > 0),
       );
-      if (actors.length === 0) {
+      if (actors.length === 0)
         throw new Error(
           'Ignored review by untrusted author "unknown" (workflow_run actor is unknown).',
         );
-      }
       for (const actor of actors) {
         if (await this.isTrustedActor(repo, actor, api)) continue;
         const login = actor.login?.getValue() ?? "unknown";
@@ -158,12 +162,10 @@ export class TrustPolicy implements ITrustPolicy {
         return "Ignored: workflow_run from Gate 3 Auto Merge itself.";
       if (
         wr.isFork.getValue() ||
-        !wr.headRepositoryFullName ||
-        wr.headRepositoryFullName.getValue().toLowerCase() !==
+        wr.headRepositoryFullName?.getValue().toLowerCase() !==
           repo.getValue().toLowerCase()
-      ) {
+      )
         return "Ignored workflow_run from fork or mismatched repository.";
-      }
       const actors = [wr.actor, ev.sender].filter((a): a is ClientActorVo =>
         Boolean(a && (a.login?.getValue() ?? "").trim().length > 0),
       );
@@ -173,9 +175,8 @@ export class TrustPolicy implements ITrustPolicy {
         if (this.kanbanLogic.isBotLogin(login, actor.type?.getValue()))
           continue;
         const permission = await this.lookupPermission(repo, login, api);
-        if (!permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS)) {
+        if (!permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS))
           return `Ignored workflow_run by untrusted user "${login}" (permission=${permission.getValue()}).`;
-        }
       }
       return null;
     }

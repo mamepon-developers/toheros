@@ -29,13 +29,10 @@ import {
   LabelName,
   RepositorySlug,
   TextVo,
-  TrackerScopeVo,
+  type TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type {
-  IClientIssueApi,
-  IssueApiScope,
-} from "../interfaces/IClientIssueApi.ts";
+import type { IClientIssueApi } from "../interfaces/IClientIssueApi.ts";
 
 type RawGitHubIssue = {
   number?: number;
@@ -164,8 +161,8 @@ export const toClientIssueCommentDto = (
 });
 
 /** スコープを RepositorySlug へ解決する。Jira スコープは AppError。 */
-const resolveRepository = (scope: IssueApiScope): RepositorySlug =>
-  scope instanceof TrackerScopeVo ? scope.toRepositorySlug() : scope;
+const resolveRepository = (scope: TrackerScopeVo): RepositorySlug =>
+  scope.toRepositorySlug();
 
 @injectable()
 export class GitHubIssueApi implements IClientIssueApi {
@@ -175,7 +172,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   ) {}
 
   async getIssue(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueDto> {
     const repository = resolveRepository(scope);
@@ -186,7 +183,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async getHierarchy(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueHierarchyDto> {
     const repository = resolveRepository(scope);
@@ -240,7 +237,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listEvents(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueEventDto[]> {
     const repository = resolveRepository(scope);
@@ -251,7 +248,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listComments(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
   ): Promise<ClientIssueCommentDto[]> {
     const repository = resolveRepository(scope);
@@ -262,7 +259,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async listByLabels(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     {
       state = IssueStateFilterVo.Open,
       labels = [],
@@ -284,7 +281,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async createComment(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void> {
@@ -296,7 +293,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async updateBody(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     issueNumber: IssueNumber,
     body: string,
   ): Promise<void> {
@@ -307,7 +304,7 @@ export class GitHubIssueApi implements IClientIssueApi {
     );
   }
 
-  async close(scope: IssueApiScope, issueNumber: IssueNumber): Promise<void> {
+  async close(scope: TrackerScopeVo, issueNumber: IssueNumber): Promise<void> {
     const repository = resolveRepository(scope);
     await this.http.rest(
       `/repos/${repository.getValue()}/issues/${issueNumber.getValue()}`,
@@ -316,7 +313,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async create(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     { title, body, labels = [] }: ClientCreateIssueInputDto,
   ): Promise<ClientCreatedIssueDto> {
     const repository = resolveRepository(scope);
@@ -343,7 +340,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async linkSubIssue(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     {
       parentIssueNumber,
       parentNodeId,
@@ -386,7 +383,7 @@ export class GitHubIssueApi implements IClientIssueApi {
   }
 
   async getCollaboratorPermission(
-    scope: IssueApiScope,
+    scope: TrackerScopeVo,
     login: string,
   ): Promise<CollaboratorPermissionVo> {
     const repository = resolveRepository(scope);

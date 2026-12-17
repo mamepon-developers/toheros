@@ -65,12 +65,11 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
   ) {}
 
   async resolveBoard({
-    repository: slug,
     scope,
     owner: configuredOwner,
     projectNumber,
   }: ClientResolveBoardInputDto): Promise<ClientBoardDto | null> {
-    const repository = scope ? scope.toRepositorySlug() : slug,
+    const repository = scope.toRepositorySlug(),
       [repoOwner, repoName] = repository.getValue().split("/"),
       target = projectNumber?.getValue() ?? null;
     try {

@@ -6,6 +6,7 @@ import {
   CommitSha,
   PullRequestNumber,
   RepositorySlug,
+  TrackerScopeVo,
 } from "../core/entities/vo/index.ts";
 import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
@@ -40,9 +41,12 @@ describe("client: commitId / getCollaboratorPermission / expectedHeadSha", () =>
   it("GitHubIssueApi.getCollaboratorPermission は権限を返し、失敗時は none", async () => {
     const ok = new GitHubIssueApi(makeHttp(() => ({ permission: "write" })));
     assert.equal(
-      (await ok.getCollaboratorPermission(repo, "alice")).equals(
-        CollaboratorPermissionVo.Write,
-      ),
+      (
+        await ok.getCollaboratorPermission(
+          TrackerScopeVo.fromRepository(repo),
+          "alice",
+        )
+      ).equals(CollaboratorPermissionVo.Write),
       true,
     );
     const ng = new GitHubIssueApi(
@@ -51,9 +55,12 @@ describe("client: commitId / getCollaboratorPermission / expectedHeadSha", () =>
       }),
     );
     assert.equal(
-      (await ng.getCollaboratorPermission(repo, "bob")).equals(
-        CollaboratorPermissionVo.None,
-      ),
+      (
+        await ng.getCollaboratorPermission(
+          TrackerScopeVo.fromRepository(repo),
+          "bob",
+        )
+      ).equals(CollaboratorPermissionVo.None),
       true,
     );
   });

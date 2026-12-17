@@ -33,7 +33,11 @@ function buildReleaseHarness(
   const c = createContainer({}),
     comments: Array<{ num: number; body: string }> = [],
     vars: Record<string, unknown>[] = [],
-    bind = (t: symbol, v: unknown) => c.rebind(t).toConstantValue(v);
+    bind = (t: symbol, v: unknown) => {
+      c.rebind(t).toConstantValue(v);
+      if (t === DI_TYPES.ClientLabelApi)
+        c.rebind(DI_TYPES.ClientPullRequestLabelApi).toConstantValue(v);
+    };
   bind(DI_TYPES.KanbanPresenter, {
     ensureLabel: noop,
     syncIssueLabels: noop,

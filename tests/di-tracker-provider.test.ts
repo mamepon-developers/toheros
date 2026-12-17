@@ -7,6 +7,7 @@ import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
 import { GitHubLabelApi } from "../src/client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "../src/client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
+import { GitHubPullRequestLabelApi } from "../src/client/implement/GitHubPullRequestLabelApi.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import {
   buildBaseContainer,
@@ -37,7 +38,8 @@ describe("tracker.provider による Composition Root 切替", () => {
   it("PR ラベル・PR・Check Run のバインドは GitHub 固定", () => {
     const c = buildBaseContainer({}, "github");
     assert.ok(
-      c.get(DI_TYPES.ClientPullRequestLabelApi) instanceof GitHubLabelApi,
+      c.get(DI_TYPES.ClientPullRequestLabelApi) instanceof
+        GitHubPullRequestLabelApi,
     );
     assert.ok(
       c.get(DI_TYPES.ClientPullRequestApi) instanceof GitHubPullRequestApi,
