@@ -22,6 +22,7 @@ import type {
   RepositorySlug,
   TextVo,
   TitleVo,
+  TrackerScopeVo,
 } from "../vo/index.ts";
 
 /** Tracker-agnostic open/closed state of an issue or pull request. */
@@ -114,7 +115,8 @@ export interface ClientBoardDto {
 }
 
 export interface ClientResolveBoardInputDto {
-  readonly repository: RepositorySlug;
+  /** チケット管理空間（Jira は GitHub 具象で AppError）。 */
+  readonly scope: TrackerScopeVo;
   readonly owner?: TextVo;
   readonly projectNumber?: CountVo | null;
 }

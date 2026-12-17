@@ -12,6 +12,7 @@ import type {
   PullRequestTemplatesVo,
   RepositorySlug,
   RiskMatrixPlain,
+  TrackerProvider,
 } from "../../../core/entities/vo/index.ts";
 
 /** 設定正規化の任意オプション。`src/logic/` は環境変数を読めないため呼び出し側から渡す。 */
@@ -25,6 +26,7 @@ export interface IConfigLogic {
     text: string,
     sourcePath: string,
   ): Readonly<Record<string, unknown>>;
+  normalizeTrackerProvider(raw: unknown): TrackerProvider;
   normalizeConfig(
     raw?: Readonly<Record<string, unknown>>,
     options?: NormalizeConfigOptions,

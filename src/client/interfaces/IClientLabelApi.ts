@@ -2,33 +2,32 @@ import type { ClientLabelDefinitionDto } from "../../../core/entities/dto/index.
 import type {
   IssueNumber,
   LabelName,
-  PullRequestNumber,
-  RepositorySlug,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 
 export interface IClientLabelApi {
   ensureLabel(
-    repository: RepositorySlug,
+    repository: TrackerScopeVo,
     label: LabelName | string,
     options: ClientLabelDefinitionDto,
   ): Promise<void>;
   addLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void>;
   setLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void>;
   removeLabel(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     label: LabelName | string,
   ): Promise<void>;
   listLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
   ): Promise<LabelName[]>;
 }

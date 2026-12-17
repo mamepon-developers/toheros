@@ -207,6 +207,31 @@ describe("issueKeyPrefix（外部チケットキー）", () => {
     );
   });
 
+  it("IssueKeyVo ブリッジ: prefix 未指定・空文字・空白のみは #N 扱いで従来と一致する", () => {
+    const l = logic();
+    for (const p of [undefined, "", "   "])
+      assert.equal(l.extractLinkedIssueNumber("Refs #31", p)?.getValue(), 31);
+    assert.equal(
+      presenter().ensureLinkedIssueReference(
+        "body",
+        new IssueNumber(31),
+        "Refs",
+        "  ",
+      ),
+      "- Refs #31\n\nbody",
+    );
+  });
+
+  it("IssueKeyVo ブリッジ: Cross-Repo 参照 owner/repo#N は同一リポジトリのリンクとして誤抽出しない", () => {
+    const l = logic();
+    assert.equal(l.extractLinkedIssueNumber("Refs owner/repo#8"), null);
+    assert.equal(l.extractLinkedIssueNumber("Refs owner/repo#8", "PROJ"), null);
+    assert.equal(
+      l.extractLinkedIssueNumber("Refs owner/repo#8\nFixes #9")?.getValue(),
+      9,
+    );
+  });
+
   it("loadDeployAndDiscoverContext のコミットメッセージ抽出が prefix に従う", async () => {
     const dir = mkdtempSync(join(tmpdir(), "toheros-prefix-"));
     const run = async (prefix: string, message: string) => {

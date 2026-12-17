@@ -33,6 +33,7 @@ import {
   LabelName,
   TextVo,
   TitleVo,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
@@ -44,6 +45,11 @@ const strOf = (l: LabelName | string): string =>
     l instanceof LabelName ? l.getValue() : String(l),
   FENCE_RE = /^\s*(`{3,}|~{3,})/,
   UNCHECKED_RE = /^(\s*[-*]\s+)\[ \](\s+.+)$/;
+
+const scopeOf = (
+  repository: RepositorySlug,
+  trackerScope?: TrackerScopeVo,
+): TrackerScopeVo => trackerScope ?? TrackerScopeVo.fromRepository(repository);
 
 @injectable()
 export class IssuePresenter implements IIssuePresenter {
@@ -200,8 +206,10 @@ export class IssuePresenter implements IIssuePresenter {
     prUrl: string,
     prTitle?: string,
     prNumber?: number,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    const parent = await this.issueApi.getIssue(repository, parentIssueNumber),
+    const scope = scopeOf(repository, trackerScope),
+      parent = await this.issueApi.getIssue(scope, parentIssueNumber),
       current = parent.body?.getValue() ?? "",
       next = this.upsertChildPullRequestLink(
         current,
@@ -211,7 +219,7 @@ export class IssuePresenter implements IIssuePresenter {
         prNumber,
       );
     if (next !== current)
-      await this.issueApi.updateBody(repository, parentIssueNumber, next);
+      await this.issueApi.updateBody(scope, parentIssueNumber, next);
   }
   extractUncheckedChecklist(markdown: string): readonly ChecklistItemDto[] {
     const lines = String(markdown ?? "").split(/\r?\n/),
@@ -352,8 +360,13 @@ export class IssuePresenter implements IIssuePresenter {
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     body: string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    await this.issueApi.createComment(repository, issueNumber, body);
+    await this.issueApi.createComment(
+      scopeOf(repository, trackerScope),
+      issueNumber,
+      body,
+    );
   }
   async postWaitComment(
     repository: RepositorySlug,
@@ -362,11 +375,15 @@ export class IssuePresenter implements IIssuePresenter {
     locale: SupportedLocale = DEFAULT_LOCALE,
     category?: WaitReasonCategory,
     aiLabel: LabelName | string = DEFAULT_AI_LABEL,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    await this.addLabels(repository, issueNumber, [
-      LABEL_HUMAN_DECISION_REQUIRED,
-    ]);
-    await this.removeAiLabel(repository, issueNumber, aiLabel);
+    await this.addLabels(
+      repository,
+      issueNumber,
+      [LABEL_HUMAN_DECISION_REQUIRED],
+      trackerScope,
+    );
+    await this.removeAiLabel(repository, issueNumber, aiLabel, trackerScope);
     const msgs = getMessages(locale);
     const body = category
       ? `${msgs.waitReasonLabels[category]}\n\n${reason}`
@@ -375,14 +392,17 @@ export class IssuePresenter implements IIssuePresenter {
       repository,
       issueNumber,
       msgs.waitEscalationComment(body),
+      trackerScope,
     );
   }
   async removeAiLabel(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     aiLabel: LabelName | string = DEFAULT_AI_LABEL,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    const target = strOf(aiLabel).trim();
+    const scope = scopeOf(repository, trackerScope),
+      target = strOf(aiLabel).trim();
     if (!target) return;
     if (
       typeof this.labelApi.listLabels !== "function" ||
@@ -390,12 +410,12 @@ export class IssuePresenter implements IIssuePresenter {
     )
       return;
     try {
-      const current = await this.labelApi.listLabels(repository, issueNumber),
+      const current = await this.labelApi.listLabels(scope, issueNumber),
         targetLower = target.toLowerCase();
       for (const label of current) {
         const name = label.getValue().trim();
         if (name.toLowerCase() === targetLower)
-          await this.labelApi.removeLabel(repository, issueNumber, name);
+          await this.labelApi.removeLabel(scope, issueNumber, name);
       }
     } catch {
       // 404 等の削除失敗時も Wait 退避や後続コメント投稿を失敗させない。
@@ -405,14 +425,20 @@ export class IssuePresenter implements IIssuePresenter {
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     body: string,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    await this.issueApi.updateBody(repository, issueNumber, body);
+    await this.issueApi.updateBody(
+      scopeOf(repository, trackerScope),
+      issueNumber,
+      body,
+    );
   }
   async closeIssue(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    await this.issueApi.close(repository, issueNumber);
+    await this.issueApi.close(scopeOf(repository, trackerScope), issueNumber);
   }
   async createIssue(
     repository: RepositorySlug,
@@ -425,11 +451,15 @@ export class IssuePresenter implements IIssuePresenter {
       readonly body?: string;
       readonly labels?: readonly (LabelName | string)[];
     },
+    trackerScope?: TrackerScopeVo,
   ): Promise<ClientCreatedIssueDto> {
-    const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
+    const scope = scopeOf(repository, trackerScope),
+      names = labels.map((l) => strOf(l).trim()).filter(Boolean);
     for (const l of names)
-      await this.kanbanPresenter.ensureLabel(repository, l);
-    return this.issueApi.create(repository, {
+      await this.kanbanPresenter.ensureLabel(repository, l, {
+        trackerScope: scope,
+      });
+    return this.issueApi.create(scope, {
       title: new TitleVo(title),
       body: new BodyVo(body),
       labels: names.map((n) => new LabelName(n)),
@@ -439,18 +469,23 @@ export class IssuePresenter implements IIssuePresenter {
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
+    const scope = scopeOf(repository, trackerScope),
+      names = labels.map((l) => strOf(l).trim()).filter(Boolean);
     if (names.length === 0) return;
     for (const l of names)
-      await this.kanbanPresenter.ensureLabel(repository, l);
-    await this.labelApi.addLabels(repository, issueNumber, names);
+      await this.kanbanPresenter.ensureLabel(repository, l, {
+        trackerScope: scope,
+      });
+    await this.labelApi.addLabels(scope, issueNumber, names);
   }
   async linkSubIssue(
     repository: RepositorySlug,
     input: Parameters<IIssuePresenter["linkSubIssue"]>[1],
+    trackerScope?: TrackerScopeVo,
   ): Promise<void> {
-    await this.issueApi.linkSubIssue(repository, {
+    await this.issueApi.linkSubIssue(scopeOf(repository, trackerScope), {
       parentIssueNumber: input.parentIssueNumber,
       ...(input.parentNodeId !== undefined
         ? {

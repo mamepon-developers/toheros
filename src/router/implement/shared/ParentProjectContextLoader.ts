@@ -11,6 +11,7 @@ import {
   type BranchName,
   IssueNumber,
   RepositorySlug,
+  TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
@@ -46,7 +47,8 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     repo: RepositorySlug,
     num: IssueNumber,
   ): Promise<ParentHierarchy> {
-    const h = await this.issueApi.getHierarchy(repo, num),
+    const tracker = TrackerScopeVo.fromRepository(repo),
+      h = await this.issueApi.getHierarchy(tracker, num),
       mapDto = (x: ClientIssueDto): IssueContextDto =>
         // Cross-Repo では各 Issue の実所属リポジトリを使い、無ければ引数 repo にフォールバックする
         this.issueResolver.toIssueDto(x.repository ?? repo, {

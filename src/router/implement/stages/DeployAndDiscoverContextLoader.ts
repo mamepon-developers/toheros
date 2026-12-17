@@ -14,6 +14,7 @@ import {
   IssueStateFilterVo,
   LabelName,
   TextVo,
+  TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -47,13 +48,14 @@ export class DeployAndDiscoverContextLoader
   }
   async load(): Promise<DeployAndDiscoverContextDto> {
     const repo = this.configSource.repo(),
+      tracker = TrackerScopeVo.fromRepository(repo),
       config = this.configSource.loadConfig(),
       ev = this.configSource.readEventPayload(),
       ai = config.aiLabel.getValue(),
       discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true",
       releaseTargets: ReleaseTargetInputDto[] = [];
     if (!discoverOnly) {
-      const relRaw = await this.issueApi.listByLabels(repo, {
+      const relRaw = await this.issueApi.listByLabels(tracker, {
         state: IssueStateFilterVo.Open,
         labels: [new LabelName(LABEL_STATUS_RELEASE), config.aiLabel],
         limit: new CountVo(RELEASE_ISSUES_QUERY_LIMIT),
@@ -101,12 +103,12 @@ export class DeployAndDiscoverContextLoader
       };
     }
     const [backlog, recent] = await Promise.all([
-      this.issueApi.listByLabels(repo, {
+      this.issueApi.listByLabels(tracker, {
         state: IssueStateFilterVo.Open,
         labels: [new LabelName(LABEL_STATUS_BACKLOG), config.aiLabel],
         limit: new CountVo(AI_BACKLOG_ISSUES_QUERY_LIMIT),
       }),
-      this.issueApi.listByLabels(repo, {
+      this.issueApi.listByLabels(tracker, {
         state: IssueStateFilterVo.All,
         limit: new CountVo(RECENT_ISSUES_DISCOVERY_LIMIT),
       }),

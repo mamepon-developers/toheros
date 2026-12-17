@@ -1,13 +1,11 @@
 import { inject, injectable, optional } from "inversify";
 import {
-  buildLinkedIssueReferencePattern,
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_PREFIX_AUTO_RELEASE,
-  LINKED_ISSUE_REFERENCE_PATTERN,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   REVISION_CHECK_RUN_NAME,
 } from "../../../core/entities/constants/index.ts";
@@ -36,6 +34,7 @@ import {
   type CommitSha,
   CountVo,
   FlagVo,
+  IssueKeyVo,
   type IssueNumber,
   type LabelName,
   type PullRequestNumber,
@@ -47,6 +46,7 @@ import {
 import type { IClientCheckRunApi } from "../../client/interfaces/IClientCheckRunApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../../client/interfaces/IClientPullRequestApi.ts";
+import type { IClientPullRequestLabelApi } from "../../client/interfaces/IClientPullRequestLabelApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
 import type {
@@ -145,11 +145,20 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ClientLabelApi)
-    private readonly labelApi: IClientLabelApi,
+    private readonly ticketLabelApi: IClientLabelApi,
     @inject(DI_TYPES.ClientCheckRunApi)
     @optional()
     private readonly checkRunApi?: IClientCheckRunApi,
+    @inject(DI_TYPES.ClientPullRequestLabelApi)
+    @optional()
+    private readonly pullRequestLabelApi?: IClientPullRequestLabelApi,
   ) {}
+
+  /** PR 自体のラベル操作はコードリポジトリ側（`RepositorySlug`）の PR 専用経路を使う。未バインド時は従来経路へ。 */
+  private get labelApi(): IClientPullRequestLabelApi {
+    return (this.pullRequestLabelApi ??
+      this.ticketLabelApi) as IClientPullRequestLabelApi;
+  }
 
   renderTitle(
     template: TitleVo | string | null | undefined,
@@ -179,7 +188,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     issueTitle?: string,
   ): string {
     const prefix = String(issueKeyPrefix ?? "").trim(),
-      ref = prefix ? `${prefix}-${issueNumber}` : `#${issueNumber}`,
+      ref = IssueKeyVo.formatWithPrefix(issueNumber, prefix),
       cleanTitle = String(issueTitle ?? "")
         .replace(/\s+/g, " ")
         .trim();
@@ -195,9 +204,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     const num = issueNumber.getValue(),
       cur = String(body ?? ""),
       prefix = String(issueKeyPrefix ?? "").trim(),
-      pattern = prefix
-        ? buildLinkedIssueReferencePattern(prefix)
-        : LINKED_ISSUE_REFERENCE_PATTERN,
+      pattern = IssueKeyVo.linkedReferencePattern(prefix),
       m = cur.matchAll(pattern).next().value;
     if (m && Number(m[1]) === num) return cur;
     const line = `- ${this.formatIssueReferenceText(num, keyword, prefix, issueTitle)}`,

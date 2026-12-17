@@ -6,6 +6,7 @@ import {
   FlagVo,
   IssueNumber,
   TextVo,
+  TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
@@ -56,11 +57,12 @@ export class DecomposeProjectContextLoader
         this.configSource.resolveDefaultBranch(repo, ev),
         this.parentLoader.fetchHierarchy(repo, num),
       ]);
+    const tracker = TrackerScopeVo.fromRepository(repo);
     const wasUntrusted = dto.title.getValue() === UNTRUSTED_ISSUE_PLACEHOLDER;
     const reloadLatestState =
       async (): Promise<DecomposeProjectLatestStateDto> => {
         const [freshIssue, latestH] = await Promise.all([
-          this.issueApi.getIssue(repo, num),
+          this.issueApi.getIssue(tracker, num),
           this.parentLoader.fetchHierarchy(repo, num),
         ]);
         const names = freshIssue.labels.map((l) => l.getValue()),

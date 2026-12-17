@@ -17,6 +17,7 @@ import {
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   DEFAULT_PROTECTED_GLOBS,
+  DEFAULT_TRACKER_PROVIDER,
 } from "../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
@@ -69,6 +70,9 @@ import {
   TagBranchPatternVo,
   TextVo,
   TitleVo,
+  TRACKER_PROVIDER_VALUES,
+  type TrackerProvider,
+  TrackerProviderVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../interfaces/IBranchLogic.ts";
@@ -439,6 +443,13 @@ export class ConfigLogic implements IConfigLogic {
     return /^[A-Za-z][A-Za-z0-9_]*$/.test(v) ? v : "";
   }
 
+  normalizeTrackerProvider(raw: unknown): TrackerProvider {
+    const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return (TRACKER_PROVIDER_VALUES as readonly string[]).includes(v)
+      ? (v as TrackerProvider)
+      : DEFAULT_TRACKER_PROVIDER;
+  }
+
   private normalizeRepositoryLinks(
     raw: unknown,
     selfSlug: string | null,
@@ -506,6 +517,9 @@ export class ConfigLogic implements IConfigLogic {
       language: new TitleVo(language),
       issueKeyPrefix: new TextVo(
         this.normalizeIssueKeyPrefix(s.issueKeyPrefix),
+      ),
+      trackerProvider: new TrackerProviderVo(
+        this.normalizeTrackerProvider(rec(s.tracker).provider),
       ),
       locale: DisplayLocale.from(locale),
       anthropic: new AnthropicConfigVo({

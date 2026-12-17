@@ -1468,6 +1468,11 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   // With an empty string, PR bodies use `- Refs #123 <title>` / `- Closes #123 <title>`. When specified, it outputs / extracts `- Refs PROJ-123 <title>` / `- Closes PROJ-123 <title>`, and the fallback extraction from commit messages also targets only PROJ-123 (a trailing `(#45)` from a Squash Merge is not extracted by mistake)
   // "issueKeyPrefix": "PROJ",
 
+  // string (default: "github") — Backend for ticket (Issue), board and label operations: "github" | "jira". Missing, empty or invalid values fall back to "github"
+  // "jira" has no concrete implementation yet, so the Composition Root (src/di.config.ts) fails explicitly with an AppError and never falls back to GitHub
+  // Pull Requests, Check Runs, RunContext and PR label operations always stay on the GitHub code repository regardless of the provider
+  // "tracker": { "provider": "github" },
+
   // The deprecated compatibility key "locale" (for example "locale": "ja") is still accepted, and if the value is valid it takes precedence over the display locale derived from language
 
   // object (optional) — OIDC settings (normally passed through GitHub Actions Variables) and optional per-role overrides of the Claude model and reasoning effort

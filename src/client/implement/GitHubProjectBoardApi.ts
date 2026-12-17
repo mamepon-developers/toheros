@@ -65,11 +65,12 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
   ) {}
 
   async resolveBoard({
-    repository,
+    scope,
     owner: configuredOwner,
     projectNumber,
   }: ClientResolveBoardInputDto): Promise<ClientBoardDto | null> {
-    const [repoOwner, repoName] = repository.getValue().split("/"),
+    const repository = scope.toRepositorySlug(),
+      [repoOwner, repoName] = repository.getValue().split("/"),
       target = projectNumber?.getValue() ?? null;
     try {
       const res = await this.http.graphql<{

@@ -159,7 +159,7 @@ jobs:
           conflict-ai-enabled: ${{ inputs.anthropic-federation-rule-id != '' && inputs.anthropic-organization-id != '' }}
       - name: Upload Prepare Context Artifact
         if: ${{ steps.run-prepare.outputs.outcome == 'ready' || steps.run-prepare.outputs.outcome == 'ready_direct' || steps.run-prepare.outputs.outcome == 'escalated_wait' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: promote-release-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/prepare/promote-release-context.json
@@ -187,7 +187,7 @@ jobs:
       id-token: write
     steps:
       - name: Download Prepared Engine Modules Artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: promote-release-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
@@ -230,7 +230,7 @@ jobs:
           anthropic-workspace-id: ${{ inputs.anthropic-workspace-id }}
           anthropic-oidc-audience: ${{ inputs.anthropic-oidc-audience }}
       - name: Upload Think Patch & Result Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: promote-release-think-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -254,7 +254,7 @@ jobs:
       parent-issue-number: ${{ steps.run-apply.outputs.parent-issue-number }}
     steps:
       - name: Download Prepared Engine Modules Artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: promote-release-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine
@@ -287,13 +287,13 @@ jobs:
           fetch-depth: "0"
           config-path: ${{ inputs.config-path }}
       - name: Download Prepare Context Artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: promote-release-prepare-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
       - name: Download Think Patch & Result Artifact
         if: ${{ needs.think.result == 'success' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: promote-release-think-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts
@@ -325,7 +325,7 @@ jobs:
       contents: read
     steps:
       - name: Download Prepared Engine Modules Artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: promote-release-engine-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/toheros-artifacts/engine

@@ -27,6 +27,7 @@ import type {
   TemplatePathVo,
   TextVo,
   TitleVo,
+  TrackerProviderVo,
 } from "../vo/index.ts";
 
 export type { ClaudeRoleKey };
@@ -122,6 +123,8 @@ export interface AiLoopConfigDto {
   readonly language: TitleVo;
   /** 外部チケットキー接頭辞（例: `PROJ`）。空文字は従来の `#123` 形式。 */
   readonly issueKeyPrefix: TextVo;
+  /** チケット管理基盤（設定 JSON の `tracker.provider`）。未指定・空・不正値は `github`。 */
+  readonly trackerProvider: TrackerProviderVo;
   readonly locale: DisplayLocale;
   readonly anthropic: AnthropicConfigVo;
   readonly board: BoardConfigDto;

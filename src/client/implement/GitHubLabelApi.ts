@@ -4,8 +4,7 @@ import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts"
 import {
   type IssueNumber,
   LabelName,
-  type PullRequestNumber,
-  type RepositorySlug,
+  type TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IClientLabelApi } from "../interfaces/IClientLabelApi.ts";
@@ -21,11 +20,11 @@ export class GitHubLabelApi implements IClientLabelApi {
   ) {}
 
   async ensureLabel(
-    repository: RepositorySlug,
+    repository: TrackerScopeVo,
     label: LabelName | string,
     options: ClientLabelDefinitionDto,
   ): Promise<void> {
-    const repo = repository.getValue(),
+    const repo = repository.toRepositorySlug().getValue(),
       name = strOf(label).trim(),
       color = options.color.getValue(),
       description = options.description?.getValue();
@@ -46,14 +45,14 @@ export class GitHubLabelApi implements IClientLabelApi {
   }
 
   async addLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void> {
     const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
     if (names.length === 0) return;
     await this.http.rest(
-      `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels`,
+      `/repos/${repository.toRepositorySlug().getValue()}/issues/${itemNumber.getValue()}/labels`,
       {
         method: "POST",
         body: JSON.stringify({ labels: names }),
@@ -62,13 +61,13 @@ export class GitHubLabelApi implements IClientLabelApi {
   }
 
   async setLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void> {
     const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
     await this.http.rest(
-      `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels`,
+      `/repos/${repository.toRepositorySlug().getValue()}/issues/${itemNumber.getValue()}/labels`,
       {
         method: "PUT",
         body: JSON.stringify({ labels: names }),
@@ -77,27 +76,29 @@ export class GitHubLabelApi implements IClientLabelApi {
   }
 
   async removeLabel(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
     label: LabelName | string,
   ): Promise<void> {
     const name = strOf(label).trim();
     if (!name) return;
     await this.http
       .rest(
-        `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels/${encodeURIComponent(name)}`,
+        `/repos/${repository.toRepositorySlug().getValue()}/issues/${itemNumber.getValue()}/labels/${encodeURIComponent(name)}`,
         { method: "DELETE" },
       )
       .catch(() => {});
   }
 
   async listLabels(
-    repository: RepositorySlug,
-    itemNumber: IssueNumber | PullRequestNumber,
+    repository: TrackerScopeVo,
+    itemNumber: IssueNumber,
   ): Promise<LabelName[]> {
     const res = await this.http.rest<{
       labels?: Array<{ name?: string } | string>;
-    }>(`/repos/${repository.getValue()}/issues/${itemNumber.getValue()}`);
+    }>(
+      `/repos/${repository.toRepositorySlug().getValue()}/issues/${itemNumber.getValue()}`,
+    );
     return (res.labels ?? [])
       .map((l) => (typeof l === "string" ? l : (l.name ?? "")))
       .map((s) => s.trim())

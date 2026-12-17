@@ -8,11 +8,11 @@ import type {
   IssueNumber,
   RepositorySlug,
 } from "../../../../core/entities/vo/index.ts";
-import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 
 /** 権限照会に必要な最小 API。 */
 export type TrustPermissionApi = Pick<
-  IClientIssueApi,
+  IClientPullRequestApi,
   "getCollaboratorPermission"
 >;
 
