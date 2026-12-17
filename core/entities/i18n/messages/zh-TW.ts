@@ -12,9 +12,9 @@ export const zhTWMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**偵測到的硬性防護規則違規**：",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `整合 PR：${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `整合 PR：待建立（所有子 Issue 進入 \`Release\` 後自動建立）${marker}`,
+    `${marker}\n## Pull Request\n\n- 待建立（所有子 Issue 進入 \`Release\` 後自動建立）`,
   waitReasonLabels: {
     human_decision_required: "需要人工判斷",
     gate_rejected: "被閘門拒絕",

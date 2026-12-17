@@ -393,7 +393,7 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
       html_url: "https://github.com/org/repo/pull/900",
     });
     assert.ok(patch, "parent body is updated");
-    assert.equal(body.body.split("\n")[0], line);
+    assert.ok(body.body.startsWith(`${line}\n\n`));
     assert.equal(body.body.split(line).length - 1, 1);
     assert.ok(!body.body.includes("未作成"));
     assert.match(body.body, /1\. #125 統合 PR 作成/);
@@ -411,9 +411,10 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     );
     const body = (patch?.body as { body: string }) ?? { body: "" };
     assert.ok(patch, "parent body is healed");
-    assert.equal(
-      body.body.split("\n")[0],
-      formatProjectIntegrationPrLine({ number: 900 }),
+    assert.ok(
+      body.body.startsWith(
+        `${formatProjectIntegrationPrLine({ number: 900 })}\n\n`,
+      ),
     );
     assert.ok(
       body.body.includes("ブランチ命名と PR テンプレートを設定駆動にする。"),

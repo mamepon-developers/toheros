@@ -12,9 +12,9 @@ export const jaMessages: MessageCatalog = {
   },
   detectedHardViolationsHeader: "**検出されたハード制約違反**:",
   projectIntegrationPrCreatedLine: (prRef: string, marker: string): string =>
-    `統合 PR: ${prRef} ${marker}`,
+    `${marker}\n## Pull Request\n\n- ${prRef}`,
   projectIntegrationPrPendingLine: (marker: string): string =>
-    `統合 PR: 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます） ${marker}`,
+    `${marker}\n## Pull Request\n\n- 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます）`,
   waitReasonLabels: {
     human_decision_required: "人間の判断が必要",
     gate_rejected: "ゲートで拒否",
