@@ -17,7 +17,6 @@ import {
   FlagVo,
   TextVo,
   TitleVo,
-  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IClientBoardApi } from "../interfaces/IClientBoardApi.ts";
