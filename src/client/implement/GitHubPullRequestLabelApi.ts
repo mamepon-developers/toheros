@@ -2,105 +2,79 @@ import { inject, injectable } from "inversify";
 import type { ClientLabelDefinitionDto } from "../../../core/entities/dto/index.ts";
 import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
 import {
-  LabelName,
+  IssueNumber,
+  type LabelName,
   type PullRequestNumber,
   type RepositorySlug,
+  TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IClientPullRequestLabelApi } from "../interfaces/IClientPullRequestLabelApi.ts";
+import { GitHubLabelApi } from "./GitHubLabelApi.ts";
 
-const strOf = (l: LabelName | string): string =>
-  l instanceof LabelName ? l.getValue() : String(l);
-
+/** GitHub REST API では PR ラベルも `/repos/{owner}/{repo}/issues/{number}/labels` を使用する。 */
 @injectable()
 export class GitHubPullRequestLabelApi implements IClientPullRequestLabelApi {
-  constructor(
-    @inject(DI_TYPES.GitHubHttpClient)
-    private readonly http: IGitHubHttpClient,
-  ) {}
+  private readonly inner: GitHubLabelApi;
+  constructor(@inject(DI_TYPES.GitHubHttpClient) http: IGitHubHttpClient) {
+    this.inner = new GitHubLabelApi(http);
+  }
 
-  async ensureLabel(
+  ensureLabel(
     repository: RepositorySlug,
     label: LabelName | string,
     options: ClientLabelDefinitionDto,
   ): Promise<void> {
-    const repo = repository.getValue(),
-      name = strOf(label).trim(),
-      color = options.color.getValue(),
-      description = options.description?.getValue();
-    try {
-      await this.http.rest(`/repos/${repo}/labels/${encodeURIComponent(name)}`);
-    } catch {
-      await this.http
-        .rest(`/repos/${repo}/labels`, {
-          method: "POST",
-          body: JSON.stringify({
-            name,
-            color,
-            ...(description ? { description } : {}),
-          }),
-        })
-        .catch(() => {});
-    }
+    return this.inner.ensureLabel(
+      TrackerScopeVo.fromRepository(repository),
+      label,
+      options,
+    );
   }
 
-  async addLabels(
+  addLabels(
     repository: RepositorySlug,
     itemNumber: PullRequestNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void> {
-    const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
-    if (names.length === 0) return;
-    await this.http.rest(
-      `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels`,
-      {
-        method: "POST",
-        body: JSON.stringify({ labels: names }),
-      },
+    return this.inner.addLabels(
+      TrackerScopeVo.fromRepository(repository),
+      new IssueNumber(itemNumber.getValue()),
+      labels,
     );
   }
 
-  async setLabels(
+  setLabels(
     repository: RepositorySlug,
     itemNumber: PullRequestNumber,
     labels: readonly (LabelName | string)[],
   ): Promise<void> {
-    const names = labels.map((l) => strOf(l).trim()).filter(Boolean);
-    await this.http.rest(
-      `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels`,
-      {
-        method: "PUT",
-        body: JSON.stringify({ labels: names }),
-      },
+    return this.inner.setLabels(
+      TrackerScopeVo.fromRepository(repository),
+      new IssueNumber(itemNumber.getValue()),
+      labels,
     );
   }
 
-  async removeLabel(
+  removeLabel(
     repository: RepositorySlug,
     itemNumber: PullRequestNumber,
     label: LabelName | string,
   ): Promise<void> {
-    const name = strOf(label).trim();
-    if (!name) return;
-    await this.http
-      .rest(
-        `/repos/${repository.getValue()}/issues/${itemNumber.getValue()}/labels/${encodeURIComponent(name)}`,
-        { method: "DELETE" },
-      )
-      .catch(() => {});
+    return this.inner.removeLabel(
+      TrackerScopeVo.fromRepository(repository),
+      new IssueNumber(itemNumber.getValue()),
+      label,
+    );
   }
 
-  async listLabels(
+  listLabels(
     repository: RepositorySlug,
     itemNumber: PullRequestNumber,
   ): Promise<LabelName[]> {
-    const res = await this.http.rest<{
-      labels?: Array<{ name?: string } | string>;
-    }>(`/repos/${repository.getValue()}/issues/${itemNumber.getValue()}`);
-    return (res.labels ?? [])
-      .map((l) => (typeof l === "string" ? l : (l.name ?? "")))
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((name) => new LabelName(name));
+    return this.inner.listLabels(
+      TrackerScopeVo.fromRepository(repository),
+      new IssueNumber(itemNumber.getValue()),
+    );
   }
 }

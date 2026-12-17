@@ -70,20 +70,16 @@ describe("Client layer — GitHubLabelApi & interface purity", () => {
       },
     };
     const api = new GitHubLabelApi(http),
-      repo = new RepositorySlug("org/repo");
+      repo = TrackerScopeVo.github("org/repo");
 
-    await api.ensureLabel(
-      TrackerScopeVo.fromRepository(repo),
-      new LabelName("AI"),
-      {
-        color: new LabelColorVo("5319e7"),
-      },
-    );
-    await api.ensureLabel(TrackerScopeVo.fromRepository(repo), "status:ready", {
+    await api.ensureLabel(repo, new LabelName("AI"), {
+      color: new LabelColorVo("5319e7"),
+    });
+    await api.ensureLabel(repo, "status:ready", {
       color: new LabelColorVo("0e8a16"),
       description: new TextVo("Ready for implementation"),
     });
-    await api.ensureLabel(TrackerScopeVo.fromRepository(repo), "race", {
+    await api.ensureLabel(repo, "race", {
       color: new LabelColorVo("ededed"),
     });
 
@@ -132,27 +128,19 @@ describe("Client layer — GitHubLabelApi & interface purity", () => {
     };
     const api = new GitHubLabelApi(http),
       prApi = new GitHubPullRequestLabelApi(http),
-      repo = new RepositorySlug("org/repo");
+      repo = new RepositorySlug("org/repo"),
+      scope = TrackerScopeVo.fromRepository(repo);
 
-    await api.addLabels(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(15),
-      [],
-    );
-    await api.addLabels(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(15),
-      [new LabelName("AI"), "status:ready"],
-    );
+    await api.addLabels(scope, new IssueNumber(15), []);
+    await api.addLabels(scope, new IssueNumber(15), [
+      new LabelName("AI"),
+      "status:ready",
+    ]);
     await prApi.setLabels(repo, new PullRequestNumber(42), [
       "AI",
       "auto-release:eligible",
     ]);
-    await api.removeLabel(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(15),
-      "status:backlog",
-    );
+    await api.removeLabel(scope, new IssueNumber(15), "status:backlog");
     const listed = await prApi.listLabels(repo, new PullRequestNumber(42));
 
     assert.deepEqual(
@@ -206,21 +194,13 @@ describe("Client layer — GitHubIssueApi write operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("org/repo"),
+      repo = TrackerScopeVo.github("org/repo"),
       issueNum = new IssueNumber(25);
 
-    await api.createComment(
-      TrackerScopeVo.fromRepository(repo),
-      issueNum,
-      "hello comment",
-    );
-    await api.updateBody(
-      TrackerScopeVo.fromRepository(repo),
-      issueNum,
-      "## Updated Spec",
-    );
-    await api.close(TrackerScopeVo.fromRepository(repo), issueNum);
-    const created = await api.create(TrackerScopeVo.fromRepository(repo), {
+    await api.createComment(repo, issueNum, "hello comment");
+    await api.updateBody(repo, issueNum, "## Updated Spec");
+    await api.close(repo, issueNum);
+    const created = await api.create(repo, {
       title: new TitleVo("feat: client issue api"),
       body: new BodyVo("spec body"),
       labels: [
@@ -995,38 +975,31 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("org/repo"),
+      repo = TrackerScopeVo.github("org/repo"),
       num = new IssueNumber(275);
 
-    const got = await api.getIssue(TrackerScopeVo.fromRepository(repo), num);
+    const got = await api.getIssue(repo, num);
     assert.equal(got.state?.equals(ItemStateVo.Closed), true);
     assert.equal(got.hasParent?.getValue(), true);
     assert.equal(got.subIssueCount?.getValue(), 2);
     assert.equal(
-      (
-        await api.listEvents(TrackerScopeVo.fromRepository(repo), num)
-      )[0]?.event.getValue(),
+      (await api.listEvents(repo, num))[0]?.event.getValue(),
       "labeled",
     );
     assert.equal(
-      (
-        await api.listComments(TrackerScopeVo.fromRepository(repo), num)
-      )[0]?.body?.getValue(),
+      (await api.listComments(repo, num))[0]?.body?.getValue(),
       "note",
     );
-    const byLabels = await api.listByLabels(
-      TrackerScopeVo.fromRepository(repo),
-      {
-        state: IssueStateFilterVo.Open,
-        labels: [new LabelName("status:backlog"), new LabelName("AI")],
-        limit: new CountVo(100),
-      },
-    );
+    const byLabels = await api.listByLabels(repo, {
+      state: IssueStateFilterVo.Open,
+      labels: [new LabelName("status:backlog"), new LabelName("AI")],
+      limit: new CountVo(100),
+    });
     assert.deepEqual(
       byLabels.map((i) => i.issueNumber.getValue()),
       [10],
     );
-    await api.listByLabels(TrackerScopeVo.fromRepository(repo), {
+    await api.listByLabels(repo, {
       state: IssueStateFilterVo.All,
       limit: new CountVo(30),
     });
@@ -1094,12 +1067,9 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("acme/repo");
+      repo = TrackerScopeVo.github("acme/repo");
 
-    const h = await api.getHierarchy(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(276),
-    );
+    const h = await api.getHierarchy(repo, new IssueNumber(276));
     assert.equal(gqlCalls.length, 1);
     assert.deepEqual(gqlCalls[0].variables, { o: "acme", n: "repo", num: 276 });
     assert.deepEqual(gqlCalls[0].headers, { "GraphQL-Features": "sub_issues" });
@@ -1121,10 +1091,7 @@ describe("Client layer — GitHubIssueApi read operations", () => {
     assert.deepEqual(h.subIssues, []);
 
     failGql = true;
-    const fallback = await api.getHierarchy(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(276),
-    );
+    const fallback = await api.getHierarchy(repo, new IssueNumber(276));
     assert.deepEqual(fallback, {
       parent: null,
       subIssues: [],
@@ -1168,22 +1135,16 @@ describe("Client layer — GitHubIssueApi read operations", () => {
       },
     };
     const api = new GitHubIssueApi(http),
-      repo = new RepositorySlug("org/arg-repo");
+      repo = TrackerScopeVo.github("org/arg-repo");
 
-    const h = await api.getHierarchy(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(2),
-    );
+    const h = await api.getHierarchy(repo, new IssueNumber(2));
     assert.match(queries[0], /repository \{ nameWithOwner \}/);
     assert.equal(h.parent?.repository?.getValue(), "org/parent-repo");
     assert.equal(h.subIssues[0].repository?.getValue(), "org/child-repo");
     assert.equal(h.parentSubIssues[0].repository?.getValue(), "org/child-repo");
 
     includeRepo = false;
-    const f = await api.getHierarchy(
-      TrackerScopeVo.fromRepository(repo),
-      new IssueNumber(2),
-    );
+    const f = await api.getHierarchy(repo, new IssueNumber(2));
     assert.equal(f.parent?.repository?.getValue(), "org/arg-repo");
     assert.equal(f.subIssues[0].repository?.getValue(), "org/arg-repo");
     assert.equal(f.parentSubIssues[0].repository?.getValue(), "org/arg-repo");
