@@ -1087,11 +1087,17 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
           (s.uses ?? "").startsWith("actions/checkout@"),
         );
         assert.ok(
-          checkoutSteps.length >= 1,
+          checkoutSteps.some((cs) => cs.with?.path === "caller"),
           `${wf.file} ${phaseName} must checkout caller repository`,
         );
         for (const cs of checkoutSteps) {
-          assert.equal(cs.with?.path, "caller");
+          assert.ok(
+            cs.with?.path === "caller" ||
+              (cs.with?.path === ".toheros-default-config" &&
+                cs.with?.ref ===
+                  ghaExpr("github.event.repository.default_branch")),
+            `${wf.file} ${phaseName} unexpected checkout path: ${String(cs.with?.path)}`,
+          );
           assert.equal(cs.with?.["persist-credentials"], false);
         }
         const stageStep = (
