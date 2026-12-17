@@ -16,7 +16,7 @@
   <!-- Play / Open deck badge in top-right -->
   <rect x="976" y="36" width="248" height="48" rx="24" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>
   <polygon points="1004,52 1004,68 1018,60" fill="#ffffff"/>
-  <text x="1030" y="66" fill="#ffffff" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="18" font-weight="700">解説スライドを開く (44枚)</text>
+  <text x="1030" y="66" fill="#ffffff" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="18" font-weight="700">解説スライドを開く (47枚)</text>
 
   <!-- Body text -->
   <text x="96" y="380" fill="#36373b" font-family="'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif" font-size="30" font-weight="700">徒労を減らしタスクを現れなくする魔法のワークフロー🪄</text>
