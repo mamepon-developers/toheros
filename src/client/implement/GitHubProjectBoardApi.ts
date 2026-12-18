@@ -66,7 +66,6 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
 
   async resolveBoard({
     scope,
-    owner: configuredOwner,
     projectNumber,
   }: ClientResolveBoardInputDto): Promise<ClientBoardDto | null> {
     const repository = scope.toRepositorySlug(),
@@ -84,29 +83,13 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
       );
       if (target) {
         const hit = open.find((p) => p.number === target);
-        if (hit) return toBoardDto(hit);
-      } else if (open.length > 0) return toBoardDto(open[0]);
+        return hit ? toBoardDto(hit) : null;
+      }
+      if (open.length > 0) return toBoardDto(open[0]);
     } catch {
-      /* fallback */
+      /* repository.projectsV2 取得失敗時はボード未解決とする（Organization 共有ボードへはフォールバックしない） */
     }
-    if (!target) return null;
-    const owner = configuredOwner?.getValue().trim() || repoOwner,
-      u = await this.http
-        .graphql<{ user?: { projectV2?: ProjectV2Node } }>(
-          `query($o: String!, $num: Int!) { user(login: $o) { projectV2(number: $num) { ${BOARD_FRAGMENT} } } }`,
-          { o: owner, num: target },
-        )
-        .catch(() => null);
-    if (u?.user?.projectV2) return toBoardDto(u.user.projectV2);
-    const org = (
-      await this.http.graphql<{
-        organization?: { projectV2?: ProjectV2Node };
-      }>(
-        `query($o: String!, $num: Int!) { organization(login: $o) { projectV2(number: $num) { ${BOARD_FRAGMENT} } } }`,
-        { o: owner, num: target },
-      )
-    )?.organization?.projectV2;
-    return org ? toBoardDto(org) : null;
+    return null;
   }
 
   async findItemId(boardId: TextVo, contentId: TextVo): Promise<TextVo | null> {

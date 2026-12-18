@@ -182,7 +182,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       kanban
         .resolveKanbanSyncIntent({
           eventAction: "closed",
-          currentLabels: ["status:project"],
+          currentLabels: ["status:taskgroup"],
           subIssueCount: 2,
         })
         .status?.equals(KanbanStatus.Done),
@@ -218,7 +218,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       proj.evaluateDecompositionEligibility({
         issueState: "open",
-        currentLabels: ["AI", "status:project"],
+        currentLabels: ["AI", "status:taskgroup"],
       }).eligible,
       true,
     );
@@ -240,7 +240,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .resolveImplementationBaseBranch({
           defaultBranch: new BranchName("develop"),
           parentIssueNumber: new IssueNumber(152),
-          parentLabels: ["status:project"],
+          parentLabels: ["status:taskgroup"],
           projectBranchExists: true,
           projectBranchPattern: "feature/base-issue-{{ISSUE_NUMBER}}",
         })
@@ -250,7 +250,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       proj.evaluateParentProjectCompletion({
         parentState: "open",
-        parentLabels: ["status:project"],
+        parentLabels: ["status:taskgroup"],
         subIssues: [
           { issueNumber: new IssueNumber(154), labels: ["status:release"] },
         ],
@@ -277,7 +277,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     );
     const mixed = proj.evaluateParentProjectCompletion({
       parentState: "open",
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       subIssues: [
         {
           issueNumber: new IssueNumber(1),
@@ -294,7 +294,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(mixed.shouldComplete, true);
     const pendingRepo = proj.evaluateParentProjectCompletion({
       parentState: "open",
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       subIssues: [
         {
           issueNumber: new IssueNumber(1),
@@ -415,7 +415,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
     const base = {
       issueState: "open",
-      currentLabels: ["AI", "status:project"],
+      currentLabels: ["AI", "status:taskgroup"],
       hasParent: true,
       existingSubIssueCount: 0,
     };
@@ -440,7 +440,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     for (const override of [
       { existingSubIssueCount: 1 },
       { issueState: "closed" },
-      { currentLabels: ["status:project"] },
+      { currentLabels: ["status:taskgroup"] },
       { currentLabels: ["AI", "status:backlog"] },
     ])
       assert.equal(
@@ -455,7 +455,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
   it("別リポジトリに親を持つ子 Project の終端ステータスは Done になる", () => {
     const proj = buildContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
     const childProject = {
-      currentLabels: ["status:project"],
+      currentLabels: ["status:taskgroup"],
       hasParent: true,
       subIssueCount: 2,
     };
@@ -471,7 +471,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       proj
         .resolveTerminalStatus({
-          currentLabels: ["status:project"],
+          currentLabels: ["status:taskgroup"],
           hasParent: true,
           subIssueCount: 0,
           parentInDifferentRepository: true,

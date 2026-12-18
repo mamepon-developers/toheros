@@ -30,9 +30,9 @@ function buildHarness(opts?: {
   parent?: { repository: string; issueNumber: number };
   onBeforeClaude?: (state: { subIssues: ClientIssueDto[] }) => void;
 }) {
-  const triggerLabel = opts?.triggerLabel ?? "status:project",
+  const triggerLabel = opts?.triggerLabel ?? "status:taskgroup",
     initialBody = opts?.initialBody ?? "## Project spec",
-    initialLabels = opts?.initialLabels ?? ["AI", "status:project"],
+    initialLabels = opts?.initialLabels ?? ["AI", "status:taskgroup"],
     actor = vo.ClientActorVo.fromPlain({ login: "mamepone" });
   const stalePayload: ClientEventPayloadDto = {
     action: vo.EventActionVo.Labeled,
@@ -97,7 +97,7 @@ function buildHarness(opts?: {
             issueNumber: new vo.IssueNumber(opts.parent.issueNumber),
             nodeId: new vo.TextVo("I_parent"),
             repository: new vo.RepositorySlug(opts.parent.repository),
-            labels: [new vo.LabelName("status:project")],
+            labels: [new vo.LabelName("status:taskgroup")],
           }
         : null,
       subIssues: [...live.subIssues],
@@ -256,7 +256,7 @@ describe("DecomposeProject single-execution guarantees (#567)", () => {
   it("decomposes strictly once when body mentions PROJECT_DECOMPOSED_MARKER or transitions from status:wait", async () => {
     const h = buildHarness({
       initialBody: `Bug note: \`${PROJECT_DECOMPOSED_MARKER}\` appeared twice`,
-      initialLabels: ["AI", "status:project", "status:wait"],
+      initialLabels: ["AI", "status:taskgroup", "status:wait"],
     });
     const r1 = await h.runOnce(),
       r2 = await h.runOnce();

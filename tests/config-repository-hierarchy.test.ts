@@ -104,4 +104,46 @@ describe("ConfigLogic 親子リポジトリ階層の正規化", () => {
       parsed.repositories,
     );
   });
+
+  it("repositories.role ('parent' | 'child') と children の有無からロールと統合 PR 既定タイトルを解決する", () => {
+    const standalone = logic.normalizeConfig({});
+    assert.equal(
+      logic.resolveRepositoryRole(standalone.repositories).getValue(),
+      "child",
+    );
+    assert.match(
+      standalone.pullRequest.projectIntegration.titleTemplate.getValue(),
+      /^TaskGroup #\{\{ISSUE_NUMBER\}\}:/,
+    );
+
+    const parentByChildren = logic.normalizeConfig({
+      repositories: { children: [{ slug: "org/child" }] },
+    });
+    assert.equal(
+      logic.resolveRepositoryRole(parentByChildren.repositories).getValue(),
+      "parent",
+    );
+    assert.match(
+      parentByChildren.pullRequest.projectIntegration.titleTemplate.getValue(),
+      /^ProjectGroup #\{\{ISSUE_NUMBER\}\}:/,
+    );
+
+    const parentByRole = logic.normalizeConfig({
+      repositories: { role: "parent" },
+    });
+    assert.equal(parentByRole.repositories?.role?.getValue(), "parent");
+    assert.equal(
+      logic.resolveRepositoryRole(parentByRole.repositories).getValue(),
+      "parent",
+    );
+
+    const childOnly = logic.normalizeConfig({
+      repositories: { role: "child" },
+    });
+    assert.equal(childOnly.repositories?.role?.getValue(), "child");
+    assert.equal(
+      logic.resolveRepositoryRole(childOnly.repositories).getValue(),
+      "child",
+    );
+  });
 });

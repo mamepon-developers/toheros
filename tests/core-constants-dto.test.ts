@@ -52,8 +52,8 @@ test("every core constant is defined and non-empty in core/entities/constants", 
 });
 
 test("core labels and guardrail defaults match expected workflow thresholds (19 labels, 12 files / 400 lines / 3 iterations)", () => {
-  assert.equal(Object.keys(coreConstants.LABEL_COLORS).length, 22);
-  assert.equal(Object.keys(coreConstants.LABEL_DESCRIPTIONS).length, 22);
+  assert.equal(Object.keys(coreConstants.LABEL_COLORS).length, 23);
+  assert.equal(Object.keys(coreConstants.LABEL_DESCRIPTIONS).length, 23);
   assert.ok(coreConstants.AUTOMATED_SYSTEM_COMMENT_PREFIXES.length > 0);
   const thresholds = (c: typeof coreConstants) => [
     c.DEFAULT_MAX_CHANGED_FILES,
@@ -94,7 +94,7 @@ test("context and decision DTOs are built from value objects", () => {
     parent: {
       ...issue,
       issueNumber: new IssueNumber(152),
-      status: KanbanStatus.Project,
+      status: KanbanStatus.ProjectGroup,
     },
     subIssues: [issue],
     integrationBranch: pr.baseBranch,
@@ -116,7 +116,10 @@ test("context and decision DTOs are built from value objects", () => {
   assert.equal(pr.linkedIssueNumber?.getValue(), 155);
   assert.equal(issue.state.getValue(), "open");
   assert.ok(pr.labels.some((l) => l.getValue() === "auto-release:eligible"));
-  assert.equal(hierarchy.parent.status?.equals(KanbanStatus.Project), true);
+  assert.equal(
+    hierarchy.parent.status?.equals(KanbanStatus.ProjectGroup),
+    true,
+  );
   assert.equal(verdict.nextStatus.getValue(), "inreview");
 });
 

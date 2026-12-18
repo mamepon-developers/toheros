@@ -52,7 +52,7 @@ describe("resolveImplementationBaseBranch", () => {
     const result = resolveImplementationBaseBranch({
       defaultBranch: "develop",
       parentIssueNumber: 64,
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       projectBranchExists: false,
     });
     assert.equal(result.baseBranch, "develop");
@@ -63,7 +63,7 @@ describe("resolveImplementationBaseBranch", () => {
     const result = resolveImplementationBaseBranch({
       defaultBranch: "develop",
       parentIssueNumber: 64,
-      parentLabels: ["AI", "status:project"],
+      parentLabels: ["AI", "status:taskgroup"],
       projectBranchExists: true,
     });
     assert.equal(result.baseBranch, "ai/project-64");
@@ -75,9 +75,9 @@ describe("resolveImplementationBaseBranch", () => {
     const result = resolveImplementationBaseBranch({
       defaultBranch: "develop",
       parentIssueNumber: 64,
-      parentLabels: ["status:project", "status:done"],
+      parentLabels: ["status:taskgroup", "status:done"],
       parentEvents: [
-        { id: 1, event: "labeled", label: { name: "status:project" } },
+        { id: 1, event: "labeled", label: { name: "status:taskgroup" } },
         { id: 2, event: "labeled", label: { name: "status:done" } },
       ],
       projectBranchExists: true,
@@ -91,7 +91,7 @@ describe("resolveImplementationBaseBranch", () => {
       const result = resolveImplementationBaseBranch({
         defaultBranch: "develop",
         parentIssueNumber: invalid,
-        parentLabels: ["status:project"],
+        parentLabels: ["status:taskgroup"],
         projectBranchExists: true,
       });
       assert.equal(result.baseBranch, "develop", `input: ${String(invalid)}`);
@@ -103,7 +103,7 @@ describe("resolveImplementationBaseBranch", () => {
     const result = resolveImplementationBaseBranch({
       defaultBranch: "develop",
       parentIssueNumber: 64,
-      parentLabels: ["status:done", "status:project"],
+      parentLabels: ["status:done", "status:taskgroup"],
       projectBranchExists: true,
     });
     assert.equal(result.baseBranch, "ai/project-64");
@@ -260,7 +260,7 @@ describe("formatPullRequestBaseBranchNote", () => {
     const decision = resolveImplementationBaseBranch({
       defaultBranch: "main",
       parentIssueNumber: 64,
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       projectBranchExists: true,
     });
     const note = formatPullRequestBaseBranchNote({
@@ -301,7 +301,7 @@ describe("formatPullRequestBaseBranchNote", () => {
     const decision = resolveImplementationBaseBranch({
       defaultBranch: "main",
       parentIssueNumber: 64,
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       projectBranchExists: true,
     });
     const projectBody = renderMarkdownTemplate("github/pull-request/body.md", {
@@ -473,7 +473,7 @@ describe("resolveImplementationBaseBranch with projectBranchPattern", () => {
   const projectParent = {
     defaultBranch: "main",
     parentIssueNumber: 71,
-    parentLabels: ["status:project"],
+    parentLabels: ["status:taskgroup"],
   };
 
   it("uses the expanded custom pattern when the integration branch exists", () => {
@@ -553,7 +553,7 @@ describe("implement stage branch scenario (base branch × working branch)", () =
     const decision = resolveImplementationBaseBranch({
       defaultBranch: "main",
       parentIssueNumber: 71,
-      parentLabels: ["status:project"],
+      parentLabels: ["status:taskgroup"],
       projectBranchExists,
       projectBranchPattern: branches?.projectBase,
     });
@@ -601,7 +601,7 @@ describe("resolveImplementationBaseBranch with parentInDifferentRepository", () 
   const base = {
     defaultBranch: "develop",
     parentIssueNumber: 64,
-    parentLabels: ["AI", "status:project"],
+    parentLabels: ["AI", "status:taskgroup"],
     projectBranchExists: true,
   };
 

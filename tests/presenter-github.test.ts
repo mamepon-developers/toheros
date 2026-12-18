@@ -194,7 +194,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     );
     assert.match(
       renderedPr.body.getValue(),
-      /- Refs #160 feat: presenter "\$test"[\s\S]*親 Project #152/,
+      /- Refs #160 feat: presenter "\$test"[\s\S]*親 TaskGroup #152/,
     );
     const projPr = prPres.renderProjectIntegrationPr({
       parentIssueNumber: new IssueNumber(152),

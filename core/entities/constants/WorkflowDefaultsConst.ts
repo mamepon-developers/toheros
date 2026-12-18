@@ -29,9 +29,13 @@ export const DEFAULT_ISSUE_BRANCH_PATTERN = `${AI_ISSUE_BRANCH_PREFIX}${BRANCH_P
 export const DEFAULT_ISSUE_PR_TITLE_TEMPLATE =
   "feat: {{ISSUE_TITLE}} (#{{ISSUE_NUMBER}})";
 export const DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE =
-  "Project #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ";
+  "TaskGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ";
 export const DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN =
-  "Project #{{ISSUE_NUMBER}}: Merge integration branch {{HEAD_BRANCH}} into {{BASE_BRANCH}}";
+  "TaskGroup #{{ISSUE_NUMBER}}: Merge integration branch {{HEAD_BRANCH}} into {{BASE_BRANCH}}";
+export const DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE =
+  "ProjectGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ";
+export const DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN =
+  "ProjectGroup #{{ISSUE_NUMBER}}: Merge integration branch {{HEAD_BRANCH}} into {{BASE_BRANCH}}";
 
 export const SPEC_GENERATED_MARKER = "<!-- ai-spec-generated -->";
 export const PROJECT_DECOMPOSED_MARKER = "<!-- ai-project-decomposed -->";

@@ -112,7 +112,7 @@ export const ptMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Os requisitos do Project envolvem decisões de design que impediram determinar de forma única uma divisão segura em sub-issues.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nAdicione detalhes ao corpo ou aos comentários da Issue e aplique novamente o rótulo \`status:project\` (e \`${ai}\`).`,
+    `${r}\n\nAdicione detalhes ao corpo ou aos comentários da Issue e aplique novamente o rótulo \`status:taskgroup\` (e \`${ai}\`).`,
   projectIntegrationBranchNote: (proj, def): string =>
     `Branch de integração: \`${proj}\` (base: \`${def}\`) — Os PRs das sub-issues terão esta branch como destino.`,
   decomposeHumanTaskBanner: (ai): string =>

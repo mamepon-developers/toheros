@@ -107,7 +107,7 @@ export const koMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Project 요구 사항에 설계 판단이 포함되어 있어 안전한 하위 Issue 분할을 일의적으로 결정할 수 없었습니다.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nIssue 본문이나 코멘트에 세부 사항을 추가한 후 \`status:project\` (및 \`${ai}\`) 라벨을 다시 부착해 주세요.`,
+    `${r}\n\nIssue 본문이나 코멘트에 세부 사항을 추가한 후 \`status:taskgroup\` (및 \`${ai}\`) 라벨을 다시 부착해 주세요.`,
   projectIntegrationBranchNote: (proj, def): string =>
     `통합 브랜치: \`${proj}\` (base: \`${def}\`) — 하위 Issue의 PR은 이 브랜치를 대상으로 합니다.`,
   decomposeHumanTaskBanner: (ai): string =>

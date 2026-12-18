@@ -111,7 +111,7 @@ export const esMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Los requisitos del Project implican decisiones de diseño que impidieron determinar de forma única una división segura en sub-issues.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nAñade detalles al cuerpo o a los comentarios del Issue y vuelve a aplicar la etiqueta \`status:project\` (y \`${ai}\`).`,
+    `${r}\n\nAñade detalles al cuerpo o a los comentarios del Issue y vuelve a aplicar la etiqueta \`status:taskgroup\` (y \`${ai}\`).`,
   projectIntegrationBranchNote: (proj, def): string =>
     `Rama de integración: \`${proj}\` (base: \`${def}\`) — Los PR de los sub-issues apuntarán a esta rama.`,
   decomposeHumanTaskBanner: (ai): string =>

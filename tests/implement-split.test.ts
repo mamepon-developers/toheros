@@ -281,7 +281,7 @@ function buildHarness(opts?: {
     ...(opts?.parent
       ? {
           parentIssueNumber: new IssueNumber(opts.parent.number),
-          parentLabels: [new LabelName("status:project")],
+          parentLabels: [new LabelName("status:taskgroup")],
           projectBranchExists: true,
         }
       : {}),

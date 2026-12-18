@@ -78,7 +78,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const sw = readWf("spec-writer.yml");
     for (const excluded of [
       "human-decision-required",
-      "status:project",
+      "status:projectgroup",
+      "status:taskgroup",
       "status:ready",
       "status:inprogress",
       "status:inreview",
@@ -290,10 +291,10 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         title: new TextVo("Project 459"),
         body: new BodyVo(""),
         labels: [
-          new LabelName("status:project"),
+          new LabelName("status:taskgroup"),
           new LabelName("version:minor"),
         ],
-        status: KanbanStatus.Project,
+        status: KanbanStatus.TaskGroup,
         impact: null,
         severity: null,
       },

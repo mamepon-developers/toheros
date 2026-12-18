@@ -234,7 +234,7 @@ block-beta
 
 | ステータス | ラベル | 動かす人 | きっかけ | 役割と起動するワークフロー |
 | :--- | :--- | :---: | :--- | :--- |
-| **`Project`** | `status:project` | 👤🤖 | `status:project`（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
+| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。起草前の判定（`spec-decider`）で人間の判断が必要な場合は、本文を変更せず `Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、確認事項をコメントします（仕様を書き込めた上での要確認事項は `human-decision-required` を付与せず本文のバナーで注意喚起します）。 |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` を付与 | `AI` 付き Issue のみ実装を開始します（`implementer.yml`）。開始前に `human-decision-required` の残存とリスク表を検査し、不適格なら `Wait` へ退避します（`AI` がなければカンバン同期のみ）。 |
 | **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`implementer.yml` / `revise-pr.yml`）。 |
@@ -258,14 +258,14 @@ block-beta
 カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
 
 - **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
-- **複数リポジトリにまたがる Project（Cross-Repo）**: 分割時、各子タスクは `target_repository`（`owner/repo` 形式、省略時は自リポジトリ）で起票先を指定できます。指定可能な管理対象リポジトリは `.github/toheros.config.json` の `repositories.children`（`slug`、任意の `role` / `description`）が設定元で、未登録のリポジトリが指定された場合は自リポジトリへフォールバックします。他リポジトリ宛ての子Issue は Cross-Repo Sub-issue として親に紐付けられ、親と同じ Projects v2 ボードへ登録されます。2 段構えで、親 Repository の分割は要件レベルにとどめ、他リポジトリ宛ての子Issue は `<!-- ai-spec-generated -->` マーカー無しの要件メモとして起票され、子 Repository 側の `write-spec` が詳細仕様化します。自リポジトリ宛ての子タスクが 0 件の場合、親 Repository に空の統合ブランチは作成されません。
-- **親Issue（`Project`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**人がこの統合 PR をレビューしてマージした時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します。
-- **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します。
+- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親 Issue を **`ProjectGroup`**（`status:projectgroup`）・子 Issue を **`Project`** と呼び、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親 Issue を **`TaskGroup`**（`status:taskgroup`）・子 Issue を **`Task`** と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。分割時、各子タスクは `target_repository`（`owner/repo` 形式、省略時は自リポジトリ）で起票先を指定でき、他リポジトリ宛ての子 Issue は Cross-Repo Sub-issue として親に紐付けられ宛先リポジトリ自身のカンバンへ登録されます。2 段構えで、親 Repository の分割は要件レベルにとどめ、他リポジトリ宛ての子 Issue は `<!-- ai-spec-generated -->` マーカー無しの要件メモとして起票され、子 Repository 側の `write-spec` が詳細仕様化します。自リポジトリ宛ての子タスクが 0 件の場合、親 Repository に空の統合ブランチは作成されません。
+- **親Issue（`TaskGroup` / `ProjectGroup`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**人がこの統合 PR をレビューしてマージした時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します。
+- **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します（親リポジトリでは `TaskGroup` / `status:taskgroup` が `ProjectGroup` / `status:projectgroup` に置き換わります）。
 
 <!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"]
+    PRJ["TaskGroup"]
     B["Backlog"]
     RD["Ready"]
     IP["InProgress"]
@@ -275,10 +275,10 @@ flowchart LR
     DN["Done"]
     PRJ ~~~ B ~~~ RD ~~~ IP ~~~ IR ~~~ REL ~~~ W ~~~ DN
     PRJ ==>|"👤 Close → status:done"| DN
-    B ==>|"👤 status:project"| PRJ
     B ==>|"👤 status:ready"| RD
-    W ==>|"👤 status:project"| PRJ
+    B ==>|"👤 status:taskgroup"| PRJ
     W ==>|"👤 status:ready"| RD
+    W ==>|"👤 status:taskgroup"| PRJ
     PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
     B -->|"🤖 2. spec-writer"| B
     RD -->|"🤖 3. implementer"| IP
@@ -1260,7 +1260,8 @@ bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-rep
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `status:project` | `#fb8500` | 👤 | 親Issue 作成時に人が付与（`AI` と併用で `project-decomposer.yml` が起動） | カンバン `Project`（Orange）。`AI` と一緒に付けると複数の子Issue に自動分割 |
+| `status:projectgroup` | `#fb8500` | 👤 | 親リポジトリの親Issue 作成時に人が付与（`AI` と併用で `project-decomposer.yml` が起動） | カンバン `ProjectGroup`（Orange）。親リポジトリの親アンブレラ Issue 用 |
+| `status:taskgroup` | `#fb8500` | 👤 | 子／単一リポジトリの親Issue 作成時に人が付与（`AI` と併用で `project-decomposer.yml` が起動） | カンバン `TaskGroup`（Orange）。子／単一リポジトリの親アンブレラ Issue 用 |
 | `status:backlog` | `#cfd3d7` | 👤🤖 | Issue 作成時。🤖 子Issue・改善 Issue の起票時、仕様追記時（`spec-writer.yml`）、カンバン同期（`kanban-sync.yml`） | カンバン `Backlog`（Gray） |
 | `status:ready` | `#0969da` | 👤 | 仕様確認後に `AI` と一緒に付与。`Wait` からの再開時も付け直す（`implementer.yml` が起動） | カンバン `Ready`（Blue）。`AI` と一緒に付けると実装開始 |
 | `status:inprogress` | `#1a7f37` | 🤖 | 実装開始時（`implementer.yml`）、Request changes 後の修正時（`revise-pr.yml`） | カンバン `InProgress`（Green）。実装中・修正中 |
@@ -1523,7 +1524,8 @@ gh secret list   --repo "$TARGET_REPO"
     },
     // object — カンバンのステータス選択肢名（setup-board.sh で作成した名前と合わせる）
     "statuses": {
-      "project": "Project",
+      "projectgroup": "ProjectGroup",
+      "taskgroup": "TaskGroup",
       "backlog": "Backlog",
       "ready": "Ready",
       "inprogress": "InProgress",
@@ -1672,6 +1674,9 @@ gh secret list   --repo "$TARGET_REPO"
 ```jsonc
 {
   "repositories": {
+    // 任意: "parent" | "child"（省略時は children が 1 件以上あれば "parent"、それ以外は "child"）
+    // 親を後から追加する予定で子リポジトリのみ先に運用する場合も既定で "child"（TaskGroup / Task）になる
+    "role": "parent",
     // 子リポジトリ（このリポジトリの Issue の Sub-issue を持つ側）
     "children": [
       {

@@ -5,10 +5,10 @@ set -euo pipefail
 #   ./.github/scripts/setup-board.sh [owner/repo] [project_number] ["Project Title"]
 #   ./.github/scripts/setup-board.sh --check-workflows [owner/repo] [project_number]
 #
-# Creates or updates a GitHub Projects v2 Kanban board (User or Organization),
-# links it to the target repository, and configures the 8 Status options and
-# Impact / Severity single-select fields with standard colors:
-#   - Project    : ORANGE
+# Creates or updates a repository-linked GitHub Projects v2 Kanban board,
+# links it to the target repository (never sharing an unlinked Organization board),
+# and configures the 8 Status options and Impact / Severity single-select fields:
+#   - ProjectGroup / TaskGroup : ORANGE (parent repo: ProjectGroup, child/standalone: TaskGroup)
 #   - Backlog    : GRAY
 #   - Ready      : BLUE
 #   - InProgress : GREEN
@@ -56,10 +56,17 @@ REPO_NAME="${REPO##*/}"
 
 CFG_OWNER=""
 CFG_NUMBER=""
+REPO_ROLE="${REPO_ROLE:-}"
+GROUP_STATUS_NAME=""
 if [ -f "$CONFIG_FILE" ]; then
   CFG_OWNER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.owner || ""));' "$CONFIG_FILE")"
   CFG_NUMBER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.projectNumber || ""));' "$CONFIG_FILE")"
+  if [ -z "$REPO_ROLE" ]; then
+    REPO_ROLE="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),r=c?.repositories,role=String(r?.role||"").trim().toLowerCase();process.stdout.write(role==="parent"||(role!=="child"&&Array.isArray(r?.children)&&r.children.length>0)?"parent":"child");' "$CONFIG_FILE")"
+  fi
+  GROUP_STATUS_NAME="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),st=c?.board?.statuses||{},role=process.argv[2];process.stdout.write(String((role==="parent"?st.projectgroup:st.taskgroup)||"").trim());' "$CONFIG_FILE" "${REPO_ROLE:-child}")"
 fi
+REPO_ROLE="${REPO_ROLE:-child}"
 
 BOARD_OWNER="${CFG_OWNER:-$REPO_OWNER}"
 if [ -z "$BOARD_OWNER" ] || [[ "$BOARD_OWNER" == "<"* ]]; then
@@ -74,7 +81,7 @@ else
   echo "Configuring GitHub Projects v2 Kanban for ${REPO} (owner: ${BOARD_OWNER})..."
 fi
 
-export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY
+export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY REPO_ROLE GROUP_STATUS_NAME
 
 node --input-type=module <<'EOF'
 import { execFileSync } from "node:child_process";
@@ -88,6 +95,10 @@ const targetProjectNumber = process.env.PROJECT_NUMBER
 const projectTitle = process.env.PROJECT_TITLE || `${repoName} Kanban`;
 const boardViewName = process.env.BOARD_VIEW_NAME || "Kanban";
 const checkWorkflowsOnly = process.env.CHECK_WORKFLOWS_ONLY === "1";
+const repoRole = process.env.REPO_ROLE === "parent" ? "parent" : "child";
+const groupStatusName =
+  (process.env.GROUP_STATUS_NAME || "").trim() ||
+  (repoRole === "parent" ? "ProjectGroup" : "TaskGroup");
 
 function graphql(query, variables = {}) {
   const inputPayload = { query, variables };
@@ -157,31 +168,27 @@ const projectFragment = `
   }
 `;
 
-function loadExistingProject(num) {
-  if (!num) return null;
+function loadLinkedProject(num) {
+  const linked = (repoData?.repository?.projectsV2?.nodes ?? []).filter(
+    Boolean,
+  );
+  const hit = num ? linked.find((p) => p.number === num) : linked[0];
+  if (!hit) return null;
+  if (checkWorkflowsOnly) return hit;
   try {
-    if (ownerType === "Organization") {
-      const d = graphql(
-        `query($login: String!, $num: Int!) {
-          organization(login: $login) { projectV2(number: $num) { ${projectFragment} } }
-        }`,
-        { login: boardOwner, num },
-      );
-      return d?.organization?.projectV2 ?? null;
-    }
     const d = graphql(
-      `query($login: String!, $num: Int!) {
-        user(login: $login) { projectV2(number: $num) { ${projectFragment} } }
+      `query($id: ID!) {
+        node(id: $id) { ... on ProjectV2 { ${projectFragment} } }
       }`,
-      { login: boardOwner, num },
+      { id: hit.id },
     );
-    return d?.user?.projectV2 ?? null;
+    return d?.node ?? hit;
   } catch {
-    return null;
+    return hit;
   }
 }
 
-let project = loadExistingProject(targetProjectNumber);
+let project = loadLinkedProject(targetProjectNumber);
 
 const normalize = (s) => s.toLowerCase().replace(/[\s_-]+/g, "");
 
@@ -308,16 +315,11 @@ function inspectBuiltInWorkflows(targetProject) {
 
 if (checkWorkflowsOnly) {
   if (!project) {
-    const linked = (repoData?.repository?.projectsV2?.nodes ?? []).filter(
-      Boolean,
-    );
-    if (linked.length > 0) {
-      project = loadExistingProject(linked[0].number) || linked[0];
-    }
+    project = loadLinkedProject(null);
   }
   if (!project) {
     console.error(
-      `Error: Could not find an existing Project v2 for ${repoOwner}/${repoName} (owner: ${boardOwner}, projectNumber: ${targetProjectNumber ?? "auto"}).`,
+      `Error: Could not find a repository-linked Project v2 for ${repoOwner}/${repoName} (projectNumber: ${targetProjectNumber ?? "auto"}).`,
     );
     process.exit(1);
   }
@@ -362,7 +364,14 @@ const desiredFields = [
   {
     name: "Status",
     options: [
-      { name: "Project", color: "ORANGE", description: "Parent project umbrella issue; decomposed into child sub-issues when AI-labeled" },
+      {
+        name: groupStatusName,
+        color: "ORANGE",
+        description:
+          repoRole === "parent"
+            ? "Parent repository umbrella issue (ProjectGroup); decomposed into child Project / cross-repo TaskGroup issues when AI-labeled"
+            : "Child/standalone repository umbrella issue (TaskGroup); decomposed into child Task sub-issues when AI-labeled",
+      },
       { name: "Backlog", color: "GRAY", description: "AI specification research / backlog" },
       { name: "Ready", color: "BLUE", description: "Approved by human; triggers AI Implementer for AI-tagged issues" },
       { name: "InProgress", color: "GREEN", description: "AI implementation and quality gates in progress" },

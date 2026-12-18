@@ -111,4 +111,132 @@ describe("KanbanPresenter Cross-Repo（同一番号の Issue を同一ボード�
     assert.equal(items.size, 2);
     assert.deepEqual(updatedItems, ["PVTI_I_parent_5", "PVTI_I_child_5"]);
   });
+
+  it("親リポジトリは ProjectGroup (status:projectgroup)・子リポジトリは TaskGroup (status:taskgroup) で各自の repository.projectsV2 カンバンへ排他更新し organization.projectV2 を使わない", async () => {
+    const addedLabels: Array<{ repo: string; labels: string[] }> = [],
+      removedLabels: Array<{ repo: string; label: string }> = [],
+      boardUpdates: Array<{ boardId: string; optionId: string }> = [];
+    const http: IGitHubHttpClient = {
+      async rest<T>(path: string, init: RequestInit = {}): Promise<T> {
+        const method = init.method ?? "GET";
+        const issueMatch = path.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/10$/);
+        if (issueMatch && method === "GET") {
+          const slug = issueMatch[1];
+          return {
+            node_id: slug === "org/parent-repo" ? "I_P10" : "I_C10",
+            labels: [{ name: "status:backlog" }],
+          } as T;
+        }
+        const labelsMatch = path.match(
+          /^\/repos\/([^/]+\/[^/]+)\/issues\/10\/labels$/,
+        );
+        if (labelsMatch && method === "GET")
+          return [{ name: "status:backlog" }] as T;
+        if (labelsMatch && method === "POST") {
+          const body = JSON.parse(String(init.body ?? "{}")) as {
+            labels?: string[];
+          };
+          addedLabels.push({ repo: labelsMatch[1], labels: body.labels ?? [] });
+          return [] as T;
+        }
+        const rmMatch = path.match(
+          /^\/repos\/([^/]+\/[^/]+)\/issues\/10\/labels\/(.+)$/,
+        );
+        if (rmMatch && method === "DELETE") {
+          removedLabels.push({
+            repo: rmMatch[1],
+            label: decodeURIComponent(rmMatch[2]),
+          });
+          return {} as T;
+        }
+        return {} as T;
+      },
+      async graphql<T>(query: string, vars?: Record<string, unknown>) {
+        if (query.includes("organization(") || query.includes("user("))
+          throw new Error("must not query organization/user projectV2");
+        if (query.includes("projectsV2(")) {
+          const isParent = vars?.n === "parent-repo";
+          return {
+            repository: {
+              projectsV2: {
+                nodes: [
+                  {
+                    id: isParent ? "PVT_PARENT" : "PVT_CHILD",
+                    number: isParent ? 1 : 2,
+                    closed: false,
+                    fields: {
+                      nodes: [
+                        {
+                          id: "F_ST",
+                          name: "Status",
+                          options: [
+                            {
+                              id: isParent ? "OPT_PG" : "OPT_TG",
+                              name: isParent ? "ProjectGroup" : "TaskGroup",
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          } as T;
+        }
+        if (query.includes("projectItems("))
+          return {
+            node: {
+              projectItems: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [],
+              },
+            },
+          } as T;
+        if (query.includes("addProjectV2ItemById"))
+          return {
+            addProjectV2ItemById: {
+              item: { id: `ITEM_${String(vars?.c)}` },
+            },
+          } as T;
+        if (query.includes("updateProjectV2ItemFieldValue")) {
+          boardUpdates.push({
+            boardId: String(vars?.projectId),
+            optionId: String(vars?.optionId),
+          });
+        }
+        return {} as T;
+      },
+    };
+    const presenter = new KanbanPresenter(
+      new GitHubLabelApi(http),
+      new GitHubProjectBoardApi(http),
+      new GitHubIssueApi(http),
+    );
+    await presenter.syncIssueKanban({
+      repository: new RepositorySlug("org/parent-repo"),
+      issueNumber: new IssueNumber(10),
+      board: buildBoardConfig({ owner: "org", projectNumber: 1 }),
+      status: KanbanStatus.ProjectGroup,
+    });
+    await presenter.syncIssueKanban({
+      repository: new RepositorySlug("org/child-repo"),
+      issueNumber: new IssueNumber(10),
+      board: buildBoardConfig({ owner: "org", projectNumber: 2 }),
+      status: KanbanStatus.TaskGroup,
+    });
+
+    assert.deepEqual(addedLabels, [
+      { repo: "org/parent-repo", labels: ["status:projectgroup"] },
+      { repo: "org/child-repo", labels: ["status:taskgroup"] },
+    ]);
+    assert.deepEqual(removedLabels, [
+      { repo: "org/parent-repo", label: "status:backlog" },
+      { repo: "org/child-repo", label: "status:backlog" },
+    ]);
+    assert.deepEqual(boardUpdates, [
+      { boardId: "PVT_PARENT", optionId: "OPT_PG" },
+      { boardId: "PVT_CHILD", optionId: "OPT_TG" },
+    ]);
+  });
 });

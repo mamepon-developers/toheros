@@ -194,8 +194,8 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       state: ItemStateVo.Open,
       title: new TextVo("DIP Project"),
       body: new BodyVo("Overview"),
-      labels: [new LabelName("status:project")],
-      status: KanbanStatus.Project,
+      labels: [new LabelName("status:taskgroup")],
+      status: KanbanStatus.TaskGroup,
       impact: RiskImpact.Medium,
       severity: RiskSeverity.Medium,
     };

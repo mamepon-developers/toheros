@@ -19,6 +19,7 @@ import type {
   PullRequestTemplatesVo,
   PullRequestTemplateVo,
   RepoCommandsVo,
+  RepositoryHierarchyRoleVo,
   RepositorySlug,
   RiskFloorVo,
   RiskMatrixVo,
@@ -111,8 +112,9 @@ export interface RepositoryLinkDto {
   readonly description?: TextVo;
 }
 
-/** 親子リポジトリ階層（多対多）。いずれも未指定なら階層無効。 */
+/** 親子リポジトリ階層（多対多）。いずれも未指定なら階層無効（役割の既定は子リポジトリ扱い）。 */
 export interface RepositoryHierarchyConfigDto {
+  readonly role?: RepositoryHierarchyRoleVo;
   readonly children: readonly RepositoryLinkDto[];
   readonly parents: readonly RepositoryLinkDto[];
 }

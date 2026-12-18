@@ -13,6 +13,8 @@ import {
   DEFAULT_MAX_REVIEW_ITERATIONS,
   DEFAULT_OUTPUT_LANGUAGE,
   DEFAULT_PACKAGE_MANAGER,
+  DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
+  DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
@@ -59,6 +61,8 @@ import {
   PullRequestTemplatesVo,
   type RepoCommandsPlain,
   RepoCommandsVo,
+  type RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
   RepositorySlug,
   RISK_LEVEL_VALUES,
   RiskFloorVo,
@@ -387,14 +391,21 @@ export class ConfigLogic implements IConfigLogic {
   normalizePullRequest(
     raw?: Readonly<Record<string, unknown>>,
     locale: SupportedLocale = DEFAULT_LOCALE,
+    role: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo = "child",
   ): PullRequestTemplatesVo {
     const s = rec(raw),
       tpl = (v: unknown, def: string) => ({
         titleTemplate: trimmed(rec(v).titleTemplate, def),
         bodyTemplatePath: this.normalizeTemplatePath(rec(v).bodyTemplatePath),
       }),
-      defaultProjectTitle =
-        locale !== "ja"
+      isParent =
+        (role instanceof RepositoryHierarchyRoleVo ? role.getValue() : role) ===
+        "parent",
+      defaultProjectTitle = isParent
+        ? locale !== "ja"
+          ? DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
+          : DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE
+        : locale !== "ja"
           ? DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
           : DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE;
     return PullRequestTemplatesVo.fromPlain({
@@ -487,11 +498,21 @@ export class ConfigLogic implements IConfigLogic {
         ? ""
         : (typeof self === "string" ? self : self.getValue()).trim();
     const selfSlug = selfText ? selfText.toLowerCase() : null;
+    const role = RepositoryHierarchyRoleVo.parse(s.role);
     const children = this.normalizeRepositoryLinks(s.children, selfSlug);
     const parents = this.normalizeRepositoryLinks(s.parents, selfSlug);
-    return children.length === 0 && parents.length === 0
+    return !role && children.length === 0 && parents.length === 0
       ? undefined
-      : { children, parents };
+      : { ...(role ? { role } : {}), children, parents };
+  }
+
+  resolveRepositoryRole(
+    repositories?: RepositoryHierarchyConfigDto,
+  ): RepositoryHierarchyRoleVo {
+    if (repositories?.role) return repositories.role;
+    return (repositories?.children.length ?? 0) > 0
+      ? RepositoryHierarchyRoleVo.Parent
+      : RepositoryHierarchyRoleVo.Child;
   }
 
   normalizeConfig(
@@ -511,7 +532,8 @@ export class ConfigLogic implements IConfigLogic {
       l = rec(s.loop),
       mb = l.maxOpenAiBacklogIssues,
       projectNumber = positiveIntOrNull(b.projectNumber),
-      repositories = this.normalizeRepositoryHierarchy(s.repositories, options);
+      repositories = this.normalizeRepositoryHierarchy(s.repositories, options),
+      role = this.resolveRepositoryRole(repositories);
     return {
       aiLabel: new LabelName(trimmed(s.aiLabel, DEFAULT_AI_LABEL)),
       language: new TitleVo(language),
@@ -544,7 +566,8 @@ export class ConfigLogic implements IConfigLogic {
           severity: trimmed(f.severity, "Severity"),
         }),
         statuses: StatusOptionMapVo.fromPlain({
-          project: trimmed(st.project, "Project"),
+          projectgroup: trimmed(st.projectgroup, "ProjectGroup"),
+          taskgroup: trimmed(st.taskgroup, "TaskGroup"),
           backlog: trimmed(st.backlog, "Backlog"),
           ready: trimmed(st.ready, "Ready"),
           inprogress: trimmed(st.inprogress, "InProgress"),
@@ -581,7 +604,7 @@ export class ConfigLogic implements IConfigLogic {
         focusAreas: strArr(l.focusAreas, []).map((area) => new TextVo(area)),
       },
       branches: this.normalizeBranches(rec(s.branches)),
-      pullRequest: this.normalizePullRequest(rec(s.pullRequest), locale),
+      pullRequest: this.normalizePullRequest(rec(s.pullRequest), locale, role),
       ...(repositories ? { repositories } : {}),
     };
   }
@@ -603,14 +626,18 @@ export class ConfigLogic implements IConfigLogic {
     config: AiLoopConfigDto,
   ): PromptRepoConfigPlain["repositories"] {
     const r = config.repositories;
-    if (!r || (r.children.length === 0 && r.parents.length === 0))
+    if (!r || (!r.role && r.children.length === 0 && r.parents.length === 0))
       return undefined;
     const plain = (l: RepositoryLinkDto): PromptRepositoryLinkPlain => ({
       slug: l.slug.getValue(),
       ...(l.role ? { role: l.role.getValue() } : {}),
       ...(l.description ? { description: l.description.getValue() } : {}),
     });
-    return { children: r.children.map(plain), parents: r.parents.map(plain) };
+    return {
+      ...(r.role ? { role: r.role.getValue() } : {}),
+      children: r.children.map(plain),
+      parents: r.parents.map(plain),
+    };
   }
 
   buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {

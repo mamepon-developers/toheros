@@ -122,8 +122,8 @@ describe("Project handlers i18n (#311)", () => {
       state: vo.ItemStateVo.Open,
       title: new vo.TextVo("i18n project"),
       body: new vo.BodyVo(""),
-      labels: [new vo.LabelName("AI"), new vo.LabelName("status:project")],
-      status: vo.KanbanStatus.Project,
+      labels: [new vo.LabelName("AI"), new vo.LabelName("status:taskgroup")],
+      status: vo.KanbanStatus.TaskGroup,
       impact: null,
       severity: null,
     };
@@ -134,7 +134,7 @@ describe("Project handlers i18n (#311)", () => {
     });
     assert.equal(res.success && res.data?.outcome.getValue(), "decomposed");
     assert.equal(h.vars[0]?.ISSUE_BODY, "(no body)");
-    assert.match(h.bodies[0].body, /\*\*Parent Project\*\*: #264/);
+    assert.match(h.bodies[0].body, /\*\*Parent TaskGroup\*\*: #264/);
     assert.match(h.bodies[1].body, /Human-handled task/);
     assert.match(h.bodies[2].body, /## Decomposed Sub-issues/);
     assert.ok(
@@ -143,7 +143,7 @@ describe("Project handlers i18n (#311)", () => {
       ),
       "pending integration PR line is placed at the top of the parent body",
     );
-    assert.match(h.comments[0], /Project Task Decomposition Complete/);
+    assert.match(h.comments[0], /TaskGroup Task Decomposition Complete/);
 
     const hErr = buildProjectHarness(
       { tasks: [{ title: "c1" }, { title: "c2" }] },
@@ -184,8 +184,8 @@ describe("Project handlers i18n (#311)", () => {
           title: new vo.TextVo("i18n project"),
           body: new vo.BodyVo(jaParentBody),
           state: vo.ItemStateVo.Open,
-          labels: [new vo.LabelName("status:project")],
-          status: vo.KanbanStatus.Project,
+          labels: [new vo.LabelName("status:taskgroup")],
+          status: vo.KanbanStatus.TaskGroup,
           impact: null,
           severity: null,
         },
@@ -234,8 +234,8 @@ describe("Project handlers i18n (#311)", () => {
           title: new vo.TextVo("i18n project"),
           body: new vo.BodyVo("marker-less body"),
           state: vo.ItemStateVo.Open,
-          labels: [new vo.LabelName("status:project")],
-          status: vo.KanbanStatus.Project,
+          labels: [new vo.LabelName("status:taskgroup")],
+          status: vo.KanbanStatus.TaskGroup,
           impact: null,
           severity: null,
         },

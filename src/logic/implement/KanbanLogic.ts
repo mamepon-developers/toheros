@@ -275,7 +275,7 @@ export class KanbanLogic implements IKanbanLogic {
       const prev = this.resolveLatestStatus(currentLabels, issueEvents),
         isProj =
           (!hasParent || parentInDifferentRepository) &&
-          (prev?.equals(KanbanStatus.Project) ||
+          (prev?.isGroup() ||
             prev?.equals(KanbanStatus.Done) ||
             subIssueCount > 0);
       return {

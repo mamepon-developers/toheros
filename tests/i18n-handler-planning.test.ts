@@ -132,8 +132,8 @@ describe("Planning handlers i18n", () => {
       ...issue,
       issueNumber: new vo.IssueNumber(264),
       body: new vo.BodyVo("Parent"),
-      labels: [new vo.LabelName("AI"), new vo.LabelName("status:project")],
-      status: vo.KanbanStatus.Project,
+      labels: [new vo.LabelName("AI"), new vo.LabelName("status:taskgroup")],
+      status: vo.KanbanStatus.TaskGroup,
     };
     const dec = await hD.dec.handle({
       issue: parent,
@@ -143,13 +143,13 @@ describe("Planning handlers i18n", () => {
     assert.equal(dec.success && dec.data?.outcome.getValue(), "decomposed");
     assert.match(
       hD.bodies[0],
-      /\*\*Parent Project\*\*: #264[\s\S]*Human-handled task/,
+      /\*\*Parent TaskGroup\*\*: #264[\s\S]*Human-handled task/,
     );
     assert.match(
       hD.bodies[1],
       /## Decomposed Sub-issues[\s\S]*Integration branch:/,
     );
-    assert.match(hD.comments[0], /Project Task Decomposition Complete/);
+    assert.match(hD.comments[0], /TaskGroup Task Decomposition Complete/);
 
     const tgt = [{ issueNumber: new vo.IssueNumber(302), isAiTask: true }],
       baseDep = {
@@ -289,8 +289,8 @@ describe("Planning handlers i18n", () => {
       ...specIssue,
       issueNumber: new vo.IssueNumber(402),
       body: new vo.BodyVo("Project body"),
-      labels: [new vo.LabelName("AI"), new vo.LabelName("status:project")],
-      status: vo.KanbanStatus.Project,
+      labels: [new vo.LabelName("AI"), new vo.LabelName("status:taskgroup")],
+      status: vo.KanbanStatus.TaskGroup,
     };
 
     await h.spec.handle({
