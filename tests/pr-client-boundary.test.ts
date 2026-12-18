@@ -351,9 +351,9 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
   it("applies STAGE_TRIGGER_LABEL across decompose-project, write-spec, and implement context loaders", async () => {
     const cases = [
       [
-        "status:project",
-        ["AI", "status:project", "status:wait"],
-        vo.KanbanStatus.Project,
+        "status:taskgroup",
+        ["AI", "status:taskgroup", "status:wait"],
+        vo.KanbanStatus.TaskGroup,
         "loadDecomposeProjectContext",
       ],
       [

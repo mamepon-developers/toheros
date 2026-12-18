@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -19,6 +19,7 @@ import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
   PositiveIntVo,
+  RepositoryHierarchyRoleVo,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
@@ -41,21 +42,14 @@ import type {
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   buildDecomposedParentSection,
+  formatDecomposeDecisionWaitReason,
+  localizeDecomposeHeading,
   type PreparedDecomposedChildTask,
   prepareDecomposedChildTasks,
 } from "./DecomposeProjectSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
-
-/** 先頭の見出し段落のみ呼称を置換する（Issue タイトル等のユーザー由来文字列は変えない）。 */
-const localizeHeading = (
-  text: string,
-  term: (text: string) => string,
-): string => {
-  const i = text.indexOf("\n\n");
-  return i < 0 ? term(text) : term(text.slice(0, i)) + text.slice(i);
-};
 
 @injectable()
 export class DecomposeProjectHandler implements IDecomposeProjectHandler {
@@ -75,7 +69,8 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.HierarchyTermLogic)
-    private readonly hierarchyTerm: IHierarchyTermLogic,
+    @optional()
+    private readonly hierarchyTerm?: IHierarchyTermLogic,
   ) {}
 
   async handle(
@@ -117,13 +112,18 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
-    // 親が別リポジトリ（Cross-Repo の子リポジトリ側）では Project を Task と表示する（ラベル／ボード値は不変）
-    const isChildRepo = diffRepo(
-        latest?.parentInDifferentRepository ??
-          issue.parentInDifferentRepository,
-      ),
+    // リポジトリの役割に応じて親 Issue 呼称（親リポジトリ: ProjectGroup、子／単一リポジトリ: TaskGroup）を解決する
+    const configuredRole =
+        this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
+        this.configLogic.resolveRepositoryRole(config.repositories),
+      role =
+        !config.repositories?.role && (ctx.childRepositories?.length ?? 0) > 0
+          ? RepositoryHierarchyRoleVo.Parent
+          : configuredRole,
       term = (text: string): string =>
-        this.hierarchyTerm.localizeParentTerm(text, isChildRepo);
+        this.hierarchyTerm
+          ? this.hierarchyTerm.localizeParentTerm(text, role)
+          : role.localizeTerms(text);
     const fromStatus = this.kanbanLogic.resolveLatestStatus(
       issue.labels,
       latest?.issueEvents ?? ctx.issueEvents,
@@ -230,9 +230,11 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.issuePresenter.postWaitComment(
           repo,
           num,
-          msg.decomposeNeedsDecisionReason(
-            out.decision_reason || term(msg.decomposeNeedsDecisionDefault),
+          formatDecomposeDecisionWaitReason(
+            out.decision_reason,
             aiLabel,
+            msg,
+            term,
           ),
           locale,
           WaitReasonCategory.HumanDecisionRequired,
@@ -335,6 +337,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         msg,
         projectLogic: this.projectLogic,
         issuePresenter: this.issuePresenter,
+        localizeTerm: term,
       });
       const created: Array<{
         child: ClientCreatedIssueDto;
@@ -385,10 +388,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           await this.issuePresenter.addLabels(target, child.issueNumber, [
             config.aiLabel,
           ]);
+        // 他リポジトリ宛ての子 Issue は宛先リポジトリ自身の Projects v2 カンバンを自動検出する
+        const childBoard =
+          !target.equals(repo) && config.board
+            ? { ...config.board, projectNumber: null }
+            : config.board;
         await this.kanbanPresenter.syncIssueLabels({
           repository: target,
           issueNumber: child.issueNumber,
-          ...configuredBoardOption(config.board),
+          ...configuredBoardOption(childBoard),
           status: norm.initialStatus,
           impact: norm.impact,
           severity: norm.severity,
@@ -433,7 +441,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       await this.issuePresenter.postComment(
         repo,
         num,
-        localizeHeading(
+        localizeDecomposeHeading(
           msg.decomposedCompleteComment(
             lines.length,
             branchNote,

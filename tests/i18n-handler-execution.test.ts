@@ -232,7 +232,7 @@ describe("Execution handlers i18n", () => {
         parent: {
           ...issue,
           issueNumber: new vo.IssueNumber(264),
-          labels: [lbl("status:project")],
+          labels: [lbl("status:taskgroup")],
         },
         subIssues: [{ ...issue, labels: [lbl("status:release")] }],
         integrationBranch: new vo.BranchName("ai/project-264"),

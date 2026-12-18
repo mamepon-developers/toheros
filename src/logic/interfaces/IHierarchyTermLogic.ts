@@ -1,12 +1,39 @@
-/** 親子階層の呼称（Cross-Repo の子リポジトリでは `Project` を `Task` と表示する）を解決する純粋ロジック。 */
+import type { RepositoryHierarchyConfigDto } from "../../../core/entities/dto/index.ts";
+import type {
+  KanbanStatus,
+  RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
+} from "../../../core/entities/vo/index.ts";
+
+/**
+ * リポジトリの役割に応じた親子階層呼称・ステータス・ラベルを解決する純粋ロジック。
+ * - 親リポジトリ (`parent`): 親 Issue = `ProjectGroup`、子 Issue = `Project`、ラベル = `status:projectgroup`
+ * - 子／単一リポジトリ (`child`, 既定): 親 Issue = `TaskGroup`、子 Issue = `Task`、ラベル = `status:taskgroup`
+ */
 export interface IHierarchyTermLogic {
-  /** 親 Issue の呼称。親が別リポジトリにある（= 子リポジトリ側）場合は `Task`、それ以外は `Project`。 */
-  resolveParentTerm(parentInDifferentRepository: boolean): string;
-  /** 子 Issue の呼称。子リポジトリ側は `SubTask`、親リポジトリ／単一リポジトリは `SubProject`。 */
-  resolveChildTerm(parentInDifferentRepository: boolean): string;
-  /** 文中の単語 `Project`（大文字始まり・単語境界）を親 Issue の呼称へ置換する。`status:project` 等の小文字識別子は変えない。 */
+  /** `repositories` 設定からリポジトリ役割（`parent` | `child`）を導出する（未設定・単一リポジトリは `child`）。 */
+  resolveRepositoryRole(
+    repositories?: RepositoryHierarchyConfigDto,
+  ): RepositoryHierarchyRoleVo;
+  /** ロールに対応する親 Issue のカンバンステータス（`ProjectGroup` | `TaskGroup`）。 */
+  resolveGroupStatus(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): KanbanStatus;
+  /** ロールに対応する親 Issue のステータスラベル（`status:projectgroup` | `status:taskgroup`）。 */
+  resolveGroupLabel(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "status:projectgroup" | "status:taskgroup";
+  /** 親 Issue の呼称（`ProjectGroup` | `TaskGroup`）。 */
+  resolveParentTerm(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "ProjectGroup" | "TaskGroup";
+  /** 子 Issue の呼称（`Project` | `Task`）。 */
+  resolveChildTerm(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "Project" | "Task";
+  /** 定型文中の親呼称（`Project` / `ProjectGroup` / `TaskGroup`）と `status:*` ラベルをロールに合わせて置換する。 */
   localizeParentTerm(
     text: string,
-    parentInDifferentRepository: boolean,
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
   ): string;
 }

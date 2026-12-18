@@ -96,7 +96,7 @@ function harness(opts: { prThrows?: string } = {}) {
     config,
     ...(parentRepository ? { parentRepository } : {}),
     hierarchy: {
-      parent: issue(PARENT_REPO, 1, vo.KanbanStatus.Project),
+      parent: issue(PARENT_REPO, 1, vo.KanbanStatus.ProjectGroup),
       subIssues: subs,
       integrationBranch: branch ? new vo.BranchName(branch) : null,
     },

@@ -274,7 +274,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
 
     const closedProjectByLabel = resolveKanbanSyncIntent({
       eventAction: "closed",
-      currentLabels: ["AI", "status:project"],
+      currentLabels: ["AI", "status:taskgroup"],
       hasParent: false,
       subIssueCount: 0,
     });
@@ -752,7 +752,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
     // 1. Project classification & terminal status key
     assert.equal(
       isProjectIssue({
-        currentLabels: ["status:project"],
+        currentLabels: ["status:taskgroup"],
         hasParent: false,
         subIssueCount: 0,
       }),
@@ -784,7 +784,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
     );
     assert.equal(
       resolveTerminalStatusKey({
-        currentLabels: ["status:project"],
+        currentLabels: ["status:taskgroup"],
         hasParent: false,
         subIssueCount: 2,
       }),
@@ -794,7 +794,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
     // 2. Parent Project auto-Done completion when ALL sub-issues reach Release
     const partialChildren = evaluateParentProjectCompletion({
       parentState: "OPEN",
-      parentLabels: ["AI", "status:project"],
+      parentLabels: ["AI", "status:taskgroup"],
       subIssues: [
         { number: 101, state: "CLOSED", labels: ["AI", "status:release"] },
         { number: 102, state: "OPEN", labels: ["AI", "status:inreview"] },
@@ -805,14 +805,14 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
 
     const emptyChildren = evaluateParentProjectCompletion({
       parentState: "OPEN",
-      parentLabels: ["AI", "status:project"],
+      parentLabels: ["AI", "status:taskgroup"],
       subIssues: [],
     });
     assert.equal(emptyChildren.shouldComplete, false);
 
     const allReleased = evaluateParentProjectCompletion({
       parentState: "OPEN",
-      parentLabels: ["AI", "status:project"],
+      parentLabels: ["AI", "status:taskgroup"],
       subIssues: [
         { number: 101, state: "CLOSED", labels: ["AI", "status:release"] },
         { number: 102, state: "CLOSED", labels: ["AI", "status:release"] },
@@ -840,7 +840,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
       evaluateProjectDecompositionEligibility({
         issueState: "OPEN",
         issueBody: "Build multi-step feature",
-        currentLabels: ["status:project", "AI"],
+        currentLabels: ["status:taskgroup", "AI"],
         hasParent: false,
         existingSubIssueCount: 0,
       }).eligible,
@@ -850,7 +850,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
       evaluateProjectDecompositionEligibility({
         issueState: "OPEN",
         issueBody: "Without AI label",
-        currentLabels: ["status:project"],
+        currentLabels: ["status:taskgroup"],
         hasParent: false,
         existingSubIssueCount: 0,
       }).eligible,
@@ -860,7 +860,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
       evaluateProjectDecompositionEligibility({
         issueState: "OPEN",
         issueBody: "Already has sub-issues",
-        currentLabels: ["status:project", "AI"],
+        currentLabels: ["status:taskgroup", "AI"],
         hasParent: false,
         existingSubIssueCount: 2,
       }).eligible,
@@ -870,7 +870,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
       evaluateProjectDecompositionEligibility({
         issueState: "OPEN",
         issueBody: "Child issue itself",
-        currentLabels: ["status:project", "AI"],
+        currentLabels: ["status:taskgroup", "AI"],
         hasParent: true,
         existingSubIssueCount: 0,
       }).eligible,
@@ -908,7 +908,7 @@ describe("risk-policy state machine rules (Ready -> Release + Wait escalation)",
     // 5. Spec Writer eligibility on labeled vs opened (no spec generation or board sync on opened)
     const openedProjectParentSpec = evaluateSpecWriterEligibility({
       issueBody: "Parent requirements",
-      currentLabels: ["AI", "status:project"],
+      currentLabels: ["AI", "status:taskgroup"],
       hasParent: false,
       subIssueCount: 0,
     });
@@ -1288,7 +1288,7 @@ describe("evaluateSpecWriteEligibility (opened / labeled spec generation)", () =
     assert.equal(
       evaluateSpecWriteEligibility({
         ...base,
-        currentLabels: ["AI", "status:project"],
+        currentLabels: ["AI", "status:taskgroup"],
       }).eligible,
       false,
     );
@@ -1342,7 +1342,7 @@ describe("evaluateSpecWriteEligibility (opened / labeled spec generation)", () =
       evaluateSpecWriteEligibility({
         eventAction: "opened",
         issueState: "open",
-        currentLabels: ["status:project"],
+        currentLabels: ["status:taskgroup"],
       }).eligible,
       false,
     );
@@ -1353,7 +1353,7 @@ describe("evaluateSpecWriteEligibility (opened / labeled spec generation)", () =
     assert.equal(
       evaluateSpecWriteEligibility({
         ...base,
-        currentLabels: ["AI", "status:project"],
+        currentLabels: ["AI", "status:taskgroup"],
         hasParent: true,
         parentInDifferentRepository: true,
         subIssueCount: 0,
@@ -1405,7 +1405,7 @@ describe("evaluateSpecWriteEligibility (opened / labeled spec generation)", () =
     assert.equal(
       resolveKanbanSyncIntent({
         eventAction: "closed",
-        currentLabels: ["AI", "status:project"],
+        currentLabels: ["AI", "status:taskgroup"],
         hasParent: true,
         parentInDifferentRepository: true,
         subIssueCount: 0,

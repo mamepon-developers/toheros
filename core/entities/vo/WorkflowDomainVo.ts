@@ -1,7 +1,8 @@
 import { ValueObject } from "./ValueObject.ts";
 
 export const KANBAN_STATUS_VALUES = [
-  "project",
+  "projectgroup",
+  "taskgroup",
   "backlog",
   "ready",
   "inprogress",
@@ -11,6 +12,10 @@ export const KANBAN_STATUS_VALUES = [
   "done",
 ] as const;
 export type KanbanStatusValue = (typeof KANBAN_STATUS_VALUES)[number];
+
+export const REPOSITORY_HIERARCHY_ROLE_VALUES = ["parent", "child"] as const;
+export type RepositoryHierarchyRoleValue =
+  (typeof REPOSITORY_HIERARCHY_ROLE_VALUES)[number];
 
 export const RISK_LEVEL_VALUES = ["Low", "Medium", "High"] as const;
 export type RiskLevelValue = (typeof RISK_LEVEL_VALUES)[number];
@@ -37,9 +42,10 @@ function includes<V extends string>(
   );
 }
 
-/** One of the 8 kanban statuses. */
+/** Kanban status (ProjectGroup / TaskGroup + 7 execution/lifecycle statuses). */
 export class KanbanStatus extends ValueObject<KanbanStatusValue> {
-  static readonly Project = new KanbanStatus("project");
+  static readonly ProjectGroup = new KanbanStatus("projectgroup");
+  static readonly TaskGroup = new KanbanStatus("taskgroup");
   static readonly Backlog = new KanbanStatus("backlog");
   static readonly Ready = new KanbanStatus("ready");
   static readonly InProgress = new KanbanStatus("inprogress");
@@ -48,8 +54,72 @@ export class KanbanStatus extends ValueObject<KanbanStatusValue> {
   static readonly Wait = new KanbanStatus("wait");
   static readonly Done = new KanbanStatus("done");
 
+  static groupForRole(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): KanbanStatus {
+    const raw =
+      role instanceof RepositoryHierarchyRoleVo ? role.getValue() : role;
+    return raw === "parent"
+      ? KanbanStatus.ProjectGroup
+      : KanbanStatus.TaskGroup;
+  }
+
+  /** `ProjectGroup` / `TaskGroup`（リポジトリ内で子 Issue へ分割される親アンブレラステータス）か判定する。 */
+  isGroup(): boolean {
+    return this.value === "projectgroup" || this.value === "taskgroup";
+  }
+
   protected validator(value: KanbanStatusValue): boolean {
     return includes(KANBAN_STATUS_VALUES, value);
+  }
+}
+
+/** リポジトリの親子役割（`parent`: ProjectGroup/Project、`child`: TaskGroup/Task）。 */
+export class RepositoryHierarchyRoleVo extends ValueObject<RepositoryHierarchyRoleValue> {
+  static readonly Parent = new RepositoryHierarchyRoleVo("parent");
+  static readonly Child = new RepositoryHierarchyRoleVo("child");
+
+  static parse(raw: unknown): RepositoryHierarchyRoleVo | null {
+    const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (v === "parent") return RepositoryHierarchyRoleVo.Parent;
+    if (v === "child") return RepositoryHierarchyRoleVo.Child;
+    return null;
+  }
+
+  get isParent(): boolean {
+    return this.value === "parent";
+  }
+
+  get parentTerm(): "ProjectGroup" | "TaskGroup" {
+    return this.value === "parent" ? "ProjectGroup" : "TaskGroup";
+  }
+
+  get childTerm(): "Project" | "Task" {
+    return this.value === "parent" ? "Project" : "Task";
+  }
+
+  get groupStatus(): KanbanStatus {
+    return this.value === "parent"
+      ? KanbanStatus.ProjectGroup
+      : KanbanStatus.TaskGroup;
+  }
+
+  get groupLabel(): "status:projectgroup" | "status:taskgroup" {
+    return this.value === "parent" ? "status:projectgroup" : "status:taskgroup";
+  }
+
+  /** 定型メッセージ・テンプレート文中の親呼称（`Project` / `ProjectGroup` / `TaskGroup`）と `status:*` ラベルを本ロールに合わせて置換する。 */
+  localizeTerms(text: string): string {
+    return text
+      .replace(
+        /\bstatus:(?:projectgroup|taskgroup|project)\b/g,
+        this.groupLabel,
+      )
+      .replace(/\b(?:ProjectGroup|TaskGroup|Project)\b/g, this.parentTerm);
+  }
+
+  protected validator(value: RepositoryHierarchyRoleValue): boolean {
+    return includes(REPOSITORY_HIERARCHY_ROLE_VALUES, value);
   }
 }
 

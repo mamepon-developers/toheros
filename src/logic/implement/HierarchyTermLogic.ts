@@ -1,23 +1,60 @@
 import { injectable } from "inversify";
+import type { RepositoryHierarchyConfigDto } from "../../../core/entities/dto/index.ts";
+import {
+  type KanbanStatus,
+  type RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
+} from "../../../core/entities/vo/index.ts";
 import type { IHierarchyTermLogic } from "../interfaces/IHierarchyTermLogic.ts";
 
-const PROJECT_WORD = /\bProject\b/g;
+const toRoleVo = (
+  role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+): RepositoryHierarchyRoleVo =>
+  role instanceof RepositoryHierarchyRoleVo
+    ? role
+    : role === "parent"
+      ? RepositoryHierarchyRoleVo.Parent
+      : RepositoryHierarchyRoleVo.Child;
 
 @injectable()
 export class HierarchyTermLogic implements IHierarchyTermLogic {
-  resolveParentTerm(parentInDifferentRepository: boolean): string {
-    return parentInDifferentRepository ? "Task" : "Project";
+  resolveRepositoryRole(
+    repositories?: RepositoryHierarchyConfigDto,
+  ): RepositoryHierarchyRoleVo {
+    if (repositories?.role) return repositories.role;
+    return (repositories?.children.length ?? 0) > 0
+      ? RepositoryHierarchyRoleVo.Parent
+      : RepositoryHierarchyRoleVo.Child;
   }
 
-  resolveChildTerm(parentInDifferentRepository: boolean): string {
-    return parentInDifferentRepository ? "SubTask" : "SubProject";
+  resolveGroupStatus(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): KanbanStatus {
+    return toRoleVo(role).groupStatus;
+  }
+
+  resolveGroupLabel(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "status:projectgroup" | "status:taskgroup" {
+    return toRoleVo(role).groupLabel;
+  }
+
+  resolveParentTerm(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "ProjectGroup" | "TaskGroup" {
+    return toRoleVo(role).parentTerm;
+  }
+
+  resolveChildTerm(
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+  ): "Project" | "Task" {
+    return toRoleVo(role).childTerm;
   }
 
   localizeParentTerm(
     text: string,
-    parentInDifferentRepository: boolean,
+    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
   ): string {
-    if (!parentInDifferentRepository) return text;
-    return text.replace(PROJECT_WORD, this.resolveParentTerm(true));
+    return toRoleVo(role).localizeTerms(text);
   }
 }

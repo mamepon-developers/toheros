@@ -10,7 +10,8 @@
       "severity": "Severity"
     },
     "statuses": {
-      "project": "Project",
+      "projectgroup": "ProjectGroup",
+      "taskgroup": "TaskGroup",
       "backlog": "Backlog",
       "ready": "Ready",
       "inprogress": "InProgress",
@@ -97,7 +98,7 @@
       "bodyTemplatePath": ""
     },
     "projectIntegration": {
-      "titleTemplate": "Project #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
+      "titleTemplate": "TaskGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
       "bodyTemplatePath": ""
     }
   }

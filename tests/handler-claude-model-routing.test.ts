@@ -219,7 +219,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
       .handle({
-        issue: makeIssue(2, ["AI", "status:project"], KanbanStatus.Project),
+        issue: makeIssue(2, ["AI", "status:taskgroup"], KanbanStatus.TaskGroup),
         config,
         defaultBranch: baseBranch,
       });
@@ -405,7 +405,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
       .handle({
-        issue: makeIssue(2, ["AI", "status:project"], KanbanStatus.Project),
+        issue: makeIssue(2, ["AI", "status:taskgroup"], KanbanStatus.TaskGroup),
         config,
         defaultBranch: baseBranch,
       });

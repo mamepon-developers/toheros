@@ -6,6 +6,8 @@ import type {
   IssueNumber,
   KanbanStatus,
   PullRequestNumber,
+  RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
   RepositorySlug,
   TextVo,
   TransitionEventVo,
@@ -72,6 +74,8 @@ export interface IStateTransitionLogic {
     from: KanbanStatus,
     to: KanbanStatus,
   ): StateTransitionRuleDto;
-  /** STATE_TRANSITIONS から README 用の 8 ステータス Mermaid flowchart(コードブロック)を決定論的に生成する。 */
-  renderReadmeStateDiagramMermaid(): string;
+  /** STATE_TRANSITIONS から README 用の 8 ステータス Mermaid flowchart(コードブロック)を決定論的に生成する（role 未指定は `child` = TaskGroup）。 */
+  renderReadmeStateDiagramMermaid(
+    role?: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo,
+  ): string;
 }

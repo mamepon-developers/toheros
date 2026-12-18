@@ -95,8 +95,8 @@ const createHarness = (nextJson: unknown) => {
     state: ItemStateVo.Open,
     title: new TextVo("Project"),
     body: new BodyVo("Spec"),
-    labels: [new LabelName("AI"), new LabelName("status:project")],
-    status: KanbanStatus.Project,
+    labels: [new LabelName("AI"), new LabelName("status:taskgroup")],
+    status: KanbanStatus.TaskGroup,
     impact: null,
     severity: null,
   };

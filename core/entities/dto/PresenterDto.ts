@@ -6,6 +6,7 @@ import type {
   IssueNumber,
   Nullable,
   PullRequestNumber,
+  RepositoryHierarchyRoleVo,
   TemplatePathVo,
   TextVo,
   TitleVo,
@@ -56,6 +57,7 @@ export interface ProjectIntegrationPrRenderInputDto {
   readonly repoRoot?: TextVo;
   readonly locale?: DisplayLocale;
   readonly issueKeyPrefix?: TextVo;
+  readonly repositoryRole?: RepositoryHierarchyRoleVo;
 }
 
 /** 通常 Issue / 子 Issue 用 PR 描画入力。 */
@@ -69,6 +71,7 @@ export interface IssuePrRenderInputDto {
   readonly repoRoot?: TextVo;
   readonly locale?: DisplayLocale;
   readonly issueKeyPrefix?: TextVo;
+  readonly repositoryRole?: RepositoryHierarchyRoleVo;
 }
 
 /** 描画済み Pull Request タイトル・本文。 */

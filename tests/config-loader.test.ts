@@ -302,7 +302,7 @@ describe("normalizeConfig pullRequest", () => {
     );
     assert.equal(
       config.pullRequest.projectIntegration.titleTemplate,
-      "Project #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
+      "TaskGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
     );
     assert.equal(config.pullRequest.issue.bodyTemplatePath, "");
     assert.equal(config.pullRequest.projectIntegration.bodyTemplatePath, "");

@@ -30,7 +30,7 @@ export const jaMessages: MessageCatalog = {
     parentIssueNumber: number | string,
     baseBranch: string,
   ): string =>
-    `> 🔀 親 Project #${parentIssueNumber} の統合ブランチ向け PR です（base: \`${baseBranch}\`）。`,
+    `> 🔀 親 TaskGroup #${parentIssueNumber} の統合ブランチ向け PR です（base: \`${baseBranch}\`）。`,
   allowedRiskCellSeparator: "・",
   noAllowedRiskCells: "なし（すべて人間判断）",
   gate1HumanDecisionLabelReason: (label: string): string =>
@@ -105,15 +105,15 @@ export const jaMessages: MessageCatalog = {
   specInvestigationErrorComment: (h): string =>
     `⚠️ **事前調査中にエラーが発生しました**: Status は **\`Backlog\`** のまま \`${h}\` ラベルを付与しました。`,
   decomposeNeedsDecisionDefault:
-    "Project 要件に設計判断が必要な箇所があり、安全な子 Issue 分割を一意に確定できませんでした。",
+    "TaskGroup 要件に設計判断が必要な箇所があり、安全な子 Issue 分割を一意に確定できませんでした。",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\n補足コメントまたは本文を追記のうえ、再度 \`status:project\`（および \`${ai}\`）ラベルを付与してください。`,
+    `${r}\n\n補足コメントまたは本文を追記のうえ、再度 \`status:taskgroup\`（および \`${ai}\`）ラベルを付与してください。`,
   projectIntegrationBranchNote: (proj, def): string =>
     `統合ブランチ: \`${proj}\`（base: \`${def}\`）— 子 Issue の PR はこのブランチ向けに作成されます。`,
   decomposeHumanTaskBanner: (ai): string =>
     `> ⚠️ **人間対応タスク（Status: \`Backlog\`）**: 保護パス変更またはリスク基準超過を伴うため \`${ai}\` ラベルは付与していません。\n\n`,
   decomposeParentProjectNote: (p, s, tot): string =>
-    `> **親 Project**: #${p}（推奨着手順: Step ${s}/${tot}）\n\n`,
+    `> **親 TaskGroup**: #${p}（推奨着手順: Step ${s}/${tot}）\n\n`,
   humanHandledBadge: "👤 人間対応",
   decomposedSubIssuesHeading: "## 分割された子 Issue（Sub-issues）",
   decomposeCriticalPathHeading: "### クリティカルパス",
@@ -121,7 +121,7 @@ export const jaMessages: MessageCatalog = {
     `${path}（${steps} ステップ）`,
   decomposeDependsOnNote: (refs): string => ` ／ 前提: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
-    `🗂️ **Project タスク分割完了（子 Issue ${cnt} 件を作成）**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+    `🗂️ **TaskGroup タスク分割完了（子 Issue ${cnt} 件を作成）**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
   decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
     `⚠️ タスク ${step}: 対象リポジトリ \`${repo}\` は未登録のため、本リポジトリへフォールバックして起票しました。`,
   decomposeChildRepositoryRequirementBody: (
@@ -133,7 +133,7 @@ export const jaMessages: MessageCatalog = {
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ 作成済みの子 Issue: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>
-    `Project タスク分割中にエラーが発生しました${log}。${partial}`,
+    `TaskGroup タスク分割中にエラーが発生しました${log}。${partial}`,
   releaseDeploySuccessComment:
     "🚀 **Release デプロイ＆疎通ヘルスチェック検証に成功しました**: **`Release`** に到達したため、本 Issue を完了クローズしました。",
   releaseDeployErrorWaitReason: (log): string =>
@@ -182,9 +182,9 @@ export const jaMessages: MessageCatalog = {
     "未解決のレビューコメントが残っています。",
   gate3ReasonReleaseCandidatePr:
     "リリース候補 PR（feature/tag-* → develop）は人間が判断するため自動マージできません。",
-  gate3ReasonParentProjectPr: "親 Project 統合 PR です。",
+  gate3ReasonParentProjectPr: "親 TaskGroup 統合 PR です。",
   gate3ReasonProjectChildPr:
-    "Project 子 PR（統合ブランチ向け）は自動マージ対象外に設定されています。",
+    "TaskGroup 子 PR（統合ブランチ向け）は自動マージ対象外に設定されています。",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} を自動マージしました。**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -204,7 +204,7 @@ export const jaMessages: MessageCatalog = {
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} を \`${base}\` 最新コミットへ自動リベースし、品質ゲート＆ガードレール再検証を通過したため自動マージしました**。`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
-    `🔀 **統合 PR を作成しました**: 全子 Issue が \`Release\` に到達したため、統合 PR ${prRef}（\`${head}\` → \`${base}\`）を作成しました。人間のレビュー・マージ後に本 Project Issue は自動でクローズされ \`Done\` へ移動します。`,
+    `🔀 **統合 PR を作成しました**: 全子 Issue が \`Release\` に到達したため、統合 PR ${prRef}（\`${head}\` → \`${base}\`）を作成しました。人間のレビュー・マージ後に本 TaskGroup Issue は自動でクローズされ \`Done\` へ移動します。`,
   decisionRiskElevatedComment: (changes, detail): string =>
     `⬆️ **判断モデルの見積もりに基づきリスクラベルを引き上げました**（${changes}）${detail ? `\n\n${detail}` : ""}`,
 };

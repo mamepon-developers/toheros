@@ -127,7 +127,12 @@ function setup() {
       issue: "feature/issue-{{ISSUE_NUMBER}}",
     },
   });
-  const parent = issue(237, "open", ["status:project"], KanbanStatus.Project);
+  const parent = issue(
+    237,
+    "open",
+    ["status:taskgroup"],
+    KanbanStatus.TaskGroup,
+  );
   const sibling = issue(
     245,
     "closed",
@@ -280,7 +285,7 @@ describe("WorkflowContextLoader.loadSyncKanbanContext lazy parent context (#257)
                 issue: {
                   ...node(246, ["status:release"]),
                   parent: {
-                    ...node(237, ["status:project"]),
+                    ...node(237, ["status:taskgroup"]),
                     subIssues: {
                       nodes: [
                         node(245, ["status:release"]),
@@ -323,7 +328,12 @@ describe("SyncKanbanHandler Cross-Repo 親判定の終端ステータス (#1115)
       hasParent: true,
       subIssueCount: 2,
       issue: {
-        ...issue(246, "closed", ["AI", "status:project"], KanbanStatus.Project),
+        ...issue(
+          246,
+          "closed",
+          ["AI", "status:taskgroup"],
+          KanbanStatus.TaskGroup,
+        ),
         parentInDifferentRepository: new FlagVo(true),
       },
     });

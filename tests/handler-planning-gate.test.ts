@@ -202,8 +202,8 @@ const createHarness = (startIssueNum: number) => {
     state: ItemStateVo.Open,
     title: new TextVo("Project"),
     body: new BodyVo("Spec"),
-    labels: [new LabelName("AI"), new LabelName("status:project")],
-    status: KanbanStatus.Project,
+    labels: [new LabelName("AI"), new LabelName("status:taskgroup")],
+    status: KanbanStatus.TaskGroup,
     impact: null,
     severity: null,
   };
@@ -379,8 +379,8 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       state: ItemStateVo.Open,
       title: new TextVo("Project"),
       body: new BodyVo("Spec"),
-      labels: [new LabelName("AI"), new LabelName("status:project")],
-      status: KanbanStatus.Project,
+      labels: [new LabelName("AI"), new LabelName("status:taskgroup")],
+      status: KanbanStatus.TaskGroup,
       impact: null,
       severity: null,
     };
@@ -594,7 +594,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       config,
       defaultBranch: new BranchName("develop"),
     });
-    assert.equal(labelSyncs[0]?.status?.equals(KanbanStatus.Project), true);
+    assert.equal(labelSyncs[0]?.status?.equals(KanbanStatus.TaskGroup), true);
     assert.equal(labelSyncs.at(-1)?.status?.equals(KanbanStatus.Wait), true);
     state.nextJson = {
       needs_human_decision: false,
@@ -1015,12 +1015,12 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     );
     logic.assertValidTransition(
       "project-decomposer",
-      KanbanStatus.Project,
-      KanbanStatus.Project,
+      KanbanStatus.TaskGroup,
+      KanbanStatus.TaskGroup,
     );
     logic.assertValidTransition(
       "project-decomposer",
-      KanbanStatus.Project,
+      KanbanStatus.TaskGroup,
       KanbanStatus.Wait,
     );
     logic.assertValidTransition(
@@ -1221,7 +1221,11 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
 
     // 別リポジトリ親でも status:project または subIssueCount > 0 の子 Project は skipped になる
     const crossProjByLabel = await h.writer.handle({
-      issue: makeIssue(["AI", "status:project"], KanbanStatus.Project, true),
+      issue: makeIssue(
+        ["AI", "status:taskgroup"],
+        KanbanStatus.TaskGroup,
+        true,
+      ),
       config,
       eventAction: "labeled",
       hasParent: true,

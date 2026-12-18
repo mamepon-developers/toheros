@@ -11,21 +11,31 @@ if [ -z "$REPO" ]; then
   exit 1
 fi
 
-echo "Creating AI Loop Engineering labels on ${REPO}..."
+CONFIG_FILE=".github/toheros.config.json"
+REPO_ROLE="${REPO_ROLE:-}"
+if [ -z "$REPO_ROLE" ] && [ -f "$CONFIG_FILE" ]; then
+  REPO_ROLE="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),r=c?.repositories,role=String(r?.role||"").trim().toLowerCase();process.stdout.write(role==="parent"||(role!=="child"&&Array.isArray(r?.children)&&r.children.length>0)?"parent":"child");' "$CONFIG_FILE")"
+fi
+REPO_ROLE="${REPO_ROLE:-child}"
+
+echo "Creating AI Loop Engineering labels on ${REPO} (role: ${REPO_ROLE})..."
 
 create_label() {
   local name="$1"
   local color="$2"
   local desc="$3"
+  if [ "$name" = "status:projectgroup" ] && [ "$REPO_ROLE" != "parent" ]; then return 0; fi
+  if [ "$name" = "status:taskgroup" ] && [ "$REPO_ROLE" = "parent" ]; then return 0; fi
   gh label create "$name" --repo "$REPO" --color "$color" --description "$desc" --force
 }
 
 # AI Execution Scope Label
 create_label "AI"                "7057ff" "Eligible for autonomous AI implementation"
 
-# Kanban 8-Status Labels (exclusive; colors aligned with setup-board.sh)
-# Project: Orange, Backlog: Gray, Ready: Blue, InProgress: Green, InReview: Yellow, Release: Purple, Wait: Red, Done: Pink
-create_label "status:project"    "fb8500" "Kanban Status: Project (Orange - parent project umbrella)"
+# Kanban 8-Status Labels (exclusive; colors aligned with setup-board.sh; parent repo uses status:projectgroup, child/standalone repo uses status:taskgroup)
+# ProjectGroup/TaskGroup: Orange, Backlog: Gray, Ready: Blue, InProgress: Green, InReview: Yellow, Release: Purple, Wait: Red, Done: Pink
+create_label "status:projectgroup" "fb8500" "Kanban Status: ProjectGroup (Orange - parent repository umbrella)"
+create_label "status:taskgroup"    "fb8500" "Kanban Status: TaskGroup (Orange - child repository task umbrella)"
 create_label "status:backlog"    "cfd3d7" "Kanban Status: Backlog (Gray)"
 create_label "status:ready"      "0969da" "Kanban Status: Ready (Blue - triggers AI Implementer)"
 create_label "status:inprogress" "1a7f37" "Kanban Status: InProgress (Green)"

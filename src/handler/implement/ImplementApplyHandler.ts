@@ -20,6 +20,7 @@ import {
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   type KanbanStatus,
+  RepositoryHierarchyRoleVo,
   TextVo,
   ThinkResultStatusVo,
   TrackerScopeVo,
@@ -326,6 +327,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           changedFiles:
             verified.data?.changedFiles.map((f) => f.getValue()) ?? [],
         });
+      const repositoryRole =
+        config.repositories?.role ??
+        ((config.repositories?.children.length ?? 0) > 0
+          ? RepositoryHierarchyRoleVo.Parent
+          : RepositoryHierarchyRoleVo.Child);
       const rendered = this.prPresenter.renderIssuePr({
         issueNumber: num,
         issueTitle: issue.title,
@@ -338,6 +344,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         ...(repoRoot ? { repoRoot: new TextVo(repoRoot) } : {}),
         locale: config.locale,
         issueKeyPrefix: config.issueKeyPrefix,
+        repositoryRole,
       });
       const prRes = await this.prPresenter.createOrUpdatePullRequest(repo, {
           headBranch: workingBranch,

@@ -68,7 +68,7 @@ function hierarchyResponse() {
             number: PARENT,
             title: "設定駆動の PR",
             state: "OPEN",
-            labels: { nodes: [{ name: "status:project" }] },
+            labels: { nodes: [{ name: "status:taskgroup" }] },
             subIssues: {
               nodes: [child(125, "統合 PR 作成"), child(120, "設定追加")],
             },
@@ -193,7 +193,7 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     assert.equal(body.base, "feature/tag-0.1.0");
     assert.equal(
       body.title,
-      `Project #${PARENT}: 統合ブランチ feature/base-issue-${PARENT} を feature/tag-0.1.0 へマージ`,
+      `TaskGroup #${PARENT}: 統合ブランチ feature/base-issue-${PARENT} を feature/tag-0.1.0 へマージ`,
     );
   });
 
@@ -241,7 +241,7 @@ describe("completeParentProjectIfAllSubIssuesReleased integration PR", () => {
     assert.equal(body.head, `ai/project-${PARENT}`);
     assert.equal(
       body.title,
-      `Project #${PARENT}: 統合ブランチ ai/project-${PARENT} を feature/tag-0.1.0 へマージ`,
+      `TaskGroup #${PARENT}: 統合ブランチ ai/project-${PARENT} を feature/tag-0.1.0 へマージ`,
     );
     assert.ok(!calls.some((c) => c.url.includes("requested_reviewers")));
   });

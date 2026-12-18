@@ -13,10 +13,12 @@ import { SUPPORTED_LOCALES } from "../../../core/entities/i18n/index.ts";
 import {
   AdvanceParentProjectActionVo,
   ProjectIntegrationActionVo,
+  RepositoryHierarchyRoleVo,
   type RepositorySlug,
   TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IHierarchyTermLogic } from "../../logic/interfaces/IHierarchyTermLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
@@ -43,6 +45,9 @@ export class AdvanceParentProjectHandler
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
+    @inject(DI_TYPES.HierarchyTermLogic)
+    @optional()
+    private readonly hierarchyTerm?: IHierarchyTermLogic,
   ) {}
 
   async handle(
@@ -67,6 +72,12 @@ export class AdvanceParentProjectHandler
         });
       };
     const parentRepository = ctx.parentRepository ?? ctx.repository,
+      role =
+        this.hierarchyTerm?.resolveRepositoryRole(ctx.config.repositories) ??
+        ctx.config.repositories?.role ??
+        ((ctx.config.repositories?.children.length ?? 0) > 0
+          ? RepositoryHierarchyRoleVo.Parent
+          : RepositoryHierarchyRoleVo.Child),
       isCrossRepo = (s: { repository: RepositorySlug }): boolean =>
         !s.repository.equals(parentRepository),
       crossRepo =
@@ -195,6 +206,7 @@ export class AdvanceParentProjectHandler
       ...(ctx.repoRoot ? { repoRoot: ctx.repoRoot } : {}),
       locale: ctx.config.locale,
       issueKeyPrefix: ctx.config.issueKeyPrefix,
+      repositoryRole: role,
     });
     let prRes: Awaited<
       ReturnType<IPullRequestPresenter["createOrUpdatePullRequest"]>
@@ -284,10 +296,12 @@ export class AdvanceParentProjectHandler
     await this.issuePresenter.postComment(
       ctx.repository,
       parent.issueNumber,
-      m.advanceIntegrationPrOpenedComment(
-        prUrl || `#${pr.pullRequestNumber.getValue()}`,
-        expectedBranch.getValue(),
-        integrationBase.getValue(),
+      role.localizeTerms(
+        m.advanceIntegrationPrOpenedComment(
+          prUrl || `#${pr.pullRequestNumber.getValue()}`,
+          expectedBranch.getValue(),
+          integrationBase.getValue(),
+        ),
       ),
       TrackerScopeVo.fromRepository(ctx.repository),
     );

@@ -428,7 +428,7 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
                 config,
                 defaultBranch: DEV,
                 hierarchy: {
-                  parent: makeIssue(459, ["AI", "status:project"]),
+                  parent: makeIssue(459, ["AI", "status:taskgroup"]),
                   subIssues: [],
                   integrationBranch: new BranchName("feature/base-issue-459"),
                 },
@@ -525,7 +525,7 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
                 config,
                 defaultBranch: DEV,
                 hierarchy: {
-                  parent: makeIssue(459, ["AI", "status:project"]),
+                  parent: makeIssue(459, ["AI", "status:taskgroup"]),
                   subIssues: [],
                   integrationBranch: new BranchName("feature/base-issue-459"),
                 },
@@ -674,7 +674,7 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
             labels: [
               new LabelName("AI"),
               new LabelName(
-                num.getValue() === 459 ? "status:project" : "status:inreview",
+                num.getValue() === 459 ? "status:taskgroup" : "status:inreview",
               ),
             ],
             hasParent: new FlagVo(num.getValue() !== 459),
@@ -689,7 +689,7 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
               state: ItemStateVo.Open,
               title: new TextVo("Parent Project"),
               body: new BodyVo(""),
-              labels: [new LabelName("AI"), new LabelName("status:project")],
+              labels: [new LabelName("AI"), new LabelName("status:taskgroup")],
             },
             subIssues: [],
             parentSubIssues: [],

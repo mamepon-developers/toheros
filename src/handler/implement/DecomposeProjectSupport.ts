@@ -56,6 +56,7 @@ export function prepareDecomposedChildTasks(input: {
   readonly msg: ReturnType<typeof getMessages>;
   readonly projectLogic: IProjectLogic;
   readonly issuePresenter: IIssuePresenter;
+  readonly localizeTerm?: (text: string) => string;
 }): PreparedDecomposedChildTask[] {
   const {
       rawTasks,
@@ -67,6 +68,7 @@ export function prepareDecomposedChildTasks(input: {
       msg,
       projectLogic,
       issuePresenter,
+      localizeTerm = (t: string) => t,
     } = input,
     aiLabel = config.aiLabel.getValue(),
     g = config.guardrails;
@@ -80,10 +82,12 @@ export function prepareDecomposedChildTasks(input: {
         ? msg.decomposeHumanTaskBanner(aiLabel)
         : "",
       specVars = {
-        AUTHOR_NOTES_BLOCK: msg.decomposeParentProjectNote(
-          parentIssueNumber.getValue(),
-          idx + 1,
-          rawTasks.length,
+        AUTHOR_NOTES_BLOCK: localizeTerm(
+          msg.decomposeParentProjectNote(
+            parentIssueNumber.getValue(),
+            idx + 1,
+            rawTasks.length,
+          ),
         ),
         HUMAN_DECISION_BANNER: banner,
         AI_LABEL: aiLabel,
@@ -178,3 +182,26 @@ export function buildDecomposedParentSection(input: {
     .filter(Boolean)
     .join("\n");
 }
+
+/** 先頭の見出し段落のみ呼称を置換する（Issue タイトル等のユーザー由来文字列は変えない）。 */
+export const localizeDecomposeHeading = (
+  text: string,
+  term: (text: string) => string,
+): string => {
+  const i = text.indexOf("\n\n");
+  return i < 0 ? term(text) : term(text.slice(0, i)) + text.slice(i);
+};
+
+export const formatDecomposeDecisionWaitReason = (
+  decisionReason: string | undefined,
+  aiLabel: string,
+  msg: ReturnType<typeof getMessages>,
+  term: (text: string) => string,
+): string => {
+  const token = "\u0000DECISION_REASON\u0000",
+    decisionText = decisionReason || term(msg.decomposeNeedsDecisionDefault);
+  return term(msg.decomposeNeedsDecisionReason(token, aiLabel)).replace(
+    token,
+    () => decisionText,
+  );
+};

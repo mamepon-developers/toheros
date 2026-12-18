@@ -14,7 +14,8 @@ import {
   DEFAULT_MAX_REVIEW_ITERATIONS,
   LABEL_COLORS,
   LABEL_DESCRIPTIONS,
-  LABEL_STATUS_PROJECT,
+  LABEL_STATUS_PROJECTGROUP,
+  LABEL_STATUS_TASKGROUP,
   PR_SECTION_END_MARKER,
   PR_SECTION_START_MARKER,
   PROJECT_DECOMPOSED_MARKER,
@@ -37,19 +38,25 @@ const readRepoFile = (rel: string): string =>
   readFileSync(join(repoRoot, rel), "utf8");
 
 describe("constants module integrity & backward-compatible re-exports", () => {
-  it("defines all 22 standard workflow labels in LABEL_COLORS (including status:project)", () => {
-    assert.equal(Object.keys(LABEL_COLORS).length, 22);
+  it("defines all 23 standard workflow labels in LABEL_COLORS (including status:projectgroup and status:taskgroup)", () => {
+    assert.equal(Object.keys(LABEL_COLORS).length, 23);
     assert.ok(LABEL_COLORS[DEFAULT_AI_LABEL]);
-    assert.ok(LABEL_COLORS[LABEL_STATUS_PROJECT]);
+    assert.ok(LABEL_COLORS[LABEL_STATUS_PROJECTGROUP]);
+    assert.ok(LABEL_COLORS[LABEL_STATUS_TASKGROUP]);
     assert.ok(LABEL_COLORS["status:backlog"]);
     assert.ok(LABEL_COLORS["auto-release:eligible"]);
     assert.ok(LABEL_COLORS["auto-release:blocked"]);
   });
 
-  it("keeps DEFAULT_CONFIG thresholds and 8 statuses synchronized with named constants", () => {
+  it("keeps DEFAULT_CONFIG thresholds and statuses synchronized with named constants", () => {
     assert.equal(DEFAULT_CONFIG.aiLabel, DEFAULT_AI_LABEL);
-    assert.equal(DEFAULT_CONFIG.board.statuses.project, "Project");
-    assert.equal(normalizeConfig({}).board.statuses.project, "Project");
+    assert.equal(DEFAULT_CONFIG.board.statuses.projectgroup, "ProjectGroup");
+    assert.equal(DEFAULT_CONFIG.board.statuses.taskgroup, "TaskGroup");
+    assert.equal(
+      normalizeConfig({}).board.statuses.projectgroup,
+      "ProjectGroup",
+    );
+    assert.equal(normalizeConfig({}).board.statuses.taskgroup, "TaskGroup");
     assert.equal(
       DEFAULT_CONFIG.guardrails.maxChangedFiles,
       DEFAULT_MAX_CHANGED_FILES,
@@ -124,10 +131,10 @@ describe("constants module integrity & backward-compatible re-exports", () => {
 });
 
 describe("standard label definitions stay in sync across constants and setup-labels.sh", () => {
-  it("defines LABEL_DESCRIPTIONS with exactly the same 22 keys as LABEL_COLORS", () => {
+  it("defines LABEL_DESCRIPTIONS with exactly the same 23 keys as LABEL_COLORS", () => {
     const descKeys = Object.keys(LABEL_DESCRIPTIONS).sort();
     const colorKeys = Object.keys(LABEL_COLORS).sort();
-    assert.equal(descKeys.length, 22);
+    assert.equal(descKeys.length, 23);
     assert.deepEqual(descKeys, colorKeys);
     for (const key of descKeys) {
       assert.ok(
@@ -155,8 +162,8 @@ describe("standard label definitions stay in sync across constants and setup-lab
     const rawLines = script
       .split("\n")
       .filter((line) => /^create_label\s/.test(line));
-    assert.equal(rawLines.length, 22);
-    assert.equal(entries.length, 22);
+    assert.equal(rawLines.length, 23);
+    assert.equal(entries.length, 23);
     assert.deepEqual(
       entries.map((e) => e.name).sort(),
       Object.keys(LABEL_COLORS).sort(),
