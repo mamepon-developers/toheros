@@ -234,7 +234,7 @@ The role of each status (column) and the workflow it triggers are as follows.
 
 | Status | Label | Operated by | Trigger | Role and workflow triggered |
 | :--- | :--- | :---: | :--- | :--- |
-| **`Project`** | `status:project` | 👤🤖 | `status:project` (+ `AI`) is added | A parent unit that bundles multiple child Issues. Combined with `AI`, it automatically creates multiple child Issues (Sub-issues) within the guardrails and the integration branch `ai/project-<N>` (`project-decomposer.yml`), and creates the integration PR once all child Issues reach `Release`. |
+| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup` (`status:projectgroup` in the parent Repo) (+ `AI`) is added | A parent unit that bundles multiple child Issues (parent repository: parent = `ProjectGroup`, child = `Project`; child / single repository: parent = `TaskGroup`, child = `Task`). Combined with `AI`, it automatically creates multiple child Issues (Sub-issues) within the guardrails and the integration branch `ai/project-<N>` (`project-decomposer.yml`), and creates the integration PR once all child Issues reach `Release`. |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue created / `AI` added to an empty-body Issue | Placed automatically by the standard Projects v2 Workflows when an Issue is created. When `AI` is added to an Issue with an empty body (or only an HTML comment), it appends the spec, acceptance criteria, and Impact / Severity (`spec-writer.yml`; filled-in specs are never overwritten). If the pre-drafting check (`spec-decider`) finds that a human decision is needed, it leaves the body unchanged, adds `human-decision-required` while the Issue stays in `Backlog`, automatically removes the `AI` label, and comments with the points to confirm (points that need confirmation after a spec has been written do not add `human-decision-required`; they are flagged via a notice banner in the body). |
 | **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` added | Only Issues carrying `AI` start implementation (`implementer.yml`). Before starting, it checks for a remaining `human-decision-required` and the risk table, and moves ineligible Issues to `Wait` (without `AI`, only the Kanban sync runs). |
 | **`InProgress`** | `status:inprogress` | 🤖 | Implementation started / `Request changes` or CI failure on the PR | Implements the code or fixes review feedback / CI failures, and runs the `lint` / `typecheck` / `build` quality gates. Full regression `test` runs are delegated to CI, and CI failures trigger automatic self-repair from masked, truncated Check Run summaries (`implementer.yml` / `revise-pr.yml`). |
@@ -258,13 +258,14 @@ The main cases that transition to `Wait` (an Issue in `Backlog` is not moved to 
 The Kanban board manages progress with 8 statuses, and the completion status differs depending on the unit of the task.
 
 - **Completion of a standalone Issue / child Issue**: **`Release`** is the final (completed) state.
-- **Completion of a parent Issue (`Project`)**: The PRs of child Issues are stacked onto an integration branch `ai/project-<parent Issue number>` (default; changeable via `branches.projectBase`), and once all child Issues reach `Release`, an integration PR (integration branch → base branch) is created. **At the moment a human reviews and merges this integration PR** (or when the parent Issue is closed manually), it becomes **`Done`** and is complete.
-- **Legend**: Thick arrows `==>` (`👤`) represent **human operations** (adding a label or merging/closing an integration PR), solid arrows `-->` (`🤖`) represent normal **workflow** transitions, and dotted arrows `-.->` (`🤖`) represent **workflow** escalations to `Wait`.
+- **Hierarchy spanning multiple repositories (Cross-Repo)**: In a parent repository (`repositories.children` is configured, or `repositories.role: "parent"`), the parent Issue is called **`ProjectGroup`** (`status:projectgroup`) and child Issues are called **`Project`**; in child repositories and single repositories (only `repositories.parents`, `repositories.role: "child"`, or `repositories` not set), the parent Issue is called **`TaskGroup`** (`status:taskgroup`) and child Issues are called **`Task`**. The Kanban (Projects v2) refers individually to the **Kanban linked to each repository itself (`repository.projectsV2`)** rather than to a shared Organization-wide board. During decomposition, each child task can specify where it is filed via `target_repository` (`owner/repo` format; defaults to the own repository), and child Issues addressed to other repositories are linked to the parent as Cross-Repo Sub-issues and registered on the destination repository's own Kanban. It works in two stages: the parent Repository's decomposition stays at the requirements level, child Issues addressed to other repositories are filed as requirement memos without the `<!-- ai-spec-generated -->` marker, and `write-spec` on the child Repository side turns them into detailed specifications. If there are 0 child tasks addressed to the own repository, no empty integration branch is created in the parent Repository.
+- **Completion of a parent Issue (`TaskGroup` / `ProjectGroup`)**: The PRs of child Issues are stacked onto an integration branch `ai/project-<parent Issue number>` (default; changeable via `branches.projectBase`), and once all child Issues reach `Release`, an integration PR (integration branch → base branch) is created. **At the moment a human reviews and merges this integration PR** (or when the parent Issue is closed manually), it becomes **`Done`** and is complete.
+- **Legend**: Thick arrows `==>` (`👤`) represent **human operations** (adding a label or merging/closing an integration PR), solid arrows `-->` (`🤖`) represent normal **workflow** transitions, and dotted arrows `-.->` (`🤖`) represent **workflow** escalations to `Wait` (in a parent repository, `TaskGroup` / `status:taskgroup` are replaced with `ProjectGroup` / `status:projectgroup`).
 
 <!-- toheros:state-diagram:start -->
 ```mermaid
 flowchart LR
-    PRJ["Project"]
+    PRJ["TaskGroup"]
     B["Backlog"]
     RD["Ready"]
     IP["InProgress"]
@@ -274,9 +275,9 @@ flowchart LR
     DN["Done"]
     PRJ ~~~ B ~~~ RD ~~~ IP ~~~ IR ~~~ REL ~~~ W ~~~ DN
     PRJ ==>|"👤 Close → status:done"| DN
-    B ==>|"👤 status:project"| PRJ
+    B ==>|"👤 status:taskgroup"| PRJ
     B ==>|"👤 status:ready"| RD
-    W ==>|"👤 status:project"| PRJ
+    W ==>|"👤 status:taskgroup"| PRJ
     W ==>|"👤 status:ready"| RD
     PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
     B -->|"🤖 2. spec-writer"| B
@@ -1259,7 +1260,8 @@ This is the list of labels created by `setup-labels.sh`. The names, colors, and 
 
 | Label | Color | Applied by | Main timing / workflow | Purpose |
 | :--- | :---: | :---: | :--- | :--- |
-| `status:project` | `#fb8500` | 👤 | Added by a human when creating a parent Issue (combined with `AI`, `project-decomposer.yml` starts) | Kanban `Project` (Orange). Added together with `AI`, it automatically splits into multiple child Issues |
+| `status:projectgroup` | `#fb8500` | 👤 | Added by a human when creating a parent Issue in the parent repository (combined with `AI`, `project-decomposer.yml` starts) | Kanban `ProjectGroup` (Orange). For the parent umbrella Issue in the parent repository |
+| `status:taskgroup` | `#fb8500` | 👤 | Added by a human when creating a parent Issue in a child / single repository (combined with `AI`, `project-decomposer.yml` starts) | Kanban `TaskGroup` (Orange). For the parent umbrella Issue in a child / single repository |
 | `status:backlog` | `#cfd3d7` | 👤🤖 | When an Issue is created. 🤖 When filing child / improvement Issues, when appending a spec (`spec-writer.yml`), and in Kanban sync (`kanban-sync.yml`) | Kanban `Backlog` (Gray) |
 | `status:ready` | `#0969da` | 👤 | Added together with `AI` after confirming the spec. Re-added when resuming from `Wait` (`implementer.yml` starts) | Kanban `Ready` (Blue). Added together with `AI`, implementation starts |
 | `status:inprogress` | `#1a7f37` | 🤖 | When implementation starts (`implementer.yml`) and when fixing after Request changes (`revise-pr.yml`) | Kanban `InProgress` (Green). Being implemented / fixed |
@@ -1522,7 +1524,8 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     },
     // object — Kanban status option names (match the names created by setup-board.sh)
     "statuses": {
-      "project": "Project",
+      "projectgroup": "ProjectGroup",
+      "taskgroup": "TaskGroup",
       "backlog": "Backlog",
       "ready": "Ready",
       "inprogress": "InProgress",
@@ -1662,6 +1665,9 @@ An optional setting for handling parent/child Issues that span multiple reposito
 ```jsonc
 {
   "repositories": {
+    // Optional: "parent" | "child" (when omitted, "parent" if there is at least one child, otherwise "child")
+    // Even when only the child repository is operated first with the plan to add a parent later, the default is "child" (TaskGroup / Task)
+    "role": "parent",
     // Child repositories (the side that holds Sub-issues of this repository's Issues)
     "children": [
       {
