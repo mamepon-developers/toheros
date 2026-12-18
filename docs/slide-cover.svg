@@ -10,8 +10,10 @@
   <!-- Top teal arch (matches .cover .arch in docs/index.html) -->
   <path d="M 0,0 H 1280 V 180 C 1280,246.27 993.46,300 640,300 C 286.54,300 0,246.27 0,180 Z" fill="#3333b2"/>
 
-  <!-- Title inside arch -->
+  <!-- Title & version inside arch -->
   <text x="96" y="236" fill="#ffffff" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="72" font-weight="600" letter-spacing="1.5">Toheros</text>
+  <rect x="428" y="198" width="118" height="40" rx="20" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>
+  <text x="487" y="226" text-anchor="middle" fill="#ebebf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="600">v2.14.1</text>
 
   <!-- Play / Open deck badge in top-right -->
   <rect x="976" y="36" width="248" height="48" rx="24" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>

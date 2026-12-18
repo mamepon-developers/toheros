@@ -90,8 +90,9 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
 .divider p{margin:0;font-size:24px;color:#ebebf7}
 .divider .footer{color:var(--teal-m)}
 .slide.cover{padding:0;gap:0}
-.cover .arch{background:var(--teal);height:300px;border-radius:0 0 50% 50% / 0 0 120px 120px;display:flex;align-items:flex-end;padding:0 96px 56px;box-sizing:border-box}
-.cover .arch h1{margin:0;color:#fff;font-size:72px;letter-spacing:.02em;font-family:var(--mono);font-weight:600}
+.cover .arch{background:var(--teal);height:300px;border-radius:0 0 50% 50% / 0 0 120px 120px;display:flex;align-items:flex-end;gap:20px;padding:0 96px 56px;box-sizing:border-box}
+.cover .arch h1{margin:0;color:#fff;font-size:72px;line-height:1;letter-spacing:.02em;font-family:var(--mono);font-weight:600}
+.cover .arch .ver{font-family:var(--mono);font-size:24px;font-weight:600;color:var(--teal-l);background:var(--teal-d);border:1.5px solid var(--teal-m);border-radius:999px;padding:4px 16px;line-height:1.2;margin-bottom:6px}
 .cover .body{padding:40px 96px;display:flex;flex-direction:column;gap:18px}
 .cover .lead{font-size:30px;font-weight:700;margin:0}
 .cover .sub{font-size:20px;color:var(--ink-2);margin:0}
@@ -123,7 +124,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
 <div id="app">
   <div id="viewport"><div id="deck">
 <section class="slide cover" data-section="はじめに">
-  <div class="arch"><h1>Toheros</h1></div>
+  <div class="arch"><h1>Toheros</h1><span class="ver">v2.14.1</span></div>
   <div class="body">
     <p class="lead">徒労を減らしタスクを現れなくする魔法のワークフロー🪄</p>
     <p class="sub">GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript<br>のループエンジニアリング共通ワークフローモジュール群</p>
@@ -688,7 +689,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <rect class="n-l" x="84" y="140" width="1080" height="152" rx="6"/>
 
       <!-- headers -->
-      <rect class="n-f" x="88" y="0" width="127" height="44" rx="6"/><text x="151" y="29" text-anchor="middle" class="t-s b w">Project</text>
+      <rect class="n-f" x="88" y="0" width="127" height="44" rx="6"/><text x="151" y="29" text-anchor="middle" class="t-s b w">Group</text>
       <rect class="n-f" x="223" y="0" width="127" height="44" rx="6"/><text x="286" y="29" text-anchor="middle" class="t-s b w">Backlog</text>
       <rect class="n-f" x="358" y="0" width="127" height="44" rx="6"/><text x="421" y="29" text-anchor="middle" class="t-s b w">Ready</text>
       <rect class="n-f" x="493" y="0" width="127" height="44" rx="6"/><text x="556" y="29" text-anchor="middle" class="t-s b w">InProgress</text>
@@ -760,8 +761,8 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
   <aside style="display:flex;justify-content:space-between;font-size:14px;color:var(--ink-2);margin-top:-10px" aria-label="ワークフロー番号の説明"><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">1</span>子Issue に分解</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">2</span>仕様を起草</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">3</span>実装・PR 作成</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">4</span>差分を監査</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">5</span>指摘を自動修正</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">6</span>承認でマージ</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">7</span>自動マージ</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">8</span>スモーク・起票</span><span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--teal-l);color:var(--teal);font-weight:700;font-size:13px">9</span>ラベル同期</span></aside>
   <p class="msg">人は起票・承認・レビューと Wait への回答を担う</p>
   <aside class="notes">
-    <p>ステータスごとに人と AI が何をするかを並べました。Project は親 Issue で、AI を付けると子 Issue と統合ブランチを作り、全子 Issue が Release に揃うと統合 PR を作ります。Backlog では空本文の Issue に AI を付けると、起草前の <code>spec-decider</code> 判定を経たうえで仕様・受け入れ条件・Impact / Severity を書き足します。記入済みなら上書きしません。Ready は人が仕様を承認した状態で、AI 付きのときだけ実装が始まります。開始前に <code>human-decision-required</code> の残存とリスク表を検査し、不適格なら Wait に退避します。</p>
-    <p>InProgress では lint・typecheck・build の品質ゲートを回し、全件の test は CI に任せ、CI が落ちたら失敗した Check Run の要約をもとに自動修正します。InReview で差分監査に通れば <code>auto-release:eligible</code> を付けて人のレビューを待ちます。Release は単体・子 Issue の完了状態、Done は Project の完了状態です。</p>
+    <p>ステータスごとに人と AI が何をするかを並べました。Group（単一・子リポジトリでは <code>TaskGroup</code>、親リポジトリでは <code>ProjectGroup</code>）は複数の子 Issue を束ねる親 Issue で、AI を付けると子 Issue と統合ブランチを作り、全子 Issue が Release に揃うと統合 PR を作ります。Backlog では空本文の Issue に AI を付けると、起草前の <code>spec-decider</code> 判定を経たうえで仕様・受け入れ条件・Impact / Severity を書き足します。記入済みなら上書きしません。Ready は人が仕様を承認した状態で、AI 付きのときだけ実装が始まります。開始前に <code>human-decision-required</code> の残存とリスク表を検査し、不適格なら Wait に退避します。</p>
+    <p>InProgress では lint・typecheck・build の品質ゲートを回し、全件の test は CI に任せ、CI が落ちたら失敗した Check Run の要約をもとに自動修正します。InReview で差分監査に通れば <code>auto-release:eligible</code> を付けて人のレビューを待ちます。Release は単体・子 Issue の完了状態、Done は Group（親 Issue）の完了状態です。</p>
     <p>補足: Backlog の Issue は Wait へ移しません。起草前の <code>spec-decider</code> で人間の判断が必要な場合は、本文を変更せず Backlog のまま <code>human-decision-required</code> を付与して <code>AI</code> ラベルを自動で外し、確認事項をコメントして保留します（仕様を書き込めた上での要確認事項はラベルを付けず本文バナーで注意喚起します）。Wait になるのは Ready 以降です。</p>
   </aside>
 </section>
@@ -782,7 +783,9 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <rect class="n-g" x="80" y="42" width="1088" height="84" rx="6"/>
       <rect class="n-l" x="80" y="134" width="1088" height="84" rx="6"/>
 
-      <!-- request changes loop -->
+      <!-- spec feedback & request changes loops -->
+      <path class="e-o" d="M380,54 V30 H240 V144"/>
+      <text x="310" y="20" text-anchor="middle" class="t-s b oc">AIが判断出来ない部分のフィードバック</text>
       <path class="e-o" d="M860,54 V30 H500 V144"/>
       <text x="680" y="20" text-anchor="middle" class="t-s b oc">Request changes → AI が修正</text>
 
@@ -801,7 +804,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
 
       <!-- flow -->
       <path class="e" d="M140,114 V176 H206"/>
-      <path class="e" d="M260,146 V84 H326"/>
+      <path class="e" d="M280,146 V84 H326"/>
       <path class="e" d="M380,114 V176 H446"/>
       <path class="e" d="M552,176 H566"/>
       <path class="e" d="M672,176 H686"/>
@@ -846,7 +849,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
   </div>
   <p class="msg">人の出番は起票・承認・レビューと最後の統合マージ</p>
   <aside class="notes">
-    <p>単体 Issue の流れです。人は本文を空にして Issue を作り、補足はコメントに書いて AI ラベルを付けます。AI がコードとコメントを読んで仕様と受け入れ条件を追記し、<code>status:backlog</code> と Impact / Severity を付けます。人が確認して <code>status:ready</code> を付けると、AI がブランチ <code>feature/issue-&lt;番号&gt;</code> で実装し、lint・typecheck・build・test を実行、PR を作ってレビュアーを指定します。差分監査（Gate 2）に通れば人のレビューです。Request changes なら AI が修正してサマリーとスレッド返信を投稿し、再レビューを依頼します。上限は <code>guardrails.maxReviewIterations</code> で既定 3 回です。Approve されると Squash Merge、スモークテスト通過で完了クローズし、次の改善案も起票します。</p>
+    <p>単体 Issue の流れです。人は本文を空にして Issue を作り、補足はコメントに書いて AI ラベルを付けます。AI がコードとコメントを読んで仕様と受け入れ条件を追記し、<code>status:backlog</code> と Impact / Severity を付けます。AI が判断できない部分があれば人がコメント等でフィードバックして仕様作成をやり直し、内容が固まったら <code>status:ready</code> を付けて承認します。すると AI がブランチ <code>feature/issue-&lt;番号&gt;</code> で実装し、lint・typecheck・build・test を実行、PR を作ってレビュアーを指定します。差分監査（Gate 2）に通れば人のレビューです。Request changes なら AI が修正してサマリーとスレッド返信を投稿し、再レビューを依頼します。上限は <code>guardrails.maxReviewIterations</code> で既定 3 回です。Approve されると Squash Merge、スモークテスト通過で完了クローズし、次の改善案も起票します。</p>
     <p>Project の場合は、親 Issue が子 Issue に分割され、統合ブランチ <code>feature/base-issue-&lt;N&gt;</code> が作られます。子の PR はこの統合ブランチに積み上がり、全子 Issue が Release になると統合 PR が作られ、人がマージすると Done です。</p>
     <p>補足: Issue の作り方は 2 通りあります。最初から <code>status:ready</code> を付けると仕様追記の対象外になり Gate 1 で止まります。自分で仕様を書くなら Issue テンプレート <code>task-spec.md</code> を使えば、AI は上書きしません。</p>
   </aside>
@@ -973,15 +976,13 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <text x="178" y="81" text-anchor="middle" class="b w">親 Project Issue</text>
       <text x="178" y="107" text-anchor="middle" class="t-s mono w">project-decomposer</text>
 
-      <path class="e-t" d="M178,124 V146"/>
-
-      <rect class="n-l" x="20" y="150" width="316" height="70" rx="6"/>
-      <text x="178" y="179" text-anchor="middle" class="t-s b">自 Repo 宛て子タスク</text>
-      <text x="178" y="203" text-anchor="middle" class="t-s m">0 件なら空の統合ブランチを作らない</text>
+      <rect class="n-d" x="20" y="158" width="316" height="84" rx="6"/>
+      <text x="178" y="191" text-anchor="middle" class="t-s b m">※ 注意</text>
+      <text x="178" y="219" text-anchor="middle" class="t-s b rc">branch や Pull Request は使わない</text>
 
       <rect class="n-o" x="20" y="276" width="316" height="74" rx="6"/>
       <text x="178" y="307" text-anchor="middle" class="b">advance-parent（完了判定）</text>
-      <text x="178" y="333" text-anchor="middle" class="t-s">全完了 → 統合 PR または直接 Done</text>
+      <text x="178" y="333" text-anchor="middle" class="t-s">全 Sub-issue 完了 → 親を Done へ</text>
 
       <!-- Child Repos -->
       <rect class="grp" x="560" y="6" width="608" height="362" rx="6"/>
@@ -1040,7 +1041,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
   <aside class="notes">
     <p>バックエンドとフロントエンドなど複数リポジトリにまたがる大きな施策を、1 つの親 Project Issue から横断で回せる Cross-Repo 機能です。親リポジトリの <code>toheros.config.json</code> の <code>repositories.children</code> に管理対象の子リポジトリを登録しておくと、<code>project-decomposer</code> が各子タスクの <code>target_repository</code>（<code>owner/repo</code> 形式、未登録なら自リポジトリへ安全にフォールバック）に従って宛先リポジトリへ子 Issue を起票します。</p>
     <p>仕様化は 2 段構えです。親リポジトリは子リポジトリのコードを持たないため要件メモ（<code>&lt;!-- ai-spec-generated --&gt;</code> マーカー無し）＋ <code>AI</code> ラベルで起票して Cross-Repo Sub-issue として紐付け、親と同じ Projects v2 ボードへ登録します。すると子リポジトリ側の <code>spec-writer</code> が連鎖発火し、子自身のコードベースを読んで詳細仕様を起草します。親が別リポジトリの子 Issue は、単体なら子のデフォルトブランチへ通常 PR、さらに大きい場合は子側で 1 段階だけ Project 再分解（孫の再分解は不可）して子の統合ブランチに積み上げられます。</p>
-    <p>子リポジトリで Sub-issue が <code>Release</code> または <code>Done</code> に到達すると、親単体・<code>permission-actions: write</code> だけに絞った短命トークンで親の <code>kanban-sync.yml</code> を <code>workflow_dispatch</code> 起動し、親 Issue ロックのもと <code>advance-parent</code> が走ります。自リポジトリ宛ての子タスクが 0 件なら親に空の統合ブランチは作られず、全 Sub-issue 完了時に統合 PR をスキップしてそのまま親を <code>Done</code> に更新します。補足: Cross-Repo の紐付けやボード登録が一部失敗した場合は <code>Wait</code> で通知し、<code>CostDashboardLogic</code> の集計では Cross-Repo ロールアップは対象外です。</p>
+    <p>子リポジトリで Sub-issue が <code>Release</code> または <code>Done</code> に到達すると、親単体・<code>permission-actions: write</code> だけに絞った短命トークンで親の <code>kanban-sync.yml</code> を <code>workflow_dispatch</code> 起動し、親 Issue ロックのもと <code>advance-parent</code> が走ります。親リポジトリ側では branch や Pull Request は使わず、全 Sub-issue が完了した時点でそのまま親を <code>Done</code> に更新します。補足: Cross-Repo の紐付けやボード登録が一部失敗した場合は <code>Wait</code> で通知し、<code>CostDashboardLogic</code> の集計では Cross-Repo ロールアップは対象外です。</p>
   </aside>
 </section>
 
@@ -2051,45 +2052,45 @@ bash .github/scripts/cost-dashboard.sh
   </div>
   <div class="stage">
     <svg viewBox="0 0 1168 470" role="img" aria-label="Prepare、Decide、Think、Applyの4ジョブ。Decideがwaitを返すとThinkを飛ばしApplyがWait退避する">
-      <rect class="n-f" x="24" y="40" width="210" height="100" rx="6"/>
-      <text class="mono t-l b w" x="129" y="78" text-anchor="middle">Prepare</text>
-      <text class="t-s w" x="129" y="104" text-anchor="middle">層 2</text>
-      <text class="t-s w" x="129" y="128" text-anchor="middle">適格性・入力収集</text>
-      <rect class="n" x="314" y="40" width="210" height="100" rx="6"/>
-      <text class="mono t-l b" x="419" y="78" text-anchor="middle">Decide</text>
-      <text class="t-s m" x="419" y="104" text-anchor="middle">層 3（haiku）</text>
-      <text class="t-s mono" x="419" y="128" text-anchor="middle">proceed / wait</text>
-      <rect class="n" x="604" y="40" width="210" height="100" rx="6"/>
-      <text class="mono t-l b" x="709" y="78" text-anchor="middle">Think</text>
-      <text class="t-s m" x="709" y="104" text-anchor="middle">層 4</text>
-      <text class="t-s" x="709" y="128" text-anchor="middle">Claude 生成・編集</text>
+      <rect class="n-f" x="24" y="40" width="210" height="124" rx="6"/>
+      <text class="mono t-l b w" x="129" y="74" text-anchor="middle">Prepare</text>
+      <text class="t-s w" x="129" y="100" text-anchor="middle">層 2</text>
+      <text class="t-s w" x="129" y="132" text-anchor="middle">適格性・入力収集</text>
+      <rect class="n" x="314" y="40" width="210" height="124" rx="6"/>
+      <text class="mono t-l b" x="419" y="74" text-anchor="middle">Decide</text>
+      <text class="t-s m" x="419" y="100" text-anchor="middle">層 3（haiku）</text>
+      <text class="t-s mono" x="419" y="132" text-anchor="middle">proceed / wait</text>
+      <rect class="n" x="604" y="40" width="210" height="124" rx="6"/>
+      <text class="mono t-l b" x="709" y="74" text-anchor="middle">Think</text>
+      <text class="t-s m" x="709" y="100" text-anchor="middle">層 4</text>
+      <text class="t-s" x="709" y="132" text-anchor="middle">Claude 生成・編集</text>
       <!-- Apply -->
-      <rect class="n-g" x="900" y="16" width="244" height="420" rx="6"/>
-      <text class="mono t-l b" x="1022" y="50" text-anchor="middle">Apply</text>
-      <text class="t-s m" x="1022" y="76" text-anchor="middle">層 2</text>
-      <rect class="n-f" x="916" y="92" width="212" height="100" rx="6"/>
-      <text class="b w" x="1022" y="134" text-anchor="middle">検証・Push</text>
-      <text class="t-s w" x="1022" y="162" text-anchor="middle">PR・ラベル更新</text>
+      <rect class="n-g" x="900" y="24" width="244" height="412" rx="6"/>
+      <rect class="n-f" x="916" y="40" width="212" height="124" rx="6"/>
+      <text class="mono t-l b w" x="1022" y="74" text-anchor="middle">Apply</text>
+      <text class="t-s w" x="1022" y="100" text-anchor="middle">層 2</text>
+      <text class="t-s b w" x="1022" y="125" text-anchor="middle">検証・Push</text>
+      <text class="t-s w" x="1022" y="148" text-anchor="middle">PR・ラベル更新</text>
       <rect class="n-r" x="916" y="280" width="212" height="140" rx="6"/>
       <text class="mono b rc" x="1022" y="318" text-anchor="middle">status:wait</text>
       <text class="t-s" x="1022" y="348" text-anchor="middle">理由コメント</text>
       <text class="t-s" x="1022" y="374" text-anchor="middle">AI ラベル除去</text>
       <text class="t-s" x="1022" y="400" text-anchor="middle">コード変更なし</text>
       <!-- happy path -->
-      <path class="e-t" d="M236,90 H310"/>
-      <path class="e-t" d="M526,90 H600"/>
-      <text class="t-s mono tc" x="563" y="80" text-anchor="middle">proceed</text>
-      <path class="e-t" d="M816,120 H912"/>
+      <path class="e-t" d="M236,102 H310"/>
+      <path class="e-t" d="M526,102 H600"/>
+      <text class="t-s mono tc" x="563" y="92" text-anchor="middle">proceed</text>
+      <path class="e-t" d="M816,102 H912"/>
       <!-- wait paths -->
-      <path class="e-r" d="M419,142 V330 H912"/>
+      <path class="e-r" d="M419,166 V330 H912"/>
       <text class="t-s mono rc" x="660" y="320" text-anchor="middle">outcome=wait</text>
-      <text class="t-s rc" x="430" y="214">エラー時も wait</text>
-      <path class="e-r" d="M129,142 V390 H912"/>
+      <text class="t-s rc" x="430" y="226">エラー時も wait</text>
+      <path class="e-r" d="M129,166 V390 H912"/>
       <text class="t-s rc" x="560" y="380" text-anchor="middle">確定・不適格なら Decide / Think なし</text>
       <!-- bypass -->
-      <rect class="n-d" x="150" y="172" width="250" height="84" rx="6"/>
-      <text class="t-s mono m" x="275" y="204" text-anchor="middle">decision.enabled</text>
-      <text class="t-s m" x="275" y="234" text-anchor="middle">false → LLM 不使用</text>
+      <rect class="n-d" x="150" y="186" width="250" height="84" rx="6"/>
+      <text class="t-s mono m" x="275" y="218" text-anchor="middle">decision.enabled</text>
+      <text class="t-s m" x="275" y="248" text-anchor="middle">false → LLM 不使用</text>
     </svg>
   </div>
   <p class="msg">曖昧なら wait に倒し、Think を起動しない</p>
