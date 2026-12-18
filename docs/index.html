@@ -124,7 +124,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
 <div id="app">
   <div id="viewport"><div id="deck">
 <section class="slide cover" data-section="はじめに">
-  <div class="arch"><h1>Toheros</h1><span class="ver">v2.15.1</span></div>
+  <div class="arch"><h1>Toheros</h1><span class="ver">v2.15.2</span></div>
   <div class="body">
     <p class="lead">徒労を減らしタスクを現れなくする魔法のワークフロー🪄</p>
     <p class="sub">GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript<br>のループエンジニアリング共通ワークフローモジュール群</p>
@@ -966,75 +966,78 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
     <div class="sep"></div>
   </div>
   <div class="stage">
-    <svg viewBox="0 0 1168 470" role="img" aria-label="親リポジトリの Project を target_repository 指定で複数子リポジトリの Cross-Repo Sub-issue へ分割し、子側の spec-writer が詳細仕様化、完了時は workflow_dispatch で親の advance-parent へロールアップして同一 Projects v2 ボード上で進捗管理する流れ">
+    <svg viewBox="0 0 1168 470" role="img" aria-label="親リポジトリの Issue を target_repository 指定で複数子リポジトリの Issue へ分割し、子側の spec-writer が詳細仕様化、完了時は workflow_dispatch で親の advance-parent へロールアップして各リポジトリ個別の Projects v2 カンバン上で進捗管理する流れ">
       <!-- Parent Repo -->
-      <rect class="grp" x="0" y="6" width="356" height="362" rx="6"/>
+      <rect class="grp" x="0" y="6" width="348" height="362" rx="6"/>
       <text x="18" y="34" class="t-s b m">Parent Repo</text>
-      <text x="338" y="34" text-anchor="end" class="t-s mono tc">repositories.children</text>
 
-      <rect class="n-f" x="20" y="50" width="316" height="74" rx="6"/>
-      <text x="178" y="81" text-anchor="middle" class="b w">親 ProjectGroup Issue</text>
-      <text x="178" y="107" text-anchor="middle" class="t-s mono w">project-decomposer</text>
+      <rect class="n-f" x="18" y="50" width="312" height="74" rx="6"/>
+      <text x="174" y="81" text-anchor="middle" class="b w">Issue</text>
+      <text x="174" y="107" text-anchor="middle" class="t-s mono w">project-decomposer</text>
 
-      <rect class="n-d" x="20" y="158" width="316" height="84" rx="6"/>
-      <text x="178" y="191" text-anchor="middle" class="t-s b m">※ 注意</text>
-      <text x="178" y="219" text-anchor="middle" class="t-s b rc">branch や Pull Request は使わない</text>
+      <rect class="n-d" x="18" y="144" width="312" height="110" rx="6"/>
+      <text x="174" y="173" text-anchor="middle" class="t-s b m">※ 注意</text>
+      <text x="174" y="203" text-anchor="middle" class="t-s b rc">branch や Pull Request は使わない</text>
+      <text x="174" y="232" text-anchor="middle" style="font-size:13px" class="b tc">親レポでも ProjectGroupでSub-Issue は作れる</text>
 
-      <rect class="n-o" x="20" y="276" width="316" height="74" rx="6"/>
-      <text x="178" y="307" text-anchor="middle" class="b">advance-parent（完了判定）</text>
-      <text x="178" y="333" text-anchor="middle" class="t-s">全 Sub-issue 完了 → 親を Done へ</text>
+      <rect class="n-o" x="18" y="276" width="312" height="74" rx="6"/>
+      <text x="174" y="307" text-anchor="middle" class="b">advance-parent（完了判定）</text>
+      <text x="174" y="333" text-anchor="middle" class="t-s">全 Sub-issue 完了 → 親を Done へ</text>
 
       <!-- Child Repos -->
-      <rect class="grp" x="560" y="6" width="608" height="362" rx="6"/>
-      <text x="580" y="34" class="t-s b m">Child Repos（backend / frontend …）</text>
-      <text x="1150" y="34" text-anchor="end" class="t-s mono tc">repositories.parents</text>
+      <rect class="grp" x="500" y="6" width="668" height="362" rx="6"/>
+      <text x="518" y="34" class="t-s b m">Child Repos</text>
 
-      <rect class="n" x="580" y="50" width="268" height="86" rx="6"/>
-      <text x="714" y="77" text-anchor="middle" class="t-s b">① Cross-Repo Sub-issue</text>
-      <text x="714" y="101" text-anchor="middle" class="t-s">要件メモ ＋ <tspan class="mono">AI</tspan> ラベルで起票</text>
-      <text x="714" y="124" text-anchor="middle" class="t-s m">親と Sub-issues API で紐付け</text>
+      <rect class="n" x="518" y="50" width="306" height="86" rx="6"/>
+      <text x="671" y="77" text-anchor="middle" class="t-s b">Issue</text>
+      <text x="671" y="101" text-anchor="middle" class="t-s">要件メモ ＋ <tspan class="mono">AI</tspan> ラベルで起票</text>
+      <text x="671" y="124" text-anchor="middle" class="t-s m">親と Sub-issues API で紐付け</text>
 
-      <path class="e-t" d="M848,93 H876"/>
+      <path class="e-t" d="M824,93 H840"/>
 
-      <rect class="n-f" x="880" y="50" width="268" height="86" rx="6"/>
-      <text x="1014" y="77" text-anchor="middle" class="t-s b w">② 子 Repo の spec-writer</text>
-      <text x="1014" y="101" text-anchor="middle" class="t-s w">子のコードを読んで</text>
-      <text x="1014" y="124" text-anchor="middle" class="t-s w">詳細仕様へ 2 段構え展開</text>
+      <rect class="n-f" x="844" y="50" width="306" height="86" rx="6"/>
+      <text x="997" y="77" text-anchor="middle" class="t-s b w">Repo の spec-writer</text>
+      <text x="997" y="101" text-anchor="middle" class="t-s w">子のコードを読んで</text>
+      <text x="997" y="124" text-anchor="middle" class="t-s w">詳細仕様へ 2 段構え展開</text>
 
-      <path class="e-t" d="M714,136 V158"/>
-      <path class="e-t" d="M1014,136 V158"/>
+      <path class="e-t" d="M671,136 V158"/>
+      <path class="e-t" d="M997,136 V158"/>
 
-      <rect class="n-l" x="580" y="162" width="268" height="86" rx="6"/>
-      <text x="714" y="189" text-anchor="middle" class="t-s b">単体 Task の実装</text>
-      <text x="714" y="213" text-anchor="middle" class="t-s">子デフォルトブランチへ通常 PR</text>
-      <text x="714" y="236" text-anchor="middle" class="t-s b tc">マージで Release</text>
+      <rect class="n-l" x="518" y="162" width="306" height="86" rx="6"/>
+      <text x="671" y="189" text-anchor="middle" class="t-s b">単体 Pull Request の実装</text>
+      <text x="671" y="213" text-anchor="middle" class="t-s">子デフォルトブランチへ通常 PR</text>
+      <text x="671" y="236" text-anchor="middle" class="t-s b tc">マージで Release</text>
 
-      <rect class="n-l" x="880" y="162" width="268" height="86" rx="6"/>
-      <text x="1014" y="189" text-anchor="middle" class="t-s b">子 TaskGroup（1 段階のみ再分解）</text>
-      <text x="1014" y="213" text-anchor="middle" class="t-s mono">feature/base-issue-&lt;子N&gt;</text>
-      <text x="1014" y="236" text-anchor="middle" class="t-s b tc">統合 PR マージで Done</text>
+      <rect class="n-l" x="844" y="162" width="306" height="86" rx="6"/>
+      <text x="997" y="189" text-anchor="middle" style="font-size:13.5px" class="b">TaskGroup（1 段階のみSub-Issueに再分解）</text>
+      <text x="997" y="213" text-anchor="middle" class="t-s mono">feature/base-issue-&lt;子N&gt;</text>
+      <text x="997" y="236" text-anchor="middle" class="t-s b tc">統合 PR マージで Done</text>
 
-      <path class="e" d="M714,248 V272"/>
-      <path class="e" d="M1014,248 V272"/>
+      <path class="e" d="M671,248 V272"/>
+      <path class="e" d="M997,248 V272"/>
 
-      <rect class="n" x="580" y="276" width="568" height="74" rx="6"/>
-      <text x="864" y="307" text-anchor="middle" class="t-s b">Release / Done 到達で親の <tspan class="mono">kanban-sync.yml</tspan> を起動</text>
-      <text x="864" y="333" text-anchor="middle" class="t-s m">親単体・<tspan class="mono">permission-actions: write</tspan> のみの短命トークンを発行</text>
+      <rect class="n" x="518" y="276" width="632" height="74" rx="6"/>
+      <text x="834" y="307" text-anchor="middle" class="t-s b">Release / Done 到達で親の <tspan class="mono">kanban-sync.yml</tspan> を起動</text>
+      <text x="834" y="333" text-anchor="middle" class="t-s m">親単体・<tspan class="mono">permission-actions: write</tspan> のみの短命トークンを発行</text>
 
       <!-- Cross-repo arrows -->
-      <path class="e-t" d="M336,87 H576"/>
-      <text x="456" y="75" text-anchor="middle" class="t-s mono tc">target_repository</text>
+      <path class="e-t" d="M330,87 H514"/>
+      <text x="424" y="75" text-anchor="middle" class="t-s mono tc">target_repository</text>
 
-      <path class="e-o" d="M580,313 H340"/>
-      <text x="460" y="301" text-anchor="middle" class="t-s mono oc">workflow_dispatch</text>
+      <path class="e-o" d="M518,313 H334"/>
+      <text x="424" y="301" text-anchor="middle" class="t-s mono oc">workflow_dispatch</text>
 
-      <!-- Per-repo Projects v2 boards -->
-      <rect class="n-f" x="358" y="388" width="452" height="74" rx="6"/>
-      <text x="584" y="420" text-anchor="middle" class="b w">各リポジトリ個別の Projects v2 カンバン</text>
-      <text x="584" y="445" text-anchor="middle" class="t-s w">宛先自身のボードへ登録・親本文は <tspan class="mono">owner/repo#N</tspan> で横断表示</text>
+      <!-- Two separate Projects v2 boards (Parent Repo & Child Repos) -->
+      <rect class="n-f" x="0" y="388" width="348" height="74" rx="6"/>
+      <text x="174" y="418" text-anchor="middle" class="t-s b w">親 Repo 個別の Projects v2 カンバン</text>
+      <text x="174" y="444" text-anchor="middle" style="font-size:14px" class="w">親本文は <tspan class="mono">owner/repo#N</tspan> で横断表示</text>
 
-      <path class="e-d" d="M178,350 V425 H354"/>
-      <path class="e-d" d="M864,350 V425 H814"/>
+      <rect class="n-f" x="500" y="388" width="668" height="74" rx="6"/>
+      <text x="834" y="418" text-anchor="middle" class="b w">各 Child Repo 個別の Projects v2 カンバン</text>
+      <text x="834" y="444" text-anchor="middle" class="t-s w">起票された宛先自身のボードへそれぞれ登録</text>
+
+      <path class="e-d" d="M174,350 V384"/>
+      <path class="e-d" d="M834,350 V384"/>
     </svg>
   </div>
   <p class="msg">親は要件レベルで振り分け、子 Repo が詳細仕様化と実装を進めて親へ完了を返す</p>

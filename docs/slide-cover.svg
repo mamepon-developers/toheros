@@ -13,7 +13,7 @@
   <!-- Title & version inside arch -->
   <text x="96" y="236" fill="#ffffff" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="72" font-weight="600" letter-spacing="1.5">Toheros</text>
   <rect x="428" y="198" width="118" height="40" rx="20" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>
-  <text x="487" y="226" text-anchor="middle" fill="#ebebf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="600">v2.15.1</text>
+  <text x="487" y="226" text-anchor="middle" fill="#ebebf7" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="600">v2.15.2</text>
 
   <!-- Play / Open deck badge in top-right -->
   <rect x="976" y="36" width="248" height="48" rx="24" fill="#262686" stroke="#c2c2e8" stroke-width="1.5"/>
