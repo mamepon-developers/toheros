@@ -74,6 +74,7 @@ import { CostDashboardRenderLogic } from "./logic/implement/CostDashboardRenderL
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
 import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
+import { FileBundleLogic } from "./logic/implement/FileBundleLogic.ts";
 import { HierarchyTermLogic } from "./logic/implement/HierarchyTermLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "./logic/implement/PatchVerificationLogic.ts";
@@ -125,6 +126,7 @@ import {
 } from "./router/interfaces/IWorkflowRouter.ts";
 import { GitPublisher } from "./workspace/implement/GitPublisher.ts";
 import { GitWorkspace } from "./workspace/implement/GitWorkspace.ts";
+import { WorkspaceFileReader } from "./workspace/implement/WorkspaceFileReader.ts";
 
 /**
  * Builds the lazy Claude Code CLI setup: detects `claude` on PATH, plans via
@@ -266,6 +268,7 @@ export function buildBaseContainer(
     [DI_TYPES.WorkflowPinLogic, WorkflowPinLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
+    [DI_TYPES.FileBundleLogic, FileBundleLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
@@ -412,6 +415,7 @@ export function buildThinkContainer(
 ): Container {
   const container = bindSingletons(buildDecideContainer(env), [
     [DI_TYPES.GitWorkspace, GitWorkspace],
+    [DI_TYPES.WorkspaceFileReader, WorkspaceFileReader],
     [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
     [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
     [DI_TYPES.ImplementHandler, ImplementHandler],

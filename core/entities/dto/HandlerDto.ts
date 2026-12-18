@@ -18,6 +18,7 @@ import type {
   KanbanStatus,
   LabelName,
   Nullable,
+  PositiveIntVo,
   PromoteReleaseOutcomeVo,
   PromoteReleasePrepareOutcomeVo,
   PullRequestMergeableStateVo,
@@ -247,6 +248,34 @@ export interface ImplementStageContextDto {
   readonly artifactDir?: TextVo;
 }
 
+/** Prepare 事前バンドル構築用にワークスペースから読み取った候補ファイル入力。 */
+export interface FileBundleCandidateInputDto {
+  readonly path: TextVo;
+  readonly content: TextVo;
+  readonly byteSize: CountVo;
+  readonly truncatedOnRead?: FlagVo;
+}
+
+/** Prepare 事前バンドルの個別ファイル抜粋エントリ。 */
+export interface FileBundleEntryDto {
+  readonly path: TextVo;
+  readonly excerpt: TextVo;
+  readonly isExcerpted: FlagVo;
+}
+
+/** Prepare 事前バンドルの上限設定。 */
+export interface FileBundleLimitsDto {
+  readonly maxFiles?: PositiveIntVo;
+  readonly maxBytesPerFile?: PositiveIntVo;
+  readonly maxTotalBytes?: PositiveIntVo;
+}
+
+/** Prepare 事前バンドルの構築結果。 */
+export interface FileBundleResultDto {
+  readonly entries: readonly FileBundleEntryDto[];
+  readonly formatted: TextVo;
+}
+
 /** ImplementHandler.prepare のステージ結果。 */
 export interface ImplementPrepareDto {
   readonly outcome: ImplementPrepareOutcomeVo;
@@ -261,6 +290,8 @@ export interface ImplementPrepareDto {
   readonly currentIssueBody: BodyVo;
   readonly pullRequestNumber?: Nullable<PullRequestNumber>;
   readonly contextJson: TextVo;
+  /** Prepare で Issue 仕様書内の候補パスから事前抽出した型定義・シグネチャ抜粋バンドル。 */
+  readonly fileBundle?: TextVo;
   readonly parentIssueNumber?: Nullable<IssueNumber>;
   /** outcome が escalate_wait のとき apply が適用する Wait 理由・遷移先。 */
   readonly escalationReason?: Nullable<TextVo>;
