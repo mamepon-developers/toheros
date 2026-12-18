@@ -36,7 +36,7 @@ jobs:
         !contains(github.event.pull_request.labels.*.name, 'AI') &&
         !startsWith(github.event.pull_request.head.ref, 'ai/issue-')
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@aa85b850e5f92636ba0afc19137f57e99f4d3b97 # v2.14.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@76986c36b62eecae6a5a1984d32e4d5da48409e3 # v2.14.2
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
