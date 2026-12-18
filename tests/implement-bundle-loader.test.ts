@@ -241,4 +241,55 @@ describe("ImplementBundleLoader", () => {
         "human_decision_required",
       );
     }));
+
+  it("fileBundle のラウンドトリップ復元と旧形式 context.json（fileBundle キー欠落）の後方互換 (#980)", () =>
+    withTmp(async (dir) => {
+      const c = mk({ STAGE_ARTIFACT_DIR: dir }),
+        f = c.get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader),
+        iss = c.get<IIssueContextResolver>(DI_TYPES.IssueContextResolver),
+        config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({}),
+        issue = iss.toIssueDto(new vo.RepositorySlug("owner/repo"), {
+          number: 980,
+          title: "bundle",
+          body: "spec",
+          state: "open",
+          labels: ["AI"],
+        }),
+        context: ImplementContextDto = {
+          issue,
+          config,
+          defaultBranch: new vo.BranchName("develop"),
+        },
+        bundleMarkdown =
+          "## 事前抽出された変更候補ファイルの型定義・シグネチャ抜粋（Prepare 自動添付）\n### `src/a.ts`\n```ts\nexport interface A { readonly id: string; }\n```",
+        prepared: ImplementPrepareDto = {
+          outcome: vo.ImplementPrepareOutcomeVo.Ready,
+          workingBranch: new vo.BranchName("feature/issue-980"),
+          baseBranch: new vo.BranchName("develop"),
+          isProjectBranch: new vo.FlagVo(false),
+          lockKey: new vo.TextVo("lock-980"),
+          baseSha: vo.CommitSha.of(SHA),
+          expectedRemote: null,
+          resume: null,
+          resumeDiff: new vo.TextVo(""),
+          currentIssueBody: new vo.BodyVo("spec"),
+          contextJson: new vo.TextVo("{}"),
+          fileBundle: new vo.TextVo(bundleMarkdown),
+        };
+      f.persistDirectApplyBundle?.({ kind: "implement", context, prepared });
+      const loaded = await f.loadImplementThinkInput();
+      assert.equal(loaded.prepared.fileBundle?.getValue(), bundleMarkdown);
+
+      // 旧形式 context.json（fileBundle プロパティなし）でも例外にならず空文字になること
+      const { contextPath } = resolveImplementArtifactPaths(dir);
+      const rawJson = JSON.parse(readFileSync(contextPath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      delete rawJson.fileBundle;
+      writeJson(contextPath, rawJson);
+
+      const legacyLoaded = await f.loadImplementThinkInput();
+      assert.equal(legacyLoaded.prepared.fileBundle?.getValue(), "");
+    }));
 });

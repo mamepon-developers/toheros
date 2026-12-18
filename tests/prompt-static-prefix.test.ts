@@ -84,6 +84,7 @@ const PROMPT_SPECS: Record<string, PromptStaticPrefixSpec> = {
       "ISSUE_BODY",
       "HUMAN_COMMENTS",
       "REVIEW_FEEDBACK_SECTION",
+      "CHANGED_FILE_BUNDLE",
     ],
     staticAnchors: [
       "## 厳守すべきガードレール設定 (`toheros.config.json`)",
@@ -264,6 +265,7 @@ function buildDynamicVars(variant: "A" | "B"): Record<string, string | number> {
     HUMAN_COMMENTS: isA ? "- comment A" : "- comment B",
     WAIT_RESUME_ANSWERS: isA ? "Answer A" : "Answer B",
     REVIEW_FEEDBACK_SECTION: isA ? "## Review A" : "## Review B",
+    CHANGED_FILE_BUNDLE: isA ? "### `src/a.ts`" : "### `src/b.ts`",
     REVIEW_FEEDBACK_MARKDOWN: isA ? "- Fix A" : "- Fix B",
     PR_NUMBER: isA ? 201 : 888,
     ITERATION: isA ? 1 : 2,

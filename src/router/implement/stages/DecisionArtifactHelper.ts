@@ -23,6 +23,7 @@ export function serializeImplementBundle(
     pullRequestNumber: p.pullRequestNumber ?? null,
     currentIssueBody: p.currentIssueBody,
     resumeDiff: p.resumeDiff,
+    fileBundle: p.fileBundle ?? new vo.TextVo(""),
     resume: null,
     issue: { state, title, body, labels },
     config: ctx.config,

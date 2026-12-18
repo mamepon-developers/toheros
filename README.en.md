@@ -704,6 +704,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | **Per-role models and reasoning effort** | By default, `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` use `sonnet`, and the lightweight `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` use `haiku`. You can change them per role with `models`, and specify the reasoning effort (`--effort`) per role with `efforts`. |
 | **Per-role `maxTurns` limits** | Reasoning turns are capped (50 for `implementer` / `prReviser`, 20 for `projectDecomposer`, 15 for `specWriter` / `conflictResolver` / `acceptanceChecker`, 12 for `issueDiscoverer`, 8 for `reviewJudge`, and 6 for `revisionSummarizer`). Processing that embeds the diff in the input and needs no tools takes 1 turn. |
 | **Truncating input diffs and logs** | The diff passed to Claude is limited to 35,000 characters. Quality-gate failure logs are truncated to the last 3,000 characters, and human comments to 4,000 characters each. |
+| **Pre-bundling candidate files to change in the Prepare stage** | The LLM-free `implement-prepare` automatically extracts relative file paths from the Issue spec and pre-attaches type definitions and signature excerpts of the files that actually exist (for TypeScript / JavaScript: `import` / `interface` / `type` / `enum` / `class` and function signatures; for other text files: the leading excerpt) to the end of `implementer.md` (`{{CHANGED_FILE_BUNDLE}}`), reducing early exploration turns. The limits are at most 12 files, 6 KiB per file (128 KiB read limit), and 24 KiB in total (UTF-8). Paths matching `protectedGlobs`, URLs, absolute paths, `..`, directories, lock files, binaries, and paths that escape the repository via symlink are excluded (when there are no candidates or a read fails, processing continues with an empty string). |
 | **Limiting output with read-only tools + structured JSON** | Judgment and summarization roles are limited to read-only tools and structured JSON output, and the agents that edit the workspace are separated into the implementation, revision, and conflict-resolution roles. |
 | **Early stopping via Gate 1 / Gate 2 / revision-count limit** | Gate 1 at the spec stage, Gate 2 on the actual diff, and `maxReviewIterations` (default 3) stop wasteful runs early for oversized changes, risk violations, and revisions that do not converge. |
 | **Ensuring accuracy via acceptance-criteria checking and quality gates** | Using the spec, `CLAUDE.md`, and human comments as input, the acceptance-criteria check by `acceptance-checker` and a self-correction loop that uses the failure logs of the quality gates (lint / typecheck / test, etc.) reduce rework. Diffs in files the AI did not edit are also reverted. |
@@ -1478,38 +1479,38 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
   // The deprecated compatibility key "locale" (for example "locale": "ja") is still accepted, and if the value is valid it takes precedence over the display locale derived from language
 
   // object (optional) — OIDC settings (normally passed through GitHub Actions Variables) and optional per-role overrides of the Claude model and reasoning effort
-  // A role key that is unspecified or an empty string in models falls back to the default (specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet", reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"), and an unspecified key in efforts becomes "" (no --effort is passed)
-  // "anthropic": {
-  //   "oidc": {
-  //     "federationRuleId": "",
-  //     "organizationId": "",
-  //     "serviceAccountId": "",
-  //     "workspaceId": "",
-  //     "audience": "https://api.anthropic.com"
-  //   },
-  //   "models": {
-  //     "specWriter": "sonnet",
-  //     "projectDecomposer": "sonnet",
-  //     "implementer": "sonnet",
-  //     "prReviser": "sonnet",
-  //     "conflictResolver": "sonnet",
-  //     "reviewJudge": "haiku",
-  //     "specDecider": "haiku",
-  //     "implementDecider": "haiku",
-  //     "reviseDecider": "haiku",
-  //     "acceptanceChecker": "haiku",
-  //     "revisionSummarizer": "haiku",
-  //     "issueDiscoverer": "haiku"
-  //   },
-  //   "efforts": {
-  //     "implementer": "",
-  //     "specDecider": "",
-  //     "implementDecider": "",
-  //     "reviseDecider": ""
-  //   },
-  //   // number | object (default: null = no limit) — the billing cap per Claude CLI run (--max-budget-usd, USD). A number applies to all roles, an object is per role. 0 or less and invalid values mean no limit
-  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
-  // },
+  // A role key that is unspecified or an empty string in models falls back to the engine default (specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet", reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"), and an unspecified key in efforts becomes "" (no --effort is passed) (the starter config specifies "sonnet" only for acceptanceChecker, to improve the accuracy of acceptance-criteria verification)
+  "anthropic": {
+    // "oidc": {
+    //   "federationRuleId": "",
+    //   "organizationId": "",
+    //   "serviceAccountId": "",
+    //   "workspaceId": "",
+    //   "audience": "https://api.anthropic.com"
+    // },
+    "models": {
+      // "specWriter": "sonnet",
+      // "projectDecomposer": "sonnet",
+      // "implementer": "sonnet",
+      // "prReviser": "sonnet",
+      // "conflictResolver": "sonnet",
+      // "reviewJudge": "haiku",
+      // "specDecider": "haiku",
+      // "implementDecider": "haiku",
+      // "reviseDecider": "haiku",
+      "acceptanceChecker": "sonnet" // string (engine default: "haiku" / starter config: "sonnet") — the model that verifies acceptance criteria
+      // "revisionSummarizer": "haiku",
+      // "issueDiscoverer": "haiku"
+    }
+    // "efforts": {
+    //   "implementer": "",
+    //   "specDecider": "",
+    //   "implementDecider": "",
+    //   "reviseDecider": ""
+    // },
+    // // number | object (default: null = no limit) — the billing cap per Claude CLI run (--max-budget-usd, USD). A number applies to all roles, an object is per role. 0 or less and invalid values mean no limit
+    // "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
+  },
 
   "board": {
     // string (default: "") — the name of the Org (or user) that owns the Kanban board. An empty string means the repository owner
@@ -1580,14 +1581,15 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     },
     // Check 3 (auto-merge; disabled by default)
     "gate3": {
-      "enabled": true,            // boolean (default: false) — whether to use auto-merge (opt-in)
+      "enabled": false,           // boolean (default: false / starter config: false) — whether to use auto-merge (opt-in)
       "riskMatrix": {             // Impact × Severity allowed for auto-merge (default: Low × Low only)
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "maxChangedFiles": 25,      // number | null (default: 12) — changed file count limit for auto-merge (null / 0 means unlimited)
-      "maxChangedLines": 500      // number | null (default: 400) — changed line count limit for auto-merge (null / 0 means unlimited)
+      "maxChangedLines": 500,     // number | null (default: 400) — changed line count limit for auto-merge (null / 0 means unlimited)
+      "excludeProjectChildPr": true // boolean (engine default: false / starter config: true) — whether to exclude Project child PRs (whose base is the parent integration branch) from auto-merge and route them to human review
     },
     // number | null (default: 12) — legacy key for compatibility (the fallback when maxChangedFiles is unspecified in gate2 / gate1; an invalid value is treated as unspecified)
     // "maxChangedFiles": 12,
@@ -1610,7 +1612,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     ],
     // string[] (default: []) — test directories (prefix or glob; e.g. ["tests", "src/**/__tests__"]) excluded from the change-size checks (maxChangedFiles / maxChangedLines) of gate1 to gate3 and the pre-patch-application verification. protectedGlobs (protected-path check) and forbidTestDeletion (test-deletion check) are not excluded
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are parsed ignoring case and surrounding whitespace, and unrecognized values (typos or non-strings) fail safe to High with a warning log.
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (engine default: [] / starter config: src/auth/** and migrations/** set to High × Medium) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are parsed ignoring case and surrounding whitespace, and unrecognized values (typos or non-strings) fail safe to High with a warning log.
     // If multiple entries match, the maximum of each axis is used. Not applied to Gate 1; Gate 2 evaluates the risk matrix with max(AI judgment, existing floor, path floor) and Gate 3 with max(label, path floor).
     // Matching is not affected by testDirs (files under testDirs are also matched). If Gate 3 cannot obtain the changed paths, it fails safe with risk_not_allowed (no auto-merge). The default empty array leaves behavior unchanged
     "riskFloors": [
