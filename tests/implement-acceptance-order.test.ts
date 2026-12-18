@@ -40,6 +40,7 @@ import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
+import { FileBundleLogic } from "../src/logic/implement/FileBundleLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
 import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
@@ -54,6 +55,7 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { GitPublisher } from "../src/workspace/implement/GitPublisher.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
+import { WorkspaceFileReader } from "../src/workspace/implement/WorkspaceFileReader.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
@@ -231,6 +233,8 @@ const runImplement = async (scenario: Scenario) => {
     [DI_TYPES.BranchLogic, BranchLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
+    [DI_TYPES.FileBundleLogic, FileBundleLogic],
+    [DI_TYPES.WorkspaceFileReader, WorkspaceFileReader],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],

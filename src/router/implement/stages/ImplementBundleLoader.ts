@@ -105,6 +105,7 @@ export class ImplementBundleLoader
           sOr(r.currentIssueBody, (s) => new vo.BodyVo(s)) ?? issue.body,
         pullRequestNumber: prNum ?? resume?.pullRequestNumber ?? null,
         contextJson: new vo.TextVo(JSON.stringify(r)),
+        fileBundle: new vo.TextVo(str(r.fileBundle)),
         parentIssueNumber: pNum,
         escalationReason: sOr(r.escalationReason, (s) => new vo.TextVo(s)),
         escalationStatus: esc,

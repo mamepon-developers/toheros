@@ -27,6 +27,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
@@ -37,6 +38,7 @@ import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
+import type { IWorkspaceFileReader } from "../../workspace/interfaces/IWorkspaceFileReader.ts";
 import type {
   IImplementApplyHandler,
   IImplementHandler,
@@ -74,7 +76,36 @@ export class ImplementHandler implements IImplementHandler {
     private readonly versionLogic: IVersionLogic,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.FileBundleLogic)
+    private readonly fileBundleLogic: IFileBundleLogic,
+    @inject(DI_TYPES.WorkspaceFileReader)
+    private readonly fileReader: IWorkspaceFileReader,
   ) {}
+
+  private collectFileBundle(
+    issueBody: string,
+    config: ImplementContextDto["config"],
+    cwd?: TextVo | string,
+  ): TextVo {
+    if (!this.fileBundleLogic || !this.fileReader) return new TextVo("");
+    try {
+      const extracted = this.fileBundleLogic.extractCandidatePaths(issueBody);
+      if (extracted.length === 0) return new TextVo("");
+      const editable = this.fileBundleLogic.filterEditablePaths(
+        extracted,
+        config.guardrails.protectedGlobs,
+      );
+      if (editable.length === 0) return new TextVo("");
+      const loaded = this.fileReader.readSafeTextFiles(editable, { cwd });
+      if (loaded.length === 0) return new TextVo("");
+      return this.fileBundleLogic.buildBundle({
+        candidates: loaded,
+        protectedGlobs: config.guardrails.protectedGlobs,
+      }).formatted;
+    } catch {
+      return new TextVo("");
+    }
+  }
 
   private failureStatus(): KanbanStatus {
     if (!this.stateTransition) {
@@ -134,6 +165,7 @@ export class ImplementHandler implements IImplementHandler {
         currentIssueBody: issue.body,
         pullRequestNumber: null,
         contextJson: new TextVo("{}"),
+        fileBundle: new TextVo(""),
         parentIssueNumber: ctx.parentIssueNumber ?? null,
         escalationReason: escalation ? new TextVo(escalation.reason) : null,
         escalationStatus: escalation?.status ?? null,
@@ -195,6 +227,7 @@ export class ImplementHandler implements IImplementHandler {
         currentIssueBody = ctx.reloadIssueBody
           ? await ctx.reloadIssueBody()
           : issue.body.getValue(),
+        fileBundle = this.collectFileBundle(currentIssueBody, config, ctx.cwd),
         contextJson = stringifyWithVo({
           lockKey,
           repository: repo.getValue(),
@@ -207,6 +240,7 @@ export class ImplementHandler implements IImplementHandler {
           pullRequestNumber: resume?.pullRequestNumber.getValue() ?? null,
           currentIssueBody,
           resumeDiff,
+          fileBundle: fileBundle.getValue(),
           resume: resume
             ? {
                 pullRequestNumber: resume.pullRequestNumber.getValue(),
@@ -251,6 +285,7 @@ export class ImplementHandler implements IImplementHandler {
         currentIssueBody: new BodyVo(currentIssueBody),
         pullRequestNumber: resume?.pullRequestNumber ?? null,
         contextJson: new TextVo(contextJson),
+        fileBundle,
         parentIssueNumber: ctx.parentIssueNumber ?? null,
         escalationReason: null,
         escalationStatus: null,

@@ -62,6 +62,8 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.CacheLogic,
       DI_TYPES.TokenScopeLogic,
       DI_TYPES.DiffGuardrailLogic,
+      DI_TYPES.FileBundleLogic,
+      DI_TYPES.WorkspaceFileReader,
       DI_TYPES.RiskLogic,
       DI_TYPES.KanbanLogic,
       DI_TYPES.ProjectLogic,
@@ -643,6 +645,7 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
     const c = buildDecideContainer({});
     assert.equal(c.isBound(DI_TYPES.GitPublisher), false);
     assert.equal(c.isBound(DI_TYPES.GitWorkspace), false);
+    assert.equal(c.isBound(DI_TYPES.WorkspaceFileReader), false);
     assert.equal(c.isBound(DI_TYPES.PatchVerificationLogic), false);
     assert.equal(c.isBound(DI_TYPES.ImplementApplyHandler), false);
     assert.throws(() => c.get(DI_TYPES.GitPublisher));
