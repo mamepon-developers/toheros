@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { SPEC_GENERATED_MARKER } from "../core/entities/constants/index.ts";
+import {
+  CLAUDE_DEFAULT_MODELS,
+  SPEC_GENERATED_MARKER,
+} from "../core/entities/constants/index.ts";
 import {
   CountVo,
   FlagVo,
   KanbanStatus,
+  RiskFloorVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
@@ -62,7 +66,8 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
       ],
       [40, 800],
     );
-    assert.equal(g.gate3.enabled.getValue(), true);
+    assert.equal(g.gate3.enabled.getValue(), false);
+    assert.equal(g.gate3.excludeProjectChildPr.getValue(), true);
     assert.deepEqual(
       [
         g.gate3.maxChangedFiles?.getValue(),
@@ -127,7 +132,64 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
     assert.deepEqual(normalized.guardrails.testDirs, []);
   });
 
-  it("templates/caller-repo/.github/toheros.config.json の guardrails.riskFloors 既定値が [] である (#1055)", () => {
+  it("templates/caller-repo/.github/toheros.config.json の guardrails.riskFloors 既定値がプリセット値で警告なく正規化される (#1055, #942)", () => {
+    const raw = readFileSync(
+      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const parsed = configLogic.parseConfigJson(raw, "caller-repo config");
+    const expectedRiskFloors = [
+      {
+        globs: ["src/auth/**", "migrations/**"],
+        impact: "High",
+        severity: "Medium",
+      },
+    ];
+    assert.deepEqual(
+      (parsed as { guardrails?: { riskFloors?: unknown } }).guardrails
+        ?.riskFloors,
+      expectedRiskFloors,
+    );
+    assert.deepEqual(configLogic.collectRiskFloorWarnings(parsed), []);
+    const normalized = configLogic.normalizeConfig(parsed);
+    assert.ok(
+      normalized.guardrails.riskFloors.every(
+        (floor) => floor instanceof RiskFloorVo && floor.isValid(),
+      ),
+    );
+    assert.deepEqual(
+      normalized.guardrails.riskFloors.map((floor) => floor.toPlain()),
+      expectedRiskFloors,
+    );
+  });
+
+  it("templates/caller-repo/.github/toheros.config.json の anthropic.models.acceptanceChecker が sonnet で他ロールはエンジン既定値に正規化される (#942)", () => {
+    const raw = readFileSync(
+      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      "utf8",
+    );
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const parsed = configLogic.parseConfigJson(raw, "caller-repo config");
+    assert.deepEqual((parsed as { anthropic?: unknown }).anthropic, {
+      models: { acceptanceChecker: "sonnet" },
+    });
+    const normalized = configLogic.normalizeConfig(parsed);
+    assert.equal(
+      normalized.anthropic.models.acceptanceChecker.getValue(),
+      "sonnet",
+    );
+    assert.deepEqual(normalized.anthropic.models.toPlain(), {
+      ...CLAUDE_DEFAULT_MODELS,
+      acceptanceChecker: "sonnet",
+    });
+  });
+
+  it("templates/caller-repo/.github/toheros.config.json の guardrails.gate3 が enabled: false かつ excludeProjectChildPr: true で正規化される (#942)", () => {
     const raw = readFileSync(
       join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
       "utf8",
@@ -136,11 +198,22 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
       DI_TYPES.ConfigLogic,
     );
     const parsed = configLogic.parseConfigJson(raw, "caller-repo config") as {
-      guardrails?: { riskFloors?: unknown };
+      guardrails?: { gate3?: Record<string, unknown> };
     };
-    assert.deepEqual(parsed.guardrails?.riskFloors, []);
-    const normalized = configLogic.normalizeConfig(parsed);
-    assert.deepEqual(normalized.guardrails.riskFloors, []);
+    assert.equal(parsed.guardrails?.gate3?.enabled, false);
+    assert.equal(parsed.guardrails?.gate3?.excludeProjectChildPr, true);
+    const gate3 = configLogic.normalizeConfig(parsed).guardrails.gate3;
+    assert.deepEqual(gate3.toPlain(), {
+      enabled: false,
+      riskMatrix: {
+        Low: { Low: true, Medium: false, High: false },
+        Medium: { Low: false, Medium: false, High: false },
+        High: { Low: false, Medium: false, High: false },
+      },
+      maxChangedFiles: 25,
+      maxChangedLines: 500,
+      excludeProjectChildPr: true,
+    });
   });
 
   it(".github/toheros.config.json の guardrails.riskFloors がスキーマに適合し Gate 2 / Gate 3 で想定どおり判定される (#1055)", () => {

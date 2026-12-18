@@ -1,6 +1,11 @@
 {
   "aiLabel": "AI",
   "language": "ja",
+  "anthropic": {
+    "models": {
+      "acceptanceChecker": "sonnet"
+    }
+  },
   "board": {
     "owner": "<github-owner>",
     "projectNumber": 1,
@@ -56,14 +61,15 @@
       "maxChangedLines": 800
     },
     "gate3": {
-      "enabled": true,
+      "enabled": false,
       "riskMatrix": {
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "maxChangedFiles": 25,
-      "maxChangedLines": 500
+      "maxChangedLines": 500,
+      "excludeProjectChildPr": true
     },
     "maxReviewIterations": 3,
     "autoRebaseOnConflict": true,
@@ -77,7 +83,13 @@
       "src/auth/**"
     ],
     "testDirs": [],
-    "riskFloors": [],
+    "riskFloors": [
+      {
+        "globs": ["src/auth/**", "migrations/**"],
+        "impact": "High",
+        "severity": "Medium"
+      }
+    ],
     "forbidTestDeletion": true
   },
   "reviewers": ["<github-username>"],
