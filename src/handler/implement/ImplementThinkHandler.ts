@@ -178,6 +178,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             ISSUE_BODY: issue.body.getValue(),
             HUMAN_COMMENTS: humanComments,
             REVIEW_FEEDBACK_SECTION: reviewSection,
+            CHANGED_FILE_BUNDLE: prepared.fileBundle?.getValue() ?? "",
             REPO_CONFIG_JSON:
               this.configLogic.buildPromptRepoConfigJson(config),
             CMD_LINT: config.commands.lint.getValue(),

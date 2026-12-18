@@ -704,6 +704,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **役割別モデルと推論強度** | 既定は `specWriter` / `projectDecomposer` / `implementer` / `prReviser` / `conflictResolver` が `sonnet`、軽量な `reviewJudge` / `specDecider` / `implementDecider` / `reviseDecider` / `acceptanceChecker` / `revisionSummarizer` / `issueDiscoverer` が `haiku` です。`models` で役割ごとに変更でき、`efforts` で役割ごとの推論強度（`--effort`）も指定できます。 |
 | **役割別 `maxTurns` の上限** | 推論ターン数に上限を設けています（`implementer` / `prReviser` は 50、`projectDecomposer` は 20、`specWriter` / `conflictResolver` / `acceptanceChecker` は 15、`issueDiscoverer` は 12、`reviewJudge` は 8、`revisionSummarizer` は 6）。差分を入力に埋め込んでツールが不要な処理は 1 ターンです。 |
 | **入力差分・ログの切り詰め** | Claude に渡す差分は 35,000 文字までに制限します。品質ゲート失敗ログは末尾 3,000 文字、人間コメントは 1 件あたり 4,000 文字で切り詰めます。 |
+| **Prepare ステージでの変更候補ファイルの事前バンドル注入** | LLM を使わない `implement-prepare` で Issue 仕様書内の相対ファイルパスを自動抽出し、実在ファイルの型定義・シグネチャ抜粋（TypeScript / JavaScript は `import` / `interface` / `type` / `enum` / `class`・関数シグネチャ、その他のテキストは先頭抜粋）を `implementer.md` 末尾（`{{CHANGED_FILE_BUNDLE}}`）へ事前添付し、序盤の探索ターンを削減します。上限は最大 12 ファイル・1 ファイルあたり 6 KiB（読み取り上限 128 KiB）・合計 24 KiB（UTF-8）で、`protectedGlobs` 該当パス・URL・絶対パス・`..`・ディレクトリ・ロックファイル・バイナリ・リポジトリ外への symlink 脱出パスは除外されます（候補ゼロや読み取り失敗時は空文字で継続）。 |
 | **読み取り専用ツール + 構造化 JSON による出力の限定** | 判定・要約系の役割は読み取り専用ツールと構造化 JSON の出力に限定し、ワークスペースを編集するエージェントは実装・手直し・コンフリクト解消の役割に分けています。 |
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
@@ -1478,38 +1479,38 @@ gh secret list   --repo "$TARGET_REPO"
   // 非推奨の互換キー "locale"（例: "locale": "ja"）は引き続き受け付け、有効な値なら language から導出した表示ロケールより優先する
 
   // object (任意) — OIDC 設定（通常は GitHub Actions Variables で渡す）および役割別の Claude モデル・推論強度の任意オーバーライド
-  // models 未指定または空文字の役割キーは既定値（specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet"、reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"）にフォールバックし、efforts 未指定キーは ""（--effort 付与なし）になる
-  // "anthropic": {
-  //   "oidc": {
-  //     "federationRuleId": "",
-  //     "organizationId": "",
-  //     "serviceAccountId": "",
-  //     "workspaceId": "",
-  //     "audience": "https://api.anthropic.com"
-  //   },
-  //   "models": {
-  //     "specWriter": "sonnet",
-  //     "projectDecomposer": "sonnet",
-  //     "implementer": "sonnet",
-  //     "prReviser": "sonnet",
-  //     "conflictResolver": "sonnet",
-  //     "reviewJudge": "haiku",
-  //     "specDecider": "haiku",
-  //     "implementDecider": "haiku",
-  //     "reviseDecider": "haiku",
-  //     "acceptanceChecker": "haiku",
-  //     "revisionSummarizer": "haiku",
-  //     "issueDiscoverer": "haiku"
-  //   },
-  //   "efforts": {
-  //     "implementer": "",
-  //     "specDecider": "",
-  //     "implementDecider": "",
-  //     "reviseDecider": ""
-  //   },
-  //   // number | object (default: null = 上限なし) — 1 回の Claude CLI 実行あたりの課金上限（--max-budget-usd, USD）。数値は全ロール共通、オブジェクトはロール別。0 以下・不正値は上限なし
-  //   "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
-  // },
+  // models 未指定または空文字の役割キーはエンジン既定値（specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet"、reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"）にフォールバックし、efforts 未指定キーは ""（--effort 付与なし）になる（スターター設定では受け入れ条件検収の精度を高めるため acceptanceChecker のみ "sonnet" を指定）
+  "anthropic": {
+    // "oidc": {
+    //   "federationRuleId": "",
+    //   "organizationId": "",
+    //   "serviceAccountId": "",
+    //   "workspaceId": "",
+    //   "audience": "https://api.anthropic.com"
+    // },
+    "models": {
+      // "specWriter": "sonnet",
+      // "projectDecomposer": "sonnet",
+      // "implementer": "sonnet",
+      // "prReviser": "sonnet",
+      // "conflictResolver": "sonnet",
+      // "reviewJudge": "haiku",
+      // "specDecider": "haiku",
+      // "implementDecider": "haiku",
+      // "reviseDecider": "haiku",
+      "acceptanceChecker": "sonnet" // string (エンジン既定: "haiku" / スターター設定: "sonnet") — 受け入れ条件の検収モデル
+      // "revisionSummarizer": "haiku",
+      // "issueDiscoverer": "haiku"
+    }
+    // "efforts": {
+    //   "implementer": "",
+    //   "specDecider": "",
+    //   "implementDecider": "",
+    //   "reviseDecider": ""
+    // },
+    // // number | object (default: null = 上限なし) — 1 回の Claude CLI 実行あたりの課金上限（--max-budget-usd, USD）。数値は全ロール共通、オブジェクトはロール別。0 以下・不正値は上限なし
+    // "maxBudgetUsd": { "implementer": 5, "reviewJudge": 1, "specDecider": 0.5, "implementDecider": 0.5, "reviseDecider": 0.5 }
+  },
 
   "board": {
     // string (default: "") — カンバンを持つ Org 名（またはユーザー名）。空文字ならリポジトリのオーナー
@@ -1580,14 +1581,15 @@ gh secret list   --repo "$TARGET_REPO"
     },
     // チェック③（自動マージ。デフォルト無効）
     "gate3": {
-      "enabled": true,            // boolean (default: false) — 自動マージを使うか（オプトイン）
+      "enabled": false,           // boolean (default: false / スターター設定: false) — 自動マージを使うか（オプトイン）
       "riskMatrix": {             // 自動マージを許可する Impact × Severity（デフォルト: Low × Low のみ）
         "Low": { "Low": true, "Medium": false, "High": false },
         "Medium": { "Low": false, "Medium": false, "High": false },
         "High": { "Low": false, "Medium": false, "High": false }
       },
       "maxChangedFiles": 25,      // number | null (default: 12) — 自動マージ対象の変更ファイル数上限（null / 0 で無制限）
-      "maxChangedLines": 500      // number | null (default: 400) — 自動マージ対象の変更行数上限（null / 0 で無制限）
+      "maxChangedLines": 500,     // number | null (default: 400) — 自動マージ対象の変更行数上限（null / 0 で無制限）
+      "excludeProjectChildPr": true // boolean (エンジン既定: false / スターター設定: true) — Project 子 PR（base が親統合ブランチ）を自動マージ対象から除外し人間レビューへ回すか
     },
     // number | null (default: 12) — 互換用の旧キー（gate2 / gate1 の maxChangedFiles 未指定時のフォールバック。不正値は未指定扱い）
     // "maxChangedFiles": 12,
@@ -1610,7 +1612,7 @@ gh secret list   --repo "$TARGET_REPO"
     ],
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (default: []) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (エンジン既定: [] / スターター設定: src/auth/**, migrations/** を High × Medium に設定) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
     // 複数のエントリに一致した場合は各軸の最大値を採用。Gate 1 には適用されず、Gate 2 は max(AI 判定, 既存下限, パス下限)、Gate 3 は max(ラベル, パス下限) でリスク表を判定する。
     // 一致判定は testDirs の影響を受けない（testDirs 配下のファイルも対象）。Gate 3 で変更パスを取得できない場合は安全側に倒し risk_not_allowed（自動マージ不可）。既定の空配列では挙動は変わらない
     "riskFloors": [

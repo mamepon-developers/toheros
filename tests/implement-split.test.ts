@@ -780,3 +780,206 @@ describe("ImplementHandler Cross-Repo 親判定の配線 (#1115)", () => {
     );
   });
 });
+
+describe("ImplementHandler prepare 事前ファイルバンドル収集・Think 注入 (#980)", () => {
+  it("Ready 時に実在候補の抜粋を context.json へ保存し、loadImplementThinkInput 経由で ImplementThinkHandler / ImplementHandler.think の CHANGED_FILE_BUNDLE に同一値を渡す", async () => {
+    const wsDir = mkdtempSync(join(tmpdir(), "impl-bundle-ws-"));
+    const artDir = mkdtempSync(join(tmpdir(), "impl-bundle-art-"));
+    try {
+      const { mkdirSync: mkd, writeFileSync: wf } = await import("node:fs");
+      mkd(join(wsDir, "src", "sample"), { recursive: true });
+      mkd(join(wsDir, "prompts"), { recursive: true });
+      wf(
+        join(wsDir, "src", "sample", "TargetService.ts"),
+        [
+          'import type { Foo } from "./Foo.ts";',
+          "export interface TargetInput {",
+          "  readonly name: string;",
+          "}",
+          "export class TargetService {",
+          "  execute(input: TargetInput): Foo {",
+          "    const internalSecret = input.name.trim();",
+          "    return { value: internalSecret };",
+          "  }",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      wf(join(wsDir, "prompts", "implementer.md"), "protected prompt", "utf8");
+
+      const issueBody = [
+        "## 2. 事前調査結果・変更対象ファイル候補",
+        "- `src/sample/TargetService.ts:1-10`",
+        "- `prompts/implementer.md`（保護パス）",
+        "- `src/sample/NonExistent.ts`",
+        "- [ ] AC1",
+      ].join("\n");
+
+      const agentVars: Record<string, unknown>[] = [];
+      const h = buildHarness({
+        issueBody,
+        env: {
+          GITHUB_REPOSITORY: "mamepon-developers/toheros",
+          STAGE_ARTIFACT_DIR: artDir,
+        },
+      });
+      h.c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
+        extractJson: <T>(s: string) => JSON.parse(s) as T,
+        runAgent: async (req) => {
+          h.log.claude.push(`agent:${req.promptFileName?.getValue()}`);
+          agentVars.push(req.variables?.toPlain() ?? {});
+        },
+        runJson: async <T>() =>
+          ({ verified_indices: [0], unmet_required_indices: [] }) as T,
+      });
+      const { ImplementThinkHandler } = await import(
+        "../src/handler/implement/ImplementThinkHandler.ts"
+      );
+      const { ImplementHandler } = await import(
+        "../src/handler/implement/ImplementHandler.ts"
+      );
+      h.c
+        .rebind<IImplementThinkHandler>(DI_TYPES.ImplementThinkHandler)
+        .to(ImplementThinkHandler)
+        .inSingletonScope();
+      h.c
+        .rebind<IImplementHandler>(DI_TYPES.ImplementHandler)
+        .to(ImplementHandler)
+        .inSingletonScope();
+      const freshHandler = h.c.get<IImplementHandler>(
+        DI_TYPES.ImplementHandler,
+      );
+      const freshThink = h.c.get<IImplementThinkHandler>(
+        DI_TYPES.ImplementThinkHandler,
+      );
+
+      const ctx: ImplementContextDto = {
+        ...h.makeCtx(artDir),
+        cwd: wsDir,
+      };
+      const prep = await freshHandler.prepare(ctx);
+      assert.ok(prep.success && prep.data);
+      // prepare 段階で LLM 呼び出しが発生しないこと
+      assert.deepEqual(h.log.claude, []);
+
+      const bundleText = prep.data.fileBundle?.getValue() ?? "";
+      assert.ok(bundleText.includes("src/sample/TargetService.ts"));
+      assert.ok(bundleText.includes("export interface TargetInput"));
+      assert.ok(bundleText.includes("execute(input: TargetInput): Foo"));
+      // 実装本文と保護パス・存在しないファイルは含まれないこと
+      assert.equal(bundleText.includes("internalSecret"), false);
+      assert.equal(bundleText.includes("prompts/implementer.md"), false);
+      assert.equal(bundleText.includes("NonExistent.ts"), false);
+
+      const savedJson = JSON.parse(
+        readFileSync(resolveImplementArtifactPaths(artDir).contextPath, "utf8"),
+      ) as { fileBundle?: string };
+      assert.equal(savedJson.fileBundle, bundleText);
+
+      const loader = h.c.get<IWorkflowContextLoader>(
+        DI_TYPES.WorkflowContextLoader,
+      );
+      const thinkInput = await loader.loadImplementThinkInput();
+      assert.equal(thinkInput.prepared.fileBundle?.getValue(), bundleText);
+
+      const r1 = await freshThink.think(
+        { ...thinkInput.context, cwd: new TextVo(wsDir) },
+        thinkInput.prepared,
+      );
+      assert.equal(r1.success, true);
+
+      const r2 = await freshHandler.think(
+        { ...thinkInput.context, cwd: new TextVo(wsDir) },
+        thinkInput.prepared,
+      );
+      assert.equal(r2.success, true);
+
+      assert.equal(agentVars.length, 2);
+      assert.equal(agentVars[0]?.CHANGED_FILE_BUNDLE, bundleText);
+      assert.equal(agentVars[1]?.CHANGED_FILE_BUNDLE, bundleText);
+    } finally {
+      rmSync(wsDir, { recursive: true, force: true });
+      rmSync(artDir, { recursive: true, force: true });
+    }
+  });
+
+  it("候補ゼロまたはファイル読み取り例外時でも prepare は成功し fileBundle は空文字になる", async () => {
+    const hEmpty = buildHarness({
+      issueBody: "パスを含まない仕様書\n- [ ] AC1",
+    });
+    const prepEmpty = await hEmpty.handler.prepare(hEmpty.makeCtx());
+    assert.ok(prepEmpty.success && prepEmpty.data);
+    assert.equal(prepEmpty.data.fileBundle?.getValue(), "");
+
+    const hErr = buildHarness({
+      issueBody: "対象: `src/foo/bar.ts`\n- [ ] AC1",
+    });
+    const { ImplementHandler } = await import(
+      "../src/handler/implement/ImplementHandler.ts"
+    );
+    let brokenReaderCalled = 0;
+    hErr.c.rebind(DI_TYPES.WorkspaceFileReader).toConstantValue({
+      readSafeTextFiles: () => {
+        brokenReaderCalled += 1;
+        throw new Error("disk I/O failure");
+      },
+    });
+    hErr.c
+      .rebind<IImplementHandler>(DI_TYPES.ImplementHandler)
+      .to(ImplementHandler)
+      .inSingletonScope();
+    const handlerWithBrokenReader = hErr.c.get<IImplementHandler>(
+      DI_TYPES.ImplementHandler,
+    );
+    const prepErr = await handlerWithBrokenReader.prepare(hErr.makeCtx());
+    assert.ok(prepErr.success && prepErr.data);
+    assert.equal(brokenReaderCalled, 1);
+    assert.equal(prepErr.data.outcome.getValue(), "ready");
+    assert.equal(prepErr.data.fileBundle?.getValue(), "");
+  });
+
+  it("Gate 1 の Skipped / EscalatedWait 経路ではファイル読み取り（WorkspaceFileReader）を一切呼ばない", async () => {
+    let readerCalls = 0;
+    const hReject = buildHarness({
+      gate1Reject: true,
+      issueBody: "対象: `src/foo/bar.ts`\n- [ ] AC1",
+    });
+    const { ImplementHandler } = await import(
+      "../src/handler/implement/ImplementHandler.ts"
+    );
+    hReject.c.rebind(DI_TYPES.WorkspaceFileReader).toConstantValue({
+      readSafeTextFiles: () => {
+        readerCalls += 1;
+        return [];
+      },
+    });
+    hReject.c
+      .rebind<IImplementHandler>(DI_TYPES.ImplementHandler)
+      .to(ImplementHandler)
+      .inSingletonScope();
+    const rejectHandler = hReject.c.get<IImplementHandler>(
+      DI_TYPES.ImplementHandler,
+    );
+
+    // 1. EscalatedWait (High × High)
+    const escalated = await rejectHandler.prepare(hReject.makeCtx());
+    assert.ok(escalated.success && escalated.data);
+    assert.equal(escalated.data.outcome.getValue(), "escalated_wait");
+    assert.equal(escalated.data.fileBundle?.getValue(), "");
+    assert.equal(readerCalls, 0);
+
+    // 2. Skipped (AI ラベル無し)
+    const baseCtx = hReject.makeCtx();
+    const skipped = await rejectHandler.prepare({
+      ...baseCtx,
+      issue: {
+        ...baseCtx.issue,
+        labels: [new LabelName("status:ready")],
+      },
+    });
+    assert.ok(skipped.success && skipped.data);
+    assert.equal(skipped.data.outcome.getValue(), "skipped");
+    assert.equal(skipped.data.fileBundle?.getValue(), "");
+    assert.equal(readerCalls, 0);
+  });
+});
