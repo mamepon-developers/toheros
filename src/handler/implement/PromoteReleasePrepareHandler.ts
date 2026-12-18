@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inject, injectable } from "inversify";
-import { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  formatUnmetAcceptanceComment,
+  getMessages,
+} from "../../../core/entities/constants/index.ts";
 import type {
   MergeEligibleOptionsDto,
   PromoteReleasePrepareDto,
@@ -13,6 +16,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  extractUnsatisfiedAcceptanceCriteria,
   type IShellExecutor,
   resolvePromoteReleaseArtifactPaths,
   shellQuote,
@@ -119,6 +123,28 @@ export class PromoteReleasePrepareHandler
         },
       );
     if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
+      const linkedBody =
+          typeof linkedIssue?.body?.getValue === "function"
+            ? linkedIssue.body.getValue()
+            : typeof (linkedIssue as { body?: unknown } | null)?.body ===
+                "string"
+              ? String((linkedIssue as { body?: unknown }).body)
+              : "",
+        unsatisfied = linkedBody
+          ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+          : [];
+      if (unsatisfied.length > 0) {
+        const unmetReason = formatUnmetAcceptanceComment(
+          unsatisfied.map((i) => i.index.getValue()),
+          unsatisfied.map((i) => i.text.getValue()),
+          config.locale,
+        );
+        return this.support.terminal(
+          this.support.unwrap(
+            await this.effects.escalateWait(ctx, unmetReason),
+          ),
+        );
+      }
       try {
         await this.prPresenter.squashMerge(repo, prNum);
         return this.support.terminal(

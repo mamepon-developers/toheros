@@ -1,3 +1,11 @@
+export {
+  applyVerifiedChecklistItems,
+  extractLinkedPullRequestNumbersFromIssueBody,
+  extractUncheckedChecklistItems,
+  extractUnsatisfiedAcceptanceCriteria,
+  isAcceptanceCriteriaSatisfied,
+  isExemptAcceptanceCriterion,
+} from "./AcceptanceChecklist.ts";
 export type { TruncatedCiFailureText } from "./CiFailureSummary.ts";
 export {
   CI_FAILURE_PER_RUN_MAX_CHARS,

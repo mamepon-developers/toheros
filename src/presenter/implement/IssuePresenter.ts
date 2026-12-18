@@ -23,6 +23,10 @@ import type {
   ITemplateRenderer,
   TemplateVariables,
 } from "../../../core/entities/utility/index.ts";
+import {
+  applyVerifiedChecklistItems,
+  extractUncheckedChecklistItems,
+} from "../../../core/entities/utility/index.ts";
 import type {
   IssueNumber,
   RepositorySlug,
@@ -222,59 +226,13 @@ export class IssuePresenter implements IIssuePresenter {
       await this.issueApi.updateBody(scope, parentIssueNumber, next);
   }
   extractUncheckedChecklist(markdown: string): readonly ChecklistItemDto[] {
-    const lines = String(markdown ?? "").split(/\r?\n/),
-      items: ChecklistItemDto[] = [];
-    let inFence = false;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (FENCE_RE.test(line)) {
-        inFence = !inFence;
-        continue;
-      }
-      const m = !inFence ? line.match(UNCHECKED_RE) : null;
-      if (!m) continue;
-      const indent = m[1].match(/^\s*/)?.[0].length ?? 0,
-        details: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        const next = lines[j];
-        if (!next.trim() || FENCE_RE.test(next) || /^\s*#{1,6}\s+/.test(next))
-          break;
-        const lm = next.match(/^(\s*)[-*]\s+/),
-          nextIndent = next.match(/^\s*/)?.[0].length ?? 0;
-        if ((lm && lm[1].length <= indent) || (!lm && nextIndent <= indent))
-          break;
-        details.push(next.trim());
-      }
-      items.push({
-        index: new CountVo(items.length),
-        text: new TextVo(m[2].trim()),
-        details: new TextVo(details.join("\n")),
-      });
-    }
-    return items;
+    return extractUncheckedChecklistItems(markdown);
   }
   applyVerifiedChecklist(
     markdown: string,
     verifiedIndices: readonly number[],
   ): string {
-    const set = new Set(verifiedIndices);
-    if (set.size === 0) return String(markdown ?? "");
-    let inFence = false,
-      idx = 0;
-    return String(markdown ?? "")
-      .split("\n")
-      .map((line) => {
-        // CRLF 行の末尾 `\r` を分離して判定し、書き換え時に元の改行コードを保持する。
-        const eol = line.endsWith("\r") ? "\r" : "",
-          content = eol ? line.slice(0, -1) : line;
-        if (FENCE_RE.test(content)) {
-          inFence = !inFence;
-          return line;
-        }
-        const m = !inFence ? content.match(UNCHECKED_RE) : null;
-        return m ? (set.has(idx++) ? `${m[1]}[x]${m[2]}${eol}` : line) : line;
-      })
-      .join("\n");
+    return applyVerifiedChecklistItems(markdown, verifiedIndices);
   }
   formatProjectIntegrationPrLine(
     pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,

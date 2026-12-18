@@ -34,6 +34,7 @@ import {
 import {
   buildClaudeUsageContext,
   type IShellExecutor,
+  isExemptAcceptanceCriterion,
   resolveImplementArtifactPaths,
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
@@ -206,10 +207,23 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         patchSlice = artifact.patch.getValue().slice(0, 35_000),
         currentIssueBodyStr = prepared.currentIssueBody.getValue(),
         unchecked =
-          this.issuePresenter.extractUncheckedChecklist(currentIssueBodyStr);
+          this.issuePresenter.extractUncheckedChecklist(currentIssueBodyStr),
+        exemptSet = new Set(
+          unchecked
+            .filter((i) =>
+              isExemptAcceptanceCriterion(
+                i.text.getValue(),
+                i.details.getValue(),
+              ),
+            )
+            .map((i) => i.index.getValue()),
+        ),
+        activeUnchecked = unchecked.filter(
+          (i) => !exemptSet.has(i.index.getValue()),
+        );
       let verifiedIndices: number[] = [],
         unmetIndices: number[] = [];
-      if (unchecked.length > 0 && gateErr === null && agentErr === null) {
+      if (activeUnchecked.length > 0 && gateErr === null && agentErr === null) {
         // レイヤー 3（Decision）有効時はツール無し・1 ターンで検収する。
         const decisionEnabled = config.guardrails.decision.enabled.getValue(),
           checkerTools = decisionEnabled
@@ -245,15 +259,42 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               ISSUE_TITLE: issue.title.getValue(),
               ISSUE_BODY: currentIssueBodyStr,
               HUMAN_COMMENTS: humanComments,
-              CHECKLIST_ITEMS_JSON: stringifyWithVo(unchecked),
+              CHECKLIST_ITEMS_JSON: stringifyWithVo(activeUnchecked),
               QUALITY_GATES_STATUS: m.allQualityGatesPassed,
               IMPLEMENTED_DIFF: patchSlice,
               OUTPUT_LANGUAGE: config.language.getValue(),
             }),
           });
-          const check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw));
-          verifiedIndices = check.verifiedIndices.map((n) => n.getValue());
-          unmetIndices = check.unmetRequiredIndices.map((n) => n.getValue());
+          const hasAcceptancePayload =
+              typeof checkRaw === "object" &&
+              checkRaw !== null &&
+              ("verified_indices" in checkRaw ||
+                "unmet_required_indices" in checkRaw),
+            check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw)),
+            activeIndexSet = new Set(
+              activeUnchecked.map((i) => i.index.getValue()),
+            ),
+            explicitUnmet = check.unmetRequiredIndices
+              .map((n) => n.getValue())
+              .filter((idx) => activeIndexSet.has(idx)),
+            explicitUnmetSet = new Set(explicitUnmet),
+            rawVerified = check.verifiedIndices
+              .map((n) => n.getValue())
+              .filter(
+                (idx) => activeIndexSet.has(idx) && !explicitUnmetSet.has(idx),
+              ),
+            rawVerifiedSet = new Set(rawVerified),
+            unverifiedActive = hasAcceptancePayload
+              ? activeUnchecked
+                  .map((i) => i.index.getValue())
+                  .filter(
+                    (idx) =>
+                      !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
+                  )
+              : [];
+          verifiedIndices = rawVerified;
+          unmetIndices =
+            explicitUnmet.length > 0 ? explicitUnmet : unverifiedActive;
         } catch (e) {
           agentErr = e;
         }
@@ -339,7 +380,9 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             const idx = i.index.getValue();
             return {
               criterion: i.text,
-              satisfied: new FlagVo(vSet.has(idx) && !uSet.has(idx)),
+              satisfied: new FlagVo(
+                exemptSet.has(idx) || (vSet.has(idx) && !uSet.has(idx)),
+              ),
             };
           }),
         },

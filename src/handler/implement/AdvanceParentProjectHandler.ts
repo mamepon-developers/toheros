@@ -199,6 +199,7 @@ export class AdvanceParentProjectHandler
       subIssues: subIssues.map((s) => ({
         issueNumber: s.issueNumber,
         title: s.title,
+        body: s.body,
       })),
       headBranch: expectedBranch,
       baseBranch: integrationBase,

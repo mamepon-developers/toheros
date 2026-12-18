@@ -1,5 +1,8 @@
 import { inject, injectable, optional } from "inversify";
-import { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  formatUnmetAcceptanceComment,
+  getMessages,
+} from "../../../core/entities/constants/index.ts";
 import type {
   PatchArtifactDto,
   PromoteReleasePrepareDto,
@@ -12,6 +15,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  extractUnsatisfiedAcceptanceCriteria,
   type IShellExecutor,
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
@@ -99,6 +103,27 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     }
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
+    const effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
+      linkedBody =
+        typeof effectiveLinked?.body?.getValue === "function"
+          ? effectiveLinked.body.getValue()
+          : typeof (effectiveLinked as { body?: unknown } | null)?.body ===
+              "string"
+            ? String((effectiveLinked as { body?: unknown }).body)
+            : "",
+      unsatisfied = linkedBody
+        ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+        : [];
+    if (unsatisfied.length > 0) {
+      return this.effects.escalateWait(
+        { ...ctx, linkedIssue: effectiveLinked },
+        formatUnmetAcceptanceComment(
+          unsatisfied.map((i) => i.index.getValue()),
+          unsatisfied.map((i) => i.text.getValue()),
+          ctx.config.locale,
+        ),
+      );
+    }
     let expectedHeadSha: CommitSha | undefined;
     if (latest) {
       const approved = latest.approvedCommitId;
@@ -138,6 +163,27 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
+    const effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
+      linkedBody =
+        typeof effectiveLinked?.body?.getValue === "function"
+          ? effectiveLinked.body.getValue()
+          : typeof (effectiveLinked as { body?: unknown } | null)?.body ===
+              "string"
+            ? String((effectiveLinked as { body?: unknown }).body)
+            : "",
+      unsatisfied = linkedBody
+        ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+        : [];
+    if (unsatisfied.length > 0) {
+      return this.effects.escalateWait(
+        { ...ctx, linkedIssue: effectiveLinked },
+        formatUnmetAcceptanceComment(
+          unsatisfied.map((i) => i.index.getValue()),
+          unsatisfied.map((i) => i.text.getValue()),
+          ctx.config.locale,
+        ),
+      );
+    }
     const initialPromo = this.prMergeLogic.evaluateReleasePromotion({
       issueNumber:
         ctx.linkedIssue?.issueNumber ??

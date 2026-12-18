@@ -1,5 +1,7 @@
 import { inject, injectable } from "inversify";
 import {
+  formatAgentExecutionFailureComment,
+  formatUnmetAcceptanceComment,
   getMessages,
   LABEL_STATUS_WAIT,
 } from "../../../core/entities/constants/index.ts";
@@ -17,13 +19,20 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  applyVerifiedChecklistItems,
+  extractUncheckedChecklistItems,
+  formatQualityGateFailure,
+} from "../../../core/entities/utility/index.ts";
+import {
   type CommitSha,
   type CountVo,
   ItemStateVo,
   type KanbanStatus,
   type LabelName,
   RevisePrOutcomeVo,
+  ThinkResultStatusVo,
   TransitionEventVo,
+  TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
@@ -33,7 +42,10 @@ import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
-import type { IRevisePrApplySupport } from "../interfaces/IRevisePrApplySupport.ts";
+import type {
+  IRevisePrApplySupport,
+  RevisePostPushFailure,
+} from "../interfaces/IRevisePrApplySupport.ts";
 import type { RevisePrReloadableContext } from "../interfaces/IRevisePrHandler.ts";
 import type { IRevisePrThinkHandler } from "../interfaces/IRevisePrThinkHandler.ts";
 import {
@@ -72,6 +84,13 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       throw new Error("IStateTransitionLogic is required.");
     }
     return this.stateTransition.resolveFailureStatus("revise-pr");
+  }
+
+  private inProgressStatus(): KanbanStatus {
+    if (!this.stateTransition) {
+      throw new Error("IStateTransitionLogic is required.");
+    }
+    return this.stateTransition.resolveInProgressStatus("revise-pr");
   }
 
   isAllowedIssueStatus(
@@ -210,6 +229,132 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       iteration: prepared.iteration,
       commitSha: null,
     });
+  }
+
+  async syncChecklistAndEvaluatePostPush(
+    ctx: RevisePrContextDto,
+  ): Promise<RevisePostPushFailure | null> {
+    const { pullRequest: pr, config } = ctx;
+    if (ctx.linkedIssue) {
+      await this.kanbanPresenter.syncIssueLabels({
+        repository: pr.repository,
+        issueNumber: ctx.linkedIssue.issueNumber,
+        status: this.inProgressStatus(),
+      });
+      const verifiedIdx = (ctx.verifiedChecklistIndices ?? []).map((n) =>
+        n.getValue(),
+      );
+      if (verifiedIdx.length > 0) {
+        const curBody = ctx.linkedIssue.body.getValue(),
+          nextBody = this.issuePresenter.applyVerifiedChecklist
+            ? this.issuePresenter.applyVerifiedChecklist(curBody, verifiedIdx)
+            : applyVerifiedChecklistItems(curBody, verifiedIdx);
+        if (
+          nextBody !== curBody &&
+          typeof this.issuePresenter.updateIssueBody === "function"
+        ) {
+          await this.issuePresenter
+            .updateIssueBody(
+              pr.repository,
+              ctx.linkedIssue.issueNumber,
+              nextBody,
+            )
+            .catch(() => {});
+        }
+      }
+    }
+    const agentFailedMsg = ctx.agentErrorMessage?.getValue() || null,
+      agentFailed = Boolean(agentFailedMsg),
+      gateFailedMsg = ctx.qualityGateErrorMessage?.getValue() || null,
+      gateFailed =
+        Boolean(gateFailedMsg) ||
+        (!agentFailed &&
+          Boolean(ctx.thinkResult?.status.equals(ThinkResultStatusVo.Failed))),
+      unmet = (ctx.unmetRequiredIndices ?? []).map((n) => n.getValue()),
+      rawAcceptanceUnmet =
+        unmet.length > 0 ||
+        Boolean(ctx.thinkResult?.status.equals(ThinkResultStatusVo.Wait)),
+      reviseEvent = new TransitionEventVo(
+        ctx.isCiFailureTrigger?.getValue()
+          ? "workflow_run.completed"
+          : "pull_request_review.submitted",
+      ),
+      completionEval = this.stateTransition.evaluateTransition({
+        stage: "revise-pr",
+        event: reviseEvent,
+        currentStatus: this.inProgressStatus(),
+        actorTrusted: true,
+        satisfiedGuards: rawAcceptanceUnmet
+          ? []
+          : [new TransitionGuardIdVo("acceptance_criteria_satisfied")],
+      }),
+      acceptanceUnmet =
+        rawAcceptanceUnmet ||
+        completionEval.outcome.getValue() === "escalate_wait";
+    if (agentFailed && agentFailedMsg) {
+      const detail = formatQualityGateFailure(agentFailedMsg),
+        notice = formatAgentExecutionFailureComment(
+          detail.block,
+          detail.truncated,
+          config.locale,
+        );
+      await this.prPresenter
+        .postComment(pr.repository, pr.pullRequestNumber, notice)
+        .catch(() => {});
+      return {
+        error: new Error(agentFailedMsg),
+        qualityGateDetail: null,
+        extraNotice: notice,
+      };
+    }
+    if (gateFailed) {
+      const errText = gateFailedMsg ?? "Quality gates failed in Think stage.",
+        detail = formatQualityGateFailure(errText),
+        m = getMessages(config.locale.getValue());
+      await this.prPresenter
+        .postComment(
+          pr.repository,
+          pr.pullRequestNumber,
+          m.qualityGateFailureDetail(detail.block, detail.truncated),
+        )
+        .catch(() => {});
+      return {
+        error: new Error(errText),
+        qualityGateDetail: detail,
+        extraNotice: null,
+      };
+    }
+    if (acceptanceUnmet) {
+      const issueBody = ctx.linkedIssue?.body.getValue() ?? "",
+        unchecked =
+          this.issuePresenter.extractUncheckedChecklist?.(issueBody) ??
+          extractUncheckedChecklistItems(issueBody),
+        uSet = new Set(unmet),
+        unmetItems =
+          unchecked.length > 0 && uSet.size > 0
+            ? unchecked
+                .filter((i) => uSet.has(i.index.getValue()))
+                .map((i) => i.text.getValue())
+            : (ctx.thinkResult?.acceptanceCriteria ?? [])
+                .filter((c) => !c.satisfied.getValue())
+                .map((c) => c.criterion.getValue()),
+        unmetNotice = formatUnmetAcceptanceComment(
+          [...unmet],
+          unmetItems,
+          config.locale,
+        );
+      await this.prPresenter
+        .postComment(pr.repository, pr.pullRequestNumber, unmetNotice)
+        .catch(() => {});
+      return {
+        error: new Error(
+          `Unmet required acceptance criteria indices: [${unmet.join(", ")}]`,
+        ),
+        qualityGateDetail: null,
+        extraNotice: unmetNotice,
+      };
+    }
+    return null;
   }
 
   async publishAfterPush(

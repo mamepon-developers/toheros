@@ -538,3 +538,126 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
     }
   });
 });
+
+describe("受け入れ条件ガード acceptance_criteria_satisfied と Wait 同期ルール (#936)", () => {
+  it("implementer / revise-pr (InProgress -> InReview) は acceptance_criteria_satisfied 未充足時に escalate_wait (Wait) となり、充足時に accepted (InReview) となる", () => {
+    const gAcc = new TransitionGuardIdVo("acceptance_criteria_satisfied");
+
+    const impUnmet = logic.evaluateTransition({
+      stage: "implementer",
+      event: ev("issues.labeled"),
+      currentStatus: KanbanStatus.InProgress,
+      actorTrusted: true,
+      satisfiedGuards: [],
+    });
+    assert.equal(impUnmet.outcome.getValue(), "escalate_wait");
+    assert.ok(impUnmet.to?.equals(KanbanStatus.Wait));
+
+    const impMet = logic.evaluateTransition({
+      stage: "implementer",
+      event: ev("issues.labeled"),
+      currentStatus: KanbanStatus.InProgress,
+      actorTrusted: true,
+      satisfiedGuards: [gAcc],
+    });
+    assert.equal(impMet.outcome.getValue(), "accepted");
+    assert.ok(impMet.to?.equals(KanbanStatus.InReview));
+
+    for (const [onEv, fromSt] of [
+      ["pull_request_review.submitted", KanbanStatus.InReview],
+      ["pull_request_review.submitted", KanbanStatus.Wait],
+      ["pull_request_review.submitted", KanbanStatus.InProgress],
+      ["workflow_run.completed", KanbanStatus.InReview],
+      ["workflow_run.completed", KanbanStatus.InProgress],
+    ] as const) {
+      const unmet = logic.evaluateTransition({
+        stage: "revise-pr",
+        event: ev(onEv),
+        currentStatus: fromSt,
+        actorTrusted: true,
+        satisfiedGuards: [],
+      });
+      assert.equal(unmet.outcome.getValue(), "escalate_wait", onEv);
+      assert.ok(unmet.to?.equals(KanbanStatus.Wait), onEv);
+
+      const met = logic.evaluateTransition({
+        stage: "revise-pr",
+        event: ev(onEv),
+        currentStatus: fromSt,
+        actorTrusted: true,
+        satisfiedGuards: [gAcc],
+      });
+      assert.equal(met.outcome.getValue(), "accepted", onEv);
+      assert.ok(met.to?.equals(KanbanStatus.InReview), onEv);
+    }
+  });
+
+  it("approve-release / auto-merge-gate3 (-> Release) は既存ガードに加えて acceptance_criteria_satisfied の両方が揃ったときのみ accepted (Release) になる", () => {
+    const gReview = new TransitionGuardIdVo("review_gate_passed");
+    const gGate3 = new TransitionGuardIdVo("gate3_passed");
+    const gAcc = new TransitionGuardIdVo("acceptance_criteria_satisfied");
+
+    const approveMissingAcc = logic.evaluateTransition({
+      stage: "approve-release",
+      event: ev("pull_request_review.submitted"),
+      currentStatus: KanbanStatus.InReview,
+      actorTrusted: true,
+      satisfiedGuards: [gReview],
+    });
+    assert.equal(approveMissingAcc.outcome.getValue(), "escalate_wait");
+    assert.ok(approveMissingAcc.to?.equals(KanbanStatus.Wait));
+
+    const approveMet = logic.evaluateTransition({
+      stage: "approve-release",
+      event: ev("pull_request_review.submitted"),
+      currentStatus: KanbanStatus.InReview,
+      actorTrusted: true,
+      satisfiedGuards: [gReview, gAcc],
+    });
+    assert.equal(approveMet.outcome.getValue(), "accepted");
+    assert.ok(approveMet.to?.equals(KanbanStatus.Release));
+
+    const gate3MissingAcc = logic.evaluateTransition({
+      stage: "auto-merge-gate3",
+      event: ev("pull_request.labeled"),
+      currentStatus: KanbanStatus.InReview,
+      actorTrusted: true,
+      satisfiedGuards: [gGate3],
+    });
+    assert.equal(gate3MissingAcc.outcome.getValue(), "escalate_wait");
+    assert.ok(gate3MissingAcc.to?.equals(KanbanStatus.Wait));
+
+    const gate3Met = logic.evaluateTransition({
+      stage: "auto-merge-gate3",
+      event: ev("pull_request.labeled"),
+      currentStatus: KanbanStatus.InReview,
+      actorTrusted: true,
+      satisfiedGuards: [gGate3, gAcc],
+    });
+    assert.equal(gate3Met.outcome.getValue(), "accepted");
+    assert.ok(gate3Met.to?.equals(KanbanStatus.Release));
+  });
+
+  it("kanban-sync は関連 PR マージ済み (pull_request.closed) による Wait -> Release / Done 遷移を許可し、isAcceptanceCriteriaSatisfied は対象外項目を充足扱いにする", () => {
+    logic.assertValidTransition(
+      "kanban-sync",
+      KanbanStatus.Wait,
+      KanbanStatus.Release,
+    );
+    logic.assertValidTransition(
+      "kanban-sync",
+      KanbanStatus.Wait,
+      KanbanStatus.Done,
+    );
+    assert.equal(
+      logic.isAcceptanceCriteriaSatisfied(
+        "- [x] 達成済み\n- [ ] ~~取り消し線~~\n- [ ] 対象外 (N/A)",
+      ),
+      true,
+    );
+    assert.equal(
+      logic.isAcceptanceCriteriaSatisfied("- [x] 達成済み\n- [ ] 未達項目"),
+      false,
+    );
+  });
+});

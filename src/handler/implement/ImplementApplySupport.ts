@@ -77,6 +77,24 @@ export class ImplementApplySupport implements IImplementApplySupport {
     return { stale, latestLabels: latest.labels };
   }
 
+  isAcceptanceUnmet(rawAcceptanceUnmet: boolean): boolean {
+    if (!this.stateTransition) return rawAcceptanceUnmet;
+    const completionEval = this.stateTransition.evaluateTransition({
+      stage: "implementer",
+      event: new TransitionEventVo("issues.labeled"),
+      currentStatus:
+        this.stateTransition.resolveInProgressStatus("implementer"),
+      actorTrusted: true,
+      satisfiedGuards: rawAcceptanceUnmet
+        ? []
+        : [new TransitionGuardIdVo("acceptance_criteria_satisfied")],
+    });
+    return (
+      rawAcceptanceUnmet ||
+      completionEval.outcome.getValue() === "escalate_wait"
+    );
+  }
+
   buildFailureNotice(input: ApplyFailureNoticeInput): ApplyFailureNotice {
     const { locale, unmet } = input;
     const m = getMessages(locale);
