@@ -656,7 +656,7 @@ describe("Client layer — GitHubPullRequestApi branch operations", () => {
 });
 
 describe("Client layer — GitHubProjectBoardApi board resolution & field updates", () => {
-  it("resolveBoard falls back across repository -> user -> organization and updateSingleSelectField issues mutation", async () => {
+  it("resolveBoard resolves only repository-linked projectsV2 (never organization/user fallback) and updateSingleSelectField issues mutation", async () => {
     const gql: Array<{ query: string; variables?: Record<string, unknown> }> =
         [],
       boardNode = (id: string, num: number) => ({
@@ -673,7 +673,7 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
           ],
         },
       });
-    let hitAt: "repo" | "user" | "org" = "org";
+    let hitAt: "repo" | "none" = "none";
     const http: IGitHubHttpClient = {
       async rest<T>(): Promise<T> {
         throw new Error("unexpected rest");
@@ -683,6 +683,8 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
         variables?: Record<string, unknown>,
       ): Promise<T> {
         gql.push({ query, variables });
+        if (query.includes("user(") || query.includes("organization("))
+          throw new Error("must not query user/organization projectV2");
         if (query.includes("repository("))
           return {
             repository: {
@@ -691,46 +693,28 @@ describe("Client layer — GitHubProjectBoardApi board resolution & field update
               },
             },
           } as T;
-        if (query.includes("user(")) {
-          if (hitAt !== "user") throw new Error("not a user");
-          return { user: { projectV2: boardNode("PVT_user", 3) } } as T;
-        }
-        if (query.includes("organization("))
-          return {
-            organization: {
-              projectV2: hitAt === "org" ? boardNode("PVT_org", 3) : null,
-            },
-          } as T;
         return {} as T;
       },
     };
     const api = new GitHubProjectBoardApi(http),
       repository = new RepositorySlug("acme/repo");
 
-    const orgBoard = await api.resolveBoard({
+    const unlinkedBoard = await api.resolveBoard({
       scope: TrackerScopeVo.fromRepository(repository),
       owner: new TextVo("acme-org"),
       projectNumber: new CountVo(3),
     });
-    assert.equal(orgBoard?.id.getValue(), "PVT_org");
-    assert.equal(orgBoard?.fields[0]?.options[0]?.id.getValue(), "O_RDY");
-    assert.equal(gql.length, 3);
+    assert.equal(unlinkedBoard, null);
+    assert.equal(gql.length, 1);
     assert.match(gql[0].query, /repository\(/);
-    assert.match(gql[1].query, /user\(/);
-    assert.match(gql[2].query, /organization\(/);
-    assert.deepEqual(gql[2].variables, { o: "acme-org", num: 3 });
 
-    hitAt = "user";
-    assert.equal(
-      (
-        await api.resolveBoard({
-          scope: TrackerScopeVo.fromRepository(repository),
-          projectNumber: new CountVo(3),
-        })
-      )?.id.getValue(),
-      "PVT_user",
-    );
     hitAt = "repo";
+    const repoByNum = await api.resolveBoard({
+      scope: TrackerScopeVo.fromRepository(repository),
+      projectNumber: new CountVo(3),
+    });
+    assert.equal(repoByNum?.id.getValue(), "PVT_repo");
+    assert.equal(repoByNum?.fields[0]?.options[0]?.id.getValue(), "O_RDY");
     assert.equal(
       (
         await api.resolveBoard({
@@ -1052,7 +1036,7 @@ describe("Client layer — GitHubIssueApi read operations", () => {
           repository: {
             issue: {
               parent: {
-                ...node(261, "OPEN", "status:project"),
+                ...node(261, "OPEN", "status:taskgroup"),
                 subIssues: {
                   nodes: [
                     node(275, "CLOSED", "status:release"),
@@ -1076,7 +1060,7 @@ describe("Client layer — GitHubIssueApi read operations", () => {
     assert.equal(h.parent?.issueNumber.getValue(), 261);
     assert.deepEqual(
       h.parent?.labels.map((l) => l.getValue()),
-      ["status:project"],
+      ["status:taskgroup"],
     );
     assert.deepEqual(
       h.parentSubIssues.map((s) => [

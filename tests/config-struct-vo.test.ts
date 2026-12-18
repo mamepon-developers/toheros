@@ -37,7 +37,8 @@ import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 
 const VALID_STATUSES: Readonly<Record<KanbanStatusValue, string>> = {
-  project: "Project",
+  projectgroup: "ProjectGroup",
+  taskgroup: "TaskGroup",
   backlog: "Backlog",
   ready: "Ready",
   inprogress: "InProgress",

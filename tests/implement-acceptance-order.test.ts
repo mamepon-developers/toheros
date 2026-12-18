@@ -304,7 +304,7 @@ const runImplement = async (scenario: Scenario) => {
     ...(scenario.parent
       ? {
           parentIssueNumber: new IssueNumber(scenario.parent),
-          parentLabels: [`status:${KanbanStatus.Project.getValue()}`],
+          parentLabels: [`status:${KanbanStatus.TaskGroup.getValue()}`],
           projectBranchExists: !scenario.noProjectBranch,
         }
       : {}),

@@ -30,7 +30,7 @@ export const enMessages: MessageCatalog = {
     parentIssueNumber: number | string,
     baseBranch: string,
   ): string =>
-    `> 🔀 This PR targets the integration branch of parent Project #${parentIssueNumber} (base: \`${baseBranch}\`).`,
+    `> 🔀 This PR targets the integration branch of parent TaskGroup #${parentIssueNumber} (base: \`${baseBranch}\`).`,
   allowedRiskCellSeparator: ", ",
   noAllowedRiskCells: "none (all require human decision)",
   gate1HumanDecisionLabelReason: (label: string): string =>
@@ -107,15 +107,15 @@ export const enMessages: MessageCatalog = {
   specInvestigationErrorComment: (h): string =>
     `⚠️ **An error occurred during pre-investigation**: Left Status as **\`Backlog\`** and attached the \`${h}\` label.`,
   decomposeNeedsDecisionDefault:
-    "The Project requirements involve design decisions that prevented uniquely determining a safe sub-issue breakdown.",
+    "The TaskGroup requirements involve design decisions that prevented uniquely determining a safe sub-issue breakdown.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nPlease add details to the Issue body or comments and re-apply the \`status:project\` (and \`${ai}\`) label.`,
+    `${r}\n\nPlease add details to the Issue body or comments and re-apply the \`status:taskgroup\` (and \`${ai}\`) label.`,
   projectIntegrationBranchNote: (proj, def): string =>
     `Integration branch: \`${proj}\` (base: \`${def}\`) — Sub-issue PRs will target this branch.`,
   decomposeHumanTaskBanner: (ai): string =>
     `> ⚠️ **Human-handled task (Status: \`Backlog\`)**: The \`${ai}\` label was omitted because this task touches protected paths or exceeds risk thresholds.\n\n`,
   decomposeParentProjectNote: (p, s, tot): string =>
-    `> **Parent Project**: #${p} (Recommended order: Step ${s}/${tot})\n\n`,
+    `> **Parent TaskGroup**: #${p} (Recommended order: Step ${s}/${tot})\n\n`,
   humanHandledBadge: "👤 Human",
   decomposedSubIssuesHeading: "## Decomposed Sub-issues",
   decomposeCriticalPathHeading: "### Critical Path",
@@ -123,7 +123,7 @@ export const enMessages: MessageCatalog = {
     `${path} (${steps} step(s))`,
   decomposeDependsOnNote: (refs): string => ` / Depends on: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
-    `🗂️ **Project Task Decomposition Complete (created ${cnt} sub-issue(s))**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+    `🗂️ **TaskGroup Task Decomposition Complete (created ${cnt} sub-issue(s))**:\n\n${note}\n\n${sum ? `${sum}\n\n` : ""}${list}`,
   decomposeUnregisteredRepoFallbackWarning: (step, repo): string =>
     `⚠️ Task ${step}: Target repository \`${repo}\` is not registered; fell back to creating the sub-issue in this repository.`,
   decomposeChildRepositoryRequirementBody: (
@@ -135,7 +135,7 @@ export const enMessages: MessageCatalog = {
   decomposePartialChildrenNote: (refs): string =>
     `\n\n> ℹ️ Already created sub-issues: ${refs}`,
   decomposeErrorWaitReason: (log, partial): string =>
-    `An error occurred during Project task decomposition${log}.${partial}`,
+    `An error occurred during TaskGroup task decomposition${log}.${partial}`,
   releaseDeploySuccessComment:
     "🚀 **Release deployment & smoke health check succeeded**: Reached **`Release`** and closed this Issue as completed.",
   releaseDeployErrorWaitReason: (log): string =>
@@ -182,9 +182,9 @@ export const enMessages: MessageCatalog = {
   gate3ReasonUnresolvedReviewComments: "Unresolved review comments remain.",
   gate3ReasonReleaseCandidatePr:
     "Release candidate PRs (feature/tag-* to the default branch) are never auto-merged; a human must decide.",
-  gate3ReasonParentProjectPr: "This is a parent Project integration PR.",
+  gate3ReasonParentProjectPr: "This is a parent TaskGroup integration PR.",
   gate3ReasonProjectChildPr:
-    "Project child PRs (targeting the integration branch) are excluded from auto-merge.",
+    "TaskGroup child PRs (targeting the integration branch) are excluded from auto-merge.",
   gate3MergedComment: (pr): string =>
     `✅ **Gate 3: PR #${pr} was auto-merged.**`,
   gate3NotAllowedComment: (pr, reason): string =>
@@ -204,7 +204,7 @@ export const enMessages: MessageCatalog = {
   promoteAutoRebaseMergedComment: (pr, base): string =>
     `🔄 **PR #${pr} was automatically rebased onto the latest \`${base}\`, passed quality gates & guardrail re-verification, and was auto-merged**.`,
   advanceIntegrationPrOpenedComment: (prRef, head, base): string =>
-    `🔀 **Integration PR Created**: Because all sub-issues reached \`Release\`, integration PR ${prRef} (\`${head}\` → \`${base}\`) has been opened. After human review and merge, this Project Issue will automatically close and move to \`Done\`.`,
+    `🔀 **Integration PR Created**: Because all sub-issues reached \`Release\`, integration PR ${prRef} (\`${head}\` → \`${base}\`) has been opened. After human review and merge, this TaskGroup Issue will automatically close and move to \`Done\`.`,
   decisionRiskElevatedComment: (changes, detail): string =>
     `⬆️ **Elevated risk labels based on the decision model estimate** (${changes})${detail ? `\n\n${detail}` : ""}`,
 };

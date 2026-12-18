@@ -249,6 +249,7 @@ export {
 export type {
   DisplayLocaleValue,
   KanbanStatusValue,
+  RepositoryHierarchyRoleValue,
   RiskLevelValue,
 } from "./WorkflowDomainVo.ts";
 export {
@@ -256,6 +257,8 @@ export {
   DisplayLocale,
   KANBAN_STATUS_VALUES,
   KanbanStatus,
+  REPOSITORY_HIERARCHY_ROLE_VALUES,
+  RepositoryHierarchyRoleVo,
   RISK_LEVEL_VALUES,
   RiskImpact,
   RiskSeverity,

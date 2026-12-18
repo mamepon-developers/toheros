@@ -59,7 +59,7 @@ export class ProjectLogic implements IProjectLogic {
     return (
       !parentExcludes &&
       Boolean(
-        latest?.equals(KanbanStatus.Project) ||
+        latest?.isGroup() ||
           latest?.equals(KanbanStatus.Done) ||
           subIssueCount > 0,
       )
@@ -117,12 +117,12 @@ export class ProjectLogic implements IProjectLogic {
     if (
       !this.kanbanLogic
         .resolveLatestStatus(currentLabels, issueEvents, trig)
-        ?.equals(KanbanStatus.Project)
+        ?.isGroup()
     )
       return {
         eligible: false,
         skipWithoutEscalation: true,
-        reason: "Latest Kanban status is not Project.",
+        reason: "Latest Kanban status is not ProjectGroup / TaskGroup.",
       };
     if (hasParent && !parentInDifferentRepository)
       return {
@@ -283,7 +283,7 @@ export class ProjectLogic implements IProjectLogic {
       !parentIssueNumber?.isValid() ||
       !this.kanbanLogic
         .resolveLatestStatus(parentLabels, parentEvents)
-        ?.equals(KanbanStatus.Project)
+        ?.isGroup()
     )
       return {
         baseBranch: defaultBranch,
@@ -320,7 +320,7 @@ export class ProjectLogic implements IProjectLogic {
       parentLabels,
       parentEvents,
     );
-    if (!effective?.equals(KanbanStatus.Project))
+    if (!effective?.isGroup())
       return {
         shouldComplete: false,
         reason: `Parent status is "${effective?.getValue() ?? "unset"}".`,

@@ -110,7 +110,7 @@ export const deMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Die Anforderungen des Projects enthalten Designentscheidungen, die eine eindeutige und sichere Aufteilung in Sub-Issues verhindert haben.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nBitte ergänzen Sie Details im Issue-Inhalt oder in den Kommentaren und setzen Sie das Label \`status:project\` (und \`${ai}\`) erneut.`,
+    `${r}\n\nBitte ergänzen Sie Details im Issue-Inhalt oder in den Kommentaren und setzen Sie das Label \`status:taskgroup\` (und \`${ai}\`) erneut.`,
   projectIntegrationBranchNote: (proj, def): string =>
     `Integrations-Branch: \`${proj}\` (Basis: \`${def}\`) — PRs der Sub-Issues zielen auf diesen Branch.`,
   decomposeHumanTaskBanner: (ai): string =>

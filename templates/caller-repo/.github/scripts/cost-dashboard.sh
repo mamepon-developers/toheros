@@ -444,6 +444,7 @@ var DI_TYPES = {
   EvaluateGateThinkResultLogic: /* @__PURE__ */ Symbol.for("DI.EvaluateGateThinkResultLogic"),
   RiskLogic: /* @__PURE__ */ Symbol.for("DI.RiskLogic"),
   StateTransitionLogic: /* @__PURE__ */ Symbol.for("DI.StateTransitionLogic"),
+  HierarchyTermLogic: /* @__PURE__ */ Symbol.for("DI.HierarchyTermLogic"),
   KanbanLogic: /* @__PURE__ */ Symbol.for("DI.KanbanLogic"),
   ProjectLogic: /* @__PURE__ */ Symbol.for("DI.ProjectLogic"),
   PrMergeLogic: /* @__PURE__ */ Symbol.for("DI.PrMergeLogic"),

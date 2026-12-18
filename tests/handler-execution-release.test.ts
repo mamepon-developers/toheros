@@ -264,8 +264,8 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       state: ItemStateVo.Open,
       title: new TextVo("Project"),
       body: new BodyVo("Overview"),
-      labels: [new LabelName("status:project")],
-      status: KanbanStatus.Project,
+      labels: [new LabelName("status:taskgroup")],
+      status: KanbanStatus.TaskGroup,
       impact: null,
       severity: null,
     };
@@ -304,7 +304,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         config,
         defaultBranch: new BranchName("develop"),
         parentIssueNumber: new IssueNumber(152),
-        parentLabels: ["status:project"],
+        parentLabels: ["status:taskgroup"],
         projectBranchExists: true,
       },
     );

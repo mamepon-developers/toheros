@@ -1,6 +1,8 @@
 import { inject, injectable, optional } from "inversify";
 import {
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
+  DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
+  DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
   LABEL_AUTO_RELEASE_BLOCKED,
@@ -38,6 +40,7 @@ import {
   type IssueNumber,
   type LabelName,
   type PullRequestNumber,
+  RepositoryHierarchyRoleVo,
   type RepositorySlug,
   TextVo,
   TitleVo,
@@ -283,10 +286,12 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       repoRoot,
       locale: inputLocale,
       issueKeyPrefix,
+      repositoryRole,
     }: IssuePrRenderInputDto,
     locale?: SupportedLocale,
   ): RenderedPullRequestDto {
     const resolvedLocale = locale ?? inputLocale?.getValue() ?? DEFAULT_LOCALE,
+      role = repositoryRole ?? RepositoryHierarchyRoleVo.Child,
       msg = getMessages(resolvedLocale),
       num = issueNumber.getValue(),
       rawTitle = issueTitle.getValue(),
@@ -294,7 +299,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       issueRef = this.formatIssueReferenceText(num, "Refs", prefix, rawTitle),
       repoRootStr = repoRoot?.getValue(),
       note = parentProjectIssueNumber?.isValid()
-        ? `\n\n${msg.parentProjectBaseBranchNote(parentProjectIssueNumber.getValue(), baseBranch.getValue())}`
+        ? `\n\n${role.localizeTerms(msg.parentProjectBaseBranchNote(parentProjectIssueNumber.getValue(), baseBranch.getValue()))}`
         : "";
     const title = this.renderTitle(
       template?.titleTemplate,
@@ -345,10 +350,12 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       repoRoot,
       locale: inputLocale,
       issueKeyPrefix,
+      repositoryRole,
     }: ProjectIntegrationPrRenderInputDto,
     locale?: SupportedLocale,
   ): RenderedPullRequestDto {
     const resolvedLocale = locale ?? inputLocale?.getValue() ?? DEFAULT_LOCALE,
+      role = repositoryRole ?? RepositoryHierarchyRoleVo.Child,
       msg = getMessages(resolvedLocale),
       num = parentIssueNumber.getValue(),
       prefix = issueKeyPrefix?.getValue(),
@@ -373,21 +380,49 @@ export class PullRequestPresenter implements IPullRequestPresenter {
               return `- ${this.formatIssueReferenceText(subNum, "Refs", prefix, t)}`;
             })
             .join("\n");
+    const overview = extractOverview(
+      parentBody?.getValue(),
+      1500,
+      resolvedLocale,
+    );
     const vars = {
       ISSUE_NUMBER: num,
       ISSUE_TITLE: cleanTitle,
       ISSUE_REFERENCE: issueRef,
-      PROJECT_OVERVIEW: extractOverview(
-        parentBody?.getValue(),
-        1500,
-        resolvedLocale,
-      ),
+      PROJECT_OVERVIEW: overview,
       SUB_ISSUE_LIST: list,
       HEAD_BRANCH: headBranch.getValue(),
       BASE_BRANCH: baseBranch.getValue(),
     };
-    const fallbackTitle =
-      resolvedLocale !== "ja"
+    const tokenTitle = "\u0000ISSUE_TITLE\u0000",
+      tokenRef = "\u0000ISSUE_REFERENCE\u0000",
+      tokenOverview = "\u0000PROJECT_OVERVIEW\u0000",
+      tokenSubList = "\u0000SUB_ISSUE_LIST\u0000",
+      rawBody = this.tpl.renderMarkdownTemplateWithOverride(
+        "github/pull-request/project-body.md",
+        template?.bodyTemplatePath?.getValue(),
+        {
+          ...vars,
+          ISSUE_TITLE: tokenTitle,
+          ISSUE_REFERENCE: tokenRef,
+          PROJECT_OVERVIEW: tokenOverview,
+          SUB_ISSUE_LIST: tokenSubList,
+        },
+        resolvedLocale !== DEFAULT_LOCALE
+          ? { repoRoot: repoRootStr, locale: resolvedLocale }
+          : { repoRoot: repoRootStr },
+      ),
+      localizedBody = role
+        .localizeTerms(rawBody)
+        .replaceAll(tokenTitle, () => cleanTitle)
+        .replaceAll(tokenRef, () => issueRef)
+        .replaceAll(tokenOverview, () => overview)
+        .replaceAll(tokenSubList, () => list);
+    const fallbackTitle = role.isParent
+      ? resolvedLocale !== "ja"
+        ? DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
+        : DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE
+      : resolvedLocale !== "ja"
         ? DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
         : DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE;
     return {
@@ -396,14 +431,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       ),
       body: new BodyVo(
         this.ensureLinkedIssueReference(
-          this.tpl.renderMarkdownTemplateWithOverride(
-            "github/pull-request/project-body.md",
-            template?.bodyTemplatePath?.getValue(),
-            vars,
-            resolvedLocale !== DEFAULT_LOCALE
-              ? { repoRoot: repoRootStr, locale: resolvedLocale }
-              : { repoRoot: repoRootStr },
-          ),
+          localizedBody,
           parentIssueNumber,
           "Closes",
           prefix,

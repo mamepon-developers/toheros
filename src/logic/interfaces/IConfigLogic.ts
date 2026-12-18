@@ -10,6 +10,8 @@ import type {
   DisplayLocale,
   PromptRepoConfigPlain,
   PullRequestTemplatesVo,
+  RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
   RepositorySlug,
   RiskMatrixPlain,
   TrackerProvider,
@@ -39,6 +41,10 @@ export interface IConfigLogic {
     raw: unknown,
     options?: NormalizeConfigOptions,
   ): RepositoryHierarchyConfigDto | undefined;
+  /** `repositories` 設定からリポジトリ役割（`parent` | `child`）を解決する（未設定・単一リポジトリは `child`）。 */
+  resolveRepositoryRole(
+    repositories?: RepositoryHierarchyConfigDto,
+  ): RepositoryHierarchyRoleVo;
   normalizeGuardrails(
     raw?: Readonly<Record<string, unknown>>,
   ): GuardrailsConfigDto;
@@ -65,6 +71,7 @@ export interface IConfigLogic {
   normalizePullRequest(
     raw?: Readonly<Record<string, unknown>>,
     locale?: SupportedLocale,
+    role?: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo,
   ): PullRequestTemplatesVo;
   buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain;
   buildPromptRepoConfigJson(config: AiLoopConfigDto): string;

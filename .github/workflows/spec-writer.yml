@@ -19,7 +19,8 @@ jobs:
       github.event.action == 'labeled' &&
       !contains(github.event.issue.body || '', '<!-- ai-spec-generated -->') &&
       !contains(github.event.issue.labels.*.name, 'human-decision-required') &&
-      !contains(github.event.issue.labels.*.name, 'status:project') &&
+      !contains(github.event.issue.labels.*.name, 'status:projectgroup') &&
+      !contains(github.event.issue.labels.*.name, 'status:taskgroup') &&
       !contains(github.event.issue.labels.*.name, 'status:ready') &&
       !contains(github.event.issue.labels.*.name, 'status:inprogress') &&
       !contains(github.event.issue.labels.*.name, 'status:inreview') &&

@@ -10,6 +10,8 @@ import type {
 import {
   KanbanStatus,
   PullRequestNumber,
+  type RepositoryHierarchyRoleValue,
+  RepositoryHierarchyRoleVo,
   TextVo,
   TransitionEvaluationOutcomeVo,
   type TransitionEventVo,
@@ -35,8 +37,10 @@ const result = (
   to,
 });
 
-const DIAGRAM_NODES: readonly (readonly [string, string, string])[] = [
-  ["project", "PRJ", '"Project"'],
+const buildDiagramNodes = (
+  roleVo: RepositoryHierarchyRoleVo,
+): readonly (readonly [string, string, string])[] => [
+  [roleVo.groupStatus.getValue(), "PRJ", `"${roleVo.parentTerm}"`],
   ["backlog", "B", '"Backlog"'],
   ["ready", "RD", '"Ready"'],
   ["inprogress", "IP", '"InProgress"'],
@@ -64,8 +68,10 @@ const DIAGRAM_LABEL_ORDER: ReadonlyMap<string, number> = new Map(
   Object.values(DIAGRAM_STAGE_META).map((m) => [m.label, m.order]),
 );
 
-const nodeIndex = (status: KanbanStatus): number =>
-  DIAGRAM_NODES.findIndex(([v]) => v === status.getValue());
+const nodeIndex = (
+  nodes: readonly (readonly [string, string, string])[],
+  status: KanbanStatus,
+): number => nodes.findIndex(([v]) => v === status.getValue());
 
 const toPositiveInt = (
   raw: PullRequestNumber | number | null | undefined,
@@ -263,7 +269,20 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     return rule;
   }
 
-  renderReadmeStateDiagramMermaid(): string {
+  renderReadmeStateDiagramMermaid(
+    role: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo = "child",
+  ): string {
+    const roleVo =
+        role instanceof RepositoryHierarchyRoleVo
+          ? role
+          : role === "parent"
+            ? RepositoryHierarchyRoleVo.Parent
+            : RepositoryHierarchyRoleVo.Child,
+      diagramNodes = buildDiagramNodes(roleVo),
+      inactiveGroup = roleVo.isParent
+        ? KanbanStatus.TaskGroup
+        : KanbanStatus.ProjectGroup,
+      isShown = (s: KanbanStatus): boolean => !s.equals(inactiveGroup);
     const human = new Map<string, Set<string>>();
     const solid = new Map<string, Set<string>>();
     const dotted = new Map<string, Set<string>>();
@@ -273,7 +292,8 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       to: KanbanStatus,
       label: string,
     ) => {
-      const key = `${nodeIndex(from)}:${nodeIndex(to)}`;
+      if (!isShown(from) || !isShown(to)) return;
+      const key = `${nodeIndex(diagramNodes, from)}:${nodeIndex(diagramNodes, to)}`;
       const set = map.get(key) ?? new Set<string>();
       set.add(label);
       map.set(key, set);
@@ -283,6 +303,7 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       const wfLabel = DIAGRAM_STAGE_META[stage]?.label ?? `🤖 ${stage}`;
       const canWait = r.canEscalateToWait.getValue();
       for (const f of r.from) {
+        if (!isShown(f)) continue;
         if (stage === "kanban-sync") {
           if (r.on.getValue() === "issues.labeled") {
             for (const target of [r.to, ...r.alternateTargets]) {
@@ -348,13 +369,13 @@ export class StateTransitionLogic implements IStateTransitionLogic {
               (DIAGRAM_LABEL_ORDER.get(b) ?? 99) || a.localeCompare(b),
         )
         .join("<br/>");
-      return `    ${DIAGRAM_NODES[fi]?.[1]} ${arrow}|"${labels}"| ${DIAGRAM_NODES[ti]?.[1]}`;
+      return `    ${diagramNodes[fi]?.[1]} ${arrow}|"${labels}"| ${diagramNodes[ti]?.[1]}`;
     };
     const lines = [
       "```mermaid",
       "flowchart LR",
-      ...DIAGRAM_NODES.map(([, id, label]) => `    ${id}[${label}]`),
-      `    ${DIAGRAM_NODES.map(([, id]) => id).join(" ~~~ ")}`,
+      ...diagramNodes.map(([, id, label]) => `    ${id}[${label}]`),
+      `    ${diagramNodes.map(([, id]) => id).join(" ~~~ ")}`,
       ...sortedKeys(human).map((k) => edge(human, k, "==>")),
       ...sortedKeys(solid).map((k) => edge(solid, k, "-->")),
       ...sortedKeys(dotted).map((k) => edge(dotted, k, "-.->")),

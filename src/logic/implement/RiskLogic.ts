@@ -671,7 +671,7 @@ export class RiskLogic implements IRiskLogic {
     const parentExcludes = hasParent && !parentInDifferentRepository,
       isProject =
         !parentExcludes &&
-        (labelStatus?.equals(KanbanStatus.Project) ||
+        (labelStatus?.isGroup() ||
           labelStatus?.equals(KanbanStatus.Done) ||
           subIssueCount > 0),
       hasMarker = String(issueBody ?? "").includes(SPEC_GENERATED_MARKER),

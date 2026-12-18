@@ -104,8 +104,8 @@ function harness(claudeOut: unknown, failCreateIn?: string) {
     state: vo.ItemStateVo.Open,
     title: new vo.TextVo("multi repo"),
     body: new vo.BodyVo("goal"),
-    labels: [new vo.LabelName("AI"), new vo.LabelName("status:project")],
-    status: vo.KanbanStatus.Project,
+    labels: [new vo.LabelName("AI"), new vo.LabelName("status:projectgroup")],
+    status: vo.KanbanStatus.ProjectGroup,
     impact: null,
     severity: null,
   };
@@ -240,7 +240,19 @@ describe("DecomposeProjectHandler multi-repo (#1106)", () => {
       PARENT,
     );
     const res2 = await h2.run([CHILD]);
-    assert.ok(!res2.success);
+    assert.ok(res2.success === false);
     assert.ok(h2.comments.some((c) => c.includes(`${CHILD}#701`)));
+  });
+
+  it("親リポジトリでは ProjectGroup、子／単一リポジトリでは TaskGroup の呼称でコメント・子ノートを生成する", async () => {
+    const hParent = harness({ tasks: [task("self", PARENT)] });
+    await hParent.run([CHILD]);
+    assert.match(hParent.comments[0], /ProjectGroup タスク分割完了/);
+    assert.match(hParent.bodies[0].body, /\*\*親 ProjectGroup\*\*: #264/);
+
+    const hChild = harness({ tasks: [task("sub")] });
+    await hChild.run();
+    assert.match(hChild.comments[0], /TaskGroup タスク分割完了/);
+    assert.match(hChild.bodies[0].body, /\*\*親 TaskGroup\*\*: #264/);
   });
 });

@@ -112,7 +112,7 @@ export const frMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Les exigences du Project impliquent des décisions de conception qui ont empêché de déterminer de manière unique un découpage sûr en sous-issues.",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\nVeuillez compléter le corps de l'Issue ou les commentaires, puis réappliquer le label \`status:project\` (et \`${ai}\`).`,
+    `${r}\n\nVeuillez compléter le corps de l'Issue ou les commentaires, puis réappliquer le label \`status:taskgroup\` (et \`${ai}\`).`,
   projectIntegrationBranchNote: (proj, def): string =>
     `Branche d'intégration : \`${proj}\` (base : \`${def}\`) — les PR des sous-issues cibleront cette branche.`,
   decomposeHumanTaskBanner: (ai): string =>

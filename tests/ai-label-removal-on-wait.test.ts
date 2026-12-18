@@ -384,7 +384,7 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     });
     assert.deepEqual(h4.removedCalls, [{ targetNumber: 13, label: "ai-task" }]);
 
-    const h5 = createHarness(["ai-task", "status:project"]);
+    const h5 = createHarness(["ai-task", "status:taskgroup"]);
     bindClaude(h5, () => ({
       needs_human_decision: true,
       decision_reason: "Split?",
@@ -392,7 +392,7 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     await h5.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
       .handle({
-        issue: mkIssue(14, h5.issueLabels, vo.KanbanStatus.Project),
+        issue: mkIssue(14, h5.issueLabels, vo.KanbanStatus.TaskGroup),
         config: cfg1,
         defaultBranch: new vo.BranchName("develop"),
       });

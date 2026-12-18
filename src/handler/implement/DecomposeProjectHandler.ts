@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -19,12 +19,14 @@ import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
   PositiveIntVo,
+  RepositoryHierarchyRoleVo,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IHierarchyTermLogic } from "../../logic/interfaces/IHierarchyTermLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
@@ -40,6 +42,8 @@ import type {
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   buildDecomposedParentSection,
+  formatDecomposeDecisionWaitReason,
+  localizeDecomposeHeading,
   type PreparedDecomposedChildTask,
   prepareDecomposedChildTasks,
 } from "./DecomposeProjectSupport.ts";
@@ -64,6 +68,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     private readonly kanbanPresenter: IKanbanPresenter,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.HierarchyTermLogic)
+    @optional()
+    private readonly hierarchyTerm?: IHierarchyTermLogic,
   ) {}
 
   async handle(
@@ -105,6 +112,18 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
+    // リポジトリの役割に応じて親 Issue 呼称（親リポジトリ: ProjectGroup、子／単一リポジトリ: TaskGroup）を解決する
+    const configuredRole =
+        this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
+        this.configLogic.resolveRepositoryRole(config.repositories),
+      role =
+        !config.repositories?.role && (ctx.childRepositories?.length ?? 0) > 0
+          ? RepositoryHierarchyRoleVo.Parent
+          : configuredRole,
+      term = (text: string): string =>
+        this.hierarchyTerm
+          ? this.hierarchyTerm.localizeParentTerm(text, role)
+          : role.localizeTerms(text);
     const fromStatus = this.kanbanLogic.resolveLatestStatus(
       issue.labels,
       latest?.issueEvents ?? ctx.issueEvents,
@@ -211,9 +230,11 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         await this.issuePresenter.postWaitComment(
           repo,
           num,
-          msg.decomposeNeedsDecisionReason(
-            out.decision_reason || msg.decomposeNeedsDecisionDefault,
+          formatDecomposeDecisionWaitReason(
+            out.decision_reason,
             aiLabel,
+            msg,
+            term,
           ),
           locale,
           WaitReasonCategory.HumanDecisionRequired,
@@ -316,6 +337,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         msg,
         projectLogic: this.projectLogic,
         issuePresenter: this.issuePresenter,
+        localizeTerm: term,
       });
       const created: Array<{
         child: ClientCreatedIssueDto;
@@ -366,10 +388,15 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           await this.issuePresenter.addLabels(target, child.issueNumber, [
             config.aiLabel,
           ]);
+        // 他リポジトリ宛ての子 Issue は宛先リポジトリ自身の Projects v2 カンバンを自動検出する
+        const childBoard =
+          !target.equals(repo) && config.board
+            ? { ...config.board, projectNumber: null }
+            : config.board;
         await this.kanbanPresenter.syncIssueLabels({
           repository: target,
           issueNumber: child.issueNumber,
-          ...configuredBoardOption(config.board),
+          ...configuredBoardOption(childBoard),
           status: norm.initialStatus,
           impact: norm.impact,
           severity: norm.severity,
@@ -414,11 +441,14 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       await this.issuePresenter.postComment(
         repo,
         num,
-        msg.decomposedCompleteComment(
-          lines.length,
-          branchNote,
-          summary,
-          lines.join("\n"),
+        localizeDecomposeHeading(
+          msg.decomposedCompleteComment(
+            lines.length,
+            branchNote,
+            summary,
+            lines.join("\n"),
+          ),
+          term,
         ) +
           (fallbackWarnings.length > 0
             ? `\n\n${fallbackWarnings.join("\n")}`
@@ -449,7 +479,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         .postWaitComment(
           repo,
           num,
-          msg.decomposeErrorWaitReason(msg.runLogSuffix(ctx.runUrl), partial),
+          term(
+            msg.decomposeErrorWaitReason(msg.runLogSuffix(ctx.runUrl), partial),
+          ),
           locale,
           WaitReasonCategory.ExecutionError,
           config.aiLabel,

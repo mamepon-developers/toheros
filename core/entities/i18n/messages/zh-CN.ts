@@ -102,7 +102,7 @@ export const zhCNMessages: MessageCatalog = {
   decomposeNeedsDecisionDefault:
     "Project 需求涉及设计决策，无法唯一确定安全的子 Issue 拆分方案。",
   decomposeNeedsDecisionReason: (r, ai): string =>
-    `${r}\n\n请在 Issue 正文或评论中补充详细信息，然后重新添加 \`status:project\`（以及 \`${ai}\`）标签。`,
+    `${r}\n\n请在 Issue 正文或评论中补充详细信息，然后重新添加 \`status:taskgroup\`（以及 \`${ai}\`）标签。`,
   projectIntegrationBranchNote: (proj, def): string =>
     `集成分支：\`${proj}\`（base：\`${def}\`）— 子 Issue 的 PR 将以此分支为目标。`,
   decomposeHumanTaskBanner: (ai): string =>

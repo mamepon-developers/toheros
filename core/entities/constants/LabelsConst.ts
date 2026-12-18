@@ -9,7 +9,8 @@ export const LABEL_PREFIX_IMPACT = "impact:" as const;
 export const LABEL_PREFIX_SEVERITY = "severity:" as const;
 export const LABEL_PREFIX_AUTO_RELEASE = "auto-release:" as const;
 
-export const LABEL_STATUS_PROJECT = `${LABEL_PREFIX_STATUS}project`;
+export const LABEL_STATUS_PROJECTGROUP = `${LABEL_PREFIX_STATUS}projectgroup`;
+export const LABEL_STATUS_TASKGROUP = `${LABEL_PREFIX_STATUS}taskgroup`;
 export const LABEL_STATUS_BACKLOG = `${LABEL_PREFIX_STATUS}backlog`;
 export const LABEL_STATUS_READY = `${LABEL_PREFIX_STATUS}ready`;
 export const LABEL_STATUS_INPROGRESS = `${LABEL_PREFIX_STATUS}inprogress`;
@@ -40,7 +41,8 @@ export const DEFAULT_FALLBACK_LABEL_COLOR = "ededed";
 
 export const LABEL_COLORS: Readonly<Record<string, string>> = {
   [DEFAULT_AI_LABEL]: "7057ff",
-  [LABEL_STATUS_PROJECT]: "fb8500",
+  [LABEL_STATUS_PROJECTGROUP]: "fb8500",
+  [LABEL_STATUS_TASKGROUP]: "fb8500",
   [LABEL_STATUS_BACKLOG]: "cfd3d7",
   [LABEL_STATUS_READY]: "0969da",
   [LABEL_STATUS_INPROGRESS]: "1a7f37",
@@ -65,8 +67,10 @@ export const LABEL_COLORS: Readonly<Record<string, string>> = {
 
 export const LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = {
   [DEFAULT_AI_LABEL]: "Eligible for autonomous AI implementation",
-  [LABEL_STATUS_PROJECT]:
-    "Kanban Status: Project (Orange - parent project umbrella)",
+  [LABEL_STATUS_PROJECTGROUP]:
+    "Kanban Status: ProjectGroup (Orange - parent repository umbrella)",
+  [LABEL_STATUS_TASKGROUP]:
+    "Kanban Status: TaskGroup (Orange - child repository task umbrella)",
   [LABEL_STATUS_BACKLOG]: "Kanban Status: Backlog (Gray)",
   [LABEL_STATUS_READY]: "Kanban Status: Ready (Blue - triggers AI Implementer)",
   [LABEL_STATUS_INPROGRESS]: "Kanban Status: InProgress (Green)",
@@ -102,7 +106,11 @@ export const AUTOMATED_SYSTEM_COMMENT_PREFIXES: readonly string[] = [
   "🛑 **AI Review Gate",
   "🔄 **PR #",
   "🚀 **Release",
+  "🗂️ **ProjectGroup",
+  "🗂️ **TaskGroup",
   "🗂️ **Project",
+  "🎉 **ProjectGroup",
+  "🎉 **TaskGroup",
   "🎉 **Project",
   "🔀 **",
 ];

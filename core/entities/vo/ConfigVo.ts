@@ -13,6 +13,7 @@ import { ValueObject } from "./ValueObject.ts";
 import {
   KANBAN_STATUS_VALUES,
   type KanbanStatusValue,
+  type RepositoryHierarchyRoleValue,
 } from "./WorkflowDomainVo.ts";
 
 /** Board のカスタムフィールド名（Status / Impact / Severity）。いずれも空・空白のみは不正。 */
@@ -52,7 +53,7 @@ export class BoardFieldsVo extends StructVo<{
   }
 }
 
-/** カンバンステータス（8 種）ごとの Board 上のオプション名。全ステータスの定義が必須で、空名は不正。 */
+/** カンバンステータスごとの Board 上のオプション名。全ステータスの定義が必須で、空名は不正。 */
 export type StatusOptionMapPlain = Readonly<Record<KanbanStatusValue, string>>;
 
 export class StatusOptionMapVo extends StructVo<
@@ -78,8 +79,11 @@ export class StatusOptionMapVo extends StructVo<
   get(status: KanbanStatusValue): TitleVo {
     return this.value[status];
   }
-  get project(): TitleVo {
-    return this.value.project;
+  get projectgroup(): TitleVo {
+    return this.value.projectgroup;
+  }
+  get taskgroup(): TitleVo {
+    return this.value.taskgroup;
   }
   get backlog(): TitleVo {
     return this.value.backlog;
@@ -731,6 +735,7 @@ export type PromptRepoConfigPlain = {
     readonly focusAreas: readonly string[];
   };
   readonly repositories?: {
+    readonly role?: RepositoryHierarchyRoleValue;
     readonly children: readonly PromptRepositoryLinkPlain[];
     readonly parents: readonly PromptRepositoryLinkPlain[];
   };

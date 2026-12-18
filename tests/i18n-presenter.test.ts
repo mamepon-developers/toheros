@@ -93,7 +93,19 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
     assert.deepEqual(pr.renderIssuePr(args), pr.renderIssuePr(args, "ja"));
     assert.match(
       pr.renderIssuePr(args, "en").body.getValue(),
-      /parent Project #264/,
+      /parent TaskGroup #264/,
+    );
+    assert.match(
+      pr
+        .renderIssuePr(
+          {
+            ...args,
+            repositoryRole: vo.RepositoryHierarchyRoleVo.Parent,
+          },
+          "en",
+        )
+        .body.getValue(),
+      /parent ProjectGroup #264/,
     );
 
     const projEn = pr.renderProjectIntegrationPr(

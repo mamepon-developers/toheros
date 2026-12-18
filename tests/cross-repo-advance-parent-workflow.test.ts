@@ -602,7 +602,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
             parent_issue_url:
               "https://api.github.com/repos/my-org/parent-repo/issues/100",
             sub_issues_summary: { total: 2 },
-            labels: [{ name: "AI" }, { name: "status:project" }],
+            labels: [{ name: "AI" }, { name: "status:taskgroup" }],
           },
           repository: { default_branch: "develop" },
         }),
@@ -630,7 +630,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
                 state: "closed",
                 title: "Child Project",
                 body: "",
-                labels: [{ name: "AI" }, { name: "status:project" }],
+                labels: [{ name: "AI" }, { name: "status:taskgroup" }],
               } as T;
             }
             return {} as T;
@@ -647,7 +647,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
                     state: "CLOSED",
                     repository: { nameWithOwner: "my-org/child-repo" },
                     labels: {
-                      nodes: [{ name: "AI" }, { name: "status:project" }],
+                      nodes: [{ name: "AI" }, { name: "status:taskgroup" }],
                     },
                     parent: {
                       id: "I_100",
@@ -657,7 +657,10 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
                       state: "OPEN",
                       repository: { nameWithOwner: "my-org/parent-repo" },
                       labels: {
-                        nodes: [{ name: "AI" }, { name: "status:project" }],
+                        nodes: [
+                          { name: "AI" },
+                          { name: "status:projectgroup" },
+                        ],
                       },
                       subIssues: { nodes: [] },
                     },

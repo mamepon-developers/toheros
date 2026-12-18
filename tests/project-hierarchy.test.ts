@@ -83,7 +83,7 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
                       title: "Parent Project",
                       state: "OPEN",
                       labels: {
-                        nodes: [{ name: "AI" }, { name: "status:project" }],
+                        nodes: [{ name: "AI" }, { name: "status:taskgroup" }],
                       },
                       subIssues: {
                         nodes: [
@@ -167,7 +167,7 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
             title: "Parent Project",
             body: "",
             state: "open",
-            labels: [{ name: "AI" }, { name: "status:project" }],
+            labels: [{ name: "AI" }, { name: "status:taskgroup" }],
           }),
           { status: 200 },
         );
@@ -272,7 +272,7 @@ describe("project hierarchy client & project-decomposer prompt integration", () 
                       title: "Parent Project",
                       state: "OPEN",
                       labels: {
-                        nodes: [{ name: "AI" }, { name: "status:project" }],
+                        nodes: [{ name: "AI" }, { name: "status:taskgroup" }],
                       },
                       subIssues: {
                         nodes: [releasedChild(301), releasedChild(302)],

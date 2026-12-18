@@ -126,7 +126,7 @@ describe("version_bump ラベル付与 (#624)", () => {
       await h.c
         .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
         .handle({
-          issue: makeIssue(2, ["AI", "status:project"]),
+          issue: makeIssue(2, ["AI", "status:taskgroup"]),
           config: h.config,
           defaultBranch: new BranchName("develop"),
         });
@@ -148,7 +148,7 @@ describe("version_bump ラベル付与 (#624)", () => {
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
       .handle({
-        issue: makeIssue(2, ["AI", "status:project"]),
+        issue: makeIssue(2, ["AI", "status:taskgroup"]),
         config: h.config,
         defaultBranch: new BranchName("develop"),
       });

@@ -14,11 +14,11 @@ describe("renderReadmeStateDiagramMermaid", () => {
     assert.ok(a.endsWith("\n```"));
     assert.ok(!a.includes("\r"));
   });
-  it("8 ステータスすべてのノードを含む", () => {
+  it("8 ステータスすべてのノードを含む（既定 child = TaskGroup、parent = ProjectGroup）", () => {
     const a = logic.renderReadmeStateDiagramMermaid();
     for (const n of [
       "Backlog",
-      "Project",
+      "TaskGroup",
       "Ready",
       "InProgress",
       "InReview",
@@ -28,24 +28,30 @@ describe("renderReadmeStateDiagramMermaid", () => {
     ]) {
       assert.ok(a.includes(`"${n}"`), n);
     }
+    const parentDiag = logic.renderReadmeStateDiagramMermaid("parent");
+    assert.ok(parentDiag.includes('"ProjectGroup"'));
+    assert.ok(parentDiag.includes('B ==>|"👤 status:projectgroup"| PRJ'));
   });
 });
 
 describe("状態遷移表の実態整合", () => {
-  it("project-decomposer の遷移元は Project のみ", () => {
+  it("project-decomposer の遷移元は ProjectGroup / TaskGroup のみ", () => {
     const rules = logic.getRulesForStage("project-decomposer");
     assert.deepEqual(
       rules.flatMap((r) => r.from.map((f) => f.getValue())),
-      ["project"],
+      ["projectgroup", "taskgroup"],
     );
   });
   it("advance-parent と deploy-and-loop はステータスを維持する", () => {
-    const [ap] = logic.getRulesForStage("advance-parent");
-    assert.equal(ap?.to.getValue(), "project");
+    const apRules = logic.getRulesForStage("advance-parent");
+    assert.deepEqual(
+      apRules.map((r) => r.to.getValue()),
+      ["projectgroup", "taskgroup"],
+    );
     const [dl] = logic.getRulesForStage("deploy-and-loop");
     assert.equal(dl?.to.getValue(), "release");
   });
-  it("kanban-sync の issues.closed は親 Project のみ Done、他は Release", () => {
+  it("kanban-sync の issues.closed は親 ProjectGroup / TaskGroup のみ Done、他は Release", () => {
     const rules = logic
       .getRulesForStage("kanban-sync")
       .filter((r) => r.on.getValue() === "issues.closed");
@@ -54,12 +60,12 @@ describe("状態遷移表の実態整合", () => {
       const froms = r.from.map((f) => f.getValue());
       assert.equal(
         r.to.getValue(),
-        froms.includes("project") ? "done" : "release",
+        froms.includes("projectgroup") ? "done" : "release",
       );
     }
     assert.deepEqual(
       rules[0]?.from.map((f) => f.getValue()),
-      ["project"],
+      ["projectgroup", "taskgroup"],
     );
   });
   it("図に spec-writer / kanban-sync / advance-parent の Wait 点線エッジが無い", () => {
@@ -125,9 +131,9 @@ describe("状態遷移表の実態整合", () => {
   it("図から kanban-sync を除き、人間操作（==> + 👤）と番号付きワークフロー（--> / -.-> + 🤖 <番号>.）を区別して描く", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();
     assert.ok(!diagram.includes("kanban-sync"), diagram);
-    assert.ok(diagram.includes('B ==>|"👤 status:project"| PRJ'));
+    assert.ok(diagram.includes('B ==>|"👤 status:taskgroup"| PRJ'));
     assert.ok(diagram.includes('B ==>|"👤 status:ready"| RD'));
-    assert.ok(diagram.includes('W ==>|"👤 status:project"| PRJ'));
+    assert.ok(diagram.includes('W ==>|"👤 status:taskgroup"| PRJ'));
     assert.ok(diagram.includes('W ==>|"👤 status:ready"| RD'));
     assert.ok(diagram.includes('PRJ ==>|"👤 Close → status:done"| DN'));
     assert.ok(
@@ -152,7 +158,11 @@ describe("状態遷移表の実態整合", () => {
     }
 
     for (const from of [KanbanStatus.Backlog, KanbanStatus.Wait]) {
-      for (const to of [KanbanStatus.Ready, KanbanStatus.Project]) {
+      for (const to of [
+        KanbanStatus.Ready,
+        KanbanStatus.ProjectGroup,
+        KanbanStatus.TaskGroup,
+      ]) {
         logic.assertValidTransition("kanban-sync", from, to);
       }
     }
@@ -162,11 +172,11 @@ describe("状態遷移表の実態整合", () => {
     assert.ok(diagram.includes('PRJ -.->|"🤖 1. project-decomposer"| W'));
     assert.ok(!diagram.includes('PRJ -.->|"🤖 6. approve-release'));
   });
-  it("カンバンのカラム順（Project → Backlog → Ready → InProgress → InReview → Release → Wait → Done）でノード宣言と不可視レイアウト順を整列する", () => {
+  it("カンバンのカラム順（TaskGroup → Backlog → Ready → InProgress → InReview → Release → Wait → Done）でノード宣言と不可視レイアウト順を整列する", () => {
     const diagram = logic.renderReadmeStateDiagramMermaid();
     const lines = diagram.split("\n");
     assert.deepEqual(lines.slice(2, 11), [
-      '    PRJ["Project"]',
+      '    PRJ["TaskGroup"]',
       '    B["Backlog"]',
       '    RD["Ready"]',
       '    IP["InProgress"]',
