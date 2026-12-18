@@ -109,17 +109,9 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
   }
 
   private failureStatus(): KanbanStatus {
-    if (!this.stateTransition) {
+    if (!this.stateTransition)
       throw new Error("IStateTransitionLogic is required.");
-    }
     return this.stateTransition.resolveFailureStatus("implementer");
-  }
-
-  private inProgressStatus(): KanbanStatus {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
-    return this.stateTransition.resolveInProgressStatus("implementer");
   }
 
   private staleResult(): LogicResult<ImplementResultDto> {
@@ -244,11 +236,14 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           (thought.verifiedChecklistIndices ?? []).map((n) => n.getValue()),
         ),
         unmet = (thought.unmetRequiredIndices ?? []).map((n) => n.getValue()),
-        acceptanceUnmet =
+        acceptanceUnmet = this.support.isAcceptanceUnmet(
           unmet.length > 0 ||
-          Boolean(
-            verified.data?.thinkResult.status.equals(ThinkResultStatusVo.Wait),
-          );
+            Boolean(
+              verified.data?.thinkResult.status.equals(
+                ThinkResultStatusVo.Wait,
+              ),
+            ),
+        );
       const workingBranch = prepared.workingBranch,
         baseBranch = prepared.baseBranch,
         isProjectBranch = prepared.isProjectBranch.getValue(),
@@ -304,7 +299,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         repository: repo,
         trackerScope: ticketScope,
         issueNumber: num,
-        status: this.inProgressStatus(),
+        status: this.stateTransition.resolveInProgressStatus("implementer"),
       });
       const agentFailedMsg = thought.agentErrorMessage?.getValue() || null,
         gateFailedMsg = thought.qualityGateErrorMessage?.getValue() || null,

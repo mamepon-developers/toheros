@@ -85,5 +85,6 @@ export interface IKanbanLogic {
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
+    readonly linkedPullRequestMerged?: boolean;
   }): KanbanSyncDecisionDto;
 }

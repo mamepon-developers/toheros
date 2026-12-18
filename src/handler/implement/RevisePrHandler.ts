@@ -17,7 +17,6 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import {
   extractProtectedPathFailureReason,
-  formatQualityGateFailure,
   type IShellExecutor,
   type QualityGateFailureDetail,
   resolveRevisePrArtifactPaths,
@@ -31,7 +30,6 @@ import {
   RevisePrPrepareOutcomeVo,
   stringifyWithVo,
   TextVo,
-  ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
@@ -130,13 +128,6 @@ export class RevisePrHandler implements IRevisePrHandler {
       throw new Error("IStateTransitionLogic is required.");
     }
     return this.stateTransition.resolveFailureStatus("revise-pr");
-  }
-
-  private inProgressStatus(): KanbanStatus {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
-    return this.stateTransition.resolveInProgressStatus("revise-pr");
   }
 
   private extractBranchIssueNumber(ctx: RevisePrContextDto) {
@@ -391,29 +382,15 @@ export class RevisePrHandler implements IRevisePrHandler {
       await this.prPresenter
         .clearAutoReleaseGateLabels(pr.repository, pr.pullRequestNumber)
         .catch(() => {});
-      if (ctx.linkedIssue) {
-        await this.kanbanPresenter.syncIssueLabels({
-          repository: pr.repository,
-          issueNumber: ctx.linkedIssue.issueNumber,
-          status: this.inProgressStatus(),
-        });
-      }
-      const gateFailedMsg = ctx.qualityGateErrorMessage?.getValue() || null,
-        gateFailed =
-          Boolean(gateFailedMsg) ||
-          Boolean(ctx.thinkResult?.status.equals(ThinkResultStatusVo.Failed));
-      if (gateFailed) {
-        const errText = gateFailedMsg ?? "Quality gates failed in Think stage.",
-          detail = formatQualityGateFailure(errText),
-          m = getMessages(config.locale.getValue());
-        await this.prPresenter
-          .postComment(
-            pr.repository,
-            pr.pullRequestNumber,
-            m.qualityGateFailureDetail(detail.block, detail.truncated),
-          )
-          .catch(() => {});
-        return this.failWithWait(ctx, new Error(errText), detail);
+      const postPushFail =
+        await this.applySupport.syncChecklistAndEvaluatePostPush(ctx);
+      if (postPushFail) {
+        return this.failWithWait(
+          ctx,
+          postPushFail.error,
+          postPushFail.qualityGateDetail,
+          postPushFail.extraNotice,
+        );
       }
       await this.applySupport.publishAfterPush(
         ctx,
@@ -445,6 +422,7 @@ export class RevisePrHandler implements IRevisePrHandler {
     ctx: RevisePrContextDto,
     err: unknown,
     qualityGateDetail: QualityGateFailureDetail | null = null,
+    extraNotice: string | null = null,
   ): Promise<LogicResult<never>> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
@@ -477,7 +455,9 @@ export class RevisePrHandler implements IRevisePrHandler {
             )}`
           : protectedReason !== null
             ? `\n\n${protectedReason}`
-            : "";
+            : extraNotice !== null
+              ? `\n\n${extraNotice}`
+              : "";
       await this.issuePresenter
         .postWaitComment(
           repo,

@@ -28,7 +28,10 @@ import type {
   IShellExecutor,
   ITemplateRenderer,
 } from "../../../core/entities/utility/index.ts";
-import { shellQuote } from "../../../core/entities/utility/index.ts";
+import {
+  extractUnsatisfiedAcceptanceCriteria,
+  shellQuote,
+} from "../../../core/entities/utility/index.ts";
 import {
   BodyVo,
   BranchCreateResultVo,
@@ -370,7 +373,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       sorted = [...subIssues].sort(
         (a, b) => a.issueNumber.getValue() - b.issueNumber.getValue(),
       );
-    const list =
+    const baseSubIssueList =
       sorted.length === 0
         ? msg.noSubIssues
         : sorted
@@ -380,6 +383,41 @@ export class PullRequestPresenter implements IPullRequestPresenter {
               return `- ${this.formatIssueReferenceText(subNum, "Refs", prefix, t)}`;
             })
             .join("\n");
+    const hasSubIssueBodies = sorted.some(
+        (s) => s.body !== undefined && s.body !== null,
+      ),
+      uncheckedPerSubIssue = hasSubIssueBodies
+        ? sorted.flatMap((s) => {
+            const items = s.body
+              ? extractUnsatisfiedAcceptanceCriteria(s.body.getValue())
+              : [];
+            if (items.length === 0) return [];
+            const t = (s.title?.getValue() ?? "").replace(/\s+/g, " ").trim(),
+              ref = IssueKeyVo.formatWithPrefix(
+                s.issueNumber.getValue(),
+                String(prefix ?? "").trim(),
+              ),
+              header = t ? `- ${ref} ${t}` : `- ${ref}`,
+              lines = items
+                .map((item) => `  - [ ] ${item.text.getValue()}`)
+                .join("\n");
+            return [`${header}\n${lines}`];
+          })
+        : [],
+      uncheckedHeading =
+        resolvedLocale === "ja"
+          ? "### 子 Issue の未チェック受け入れ条件"
+          : "### Unchecked Acceptance Criteria in Sub-issues",
+      uncheckedSection = hasSubIssueBodies
+        ? `${uncheckedHeading}\n\n${
+            uncheckedPerSubIssue.length > 0
+              ? uncheckedPerSubIssue.join("\n")
+              : msg.none
+          }`
+        : "",
+      list = uncheckedSection
+        ? `${baseSubIssueList}\n\n${uncheckedSection}`
+        : baseSubIssueList;
     const overview = extractOverview(
       parentBody?.getValue(),
       1500,

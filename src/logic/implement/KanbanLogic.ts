@@ -249,6 +249,7 @@ export class KanbanLogic implements IKanbanLogic {
     hasParent = false,
     subIssueCount = 0,
     parentInDifferentRepository = false,
+    linkedPullRequestMerged = false,
   }: Parameters<
     IKanbanLogic["resolveKanbanSyncIntent"]
   >[0]): KanbanSyncDecisionDto {
@@ -284,6 +285,30 @@ export class KanbanLogic implements IKanbanLogic {
         impact,
         severity,
         reason: isProj ? "Project closed -> Done." : "Task closed -> Release.",
+      };
+    }
+    const currentStatus = this.resolveLatestStatus(
+      currentLabels,
+      issueEvents,
+      triggerLabel,
+    );
+    if (
+      linkedPullRequestMerged === true &&
+      currentStatus?.equals(KanbanStatus.Wait)
+    ) {
+      const isProj =
+        (!hasParent || parentInDifferentRepository) &&
+        (currentStatus.isGroup() ||
+          currentStatus.equals(KanbanStatus.Done) ||
+          subIssueCount > 0);
+      return {
+        shouldSync: true,
+        status: isProj ? KanbanStatus.Done : KanbanStatus.Release,
+        impact,
+        severity,
+        reason: isProj
+          ? "Merged PR on Wait project -> Done."
+          : "Merged PR on Wait task -> Release.",
       };
     }
     if (action !== "labeled")

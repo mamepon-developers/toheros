@@ -5,6 +5,7 @@ export const TRANSITION_GUARD_ID_VALUES = [
   "ai_label_present",
   "ready_label_present",
   "risk_matrix_allowed",
+  "acceptance_criteria_satisfied",
   "review_gate_passed",
   "gate3_passed",
   "all_children_done",

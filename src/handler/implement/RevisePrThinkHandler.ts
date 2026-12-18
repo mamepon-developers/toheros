@@ -5,6 +5,7 @@ import {
   CLAUDE_MAX_TURNS,
   CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_AGENT_WRITE,
+  CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
@@ -12,6 +13,7 @@ import {
   emptyRevisionSummary,
   filterRevisionReplies,
   type PatchArtifactDto,
+  parseAcceptanceCheckOutput,
   parseRevisionSummary,
   type RevisePrContextDto,
   type RevisePrPrepareDto,
@@ -31,8 +33,10 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import {
   buildPrClaudeUsageContext,
+  extractUncheckedChecklistItems,
   formatQualityGateFailure,
   type IShellExecutor,
+  isExemptAcceptanceCriterion,
   resolveRevisePrArtifactPaths,
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
@@ -40,6 +44,7 @@ import {
   FlagVo,
   PositiveIntVo,
   PullRequestReviewStateVo,
+  stringifyWithVo,
   TemplateVariablesVo,
   TextVo,
   ThinkResultStatusVo,
@@ -288,27 +293,146 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
         cwd,
       });
       if (artifactDir) {
+        const patchSlice = artifact.patch.getValue().slice(0, 35_000),
+          linkedIssue = ctx.linkedIssue,
+          issueBodyStr = linkedIssue?.body.getValue() ?? "",
+          unchecked = linkedIssue
+            ? extractUncheckedChecklistItems(issueBodyStr)
+            : [],
+          exemptSet = new Set(
+            unchecked
+              .filter((i) =>
+                isExemptAcceptanceCriterion(
+                  i.text.getValue(),
+                  i.details.getValue(),
+                ),
+              )
+              .map((i) => i.index.getValue()),
+          ),
+          activeUnchecked = unchecked.filter(
+            (i) => !exemptSet.has(i.index.getValue()),
+          );
+        let verifiedIndices: number[] = [],
+          unmetIndices: number[] = [],
+          agentErr: unknown = null;
+        if (linkedIssue && activeUnchecked.length > 0 && gateErr === null) {
+          const { config } = ctx,
+            locale = config.locale.getValue(),
+            m = getMessages(locale),
+            anth = config.anthropic,
+            decisionEnabled =
+              config.guardrails.decision?.enabled?.getValue() ?? false,
+            checkerTools = decisionEnabled
+              ? CLAUDE_TOOLS_NONE
+              : CLAUDE_TOOLS_JUDGE,
+            checkerMaxTurns = decisionEnabled
+              ? CLAUDE_MAX_TURNS_TOOLLESS
+              : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
+            fullPrDiff =
+              this.git.diffAgainst(ctx.pullRequest.baseBranch, 35_000, {
+                cwd,
+              }) || patchSlice;
+          try {
+            const checkRaw = await this.claudeRepo.runJson<unknown>({
+              promptFileName: new TextVo("acceptance-checker.md"),
+              usageContext: buildPrClaudeUsageContext({
+                stage: "Revise",
+                pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+                headBranch: ctx.pullRequest.headBranch.getValue(),
+                projectBasePattern:
+                  ctx.config.branches?.projectBase?.getValue(),
+                linkedIssueNumber: linkedIssue.issueNumber,
+              }),
+              tools: new TextVo(checkerTools),
+              allowedTools: new TextVo(checkerTools),
+              maxTurns: new PositiveIntVo(checkerMaxTurns),
+              model: new TextVo(
+                anth?.models?.acceptanceChecker?.getValue() ??
+                  CLAUDE_DEFAULT_MODELS.acceptanceChecker,
+              ),
+              effort: anth?.efforts?.acceptanceChecker,
+              maxBudgetUsd: anth?.maxBudgetUsd?.acceptanceChecker,
+              oidcConfig: anth?.oidc,
+              cwd: ctx.cwd,
+              variables: TemplateVariablesVo.fromPlain({
+                ISSUE_NUMBER: linkedIssue.issueNumber.getValue(),
+                ISSUE_TITLE: linkedIssue.title.getValue(),
+                ISSUE_BODY: issueBodyStr,
+                HUMAN_COMMENTS: this.kanbanLogic.formatHumanIssueComments(
+                  ctx.linkedIssueComments ?? [],
+                  undefined,
+                  locale,
+                ),
+                CHECKLIST_ITEMS_JSON: stringifyWithVo(activeUnchecked),
+                QUALITY_GATES_STATUS: m.allQualityGatesPassed,
+                IMPLEMENTED_DIFF: fullPrDiff,
+                OUTPUT_LANGUAGE: config.language.getValue(),
+              }),
+            });
+            const hasAcceptancePayload =
+                typeof checkRaw === "object" &&
+                checkRaw !== null &&
+                ("verified_indices" in checkRaw ||
+                  "unmet_required_indices" in checkRaw),
+              check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw)),
+              activeIndexSet = new Set(
+                activeUnchecked.map((i) => i.index.getValue()),
+              ),
+              explicitUnmet = check.unmetRequiredIndices
+                .map((n) => n.getValue())
+                .filter((idx) => activeIndexSet.has(idx)),
+              explicitUnmetSet = new Set(explicitUnmet),
+              rawVerified = check.verifiedIndices
+                .map((n) => n.getValue())
+                .filter(
+                  (idx) =>
+                    activeIndexSet.has(idx) && !explicitUnmetSet.has(idx),
+                ),
+              rawVerifiedSet = new Set(rawVerified),
+              unverifiedActive = hasAcceptancePayload
+                ? activeUnchecked
+                    .map((i) => i.index.getValue())
+                    .filter(
+                      (idx) =>
+                        !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
+                    )
+                : [];
+            verifiedIndices = rawVerified;
+            unmetIndices =
+              explicitUnmet.length > 0 ? explicitUnmet : unverifiedActive;
+          } catch (e) {
+            agentErr = e;
+          }
+        }
         const revisionSummary =
-            gateErr === null
-              ? await this.summarizeRevision(
-                  ctx,
-                  dec,
-                  artifact.patch.getValue().slice(0, 35_000),
-                )
+            gateErr === null && agentErr === null && unmetIndices.length === 0
+              ? await this.summarizeRevision(ctx, dec, patchSlice)
               : null,
+          vSet = new Set(verifiedIndices),
+          uSet = new Set(unmetIndices),
           thinkResult: ThinkResultDto = {
             schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
             status:
-              gateErr !== null
+              gateErr !== null || agentErr !== null
                 ? ThinkResultStatusVo.Failed
-                : ThinkResultStatusVo.Success,
+                : unmetIndices.length > 0
+                  ? ThinkResultStatusVo.Wait
+                  : ThinkResultStatusVo.Success,
             qualityGates: [
               {
                 name: new TextVo("quality-gates"),
                 passed: new FlagVo(gateErr === null),
               },
             ],
-            acceptanceCriteria: [],
+            acceptanceCriteria: unchecked.map((i) => {
+              const idx = i.index.getValue();
+              return {
+                criterion: i.text,
+                satisfied: new FlagVo(
+                  exemptSet.has(idx) || (vSet.has(idx) && !uSet.has(idx)),
+                ),
+              };
+            }),
           },
           qualityGateErrorMessage =
             gateErr === null
@@ -316,15 +440,24 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
               : gateErr instanceof Error
                 ? gateErr.message
                 : String(gateErr),
+          agentErrorMessage =
+            agentErr === null
+              ? null
+              : agentErr instanceof Error
+                ? agentErr.message
+                : String(agentErr),
           paths = resolveRevisePrArtifactPaths(artifactDir);
         mkdirSync(artifactDir, { recursive: true });
         writeFileSync(
           paths.patchPath,
           serializePatchArtifact(artifact, {
+            verifiedChecklistIndices: verifiedIndices,
+            unmetRequiredIndices: unmetIndices,
             revisionSummary: revisionSummary
               ? serializeRevisionSummary(revisionSummary)
               : null,
             qualityGateErrorMessage,
+            agentErrorMessage,
           }),
           "utf8",
         );

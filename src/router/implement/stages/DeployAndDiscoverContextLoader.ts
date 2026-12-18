@@ -1,22 +1,26 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   AI_BACKLOG_ISSUES_QUERY_LIMIT,
   LABEL_STATUS_BACKLOG,
   LABEL_STATUS_RELEASE,
+  LABEL_STATUS_WAIT,
   RECENT_ISSUES_DISCOVERY_LIMIT,
   RELEASE_ISSUES_QUERY_LIMIT,
 } from "../../../../core/entities/constants/index.ts";
 import type { ReleaseTargetInputDto } from "../../../../core/entities/dto/index.ts";
 import type { IShellExecutor } from "../../../../core/entities/utility/index.ts";
+import { extractLinkedPullRequestNumbersFromIssueBody } from "../../../../core/entities/utility/index.ts";
 import {
   CountVo,
   IssueNumber,
   IssueStateFilterVo,
   LabelName,
+  PullRequestNumber,
   TextVo,
   TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { DeployAndDiscoverContextDto } from "../../../handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type { IRiskLogic } from "../../../logic/interfaces/IRiskLogic.ts";
@@ -43,6 +47,8 @@ export class DeployAndDiscoverContextLoader
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi?: IClientPullRequestApi,
   ) {
     this.env = env;
   }
@@ -86,6 +92,46 @@ export class DeployAndDiscoverContextLoader
         }
       }
       for (const issueNumber of nums) releaseTargets.push({ issueNumber });
+      if (this.prApi?.get) {
+        const waitRaw = await this.issueApi
+            .listByLabels(tracker, {
+              state: IssueStateFilterVo.Open,
+              labels: [new LabelName(LABEL_STATUS_WAIT)],
+              limit: new CountVo(RELEASE_ISSUES_QUERY_LIMIT),
+            })
+            .catch(() => []),
+          defBranch = this.configSource.resolveDefaultBranch
+            ? await this.configSource
+                .resolveDefaultBranch(repo, ev)
+                .catch(() => null)
+            : null,
+          seen = new Set(releaseTargets.map((t) => t.issueNumber.getValue()));
+        for (const w of waitRaw) {
+          if (seen.has(w.issueNumber.getValue())) continue;
+          const prNums = extractLinkedPullRequestNumbersFromIssueBody(
+            w.body?.getValue() ?? "",
+          );
+          for (const prNum of prNums) {
+            const pr = await this.prApi
+              .get(repo, new PullRequestNumber(prNum))
+              .catch(() => null);
+            if (!pr?.merged?.getValue()) continue;
+            const baseStillOpen =
+              defBranch &&
+              !pr.baseBranch.equals(defBranch) &&
+              this.prApi.branchExists
+                ? await this.prApi
+                    .branchExists(repo, pr.baseBranch)
+                    .catch(() => false)
+                : false;
+            if (!baseStillOpen) {
+              seen.add(w.issueNumber.getValue());
+              releaseTargets.push({ issueNumber: w.issueNumber });
+              break;
+            }
+          }
+        }
+      }
     }
     let sshDeploy: DeployAndDiscoverContextDto["sshDeploy"] = null;
     if (

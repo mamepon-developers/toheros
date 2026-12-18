@@ -29,6 +29,12 @@ type RuleInput = {
   readonly on: ConstructorParameters<typeof TransitionEventVo>[0];
   readonly actor: ConstructorParameters<typeof TransitionActorPolicyVo>[0];
   readonly guard: ConstructorParameters<typeof TransitionGuardIdVo>[0];
+  readonly guards?: readonly ConstructorParameters<
+    typeof TransitionGuardIdVo
+  >[0][];
+  readonly completionGuards?: readonly ConstructorParameters<
+    typeof TransitionGuardIdVo
+  >[0][];
   readonly via?: KanbanStatus | null;
   readonly to: KanbanStatus;
   readonly alternateTargets?: readonly KanbanStatus[];
@@ -44,6 +50,14 @@ const rule = (r: RuleInput): StateTransitionRuleDto =>
     on: new TransitionEventVo(r.on),
     actor: new TransitionActorPolicyVo(r.actor),
     guard: new TransitionGuardIdVo(r.guard),
+    guards: Object.freeze(
+      (r.guards ?? (r.guard === "none" ? [] : [r.guard])).map(
+        (g) => new TransitionGuardIdVo(g),
+      ),
+    ),
+    completionGuards: Object.freeze(
+      (r.completionGuards ?? []).map((g) => new TransitionGuardIdVo(g)),
+    ),
     via: r.via ?? null,
     to: r.to,
     alternateTargets: Object.freeze([...(r.alternateTargets ?? [])]),
@@ -94,6 +108,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "issues.labeled",
       actor: "trusted_collaborator",
       guard: "risk_matrix_allowed",
+      completionGuards: ["acceptance_criteria_satisfied"],
       via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
@@ -134,7 +149,8 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       from: [S.InReview, S.Wait],
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
-      guard: "none",
+      guard: "acceptance_criteria_satisfied",
+      completionGuards: ["acceptance_criteria_satisfied"],
       via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
@@ -145,7 +161,8 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       from: [S.InReview],
       on: "workflow_run.completed",
       actor: "trusted_collaborator",
-      guard: "none",
+      guard: "acceptance_criteria_satisfied",
+      completionGuards: ["acceptance_criteria_satisfied"],
       via: S.InProgress,
       to: S.InReview,
       onFailure: S.Wait,
@@ -157,6 +174,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "pull_request_review.submitted",
       actor: "trusted_collaborator",
       guard: "review_gate_passed",
+      guards: ["review_gate_passed", "acceptance_criteria_satisfied"],
       to: S.Release,
       onFailure: S.Wait,
       lockScope: "issue_or_pr",
@@ -189,6 +207,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "pull_request.labeled",
       actor: "trusted_collaborator",
       guard: "gate3_passed",
+      guards: ["gate3_passed", "acceptance_criteria_satisfied"],
       to: S.Release,
       onFailure: S.Wait,
       lockScope: "issue_or_pr",
@@ -199,6 +218,7 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       on: "workflow_run.completed",
       actor: "trusted_collaborator",
       guard: "gate3_passed",
+      guards: ["gate3_passed", "acceptance_criteria_satisfied"],
       to: S.Release,
       onFailure: S.Wait,
       lockScope: "issue_or_pr",
@@ -233,6 +253,18 @@ export const STATE_TRANSITIONS: readonly StateTransitionRuleDto[] =
       guard: "none",
       to: S.Ready,
       alternateTargets: [S.ProjectGroup, S.TaskGroup],
+      onFailure: S.Wait,
+      canEscalateToWait: false,
+      lockScope: "issue",
+    }),
+    rule({
+      stage: "kanban-sync",
+      from: [S.Wait],
+      on: "pull_request.closed",
+      actor: "any",
+      guard: "none",
+      to: S.Release,
+      alternateTargets: [S.Done],
       onFailure: S.Wait,
       canEscalateToWait: false,
       lockScope: "issue",

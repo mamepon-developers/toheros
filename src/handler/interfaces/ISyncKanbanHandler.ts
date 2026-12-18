@@ -4,6 +4,7 @@ import type {
   ClientIssueEventDto,
   CrossRepoParentTargetDto,
   IssueContextDto,
+  StaleWaitMergedIssueDto,
   SyncKanbanResultDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
@@ -17,6 +18,16 @@ export interface SyncKanbanContextDto {
   readonly hasParent?: boolean;
   readonly subIssueCount?: number;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
+  /** 対象 Issue に紐づく PR が既にマージ済みかどうか（省略時は checkLinkedPullRequestMerged で遅延判定）。 */
+  readonly linkedPullRequestMerged?: boolean;
+  /** Wait 状態の対象 Issue について、紐づく PR がマージ済みかを判定する。 */
+  readonly checkLinkedPullRequestMerged?: (
+    issue: IssueContextDto,
+  ) => Promise<boolean>;
+  /** リポジトリ内で関連 PR がマージ済みなのに `status:wait` のまま残っている Issue 一覧を取得する。 */
+  readonly loadStaleWaitMergedIssues?: () => Promise<
+    readonly StaleWaitMergedIssueDto[]
+  >;
   /** 書き込み直前に最新の Issue を再読込する（無ければ ctx.issue を使用）。 */
   readonly loadLatestIssue?: () => Promise<IssueContextDto>;
   /** Lazily resolves the parent Project context after the Kanban sync (only when reaching Release). */

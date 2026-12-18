@@ -7,7 +7,9 @@ import type {
   StateTransitionRuleDto,
   TransitionEvaluationResultDto,
 } from "../../../core/entities/dto/index.ts";
+import { isAcceptanceCriteriaSatisfied } from "../../../core/entities/utility/index.ts";
 import {
+  type BodyVo,
   KanbanStatus,
   PullRequestNumber,
   type RepositoryHierarchyRoleValue,
@@ -228,17 +230,33 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     if (trustedOk.length === 0) {
       return result("skipped_untrusted", first ?? null, null);
     }
-    const matched = trustedOk.find(
+    const matchedFrom = trustedOk.find(
       (r) =>
         input.currentStatus !== null &&
         r.from.some((f) => f.equals(input.currentStatus)),
     );
+    const matchedVia = matchedFrom
+      ? null
+      : trustedOk.find(
+          (r) =>
+            input.currentStatus !== null &&
+            Boolean(r.via?.equals(input.currentStatus)) &&
+            r.completionGuards.length > 0,
+        );
+    const matched = matchedFrom ?? matchedVia ?? null;
     if (!matched)
       return result("skipped_unmatched", trustedOk[0] ?? null, null);
-    const guard = matched.guard.getValue();
-    const guardOk =
-      guard === "none" ||
-      (input.satisfiedGuards ?? []).some((g) => g.getValue() === guard);
+    const requiredGuards = matchedFrom
+      ? matchedFrom.guards.length > 0
+        ? matchedFrom.guards
+        : [matchedFrom.guard]
+      : matched.completionGuards;
+    const satisfied = new Set(
+      (input.satisfiedGuards ?? []).map((g) => g.getValue()),
+    );
+    const guardOk = requiredGuards.every(
+      (g) => g.getValue() === "none" || satisfied.has(g.getValue()),
+    );
     return guardOk
       ? result("accepted", matched, matched.to)
       : result("escalate_wait", matched, matched.onFailure);
@@ -267,6 +285,14 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       );
     }
     return rule;
+  }
+
+  isAcceptanceCriteriaSatisfied(
+    issueBody: BodyVo | string | null | undefined,
+  ): boolean {
+    const raw =
+      typeof issueBody === "string" ? issueBody : (issueBody?.getValue() ?? "");
+    return isAcceptanceCriteriaSatisfied(raw);
   }
 
   renderReadmeStateDiagramMermaid(

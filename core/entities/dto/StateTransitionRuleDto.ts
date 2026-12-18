@@ -15,6 +15,8 @@ export interface StateTransitionRuleDto {
   readonly on: TransitionEventVo;
   readonly actor: TransitionActorPolicyVo;
   readonly guard: TransitionGuardIdVo;
+  readonly guards: readonly TransitionGuardIdVo[];
+  readonly completionGuards: readonly TransitionGuardIdVo[];
   readonly via: KanbanStatus | null;
   readonly to: KanbanStatus;
   readonly alternateTargets: readonly KanbanStatus[];
