@@ -48,6 +48,8 @@ export interface IImplementApplySupport {
     ctx: ApplyContext,
     guardSatisfied: boolean,
   ): Promise<ApplyLatestStateInspection>;
+  /** InProgress -> InReview 遷移の受け入れ条件ガードを評価し、未達退避が必要かを返す。 */
+  isAcceptanceUnmet(rawAcceptanceUnmet: boolean): boolean;
   buildFailureNotice(input: ApplyFailureNoticeInput): ApplyFailureNotice;
   /** 対象 PR（新規 / 再開）の自動リリースゲートを外し、任意でコメントを投稿する（失敗は握りつぶす）。 */
   releaseAutoGate(

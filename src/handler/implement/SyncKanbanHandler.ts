@@ -40,8 +40,57 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     }
     // 書き込み直前に最新状態を再読込し、最新ラベルへ収束させる（取得失敗時は起動時点の状態）。
     const latest = ctx.loadLatestIssue
-      ? await ctx.loadLatestIssue().catch(() => ctx.issue)
-      : ctx.issue;
+        ? await ctx.loadLatestIssue().catch(() => ctx.issue)
+        : ctx.issue,
+      waitStatus = this.stateTransition.resolveFailureStatus("implementer"),
+      latestStatus = this.kanbanLogic.resolveLatestStatus(
+        latest.labels,
+        ctx.issueEvents,
+        ctx.triggerLabel,
+      ),
+      linkedPullRequestMerged =
+        ctx.linkedPullRequestMerged ??
+        (latestStatus?.equals(waitStatus) && ctx.checkLinkedPullRequestMerged
+          ? await ctx.checkLinkedPullRequestMerged(latest).catch(() => false)
+          : false);
+    const syncStaleWaitMergedIssues = async (
+      skipPrimary: boolean,
+    ): Promise<IssueNumber[]> => {
+      if (!ctx.loadStaleWaitMergedIssues) return [];
+      const staleItems = await ctx
+        .loadStaleWaitMergedIssues()
+        .catch(() => [] as const);
+      const syncedNums: IssueNumber[] = [];
+      for (const item of staleItems) {
+        if (skipPrimary && item.issue.issueNumber.equals(ctx.issue.issueNumber))
+          continue;
+        const itemIntent = this.kanbanLogic.resolveKanbanSyncIntent({
+          eventAction: "pull_request.closed",
+          currentLabels: item.issue.labels,
+          hasParent: item.hasParent.getValue(),
+          subIssueCount: item.subIssueCount.getValue(),
+          parentInDifferentRepository:
+            item.issue.parentInDifferentRepository?.getValue() ?? false,
+          linkedPullRequestMerged: true,
+        });
+        if (!itemIntent.shouldSync || !itemIntent.status) continue;
+        this.stateTransition.assertValidTransition(
+          "kanban-sync",
+          waitStatus,
+          itemIntent.status,
+        );
+        await this.kanbanPresenter.syncIssueKanban({
+          repository: item.issue.repository,
+          issueNumber: item.issue.issueNumber,
+          board: ctx.config.board,
+          status: itemIntent.status,
+          impact: itemIntent.impact,
+          severity: itemIntent.severity,
+        });
+        syncedNums.push(item.issue.issueNumber);
+      }
+      return syncedNums;
+    };
     const intent = this.kanbanLogic.resolveKanbanSyncIntent({
       eventAction: ctx.eventAction,
       triggerLabel: ctx.triggerLabel,
@@ -53,14 +102,31 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
         latest.parentInDifferentRepository?.getValue() ??
         ctx.issue.parentInDifferentRepository?.getValue() ??
         false,
+      linkedPullRequestMerged,
     });
-    if (!intent.shouldSync)
+    if (!intent.shouldSync) {
+      const staleSynced = await syncStaleWaitMergedIssues(false);
       return ok(ErrorCode.Success, {
-        synced: new FlagVo(false),
+        synced: new FlagVo(staleSynced.length > 0),
         status: null,
         advancedParent: new FlagVo(false),
+        ...(staleSynced.length > 0
+          ? { syncedWaitMergedIssueNumbers: staleSynced }
+          : {}),
       });
+    }
 
+    if (
+      linkedPullRequestMerged &&
+      latestStatus?.equals(waitStatus) &&
+      intent.status
+    ) {
+      this.stateTransition.assertValidTransition(
+        "kanban-sync",
+        waitStatus,
+        intent.status,
+      );
+    }
     const parentTriggerStatus =
         this.stateTransition.resolveTargetStatus("approve-release"),
       projectDoneStatus = this.stateTransition.resolveTargetStatus(
@@ -75,6 +141,11 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       impact: intent.impact,
       severity: intent.severity,
     });
+    const syncedWaitMerged: IssueNumber[] = [];
+    if (linkedPullRequestMerged && latestStatus?.equals(waitStatus)) {
+      syncedWaitMerged.push(ctx.issue.issueNumber);
+    }
+    syncedWaitMerged.push(...(await syncStaleWaitMergedIssues(true)));
 
     // 親統合はインプロセスで行わず、親 Issue 番号のみを返す（advance-parent ステージが担う）。
     let parentIssueNumber: IssueNumber | null = null;
@@ -101,6 +172,9 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       advancedParent: new FlagVo(false),
       parentIssueNumber,
       ...(crossRepoParentTarget ? { crossRepoParentTarget } : {}),
+      ...(syncedWaitMerged.length > 0
+        ? { syncedWaitMergedIssueNumbers: syncedWaitMerged }
+        : {}),
     });
   }
 }

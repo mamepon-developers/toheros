@@ -1,12 +1,18 @@
 import { inject, injectable } from "inversify";
 import type { CrossRepoParentTargetDto } from "../../../../core/entities/dto/index.ts";
 import { FlagVo, IssueNumber } from "../../../../core/entities/vo/index.ts";
+import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
+import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { SyncKanbanContextDto } from "../../../handler/interfaces/ISyncKanbanHandler.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+import {
+  fetchStaleWaitMergedIssues,
+  hasMergedLinkedPullRequest,
+} from "./StaleWaitMergedLoader.ts";
 
 /** sync-kanban ステージのコンテキストを組み立てる（Read-Only）。 */
 @injectable()
@@ -22,6 +28,10 @@ export class SyncKanbanContextLoader
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ClientIssueApi)
+    private readonly issueApi?: IClientIssueApi,
+    @inject(DI_TYPES.ClientPullRequestApi)
+    private readonly prApi?: IClientPullRequestApi,
   ) {
     this.env = env;
   }
@@ -108,6 +118,28 @@ export class SyncKanbanContextLoader
       issueEvents: events,
       hasParent: hasConfirmedParent,
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
+      ...(this.prApi?.get
+        ? {
+            checkLinkedPullRequestMerged: (target) =>
+              hasMergedLinkedPullRequest(
+                repo,
+                target.body.getValue(),
+                this.prApi,
+              ),
+          }
+        : {}),
+      ...(this.issueApi?.listByLabels && this.prApi?.get
+        ? {
+            loadStaleWaitMergedIssues: () =>
+              fetchStaleWaitMergedIssues({
+                repo,
+                issueApi: this.issueApi,
+                prApi: this.prApi,
+                issueResolver: this.issueResolver,
+                parentLoader: this.parentLoader,
+              }),
+          }
+        : {}),
       // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
       loadLatestIssue: async () => {
         const latest = (await this.issueResolver.fetchIssue(repo, num)).dto;

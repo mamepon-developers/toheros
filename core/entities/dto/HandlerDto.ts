@@ -322,7 +322,10 @@ export interface RevisePrContextDto {
   readonly artifactDir?: TextVo;
   readonly revisionSummary?: Nullable<RevisionSummaryDto>;
   readonly thinkResult?: Nullable<ThinkResultDto>;
+  readonly verifiedChecklistIndices?: readonly CountVo[];
+  readonly unmetRequiredIndices?: readonly CountVo[];
   readonly qualityGateErrorMessage?: Nullable<TextVo>;
+  readonly agentErrorMessage?: Nullable<TextVo>;
 }
 
 /** apply 直前に再読込した PR / 紐付き Issue の最新状態。 */
@@ -365,6 +368,13 @@ export interface RevisePrResultDto {
   readonly iteration: CountVo;
 }
 
+/** 関連 PR がマージ済みなのに `status:wait` のまま残っている同期対象 Issue。 */
+export interface StaleWaitMergedIssueDto {
+  readonly issue: IssueContextDto;
+  readonly hasParent: FlagVo;
+  readonly subIssueCount: CountVo;
+}
+
 /** SyncKanbanHandler の実行結果。 */
 export interface SyncKanbanResultDto {
   readonly synced: FlagVo;
@@ -376,6 +386,8 @@ export interface SyncKanbanResultDto {
   readonly parentRepository?: Nullable<RepositorySlug>;
   /** 子が Release / Done に達し、親が別リポジトリにある場合の連携起動ターゲット。 */
   readonly crossRepoParentTarget?: Nullable<CrossRepoParentTargetDto>;
+  /** 関連 PR マージ済み検知により `Wait` から `Release` / `Done` へ同期された Issue 番号一覧。 */
+  readonly syncedWaitMergedIssueNumbers?: readonly IssueNumber[];
 }
 
 /** TranslateReadmeHandler の純粋データ入力コンテキスト。 */

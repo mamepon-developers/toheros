@@ -43,6 +43,7 @@ export interface PullRequestTemplateInputDto {
 export interface ProjectSubIssueSummaryDto {
   readonly issueNumber: IssueNumber;
   readonly title?: Nullable<TextVo>;
+  readonly body?: Nullable<BodyVo>;
 }
 
 /** 親 Project 統合 PR 描画入力。 */

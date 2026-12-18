@@ -23,12 +23,12 @@ import {
 
 type Ctx = dto.RevisePrContextDto & RevisePrReloadableContext;
 type Rec = Record<string, unknown>;
-const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb);
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const optCnt = (v: unknown): vo.CountVo | null =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
-    ? new vo.CountVo(v)
-    : null;
+const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb),
+  arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []),
+  optCnt = (v: unknown): vo.CountVo | null =>
+    typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+      ? new vo.CountVo(v)
+      : null;
 
 /** revise-pr の Think / Apply 入力の読み込みと直行 Apply バンドルの永続化。 */
 @injectable()
@@ -51,8 +51,7 @@ export class RevisePrBundleLoader
     @inject(DI_TYPES.IssueContextResolver) private iss: IIssueContextResolver,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
     private readonly ar: IThinkPatchArtifactReader,
-    @inject(DI_TYPES.ProcessEnv)
-    private env: NodeJS.ProcessEnv = {},
+    @inject(DI_TYPES.ProcessEnv) private env: NodeJS.ProcessEnv = {},
   ) {}
   load(): Promise<Ctx> {
     return this.ctx.load();
@@ -171,7 +170,10 @@ export class RevisePrBundleLoader
           replyIds,
         ),
         thinkResult: parsed.thinkResult,
+        verifiedChecklistIndices: parsed.verifiedChecklistIndices,
+        unmetRequiredIndices: parsed.unmetRequiredIndices,
         qualityGateErrorMessage: qErr ? new vo.TextVo(qErr) : null,
+        agentErrorMessage: parsed.agentErrorMessage,
       },
       prepared: dec.prepared,
       patch: parsed.artifact,
@@ -181,19 +183,14 @@ export class RevisePrBundleLoader
     readonly context: Ctx;
     readonly prepared: dto.RevisePrPrepareDto;
   }): void {
-    const dir = (
-      input.context.artifactDir?.getValue() ??
-      this.env.STAGE_ARTIFACT_DIR ??
-      ""
+    const dir = str(
+      input.context.artifactDir?.getValue() ?? this.env.STAGE_ARTIFACT_DIR,
     ).trim();
     if (!dir) return;
     const target = resolveRevisePrArtifactPaths(dir).contextPath;
     if (existsSync(target)) return;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      target,
-      serializeRevisePrBundle(input.context, input.prepared),
-      "utf8",
-    );
+    const json = serializeRevisePrBundle(input.context, input.prepared);
+    writeFileSync(target, json, "utf8");
   }
 }
