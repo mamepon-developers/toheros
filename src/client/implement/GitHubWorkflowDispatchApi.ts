@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import type { CrossRepoDispatchTargetDto } from "../../../core/entities/dto/index.ts";
 import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
@@ -28,7 +28,6 @@ export class GitHubWorkflowDispatchApi implements IClientWorkflowDispatchApi {
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
     @inject(DI_TYPES.Logger)
-    @optional()
     private readonly logger: ILogger = new Logger(),
   ) {}
 

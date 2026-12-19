@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -63,7 +63,6 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     @inject(DI_TYPES.ProjectLogic)
     private readonly projectLogic: IProjectLogic,
     @inject(DI_TYPES.Logger)
-    @optional()
     private readonly logger: ILogger = new Logger(),
   ) {}
   async handle(

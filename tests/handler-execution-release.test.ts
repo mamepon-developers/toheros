@@ -10,7 +10,9 @@ import type {
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import {
+  type ILogger,
   type IShellExecutor,
+  Logger,
   ShellExecutor,
 } from "../core/entities/utility/index.ts";
 import {
@@ -244,6 +246,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       DI_TYPES.PullRequestPresenter,
     ).toConstantValue(mockPr);
     c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(mockShell);
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue(
       new GitWorkspace(mockShell),
     );

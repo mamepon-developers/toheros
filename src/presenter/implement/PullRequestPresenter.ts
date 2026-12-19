@@ -18,6 +18,7 @@ import type {
   ProjectIntegrationPrRenderInputDto,
   RenderedPullRequestDto,
 } from "../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
   DEFAULT_LOCALE,
   getMessages,
@@ -222,7 +223,6 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     @optional()
     private readonly pullRequestLabelApi?: IClientPullRequestLabelApi,
     @inject(DI_TYPES.Logger)
-    @optional()
     private readonly logger: ILogger = new Logger(),
   ) {}
 
@@ -823,9 +823,16 @@ export class PullRequestPresenter implements IPullRequestPresenter {
   ): Promise<boolean> {
     if (!this.checkRunApi) return false;
     return this.checkRunApi.create(repository, input).catch((e) => {
+      const message = e instanceof Error ? e.message : String(e);
       this.logger.warn(
-        `[check-run] Check Run の記録に失敗しました: ${e instanceof Error ? e.message : String(e)}`,
-        { error: e },
+        `[check-run] Check Run の記録に失敗しました: ${message}`,
+        {
+          error: new AppError(
+            e instanceof AppError ? e.code : ErrorCode.ExternalServiceError,
+            message,
+            { cause: e },
+          ),
+        },
       );
       return false;
     });

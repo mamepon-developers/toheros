@@ -1,4 +1,4 @@
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   GITHUB_MAX_PER_PAGE,
   MAX_BOARD_ITEMS_PAGES,
@@ -11,6 +11,7 @@ import type {
   ClientResolveBoardInputDto,
   ClientUpdateSingleSelectFieldInputDto,
 } from "../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
   type IGitHubHttpClient,
   type ILogger,
@@ -67,7 +68,6 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
     @inject(DI_TYPES.Logger)
-    @optional()
     private readonly logger: ILogger = new Logger(),
   ) {}
 
@@ -132,7 +132,15 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
             .catch((err) =>
               this.logger.warn(
                 `[GitHubProjectBoardApi] unarchiveProjectV2Item failed (project=${boardIdStr}, item=${hit.id}): ${String(err)}`,
-                { error: err },
+                {
+                  error: new AppError(
+                    err instanceof AppError
+                      ? err.code
+                      : ErrorCode.ExternalServiceError,
+                    err instanceof Error ? err.message : String(err),
+                    { cause: err },
+                  ),
+                },
               ),
             );
         return new TextVo(hit.id);
