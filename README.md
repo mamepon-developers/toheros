@@ -338,6 +338,7 @@ flowchart LR
 | 8 | 🤖 **`deploy-and-loop.yml`** | `push`（ベースブランチ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | マージ後にスモークテスト（および任意の SSH デプロイ）を実行し、通過した `Release` Issue を完了クローズします。さらに `loop.enabled: true` かつ起票枠内なら次の改善案 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。 |
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期を行います（状態遷移図上では `👤 status:*` / `👤 Close → status:done` に相当）。子 Issue Close 時は `advance-parent` も起動します。 |
 
+- **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
 - **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、子 Issue が `Release` に到達した際に `6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml` の後続ジョブとして起動し、全子 Issue 完了時に親 `TaskGroup` / `ProjectGroup` の統合 PR を自動作成する共通ステージです。
 
 ### 自律ループの主な機能・挙動
