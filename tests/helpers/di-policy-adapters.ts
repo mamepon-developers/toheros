@@ -31,9 +31,11 @@ import type {
 import type { SupportedLocale } from "../../core/entities/i18n/index.ts";
 import {
   type ITemplateRenderer,
+  Logger,
   resolveSafeFilePath,
   ShellExecutor,
   type ShellOptions,
+  TemplateRenderer,
   type TemplateVariables,
   usesCorepack,
 } from "../../core/entities/utility/index.ts";
@@ -270,9 +272,11 @@ const prPresenter = container.get<IPullRequestPresenter>(
 const outputPresenter = container.get<IActionOutputPresenter>(
   DI_TYPES.ActionOutputPresenter,
 );
-const templateRenderer = container.get<ITemplateRenderer>(
-  DI_TYPES.TemplateRenderer,
-);
+const templateRenderer: ITemplateRenderer = new TemplateRenderer({
+  logger: new Logger(undefined, {
+    writer: (line) => console.warn(line),
+  }),
+});
 
 export interface PlainAiLoopConfig {
   readonly aiLabel: string;

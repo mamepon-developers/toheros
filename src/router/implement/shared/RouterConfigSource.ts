@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
   ClientEventPayloadDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
+  type ILogger,
   type IShellExecutor,
+  Logger,
   shellQuote,
 } from "../../../../core/entities/utility/index.ts";
 import {
@@ -32,12 +34,14 @@ export class RouterConfigSource implements IRouterConfigSource {
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {
     this.env = env;
   }
   normalizeRawConfig(raw: unknown): AiLoopConfigDto {
     for (const w of this.configLogic.collectRiskFloorWarnings(raw as never)) {
-      console.warn(`[config] ${w}`);
+      this.logger.warn(`[config] ${w}`);
     }
     return this.configLogic.normalizeConfig(raw as never, {
       selfRepository: this.selfRepositoryOrUndefined(),
@@ -86,8 +90,9 @@ export class RouterConfigSource implements IRouterConfigSource {
         lastErr = err;
       }
     }
-    console.warn(
+    this.logger.warn(
       `[config] Could not load ${candidates.join(" / ")} from base branch "${baseRef}" (${lastErr instanceof Error ? lastErr.message : String(lastErr)}); falling back to default configuration.`,
+      { error: lastErr },
     );
     return this.normalizeRawConfig({});
   }
