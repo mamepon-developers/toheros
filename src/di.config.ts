@@ -19,9 +19,12 @@ import {
   type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
+  type ILogger,
   type IRunContext,
   type IShellExecutor,
   type ITemplateRenderer,
+  Logger,
+  parseLogLevel,
   RunContext,
   ShellExecutor,
   TemplateRenderer,
@@ -225,9 +228,14 @@ export function buildBaseContainer(
       {
         baseUrl:
           (env.GH_API_URL || env.GITHUB_API_URL || "").trim() || undefined,
+        logger: container.get<ILogger>(DI_TYPES.Logger),
       },
     ));
   container.bind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv).toConstantValue(env);
+  container
+    .bind<ILogger>(DI_TYPES.Logger)
+    .toDynamicValue(() => new Logger(parseLogLevel(env.LOG_LEVEL)))
+    .inSingletonScope();
   container
     .bind<IRunContext>(DI_TYPES.RunContext)
     .toConstantValue(new RunContext(env));
@@ -236,7 +244,12 @@ export function buildBaseContainer(
     .toConstantValue(env.GITHUB_OUTPUT ?? "");
   container
     .bind<ITemplateRenderer>(DI_TYPES.TemplateRenderer)
-    .toDynamicValue(() => new TemplateRenderer())
+    .toDynamicValue(
+      (ctx) =>
+        new TemplateRenderer({
+          logger: ctx.container.get<ILogger>(DI_TYPES.Logger),
+        }),
+    )
     .inSingletonScope();
   container
     .bind<IShellExecutor>(DI_TYPES.ShellExecutor)
@@ -585,9 +598,20 @@ export async function runWorkflowStage(
           .run(stage);
   if (!res.success) {
     const msg = res.message ?? res.code;
-    (options.logError ?? console.error)(
-      msg.startsWith("::error::") ? msg : `[${stage}] ${msg}`,
-    );
+    const formatted = msg.startsWith("::error::") ? msg : `[${stage}] ${msg}`;
+    if (options.logError) {
+      options.logError(formatted);
+    } else {
+      const logger =
+        options.container && container.isBound(DI_TYPES.Logger)
+          ? container.get<ILogger>(DI_TYPES.Logger)
+          : new Logger(parseLogLevel(env.LOG_LEVEL), {
+              writer: (line) => process.stderr.write(`${line}\n`),
+            });
+      logger.error(formatted, {
+        errorInfo: { code: res.code, message: msg },
+      });
+    }
     (options.exitFn ?? process.exit)(1);
   }
   return res;

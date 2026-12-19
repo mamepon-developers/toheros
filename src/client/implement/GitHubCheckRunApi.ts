@@ -3,9 +3,12 @@ import type {
   ClientCheckRunDto,
   ClientCreateCheckRunInputDto,
 } from "../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
   GitHubHttpError,
   type IGitHubHttpClient,
+  type ILogger,
+  Logger,
 } from "../../../core/entities/utility/index.ts";
 import {
   type CommitSha,
@@ -24,14 +27,23 @@ type RawCheckRun = {
 };
 
 /** `checks: write` 未付与（403）やリソース不可視（404）は致命とみなさない。 */
-const isPermissionError = (e: unknown): boolean =>
+const isPermissionError = (e: unknown): e is GitHubHttpError =>
   e instanceof GitHubHttpError && (e.status === 403 || e.status === 404);
+
+const toCheckRunAppError = (e: GitHubHttpError): AppError =>
+  new AppError(
+    e.status === 404 ? ErrorCode.NotFound : ErrorCode.Unauthorized,
+    e.message,
+    { cause: e },
+  );
 
 @injectable()
 export class GitHubCheckRunApi implements IClientCheckRunApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async listForRef(
@@ -55,8 +67,9 @@ export class GitHubCheckRunApi implements IClientCheckRunApi {
       }));
     } catch (e) {
       if (!isPermissionError(e)) throw e;
-      console.warn(
+      this.logger.warn(
         "[check-run] Check Run を取得できません（checks 権限不足）。コメントによる判定へフォールバックします。",
+        { error: toCheckRunAppError(e) },
       );
       return [];
     }
@@ -86,8 +99,9 @@ export class GitHubCheckRunApi implements IClientCheckRunApi {
       return true;
     } catch (e) {
       if (!isPermissionError(e)) throw e;
-      console.warn(
+      this.logger.warn(
         `[check-run] Check Run「${input.name.getValue()}」を作成できません。ワークフローの permissions に checks: write を追加してください。`,
+        { error: toCheckRunAppError(e) },
       );
       return false;
     }

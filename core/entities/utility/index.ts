@@ -52,6 +52,26 @@ export {
   isTransientGraphQLError,
 } from "./GitHubHttpClient.ts";
 export {
+  formatLogRecord,
+  formatWorkflowCommand,
+  safeStringify,
+  toLogErrorInfo,
+} from "./LogFormatter.ts";
+export type {
+  ILogger,
+  LoggerOptions,
+  LogOptions,
+  LogWriter,
+} from "./Logger.ts";
+export { Logger } from "./Logger.ts";
+export type {
+  LogAnnotation,
+  LogContext,
+  LogErrorInfo,
+  LogRecord,
+} from "./LogRecord.ts";
+export { isLevelEnabled, parseLogLevel } from "./LogRecord.ts";
+export {
   DECISION_RESULT_FILENAME,
   ENGINE_ROOT,
   EVALUATE_GATE_CONTEXT_FILENAME,

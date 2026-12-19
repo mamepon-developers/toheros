@@ -14,6 +14,7 @@ import {
   RETRYABLE_HTTP_STATUS_CODES,
 } from "../constants/index.ts";
 import { AppError, ErrorCode } from "../errors/index.ts";
+import { type ILogger, Logger } from "./Logger.ts";
 
 export interface IGitHubHttpClient {
   rest<T = unknown>(path: string, init?: RequestInit): Promise<T>;
@@ -33,6 +34,7 @@ export type GitHubHttpClientOptions = {
   baseDelayMs?: number;
   maxDelayMs?: number;
   baseUrl?: string;
+  logger?: ILogger;
 };
 
 /** Error raised for a non-2xx GitHub REST response (after retries). */
@@ -112,7 +114,10 @@ export function computeRetryDelayMs(
 export class GitHubHttpClient implements IGitHubHttpClient {
   private readonly headers: Record<string, string>;
   private readonly baseUrl: string;
-  private readonly opts: Required<Omit<GitHubHttpClientOptions, "baseUrl">>;
+  private readonly logger: ILogger;
+  private readonly opts: Required<
+    Omit<GitHubHttpClientOptions, "baseUrl" | "logger">
+  >;
 
   constructor(token: string, options: GitHubHttpClientOptions = {}) {
     if (!token)
@@ -126,7 +131,8 @@ export class GitHubHttpClient implements IGitHubHttpClient {
     };
     const rawBase = (options.baseUrl ?? "").trim().replace(/\/+$/, "");
     this.baseUrl = rawBase || GITHUB_API_BASE_URL;
-    const { baseUrl: _ignoredBaseUrl, ...restOpts } = options;
+    const { baseUrl: _ignoredBaseUrl, logger, ...restOpts } = options;
+    this.logger = logger ?? new Logger();
     this.opts = {
       fetchFn: fetch,
       sleepFn: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
@@ -253,7 +259,7 @@ export class GitHubHttpClient implements IGitHubHttpClient {
       retryAfter,
       randomFn,
     );
-    console.warn(
+    this.logger.warn(
       `[github-http] Transient ${reason} (attempt ${attempt + 1}/${maxRetries + 1}); retrying in ${delayMs}ms...`,
     );
     await this.opts.sleepFn(delayMs);

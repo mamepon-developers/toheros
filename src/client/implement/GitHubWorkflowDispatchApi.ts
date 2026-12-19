@@ -4,6 +4,8 @@ import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
   GitHubHttpError,
   type IGitHubHttpClient,
+  type ILogger,
+  Logger,
 } from "../../../core/entities/utility/index.ts";
 import { BranchName, TextVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -25,6 +27,8 @@ export class GitHubWorkflowDispatchApi implements IClientWorkflowDispatchApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async dispatchParentAdvance(
@@ -85,7 +89,7 @@ export class GitHubWorkflowDispatchApi implements IClientWorkflowDispatchApi {
       throw err;
     }
 
-    console.log(
+    this.logger.info(
       `[cross-repo] Dispatched advance-parent for ${slug}#${num} (ref=${ref}).`,
     );
     return new BranchName(ref);

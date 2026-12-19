@@ -12,8 +12,11 @@ import type {
   PullRequestContextDto,
 } from "../core/entities/dto/index.ts";
 import { ErrorCode } from "../core/entities/errors/index.ts";
-import type { IShellExecutor } from "../core/entities/utility/index.ts";
-import { ShellExecutor } from "../core/entities/utility/index.ts";
+import type {
+  ILogger,
+  IShellExecutor,
+} from "../core/entities/utility/index.ts";
+import { Logger, ShellExecutor } from "../core/entities/utility/index.ts";
 import {
   BodyVo,
   BranchName,
@@ -193,6 +196,7 @@ const createHarness = (startIssueNum: number) => {
     mockPr,
   );
   c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(mockShell);
+  c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
   c.bind<IGitWorkspace>(DI_TYPES.GitWorkspace).to(GitWorkspace);
 
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -366,6 +370,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       DI_TYPES.PullRequestPresenter,
     ).toConstantValue(mockPr);
     c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(mockShell);
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IGitWorkspace>(DI_TYPES.GitWorkspace).to(GitWorkspace);
 
     const repo = new RepositorySlug("mamepon-developers/toheros"),
