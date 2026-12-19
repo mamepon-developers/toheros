@@ -34,7 +34,7 @@
     "typecheck": "",
     "build": "",
     "test": "",
-    "smokeTest": "bash .github/scripts/smoke-test.sh"
+    "smokeTest": "bash .github/scripts/smoke-test.sh --role child"
   },
   "guardrails": {
     "gate1": {

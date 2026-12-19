@@ -566,7 +566,7 @@ describe("language-neutral starter templates (#790)", () => {
       typecheck: "",
       build: "",
       test: "",
-      smokeTest: "bash .github/scripts/smoke-test.sh",
+      smokeTest: "bash .github/scripts/smoke-test.sh --role child",
     });
     for (const nodeGlob of [
       "package.json",

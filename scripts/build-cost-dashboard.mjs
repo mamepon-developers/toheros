@@ -20,9 +20,10 @@ set -euo pipefail
 # and \`src/logic/implement/CostDashboard*.ts\`. Do not edit by hand.
 #
 # Usage:
-#   ./.github/scripts/cost-dashboard.sh [options] [owner/repo]
+#   ./.github/scripts/cost-dashboard.sh --role <parent|child> [options] [owner/repo]
 #
 # Options:
+#   --role parent|child           Repository role (required; no default)
 #   --from YYYY-MM-DD             Start execution date (UTC, inclusive)
 #   --to YYYY-MM-DD               End execution date (UTC, inclusive)
 #   --days N                      Past N days ending at --to or today (default: 30)
@@ -47,9 +48,10 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: cost-dashboard.sh [options] [owner/repo]
+Usage: cost-dashboard.sh --role <parent|child> [options] [owner/repo]
 
 Options:
+  --role parent|child           Repository role (required; no default)
   --from YYYY-MM-DD             Start execution date (UTC, inclusive)
   --to YYYY-MM-DD               End execution date (UTC, inclusive)
   --days N                      Past N days ending at --to or today (default: 30)
@@ -64,6 +66,7 @@ Options:
 USAGE
 }
 
+OPT_ROLE=""
 OPT_FROM=""
 OPT_TO=""
 OPT_DAYS=""
@@ -77,6 +80,11 @@ OPT_NO_OPEN="0"
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --role)
+      [ $# -ge 2 ] || { echo "Error: --role requires a value (parent or child)." >&2; usage >&2; exit 1; }
+      OPT_ROLE="$2"; shift 2 ;;
+    --role=*)
+      OPT_ROLE="\${1#--role=}"; shift ;;
     --from)
       [ $# -ge 2 ] || { echo "Error: --from requires YYYY-MM-DD" >&2; exit 1; }
       OPT_FROM="$2"; shift 2 ;;
@@ -138,6 +146,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$OPT_ROLE" != "parent" ] && [ "$OPT_ROLE" != "child" ]; then
+  if [ -z "$OPT_ROLE" ]; then
+    echo "Error: --role <parent|child> is required." >&2
+  else
+    echo "Error: Invalid --role value '\${OPT_ROLE}' (expected 'parent' or 'child')." >&2
+  fi
+  usage >&2
+  exit 1
+fi
+
 if [ -z "$OPT_REPO" ]; then
   OPT_REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
 fi
@@ -147,7 +165,7 @@ if [ -z "$OPT_REPO" ] || [[ "$OPT_REPO" != */* ]]; then
   exit 1
 fi
 
-export OPT_FROM OPT_TO OPT_DAYS OPT_PROJECT OPT_ISSUE OPT_REPO OPT_CACHE_DIR OPT_ADMIN_KEY OPT_NO_PREDICT OPT_NO_OPEN
+export OPT_ROLE OPT_FROM OPT_TO OPT_DAYS OPT_PROJECT OPT_ISSUE OPT_REPO OPT_CACHE_DIR OPT_ADMIN_KEY OPT_NO_PREDICT OPT_NO_OPEN
 
 node --input-type=module <<'EOF'
 `;
