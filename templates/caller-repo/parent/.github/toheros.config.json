@@ -34,7 +34,7 @@
     "typecheck": "",
     "build": "",
     "test": "",
-    "smokeTest": "bash .github/scripts/smoke-test.sh"
+    "smokeTest": "bash .github/scripts/smoke-test.sh --role parent"
   },
   "guardrails": {
     "gate1": {
@@ -104,13 +104,23 @@
     "childIssue": "ai/issue-{{ISSUE_NUMBER}}",
     "tag": "feature/tag-{{VERSION}}"
   },
+  "repositories": {
+    "role": "parent",
+    "children": [
+      {
+        "slug": "my-org/child-repo",
+        "role": "backend",
+        "description": "バックエンド API"
+      }
+    ]
+  },
   "pullRequest": {
     "issue": {
       "titleTemplate": "feat: {{ISSUE_TITLE}} (#{{ISSUE_NUMBER}})",
       "bodyTemplatePath": ""
     },
     "projectIntegration": {
-      "titleTemplate": "TaskGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
+      "titleTemplate": "ProjectGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
       "bodyTemplatePath": ""
     }
   }
