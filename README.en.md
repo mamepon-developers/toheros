@@ -716,28 +716,29 @@ In either an adopting repository or this repository, the script runs with only `
 
 ```bash
 # Aggregate the past 30 days (default) or past 14 days by execution date and open in a browser
-bash .github/scripts/cost-dashboard.sh
-bash .github/scripts/cost-dashboard.sh --days 14
+# Note: --role <parent|child> is a required option (no default value; use child for child / standalone repositories and parent for the parent repository)
+bash .github/scripts/cost-dashboard.sh --role child
+bash .github/scripts/cost-dashboard.sh --role child --days 14
 
 # Aggregate an explicit UTC execution-date range (YYYY-MM-DD)
-bash .github/scripts/cost-dashboard.sh --from 2026-12-01 --to 2026-12-31
+bash .github/scripts/cost-dashboard.sh --role child --from 2026-12-01 --to 2026-12-31
 
 # Aggregate lifecycle cumulative cost for a specific parent Project or Issue
-bash .github/scripts/cost-dashboard.sh --project 811
-bash .github/scripts/cost-dashboard.sh --issue 1066
+bash .github/scripts/cost-dashboard.sh --role child --project 811
+bash .github/scripts/cost-dashboard.sh --role child --issue 1066
 
 # Generate HTML / CSV / JSON without opening a browser automatically
-bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+bash .github/scripts/cost-dashboard.sh --role child --days 14 --no-open
 
 # (Optional) Provide an Anthropic Admin API key to calibrate daily data with official Anthropic usage/cost reports
 # When omitted, missing historical periods are automatically imputed from measured [claude-usage] stage baselines
-ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --days 14
+ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --role child --days 14
 ```
 
 Output files (`cost-dashboard.html`, `cost-dashboard.csv`, and `cost-dashboard.json`) are written under `.cache/toheros-cost/`, and CSV / JSON can also be downloaded directly from buttons in the HTML dashboard.
 
 > [!NOTE]
-> **Generated from a single implementation**: `.github/scripts/cost-dashboard.sh` and `templates/caller-repo/.github/scripts/cost-dashboard.sh` are bundled into a single ESM file with `esbuild` from `scripts/cost-dashboard/` (CLI, `gh` fetching, and cache I/O) and `src/logic/implement/CostDashboard*.ts` (the pure Logic layer for aggregation, lead time, imputation, and HTML/CSV/JSON rendering). Whenever you modify the dashboard logic or UI, run `pnpm build:cost-dashboard` (`node scripts/build-cost-dashboard.mjs`) to regenerate both `.sh` files (CI's `tests/cost-dashboard-generate.test.ts` checks for an exact match against the regenerated output).
+> **Generated from a single implementation**: `.github/scripts/cost-dashboard.sh` and `templates/caller-repo/{parent,child}/.github/scripts/cost-dashboard.sh` are bundled into a single ESM file with `esbuild` from `scripts/cost-dashboard/` (CLI, `gh` fetching, and cache I/O) and `src/logic/implement/CostDashboard*.ts` (the pure Logic layer for aggregation, lead time, imputation, and HTML/CSV/JSON rendering). Whenever you modify the dashboard logic or UI, run `pnpm build:cost-dashboard` (`node scripts/build-cost-dashboard.mjs`) to regenerate all three `.sh` files (CI's `tests/cost-dashboard-generate.test.ts` checks for an exact match against the regenerated output).
 
 ### The four workflow stages (prepare → decide → think → apply)
 
@@ -988,15 +989,22 @@ toheros/
 │   │   └── en/{issue,pull-request}/*.md
 │   ├── locales/                       # Multilingual templates (8 locales: de / en / es / fr / ko / pt / zh-CN / zh-TW)
 │   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
-│   └── caller-repo/                   # The set of files to copy into the product side
-│       ├── .github/ISSUE_TEMPLATE/    # Issue templates (config.yml / task-spec.md / task-spec.en.md)
-│       ├── .github/toheros.config.json
-│       ├── .github/workflows/*.yml    # Calling workflows (9)
-│       ├── .github/scripts/setup-board.sh   # Create the Kanban board (8 statuses)
-│       ├── .github/scripts/setup-labels.sh  # Create labels (22)
-│       ├── .github/scripts/cost-dashboard.sh # Aggregate Claude cost & generate HTML dashboard
-│       ├── .github/scripts/smoke-test.sh    # Smoke test template
-│       └── CLAUDE.md                  # Template of development rules for Claude Code
+│   └── caller-repo/                   # Starter sets to copy into the adopting repository (parent / child & standalone)
+│       ├── child/                     # Starter set for child / standalone repositories
+│       │   ├── .github/ISSUE_TEMPLATE/      # Issue templates (config.yml / task-spec.md / task-spec.en.md)
+│       │   ├── .github/toheros.config.json
+│       │   ├── .github/workflows/*.yml      # Calling workflows (all 9, including project-decomposer.yml)
+│       │   ├── .github/scripts/setup-board.sh    # Create the Kanban board (--role parent|child required)
+│       │   ├── .github/scripts/setup-labels.sh   # Create labels (--role parent|child required)
+│       │   ├── .github/scripts/cost-dashboard.sh # Aggregate Claude cost & generate HTML dashboard (--role required)
+│       │   ├── .github/scripts/smoke-test.sh     # Smoke test template (--role required)
+│       │   └── CLAUDE.md                    # Template of development rules for Claude Code
+│       └── parent/                    # Starter set for the parent repository (Cross-Repo orchestration)
+│           ├── .github/ISSUE_TEMPLATE/      # Issue templates (config.yml / task-spec.md / task-spec.en.md)
+│           ├── .github/toheros.config.json  # Includes example repositories.role: "parent" / children settings
+│           ├── .github/workflows/{spec-writer,project-decomposer}.yml # Parent workflows (only 2)
+│           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # Same as child (--role required)
+│           └── CLAUDE.md                    # Template of development rules for Claude Code
 ├── README.md                          # Japanese version (source of truth)
 ├── README.en.md                       # English version (auto-translated by translate-readme.yml; do not edit manually)
 ├── CLAUDE.md                          # Claude Code development rules for this repository itself
@@ -1113,26 +1121,33 @@ These are the steps to adopt this into a product repository (`<product-org>/<pro
 ### Step 1. Check Actions permissions and copy the files
 
 1. Open **Settings > Actions > General** of the product-side Org and confirm that **Allow all actions and reusable workflows** is selected (because workflows from another Org are called).
-2. Copy [`templates/caller-repo/`](./templates/caller-repo) from this repository into the product repository, and make the scripts executable.
+2. Depending on the role of the adopting repository, copy [`templates/caller-repo/child/`](./templates/caller-repo/child) (**for child / standalone repositories**) or [`templates/caller-repo/parent/`](./templates/caller-repo/parent) (**for the parent repository in Cross-Repo**), and make the scripts executable.
+   - **For child / standalone repositories (`child/`)**: Includes the full set of 9 workflows, including `project-decomposer.yml`. Use this for a normal single-repository adoption and for child repositories in Cross-Repo.
+   - **For the parent repository (`parent/`)**: `.github/workflows/` contains **only 2** workflows: `spec-writer.yml` for Issue spec writing and `project-decomposer.yml` for decomposition (the configuration file includes example `repositories.role: "parent"` / `children` settings).
 
 ```bash
-cp -R path/to/toheros/templates/caller-repo/. /path/to/your-product-repo/
+# When adopting into a child / standalone repository
+cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
 chmod +x /path/to/your-product-repo/.github/scripts/*.sh
+
+# When adopting into the parent repository of Cross-Repo (workflows are only spec-writer.yml / project-decomposer.yml)
+cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
+chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 ```
 
-| Copied file | When it runs |
-| :--- | :--- |
-| `.github/workflows/kanban-sync.yml` | Label change / Issue Close |
-| `.github/workflows/project-decomposer.yml` | When `AI` + `status:taskgroup` / `status:projectgroup` is added |
-| `.github/workflows/spec-writer.yml` | When the `AI` label is added to an Issue with no body written (status unset / `status:backlog`) |
-| `.github/workflows/implementer.yml` | When `AI` + `status:ready` is added |
-| `.github/workflows/review-gate.yml` | When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated (integration PRs without the `AI` label are excluded) |
-| `.github/workflows/revise-pr.yml` | When a PR gets Request changes or when CI (`workflow_run`) fails on an AI PR |
-| `.github/workflows/approve-release.yml` | When a PR is Approved |
-| `.github/workflows/auto-merge-gate3.yml` | Triggered when `AI` + `auto-release:eligible` is added or when CI (`workflow_run`) completes (merges only when `gate3.enabled: true`) |
-| `.github/workflows/deploy-and-loop.yml` | Push to the default branch / manual run (`discover_only` files only the next Issue) |
-| `.github/ISSUE_TEMPLATE/{task-spec.md,config.yml}` | Issue templates |
-| `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | Configuration, initial-setup / smoke-test scripts, development rules |
+| Copied file | Target set | When it runs |
+| :--- | :---: | :--- |
+| `.github/workflows/project-decomposer.yml` | **Parent & child** | When `AI` + `status:taskgroup` / `status:projectgroup` is added |
+| `.github/workflows/spec-writer.yml` | **Parent & child** | When the `AI` label is added to an Issue with no body written (status unset / `status:backlog`) |
+| `.github/workflows/kanban-sync.yml` | Child / standalone | Label change / Issue Close |
+| `.github/workflows/implementer.yml` | Child / standalone | When `AI` + `status:ready` is added |
+| `.github/workflows/review-gate.yml` | Child / standalone | When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated (integration PRs without the `AI` label are excluded) |
+| `.github/workflows/revise-pr.yml` | Child / standalone | When a PR gets Request changes or when CI (`workflow_run`) fails on an AI PR |
+| `.github/workflows/approve-release.yml` | Child / standalone | When a PR is Approved |
+| `.github/workflows/auto-merge-gate3.yml` | Child / standalone | Triggered when `AI` + `auto-release:eligible` is added or when CI (`workflow_run`) completes (merges only when `gate3.enabled: true`) |
+| `.github/workflows/deploy-and-loop.yml` | Child / standalone | Push to the default branch / manual run (`discover_only` files only the next Issue) |
+| `.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md,config.yml}` | **Parent & child** | Issue templates |
+| `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | **Parent & child** | Configuration (the parent version includes example `repositories` settings), initial-setup / smoke-test scripts (all `.sh` files require `--role parent\|child`), development rules |
 
 > [!NOTE]
 > - If your default branch is not `develop` (for example `main`), rewrite `on.push.branches: [develop]` in `deploy-and-loop.yml`.
@@ -1193,7 +1208,7 @@ If the **owners differ** between the adopting repository and the engine fork, th
 
 ### Step 3. Create labels and the Kanban board
 
-Use the `gh` CLI to create the 22 labels and the Kanban board (8 statuses). Right after a normal `gh auth login`, the **`project` scope** needed for Kanban operations is not attached, so run `gh auth refresh` first.
+Use the `gh` CLI to create the 22 labels and the Kanban board (8 statuses). All `.sh` scripts in the starter (`setup-labels.sh` / `setup-board.sh` / `cost-dashboard.sh` / `smoke-test.sh`) **require the `--role <parent|child>` option** (there is no default value and no automatic detection from environment variables or configuration files; specify `--role child` explicitly for child / standalone repositories and `--role parent` for the parent repository). Right after a normal `gh auth login`, the **`project` scope** needed for Kanban operations is not attached, so run `gh auth refresh` first.
 
 ```bash
 cd /path/to/your-product-repo
@@ -1201,14 +1216,20 @@ cd /path/to/your-product-repo
 # 0. Add the project scope to the gh CLI (first time only; if <product-org> appears on the approval screen, also press "Grant" next to it)
 gh auth refresh -h github.com -s project
 
-# 1. Create the 22 labels
-bash .github/scripts/setup-labels.sh <product-org>/<product-repo>
+# 1. Create the 22 labels (child / standalone repositories use --role child to create status:taskgroup; the parent repository uses --role parent to create status:projectgroup)
+bash .github/scripts/setup-labels.sh --role child <product-org>/<product-repo>
+# For the parent repository:
+# bash .github/scripts/setup-labels.sh --role parent <product-org>/<parent-repo>
 
 # 2. Create the Kanban board, link the repository, set up the 8 statuses + Impact/Severity, and configure the Board view (also audits the built-in Workflows)
-bash .github/scripts/setup-board.sh <product-org>/<product-repo>
+bash .github/scripts/setup-board.sh --role child <product-org>/<product-repo>
+# For the parent repository (the first status becomes ProjectGroup):
+# bash .github/scripts/setup-board.sh --role parent <product-org>/<parent-repo>
 
 # 3. (After configuring the built-in Workflows in the Web UI) run only the audit for missing ON/OFF settings and conflicts
-bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-repo>
+bash .github/scripts/setup-board.sh --role child --check-workflows <product-org>/<product-repo>
+# For the parent repository:
+# bash .github/scripts/setup-board.sh --role parent --check-workflows <product-org>/<parent-repo>
 ```
 
 - **Recording `board.projectNumber`**: Put the `projectNumber` (for example `1`) printed at the end by `setup-board.sh` into `board.projectNumber` in `.github/toheros.config.json` (it is auto-detected even with `null`, but pinning it is safer when the Org has multiple Kanban boards. Only an integer of 1 or more, or a positive-integer string such as `"3"`, is valid; anything else is treated as `null`).
@@ -1228,7 +1249,7 @@ bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-rep
 
 #### Initial setup steps in the Kanban Web UI
 
-Open the Kanban board on the web (`https://github.com/orgs/<product-org>/projects/<N>`) and configure the following manual items. After setting them, run `bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-repo>` to check for anything missed.
+Open the Kanban board on the web (`https://github.com/orgs/<product-org>/projects/<N>`) and configure the following manual items. After setting them, run `bash .github/scripts/setup-board.sh --role <parent|child> --check-workflows <product-org>/<product-repo>` to check for anything missed.
 
 1. Open the **`...` menu > Workflows** at the top right and turn **ON (required)** the two workflows **Auto-add to project** (select the target repository and save with the filter `is:issue is:open`) and **Item added to project** (save with Set value: `Status: Backlog`).
 2. On the same screen, turn **OFF (required)** every other built-in Workflow that changes the status or auto-closes Issues (if left ON, `Release` and `Wait` get overwritten, and Issues get closed before the smoke test).
@@ -1455,7 +1476,7 @@ GitHub App permissions cannot be granted on a personal account's Kanban board (`
 This is the list of settings in `.github/toheros.config.json`. Every key is optional, and when omitted the default value stated in the comment is used.
 
 > [!NOTE]
-> The actual configuration file `.github/toheros.json` (the legacy name `.github/toheros.config.json` is still loaded for backward compatibility, and it also falls back to the older `.github/ai-loop.config.json`) is standard JSON, so comments (`// ...`) cannot be written in it. For a template you can use as is, see [`templates/caller-repo/.github/toheros.config.json`](./templates/caller-repo/.github/toheros.config.json).
+> The actual configuration file `.github/toheros.json` (the legacy name `.github/toheros.config.json` is still loaded for backward compatibility, and it also falls back to the older `.github/ai-loop.config.json`) is standard JSON, so comments (`// ...`) cannot be written in it. For a template you can use as is, see [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) for child / standalone repositories or [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) for the parent repository.
 
 ```jsonc
 {
@@ -1550,7 +1571,7 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "typecheck": "", // starter default: "" (engine backward-compatibility default when omitted: "pnpm typecheck")
     "build": "",     // starter default: "" (engine backward-compatibility default when omitted: "pnpm build")
     "test": "",      // starter default: "" (engine backward-compatibility default when omitted: "pnpm test")
-    "smokeTest": "bash .github/scripts/smoke-test.sh" // default: "" (run after release; skipped when an empty string)
+    "smokeTest": "bash .github/scripts/smoke-test.sh --role child" // default: "" (run after release; the parent starter defaults to --role parent; skipped when an empty string)
   },
 
   "guardrails": {
@@ -1897,7 +1918,7 @@ Issue / PR body templates, the progress, hold, and audit comments posted by the 
 - **Free-form language names**: A language name not in the table above (for example `"language": "Italian"`) is passed through to `{{OUTPUT_LANGUAGE}}` as is, and the display locale (fixed phrases and built-in templates) falls back to `en`.
 - **Deprecated compatibility key `locale`**: Old settings such as `"locale": "ja"` are still accepted, and if the value is valid it takes precedence over the display locale derived from `language` (invalid values are ignored; use only `language` in new configurations).
 - **Claude's response language and the integration PR title**: `{{OUTPUT_LANGUAGE}}` is passed to all 9 prompts and natural-language responses come out in that language (JSON key names and code identifiers are unchanged). Also, when the display locale is anything other than `ja` and the integration PR title is not specified, the English default title is used.
-- **Placement of locale-specific templates**: Built-in templates are placed in `templates/locales/<locale>/**` (the English versions are in `templates/locales/en/github/**` and `templates/github/en/**`). A manual spec template for adopters running in English is also provided at `templates/caller-repo/.github/ISSUE_TEMPLATE/task-spec.en.md` (and `templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md`).
+- **Placement of locale-specific templates**: Built-in templates are placed in `templates/locales/<locale>/**` (the English versions are in `templates/locales/en/github/**` and `templates/github/en/**`). A manual spec template for adopters running in English is also provided at `templates/caller-repo/{parent,child}/.github/ISSUE_TEMPLATE/task-spec.en.md` (and `templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md`).
 - **Resolution priority of body templates (fallback order: specified locale → en → ja)**: Templates are resolved in this order: ① the custom template at `pullRequest.*.bodyTemplatePath` (highest priority) → ② the built-in template of the specified locale (`templates/locales/<locale>/**` / `templates/github/<locale>/**`) → ③ the English (`en`) built-in template → ④ the default Japanese (`ja`) built-in template (`templates/github/**`).
 
 ---
@@ -1911,10 +1932,10 @@ pnpm install --frozen-lockfile                        # Install dependency packa
 pnpm lint:check                                       # Lint and format check (biome check .)
 pnpm typecheck                                        # Type check (tsc --noEmit)
 pnpm test                                             # Unit tests (node --import tsx --test)
-bash .github/scripts/smoke-test.sh                    # Run all smoke tests
-bash .github/scripts/setup-board.sh --check-workflows # Audit the Kanban built-in Workflows settings
-bash .github/scripts/cost-dashboard.sh --days 14      # Generate Claude cost dashboard for the past 14 days
-pnpm build:cost-dashboard                             # Regenerate both cost-dashboard.sh scripts from TypeScript (Logic + CLI)
+bash .github/scripts/smoke-test.sh                                  # Run all smoke tests
+bash .github/scripts/setup-board.sh --role child --check-workflows  # Audit the Kanban built-in Workflows settings
+bash .github/scripts/cost-dashboard.sh --role child --days 14       # Generate Claude cost dashboard for the past 14 days
+pnpm build:cost-dashboard                                           # Regenerate the three cost-dashboard.sh scripts from TypeScript (Logic + CLI)
 ```
 
 - **Parallel CI workflows**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) run automatically in parallel.
