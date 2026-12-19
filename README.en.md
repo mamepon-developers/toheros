@@ -1752,6 +1752,10 @@ An optional setting for handling parent/child Issues that span multiple reposito
 }
 ```
 
+### Log output (`LOG_LEVEL`)
+
+Engine logs are written to standard output in JSON Lines format, one JSON object per line. The environment variable `LOG_LEVEL` (`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`, case-insensitive) specifies the minimum level to output. When it is unset or invalid, it defaults to `INFO`. Only the Composition Root (`src/di.config.ts`) reads `LOG_LEVEL` and passes the parsed level to the Logger. On GitHub Actions, setting `LOG_LEVEL` as a Repository / Organization Variable in the target repository (or this repository) applies it to all `reusable-*.yml` stages without editing the caller workflows.
+
 ### Runtime setup (`commands.setup`)
 
 In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for running the engine itself and the Claude Code CLI. Prepare your product's runtime (Node.js / Python / Go / Rust / Java / Ruby, etc.) via `packageManager` and `commands.*` regardless of language. When not using Corepack, set `packageManager: ""` and use `commands.setup` to install your target runtime or toolchain (we also recommend adding your language's manifest and lockfiles to `guardrails.protectedGlobs`).
