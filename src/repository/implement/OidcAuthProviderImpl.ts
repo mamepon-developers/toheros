@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { injectable } from "inversify";
+import { inject, injectable } from "inversify";
 import { MS_PER_SECOND } from "../../../core/entities/constants/index.ts";
 import type {
   OidcConfigDto,
   ResolvedAnthropicAuthDto,
 } from "../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
+  type ILogger,
+  Logger,
+  maskCiSecrets,
   type PreparedClaudeAuthEnv,
   sanitizeEnvForUntrusted,
 } from "../../../core/entities/utility/index.ts";
@@ -17,6 +21,7 @@ import {
   type Nullable,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
+import { DI_TYPES } from "../../DITypes.ts";
 import type { IOidcAuthProvider } from "../interfaces/IOidcAuthProvider.ts";
 
 const DEFAULT_AUDIENCE = "https://api.anthropic.com";
@@ -24,9 +29,37 @@ const OIDC_ACCEPT = "application/json; api-version=2.0";
 const REFRESH_INTERVAL_MS = 4 * 60 * MS_PER_SECOND;
 const PRIVATE_DIR_MODE = 0o700,
   PRIVATE_FILE_MODE = 0o600;
+const JWT_PATTERN =
+  /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g;
+
+const redactOidcText = (raw: string, secrets: readonly string[]): string => {
+  let out = maskCiSecrets(raw).replace(JWT_PATTERN, "***");
+  for (const s of secrets) {
+    const trimmed = s.trim();
+    if (trimmed) out = out.replaceAll(trimmed, "***");
+  }
+  return out;
+};
+
+const toRedactedOidcError = (
+  err: unknown,
+  secrets: readonly string[],
+): AppError => {
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const safe = new AppError(
+    err instanceof AppError ? err.code : ErrorCode.Unauthorized,
+    redactOidcText(rawMsg, secrets),
+  );
+  delete safe.stack;
+  return safe;
+};
 
 @injectable()
 export class OidcAuthProviderImpl implements IOidcAuthProvider {
+  constructor(
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
+  ) {}
   resolveAuth(
     env: NodeJS.ProcessEnv = process.env,
     configOidc?: Nullable<OidcConfigDto>,
@@ -201,9 +234,15 @@ export class OidcAuthProviderImpl implements IOidcAuthProvider {
     childEnv.ANTHROPIC_CONFIG_DIR = this.writeFederationProfile(tokenDir, oidc);
     childEnv.ANTHROPIC_PROFILE = "default";
 
+    const knownSecrets = [
+      baseEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN ?? "",
+      baseEnv.ANTHROPIC_API_KEY ?? "",
+    ];
     const timer = setInterval(() => {
       writeToken().catch((err) =>
-        console.warn("[oidc-auth] Failed to refresh GitHub OIDC token:", err),
+        this.logger.warn("[oidc-auth] Failed to refresh GitHub OIDC token.", {
+          error: toRedactedOidcError(err, knownSecrets),
+        }),
       );
     }, REFRESH_INTERVAL_MS);
     timer.unref();

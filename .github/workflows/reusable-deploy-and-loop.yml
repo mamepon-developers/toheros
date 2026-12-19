@@ -73,7 +73,7 @@ on:
       DEPLOY_SSH_KNOWN_HOSTS:
         description: "known_hosts entries for DEPLOY_SSH_HOST (enables strict host key verification)"
         required: false
-
+env: { LOG_LEVEL: "${{ vars.LOG_LEVEL }}" }
 jobs:
   deploy-verify-and-loop:
     name: "Smoke Verification (Release / Wait) & Loop Discovery"

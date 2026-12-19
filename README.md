@@ -1761,7 +1761,7 @@ gh secret list   --repo "$TARGET_REPO"
 
 ### ログ出力（`LOG_LEVEL`）
 
-エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。
+エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。GitHub Actions 上では、導入先（または本リポジトリ）の Repository / Organization Variable に `LOG_LEVEL` を設定すると、呼び出し側ワークフローを編集せずに全 `reusable-*.yml` ステージへ反映されます。
 
 ### ランタイムでのセットアップ（`commands.setup`）
 

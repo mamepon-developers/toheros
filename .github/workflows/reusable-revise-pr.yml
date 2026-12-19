@@ -1,5 +1,4 @@
 name: "Reusable - AI PR Reviser (Request Changes -> InProgress -> InReview)"
-
 on:
   workflow_call:
     inputs:
@@ -60,7 +59,7 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
-
+env: { LOG_LEVEL: "${{ vars.LOG_LEVEL }}" }
 jobs:
   prepare:
     name: "Prepare (Review Check & PR Context)"

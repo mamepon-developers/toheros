@@ -19,7 +19,9 @@ import {
   type ClaudeProcessRunOptions,
   extractEnvelopeUsageMetrics,
   formatClaudeUsageLine,
+  type ILogger,
   type ITemplateRenderer,
+  Logger,
   StreamJsonParser,
   snapshotGitConfig,
   warnRestoredGitPaths,
@@ -111,6 +113,8 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     @inject(DI_TYPES.ClaudeCliSetup)
     @optional()
     private readonly cliSetup?: ClaudeCliSetupFn,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {
     this.runProcess = processRunner ?? defaultProcessRunner;
   }
@@ -153,14 +157,16 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
         (v) => typeof v === "number" && Number.isFinite(v),
       );
       if (!hasMetric) return;
-      console.log(
-        formatClaudeUsageLine({
+      // NOTE: `[claude-usage]` 行は cost-dashboard.sh がジョブログから正規表現で機械抽出する
+      // 課金テレメトリプロトコルであり、JSON Lines ラップや LOG_LEVEL による抑制を行わず生出力する。
+      process.stdout.write(
+        `${formatClaudeUsageLine({
           label,
           metrics,
           model: req?.model?.getValue().trim() || undefined,
           effort: req?.effort?.getValue().trim() || undefined,
           context: req?.usageContext,
-        }),
+        })}\n`,
       );
     } catch {
       // 観測ログの失敗は本処理に影響させない
@@ -329,7 +335,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     let streamedViaCallback = false;
     const emitFormatted = (lines: readonly string[]): void => {
       for (const formatted of lines) {
-        console.log(formatted);
+        this.logger.info(formatted);
       }
     };
     try {
@@ -392,7 +398,7 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
       }
     } finally {
       auth.cleanup();
-      warnRestoredGitPaths("claude-agent", gitGuard.restore());
+      warnRestoredGitPaths("claude-agent", gitGuard.restore(), this.logger);
     }
   }
 }

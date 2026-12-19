@@ -38,6 +38,7 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
+env: { LOG_LEVEL: "${{ vars.LOG_LEVEL }}" }
 jobs:
   sync-kanban:
     name: "Label -> Kanban Sync"
