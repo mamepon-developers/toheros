@@ -512,6 +512,7 @@ var DI_TYPES = {
   WorkspaceFileReader: /* @__PURE__ */ Symbol.for("DI.WorkspaceFileReader"),
   GitPublisher: /* @__PURE__ */ Symbol.for("DI.GitPublisher"),
   ProcessEnv: /* @__PURE__ */ Symbol.for("DI.ProcessEnv"),
+  Logger: /* @__PURE__ */ Symbol.for("DI.Logger"),
   RunContext: /* @__PURE__ */ Symbol.for("DI.RunContext"),
   TrustPolicy: /* @__PURE__ */ Symbol.for("DI.TrustPolicy"),
   ThinkPatchArtifactReader: /* @__PURE__ */ Symbol.for("DI.ThinkPatchArtifactReader"),

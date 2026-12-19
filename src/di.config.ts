@@ -19,9 +19,12 @@ import {
   type ClaudeCliSetupFn,
   GitHubHttpClient,
   type IGitHubHttpClient,
+  type ILogger,
   type IRunContext,
   type IShellExecutor,
   type ITemplateRenderer,
+  Logger,
+  parseLogLevel,
   RunContext,
   ShellExecutor,
   TemplateRenderer,
@@ -228,6 +231,10 @@ export function buildBaseContainer(
       },
     ));
   container.bind<NodeJS.ProcessEnv>(DI_TYPES.ProcessEnv).toConstantValue(env);
+  container
+    .bind<ILogger>(DI_TYPES.Logger)
+    .toDynamicValue(() => new Logger(parseLogLevel(env.LOG_LEVEL)))
+    .inSingletonScope();
   container
     .bind<IRunContext>(DI_TYPES.RunContext)
     .toConstantValue(new RunContext(env));

@@ -70,6 +70,7 @@ export const DI_TYPES = {
   WorkspaceFileReader: Symbol.for("DI.WorkspaceFileReader"),
   GitPublisher: Symbol.for("DI.GitPublisher"),
   ProcessEnv: Symbol.for("DI.ProcessEnv"),
+  Logger: Symbol.for("DI.Logger"),
   RunContext: Symbol.for("DI.RunContext"),
   TrustPolicy: Symbol.for("DI.TrustPolicy"),
   ThinkPatchArtifactReader: Symbol.for("DI.ThinkPatchArtifactReader"),
