@@ -30,7 +30,8 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 
 - 具象クラスは他層の `implement/*` を import せず、`interfaces/I*.ts` と `core/` のみ参照する（依存性の逆転）。
 - `src/stages/`: `.github/workflows/reusable-*.yml` の薄い起動シム。`ensureEngineTsconfig` 後に `src/di.config.ts` の `runWorkflowStage` へ委譲し、コンテナ構築・`IWorkflowRouter` 解決は Composition Root に集約する。
-- `core/entities/`: `vo/`（不変 `ValueObject<T>` と `IssueNumber` 等のドメイン VO）、`dto/`（VO と `readonly` プロパティの DTO。トラッカー非依存の `Client*` は `ClientDto.ts`）、`constants/`・`errors/`（`AppError` / `LogicResult<T>`）、`utility/`（`Paths`, `TemplateRenderer`, `GitHubHttpClient`, `ShellExecutor`）。
+- `core/entities/`: `vo/`（不変 `ValueObject<T>` と `IssueNumber` 等のドメイン VO）、`dto/`（VO と `readonly` プロパティの DTO。トラッカー非依存の `Client*` は `ClientDto.ts`）、`constants/`・`errors/`（`AppError` / `LogicResult<T>`）、`utility/`（`Paths`, `Logger`, `TemplateRenderer`, `GitHubHttpClient`, `ShellExecutor`）。
+- **Logger と `LOG_LEVEL`**: `Logger` / `ILogger` / `LogFormatter` / `LogRecord` は `core/entities/utility/`（レベル定数は `core/entities/constants/LogLevelConst.ts`）に置き、`src/` へは依存しない。`src/` の各層へは `DI_TYPES.Logger` でコンストラクタ注入し、`console.*` を直接呼ばず JSON Lines + GitHub Actions ワークフローコマンド（`::error::` / `::warning::` / `::debug::`）形式で出力する（`cost-dashboard.sh` が機械抽出する `[claude-usage]` 行および `::add-mask::` 行のみ `process.stdout.write` で生出力する）。環境変数 `LOG_LEVEL`（既定 `INFO`）の参照は Composition Root（`src/di.config.ts`）のみに限定する。
 - **DTO は `core/entities/dto/` に集約**し、`src/` 配下に `*Dto` 型宣言や `dto/` ディレクトリを新設しない（`tests/dto-vo-only.test.ts` が静的検査）。
 - **命名**: 中立なインターフェース・DTO は `IClient*` / `Client*`（例 `IClientIssueApi`, `ClientIssueDto`）、GitHub 依存の具象は `GitHub*`（例 `GitHubIssueApi`, `GitHubActionsRunContext`）。
 - `GitHubHttpClient` / `IGitHubHttpClient` / `GitHubHttpError` を参照してよいのは `src/client/implement/**` と `src/di.config.ts` のみ。

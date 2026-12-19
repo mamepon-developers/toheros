@@ -1,15 +1,14 @@
 import { inject, injectable, optional } from "inversify";
-import type {
-  ClientPullRequestReviewDto,
-  ClientReviewCommentDto,
-} from "../../../../core/entities/dto/index.ts";
+import type { ClientPullRequestReviewDto } from "../../../../core/entities/dto/index.ts";
+import {
+  type ILogger,
+  Logger,
+} from "../../../../core/entities/utility/index.ts";
 import {
   CountVo,
   FlagVo,
   IssueNumber,
-  type PullRequestNumber,
   PullRequestReviewStateVo,
-  type RepositorySlug,
   TextVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientCheckRunApi } from "../../../client/interfaces/IClientCheckRunApi.ts";
@@ -49,6 +48,8 @@ export class ImplementContextLoader
     @inject(DI_TYPES.ClientCheckRunApi)
     @optional()
     private readonly checkRunApi?: IClientCheckRunApi,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {
     this.env = env;
   }
@@ -101,16 +102,19 @@ export class ImplementContextLoader
       const openPr = await this.prApi.findOpenByHead(repo, workingBranch);
       if (!openPr) return null;
       const prNum = openPr.pullRequestNumber;
+      const trusted = <
+        T extends { readonly user?: ClientPullRequestReviewDto["user"] },
+      >(
+        items: readonly T[],
+      ) => this.trustPolicy.filterTrusted(repo, items, this.prApi);
       const [reviews, inlineComments, prComments] = await Promise.all([
-        this.listTrustedReviews(repo, prNum),
-        this.listTrustedReviewComments(repo, prNum),
-        this.prApi
-          .listComments(repo, prNum)
-          .then((cs) => this.trustPolicy.filterTrusted(repo, cs, this.prApi)),
+        this.prApi.listReviews(repo, prNum).then(trusted),
+        this.prApi.listReviewComments(repo, prNum).then(trusted),
+        this.prApi.listComments(repo, prNum).then(trusted),
       ]);
       const selfApp = this.prApi.getSelfAppIdentity();
       if (!selfApp)
-        console.warn(
+        this.logger.warn(
           "[implement] 自 App の識別子（GH_APP_ID / GH_APP_SLUG）を取得できません。REVISION_SUMMARY コメントは対応済みとみなさず、未対応扱いにします。",
         );
       // Check Run 取得失敗は修正ループを止めず、コメント判定へフォールバックする
@@ -170,27 +174,5 @@ export class ImplementContextLoader
         (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),
       detectReviewResume,
     };
-  }
-  /** 認可 Bot または write+ 権限ユーザーのレビューのみを返す。 */
-  private async listTrustedReviews(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-  ): Promise<ClientPullRequestReviewDto[]> {
-    return this.trustPolicy.filterTrusted(
-      repo,
-      await this.prApi.listReviews(repo, prNum),
-      this.prApi,
-    );
-  }
-  /** 認可 Bot または write+ 権限ユーザーのインラインコメントのみを返す。 */
-  private async listTrustedReviewComments(
-    repo: RepositorySlug,
-    prNum: PullRequestNumber,
-  ): Promise<ClientReviewCommentDto[]> {
-    return this.trustPolicy.filterTrusted(
-      repo,
-      await this.prApi.listReviewComments(repo, prNum),
-      this.prApi,
-    );
   }
 }

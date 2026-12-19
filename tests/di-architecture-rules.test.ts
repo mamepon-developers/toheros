@@ -813,3 +813,34 @@ describe("Handler / Logic の process.env 直接参照禁止", () => {
     });
   }
 });
+
+describe("Logger の依存方向と LOG_LEVEL 参照箇所", () => {
+  it("process.env.LOG_LEVEL / env.LOG_LEVEL の参照は src/di.config.ts のみ", () => {
+    const base = resolve(import.meta.dirname, "..");
+    const files = [
+      ...collectTsFiles(join(base, "src")),
+      ...collectTsFiles(join(base, "core")),
+    ];
+    const offenders = files
+      .filter((f) => /\bLOG_LEVEL\b/.test(readFileSync(f, "utf8")))
+      .map((f) => f.slice(base.length + 1))
+      .filter(
+        (f) => f !== "src/di.config.ts" && !f.endsWith("LogLevelConst.ts"),
+      )
+      .filter((f) =>
+        /(process\.env|\benv)\.LOG_LEVEL/.test(
+          readFileSync(join(base, f), "utf8"),
+        ),
+      );
+    assert.deepEqual(offenders, []);
+  });
+
+  it("core/entities/utility の Logger 関連ファイルは src/ を import しない", () => {
+    const dir = resolve(import.meta.dirname, "..", "core/entities/utility");
+    const offenders = ["Logger.ts", "LogFormatter.ts", "LogRecord.ts"].filter(
+      (name) =>
+        /from\s+["'](\.\.\/)+src\//.test(readFileSync(join(dir, name), "utf8")),
+    );
+    assert.deepEqual(offenders, []);
+  });
+});

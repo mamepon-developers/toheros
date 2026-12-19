@@ -16,6 +16,7 @@ import {
   SHELL_RUN_ERROR_TAIL_MAX_BYTES,
 } from "../constants/index.ts";
 import type { RepoCommandsDto } from "../dto/index.ts";
+import { type ILogger, Logger } from "./Logger.ts";
 import {
   sanitizeEnvForUntrusted,
   snapshotGitConfig,
@@ -142,48 +143,47 @@ const readTailUtf8 = (filePath: string, maxBytes: number): string => {
   }
 };
 
-const defaultRun: ShellRunFn = (
-  command,
-  { cwd = process.cwd(), env = process.env } = {},
-) => {
-  console.log(`[shell] $ ${command}`);
-  const tempDir = mkdtempSync(join(tmpdir(), "toheros-run-"));
-  let tail = "";
-  let status: number | null = 0;
-  try {
-    chmodSync(tempDir, 0o700);
-    const logPath = join(tempDir, "output.log");
-    const res = spawnSync(
-      "bash",
-      [
-        "-eo",
-        "pipefail",
-        "-c",
-        '"$BASH" -euo pipefail -c "$1" 2>&1 | PATH="$PATH:/usr/bin:/bin" tee "$2"',
+const createDefaultRun =
+  (logger: ILogger): ShellRunFn =>
+  (command, { cwd = process.cwd(), env = process.env } = {}) => {
+    logger.info(`[shell] $ ${command}`);
+    const tempDir = mkdtempSync(join(tmpdir(), "toheros-run-"));
+    let tail = "";
+    let status: number | null = 0;
+    try {
+      chmodSync(tempDir, 0o700);
+      const logPath = join(tempDir, "output.log");
+      const res = spawnSync(
         "bash",
-        command,
-        logPath,
-      ],
-      {
-        cwd,
-        env,
-        stdio: "inherit",
-      },
-    );
-    status = res.status;
-    if (status !== 0) {
-      tail = readTailUtf8(logPath, SHELL_RUN_ERROR_TAIL_MAX_BYTES)
-        .replace(/^\r?\n/, "")
-        .trimEnd();
+        [
+          "-eo",
+          "pipefail",
+          "-c",
+          '"$BASH" -euo pipefail -c "$1" 2>&1 | PATH="$PATH:/usr/bin:/bin" tee "$2"',
+          "bash",
+          command,
+          logPath,
+        ],
+        {
+          cwd,
+          env,
+          stdio: "inherit",
+        },
+      );
+      status = res.status;
+      if (status !== 0) {
+        tail = readTailUtf8(logPath, SHELL_RUN_ERROR_TAIL_MAX_BYTES)
+          .replace(/^\r?\n/, "")
+          .trimEnd();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
     }
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
-  if (status !== 0) {
-    const suffix = tail ? `\n--- output (tail) ---\n${tail}` : "";
-    throw new Error(`Command failed (exit ${status}): ${command}${suffix}`);
-  }
-};
+    if (status !== 0) {
+      const suffix = tail ? `\n--- output (tail) ---\n${tail}` : "";
+      throw new Error(`Command failed (exit ${status}): ${command}${suffix}`);
+    }
+  };
 
 const defaultCapture: ShellCaptureFn = (
   command,
@@ -202,9 +202,17 @@ const defaultCapture: ShellCaptureFn = (
 export class ShellExecutor implements IShellExecutor {
   private readonly runFn: ShellRunFn;
   private readonly captureFn: ShellCaptureFn;
+  private readonly logger: ILogger;
 
-  constructor(deps: { runFn?: ShellRunFn; captureFn?: ShellCaptureFn } = {}) {
-    this.runFn = deps.runFn ?? defaultRun;
+  constructor(
+    deps: {
+      runFn?: ShellRunFn;
+      captureFn?: ShellCaptureFn;
+      logger?: ILogger;
+    } = {},
+  ) {
+    this.logger = deps.logger ?? new Logger();
+    this.runFn = deps.runFn ?? createDefaultRun(this.logger);
     this.captureFn = deps.captureFn ?? defaultCapture;
   }
 
@@ -219,7 +227,7 @@ export class ShellExecutor implements IShellExecutor {
     try {
       this.runFn(command, { cwd, env: sanitizeEnvForRepoCode(process.env) });
     } finally {
-      warnRestoredGitPaths("shell", guard.restore());
+      warnRestoredGitPaths("shell", guard.restore(), this.logger);
     }
   }
   setupPackageManager(
@@ -237,7 +245,7 @@ export class ShellExecutor implements IShellExecutor {
       for (const cmd of buildSetupCommands(input))
         this.runFn(cmd, { cwd, env });
     } finally {
-      warnRestoredGitPaths("setup", guard.restore());
+      warnRestoredGitPaths("setup", guard.restore(), this.logger);
     }
   }
 
@@ -263,7 +271,7 @@ export class ShellExecutor implements IShellExecutor {
       ))
         if (cmd) this.runFn(cmd, gateOpts);
     } finally {
-      warnRestoredGitPaths("quality-gates", guard.restore());
+      warnRestoredGitPaths("quality-gates", guard.restore(), this.logger);
     }
     if (!before) return;
     const touched = [

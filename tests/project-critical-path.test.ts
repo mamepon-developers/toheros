@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { Container } from "inversify";
 import { getMessages } from "../core/entities/constants/index.ts";
 import type { IssueContextDto } from "../core/entities/dto/index.ts";
+import { type ILogger, Logger } from "../core/entities/utility/index.ts";
 import {
   BodyVo,
   BranchName,
@@ -91,6 +92,7 @@ const createHarness = (nextJson: unknown) => {
   c.bind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter).toConstantValue({
     createRemoteBranchFromBase: async () => ({ created: true }),
   } as unknown as IPullRequestPresenter);
+  c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
   const issue: IssueContextDto = {
     repository: new RepositorySlug("mamepon-developers/toheros"),
     issueNumber: new IssueNumber(50),

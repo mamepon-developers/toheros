@@ -1,5 +1,4 @@
 name: "Reusable - AI Review Gate (Diff & Risk Re-evaluation)"
-
 on:
   workflow_call:
     inputs:
@@ -57,7 +56,7 @@ on:
       PROJECT_PAT:
         description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
-
+env: { LOG_LEVEL: "${{ vars.LOG_LEVEL }}" }
 jobs:
   resolve-lock:
     name: "Resolve Concurrency Lock"

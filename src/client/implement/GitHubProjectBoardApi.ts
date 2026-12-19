@@ -11,7 +11,12 @@ import type {
   ClientResolveBoardInputDto,
   ClientUpdateSingleSelectFieldInputDto,
 } from "../../../core/entities/dto/index.ts";
-import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
+import {
+  type IGitHubHttpClient,
+  type ILogger,
+  Logger,
+} from "../../../core/entities/utility/index.ts";
 import {
   CountVo,
   FlagVo,
@@ -62,6 +67,8 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async resolveBoard({
@@ -123,8 +130,17 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
               { projectId: boardIdStr, itemId: hit.id },
             )
             .catch((err) =>
-              console.warn(
+              this.logger.warn(
                 `[GitHubProjectBoardApi] unarchiveProjectV2Item failed (project=${boardIdStr}, item=${hit.id}): ${String(err)}`,
+                {
+                  error: new AppError(
+                    err instanceof AppError
+                      ? err.code
+                      : ErrorCode.ExternalServiceError,
+                    err instanceof Error ? err.message : String(err),
+                    { cause: err },
+                  ),
+                },
               ),
             );
         return new TextVo(hit.id);
