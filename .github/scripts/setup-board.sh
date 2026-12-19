@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Usage:
-#   ./.github/scripts/setup-board.sh [owner/repo] [project_number] ["Project Title"]
-#   ./.github/scripts/setup-board.sh --check-workflows [owner/repo] [project_number]
+#   ./.github/scripts/setup-board.sh --role <parent|child> [owner/repo] [project_number] ["Project Title"]
+#   ./.github/scripts/setup-board.sh --role <parent|child> --check-workflows [owner/repo] [project_number]
 #
 # Creates or updates a repository-linked GitHub Projects v2 Kanban board,
 # links it to the target repository (never sharing an unlinked Organization board),
@@ -37,17 +37,73 @@ set -euo pipefail
 # Prerequisites:
 #   `gh` CLI authenticated with `repo` and `project` scopes (or GitHub App token in GH_TOKEN).
 
-CHECK_WORKFLOWS_ONLY="0"
-if [ "${1:-}" = "--check-workflows" ]; then
-  CHECK_WORKFLOWS_ONLY="1"
-  shift
+usage() {
+  echo "Usage: $0 --role <parent|child> [--check-workflows] [owner/repo] [project_number] [project_title]" >&2
+}
+
+CHECK_WORKFLOWS_ONLY="${CHECK_WORKFLOWS_ONLY:-0}"
+ROLE=""
+POS_REPO=""
+POS_NUMBER=""
+POS_TITLE=""
+POS_COUNT=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role)
+      if [ $# -lt 2 ]; then
+        echo "Error: --role requires a value (parent or child)." >&2
+        usage
+        exit 1
+      fi
+      ROLE="$2"
+      shift 2
+      ;;
+    --role=*)
+      ROLE="${1#--role=}"
+      shift
+      ;;
+    --check-workflows)
+      CHECK_WORKFLOWS_ONLY="1"
+      shift
+      ;;
+    -*)
+      echo "Error: Unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      POS_COUNT=$((POS_COUNT + 1))
+      case "$POS_COUNT" in
+        1) POS_REPO="$1" ;;
+        2) POS_NUMBER="$1" ;;
+        3) POS_TITLE="$1" ;;
+        *)
+          echo "Error: Unexpected argument: $1" >&2
+          usage
+          exit 1
+          ;;
+      esac
+      shift
+      ;;
+  esac
+done
+
+if [ "$ROLE" != "parent" ] && [ "$ROLE" != "child" ]; then
+  if [ -z "$ROLE" ]; then
+    echo "Error: --role <parent|child> is required." >&2
+  else
+    echo "Error: Invalid --role value '${ROLE}' (expected 'parent' or 'child')." >&2
+  fi
+  usage
+  exit 1
 fi
 
 CONFIG_FILE=".github/toheros.config.json"
-REPO="${1:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
+REPO="${POS_REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
 
 if [ -z "$REPO" ]; then
-  echo "Usage: $0 [--check-workflows] <owner/repo> [project_number] [project_title]" >&2
+  usage
   exit 1
 fi
 
@@ -56,32 +112,27 @@ REPO_NAME="${REPO##*/}"
 
 CFG_OWNER=""
 CFG_NUMBER=""
-REPO_ROLE="${REPO_ROLE:-}"
 GROUP_STATUS_NAME=""
 if [ -f "$CONFIG_FILE" ]; then
   CFG_OWNER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.owner || ""));' "$CONFIG_FILE")"
   CFG_NUMBER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.projectNumber || ""));' "$CONFIG_FILE")"
-  if [ -z "$REPO_ROLE" ]; then
-    REPO_ROLE="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),r=c?.repositories,role=String(r?.role||"").trim().toLowerCase();process.stdout.write(role==="parent"||(role!=="child"&&Array.isArray(r?.children)&&r.children.length>0)?"parent":"child");' "$CONFIG_FILE")"
-  fi
-  GROUP_STATUS_NAME="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),st=c?.board?.statuses||{},role=process.argv[2];process.stdout.write(String((role==="parent"?st.projectgroup:st.taskgroup)||"").trim());' "$CONFIG_FILE" "${REPO_ROLE:-child}")"
+  GROUP_STATUS_NAME="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),st=c?.board?.statuses||{},role=process.argv[2];process.stdout.write(String((role==="parent"?st.projectgroup:st.taskgroup)||"").trim());' "$CONFIG_FILE" "$ROLE")"
 fi
-REPO_ROLE="${REPO_ROLE:-child}"
 
 BOARD_OWNER="${CFG_OWNER:-$REPO_OWNER}"
 if [ -z "$BOARD_OWNER" ] || [[ "$BOARD_OWNER" == "<"* ]]; then
   BOARD_OWNER="$REPO_OWNER"
 fi
-PROJECT_NUMBER="${2:-$CFG_NUMBER}"
-PROJECT_TITLE="${3:-${REPO_NAME} Kanban}"
+PROJECT_NUMBER="${POS_NUMBER:-$CFG_NUMBER}"
+PROJECT_TITLE="${POS_TITLE:-${REPO_NAME} Kanban}"
 
 if [ "$CHECK_WORKFLOWS_ONLY" = "1" ]; then
-  echo "Auditing GitHub Projects v2 built-in workflows for ${REPO} (owner: ${BOARD_OWNER})..."
+  echo "Auditing GitHub Projects v2 built-in workflows for ${REPO} (owner: ${BOARD_OWNER}, role: ${ROLE})..."
 else
-  echo "Configuring GitHub Projects v2 Kanban for ${REPO} (owner: ${BOARD_OWNER})..."
+  echo "Configuring GitHub Projects v2 Kanban for ${REPO} (owner: ${BOARD_OWNER}, role: ${ROLE})..."
 fi
 
-export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY REPO_ROLE GROUP_STATUS_NAME
+export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY ROLE GROUP_STATUS_NAME
 
 node --input-type=module <<'EOF'
 import { execFileSync } from "node:child_process";
@@ -95,10 +146,14 @@ const targetProjectNumber = process.env.PROJECT_NUMBER
 const projectTitle = process.env.PROJECT_TITLE || `${repoName} Kanban`;
 const boardViewName = process.env.BOARD_VIEW_NAME || "Kanban";
 const checkWorkflowsOnly = process.env.CHECK_WORKFLOWS_ONLY === "1";
-const repoRole = process.env.REPO_ROLE === "parent" ? "parent" : "child";
+const role = process.env.ROLE;
+if (role !== "parent" && role !== "child") {
+  console.error("Error: Invalid or missing ROLE (expected 'parent' or 'child').");
+  process.exit(1);
+}
 const groupStatusName =
   (process.env.GROUP_STATUS_NAME || "").trim() ||
-  (repoRole === "parent" ? "ProjectGroup" : "TaskGroup");
+  (role === "parent" ? "ProjectGroup" : "TaskGroup");
 
 function graphql(query, variables = {}) {
   const inputPayload = { query, variables };
@@ -368,7 +423,7 @@ const desiredFields = [
         name: groupStatusName,
         color: "ORANGE",
         description:
-          repoRole === "parent"
+          role === "parent"
             ? "Parent repository umbrella issue (ProjectGroup); decomposed into child Project / cross-repo TaskGroup issues when AI-labeled"
             : "Child/standalone repository umbrella issue (TaskGroup); decomposed into child Task sub-issues when AI-labeled",
       },
@@ -502,6 +557,6 @@ console.log(
     `    - "Item reopened"\n` +
     `    (If left ON, they overwrite the Status set by toheros's label sync,\n` +
     `     e.g. "Release" on issue close or "Wait" on errors, or close issues prematurely.)\n` +
-    `  After updating in Web UI, run: bash .github/scripts/setup-board.sh --check-workflows ${repoOwner}/${repoName} ${project.number}`,
+    `  After updating in Web UI, run: bash .github/scripts/setup-board.sh --role ${role} --check-workflows ${repoOwner}/${repoName} ${project.number}`,
 );
 EOF
