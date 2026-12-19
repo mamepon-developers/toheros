@@ -9,7 +9,9 @@ import {
   type ClaudeCliSetupFn,
   type ClaudeProcessRunnerFn,
   type IGitHubHttpClient,
+  type ILogger,
   type ITemplateRenderer,
+  Logger,
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
@@ -34,6 +36,7 @@ const buildRepoContainer = (
   c.bind<ITemplateRenderer>(DI_TYPES.TemplateRenderer).toConstantValue(
     new TemplateRenderer(),
   );
+  c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
   c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider).toConstantValue({
     resolveAuth: () => ({
       mode: AnthropicAuthModeVo.ApiKey,

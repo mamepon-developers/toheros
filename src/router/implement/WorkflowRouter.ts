@@ -11,6 +11,7 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { type ILogger, Logger } from "../../../core/entities/utility/index.ts";
 import {
   TextVo,
   TRANSITION_EVENT_VALUES,
@@ -232,6 +233,8 @@ export class WorkflowRouter implements IWorkflowRouter {
     private readonly tokenScope: ITokenScopeHandler,
     @inject(DI_TYPES.RouterRequiredStages)
     requiredStages: readonly WorkflowStageName[] = WORKFLOW_STAGES,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {
     this.handlersByToken = new Map<symbol, unknown>([
       [DI_TYPES.SyncKanbanHandler, this.syncKanban],
@@ -274,7 +277,7 @@ export class WorkflowRouter implements IWorkflowRouter {
     stage: string,
     reason: string,
   ): LogicResult<{ outcome: "skipped_untrusted"; reason: string }> {
-    console.warn(`[${stage}] ${reason}`);
+    this.logger.warn(`[${stage}] ${reason}`);
     return ok(ErrorCode.Success, { outcome: "skipped_untrusted", reason });
   }
   private writeNonEmptyOutputs(

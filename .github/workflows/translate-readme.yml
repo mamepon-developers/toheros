@@ -85,6 +85,7 @@ jobs:
           ANTHROPIC_OIDC_AUDIENCE: "https://api.anthropic.com"
           TRANSLATE_README_BEFORE: ${{ steps.base.outputs.sha }}
           TRANSLATE_README_SHA: ${{ github.sha }}
+          LOG_LEVEL: ${{ vars.LOG_LEVEL }}
         run: node_modules/.bin/tsx src/stages/translate-readme.ts
 
       - name: Commit and Push README.en.md

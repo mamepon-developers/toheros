@@ -253,7 +253,12 @@ export function buildBaseContainer(
     .inSingletonScope();
   container
     .bind<IShellExecutor>(DI_TYPES.ShellExecutor)
-    .toDynamicValue(() => new ShellExecutor())
+    .toDynamicValue(
+      (ctx) =>
+        new ShellExecutor({
+          logger: ctx.container.get<ILogger>(DI_TYPES.Logger),
+        }),
+    )
     .inSingletonScope();
   container
     .bind<ClaudeCliSetupFn>(DI_TYPES.ClaudeCliSetup)
