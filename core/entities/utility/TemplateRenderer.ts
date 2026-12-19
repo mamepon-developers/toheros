@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { SupportedLocale } from "../i18n/index.ts";
+import { type ILogger, Logger } from "./Logger.ts";
 import { PROMPTS_DIR, TEMPLATES_DIR } from "./Paths.ts";
 
 export type TemplateVariables = Record<
@@ -31,6 +32,7 @@ export interface ITemplateRenderer {
 export type TemplateRendererOptions = {
   promptsDir?: string;
   templatesDir?: string;
+  logger?: ILogger;
 };
 
 const isInsideDirectory = (
@@ -65,10 +67,12 @@ export function resolveSafeFilePath(
 export class TemplateRenderer implements ITemplateRenderer {
   private readonly promptsDir: string;
   private readonly templatesDir: string;
+  private readonly logger: ILogger;
 
   constructor(options: TemplateRendererOptions = {}) {
     this.promptsDir = options.promptsDir ?? PROMPTS_DIR;
     this.templatesDir = options.templatesDir ?? TEMPLATES_DIR;
+    this.logger = options.logger ?? new Logger();
   }
 
   /** Single-pass replacement: immune to recursive expansion and `$` replacement patterns. */
@@ -168,13 +172,13 @@ export class TemplateRenderer implements ITemplateRenderer {
           variables,
         );
       } catch (err) {
-        console.warn(
-          `[template-renderer] Failed to read custom template "${requested}"; using built-in "${builtinTemplateFileName}":`,
-          err,
+        this.logger.warn(
+          `[template-renderer] Failed to read custom template "${requested}"; using built-in "${builtinTemplateFileName}".`,
+          { error: err },
         );
       }
     } else if (requested) {
-      console.warn(
+      this.logger.warn(
         `[template-renderer] Custom template "${requested}" is missing or outside the repository; using built-in "${builtinTemplateFileName}".`,
       );
     }
