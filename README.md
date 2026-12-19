@@ -715,29 +715,30 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 導入先リポジトリ・本リポジトリのどちらでも、`gh`（`repo` 読み取り権限で認証済み）と `node` があれば外部 DB や追加パッケージなしで実行できます。完了済み Run の抽出結果は `.cache/toheros-cost/runs.jsonl` に永続化され、2 回目以降は未キャッシュ Run のみ差分取得します（`.gitignore` に `.cache/` を追加して管理してください）。
 
 ```bash
+# ※ --role <parent|child> は必須オプションです（デフォルト値なし。子・単体リポジトリは child、親リポジトリは parent）
 # 直近 30 日（既定）または直近 14 日の実行日ベース集計を生成してブラウザで開く
-bash .github/scripts/cost-dashboard.sh
-bash .github/scripts/cost-dashboard.sh --days 14
+bash .github/scripts/cost-dashboard.sh --role child
+bash .github/scripts/cost-dashboard.sh --role child --days 14
 
 # 実行日（UTC, YYYY-MM-DD）の範囲を指定して集計する
-bash .github/scripts/cost-dashboard.sh --from 2026-12-01 --to 2026-12-31
+bash .github/scripts/cost-dashboard.sh --role child --from 2026-12-01 --to 2026-12-31
 
 # 特定の親 Project または単体/子 Issue のライフサイクル累計コストを集計する
-bash .github/scripts/cost-dashboard.sh --project 811
-bash .github/scripts/cost-dashboard.sh --issue 1066
+bash .github/scripts/cost-dashboard.sh --role child --project 811
+bash .github/scripts/cost-dashboard.sh --role child --issue 1066
 
 # ブラウザを自動で開かずに HTML / CSV / JSON のみ出力する（CI・スクリプト連携向け）
-bash .github/scripts/cost-dashboard.sh --days 14 --no-open
+bash .github/scripts/cost-dashboard.sh --role child --days 14 --no-open
 
 # （任意）Anthropic Admin API キーを指定して Anthropic 側の実課金・トークン実績で日次データを補正する
 # 未指定時は実測 [claude-usage] の工程別単価・トークン実績から欠損期間を自動で予測補完します
-ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --days 14
+ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh --role child --days 14
 ```
 
 出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。
 
 > [!NOTE]
-> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh` と `templates/caller-repo/.github/scripts/cost-dashboard.sh` は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（`node scripts/build-cost-dashboard.mjs`）を実行して両 `.sh` ファイルを再生成してください（CI の `tests/cost-dashboard-generate.test.ts` が再生成結果との完全一致を検査します）。
+> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh` と `templates/caller-repo/{parent,child}/.github/scripts/cost-dashboard.sh` は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（`node scripts/build-cost-dashboard.mjs`）を実行して 3 本の `.sh` ファイルを再生成してください（CI の `tests/cost-dashboard-generate.test.ts` が再生成結果との完全一致を検査します）。
 
 ### ワークフローの 4 段階（prepare → decide → think → apply）
 
@@ -988,15 +989,22 @@ toheros/
 │   │   └── en/{issue,pull-request}/*.md
 │   ├── locales/                       # 多言語テンプレート（8 ロケール: de / en / es / fr / ko / pt / zh-CN / zh-TW）
 │   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
-│   └── caller-repo/                   # プロダクト側にコピーするファイル一式
-│       ├── .github/ISSUE_TEMPLATE/    # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
-│       ├── .github/toheros.config.json
-│       ├── .github/workflows/*.yml    # 呼び出し用ワークフロー（9本）
-│       ├── .github/scripts/setup-board.sh   # カンバン作成（8ステータス）
-│       ├── .github/scripts/setup-labels.sh  # ラベル作成（22個）
-│       ├── .github/scripts/cost-dashboard.sh # Claude コスト集計・HTML ダッシュボード生成
-│       ├── .github/scripts/smoke-test.sh    # スモークテストのひな形
-│       └── CLAUDE.md                  # Claude Code 向けの開発ルールのひな形
+│   └── caller-repo/                   # プロダクト側にコピーする導入先スターター（親用 / 子・単体用）
+│       ├── child/                     # 子・単体リポジトリ向けスターター一式
+│       │   ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
+│       │   ├── .github/toheros.config.json
+│       │   ├── .github/workflows/*.yml      # 呼び出し用ワークフロー（project-decomposer.yml を含む全9本）
+│       │   ├── .github/scripts/setup-board.sh    # カンバン作成（--role parent|child 必須）
+│       │   ├── .github/scripts/setup-labels.sh   # ラベル作成（--role parent|child 必須）
+│       │   ├── .github/scripts/cost-dashboard.sh # Claude コスト集計・HTML ダッシュボード生成（--role 必須）
+│       │   ├── .github/scripts/smoke-test.sh     # スモークテストのひな形（--role 必須）
+│       │   └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
+│       └── parent/                    # 親リポジトリ（Cross-Repo 統括）向けスターター一式
+│           ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
+│           ├── .github/toheros.config.json  # repositories.role: "parent" / children 設定例付き
+│           ├── .github/workflows/{spec-writer,project-decomposer}.yml # 親用ワークフロー（2本のみ）
+│           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # child と同一（--role 必須）
+│           └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
 ├── README.md                          # 日本語版（正本）
 ├── README.en.md                       # 英語版（translate-readme.yml による自動翻訳物・手動編集不可）
 ├── CLAUDE.md                          # このリポジトリ自身の Claude Code 開発ルール
@@ -1113,26 +1121,33 @@ sequenceDiagram
 ### Step 1. Actions の権限確認とファイルのコピー
 
 1. プロダクト側 Org の **Settings > Actions > General** を開き、**Allow all actions and reusable workflows** が選択されていることを確認します（別 Org のワークフローを呼び出すため）。
-2. このリポジトリの [`templates/caller-repo/`](./templates/caller-repo) をプロダクトのリポジトリへコピーし、スクリプトに実行権限を付与します。
+2. 導入先リポジトリの役割に応じて、[`templates/caller-repo/child/`](./templates/caller-repo/child)（**子・単体リポジトリ用**）または [`templates/caller-repo/parent/`](./templates/caller-repo/parent)（**Cross-Repo の親リポジトリ用**）をコピーし、スクリプトに実行権限を付与します。
+   - **子・単体リポジトリ用（`child/`）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
+   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml` と分割用の `project-decomposer.yml` の **2 本のみ** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
 
 ```bash
-cp -R path/to/toheros/templates/caller-repo/. /path/to/your-product-repo/
+# 子・単体リポジトリへ導入する場合
+cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
 chmod +x /path/to/your-product-repo/.github/scripts/*.sh
+
+# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / project-decomposer.yml のみ）
+cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
+chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 ```
 
-| コピーされるファイル | 動くタイミング |
-| :--- | :--- |
-| `.github/workflows/kanban-sync.yml` | ラベル変更・Issue Close |
-| `.github/workflows/project-decomposer.yml` | `AI` + `status:taskgroup` / `status:projectgroup` を付けたとき |
-| `.github/workflows/spec-writer.yml` | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
-| `.github/workflows/implementer.yml` | `AI` + `status:ready` を付けたとき |
-| `.github/workflows/review-gate.yml` | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
-| `.github/workflows/revise-pr.yml` | PR に Request changes、または AI PR の CI（`workflow_run`）失敗時に起動 |
-| `.github/workflows/approve-release.yml` | PR を Approve |
-| `.github/workflows/auto-merge-gate3.yml` | `AI` + `auto-release:eligible` ラベル付与時および CI（`workflow_run`）完了時に起動（`gate3.enabled: true` のときのみマージ） |
-| `.github/workflows/deploy-and-loop.yml` | デフォルトブランチへの push・手動実行（`discover_only` で次の Issue 起票のみ） |
-| `.github/ISSUE_TEMPLATE/{task-spec.md,config.yml}` | Issue テンプレート |
-| `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | 設定・初期構築／スモークテスト用スクリプト・開発ルール |
+| コピーされるファイル | 対象セット | 動くタイミング |
+| :--- | :---: | :--- |
+| `.github/workflows/project-decomposer.yml` | **親・子共通** | `AI` + `status:taskgroup` / `status:projectgroup` を付けたとき |
+| `.github/workflows/spec-writer.yml` | **親・子共通** | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
+| `.github/workflows/kanban-sync.yml` | 子・単体 | ラベル変更・Issue Close |
+| `.github/workflows/implementer.yml` | 子・単体 | `AI` + `status:ready` を付けたとき |
+| `.github/workflows/review-gate.yml` | 子・単体 | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
+| `.github/workflows/revise-pr.yml` | 子・単体 | PR に Request changes、または AI PR の CI（`workflow_run`）失敗時に起動 |
+| `.github/workflows/approve-release.yml` | 子・単体 | PR を Approve |
+| `.github/workflows/auto-merge-gate3.yml` | 子・単体 | `AI` + `auto-release:eligible` ラベル付与時および CI（`workflow_run`）完了時に起動（`gate3.enabled: true` のときのみマージ） |
+| `.github/workflows/deploy-and-loop.yml` | 子・単体 | デフォルトブランチへの push・手動実行（`discover_only` で次の Issue 起票のみ） |
+| `.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md,config.yml}` | **親・子共通** | Issue テンプレート |
+| `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | **親・子共通** | 設定（親用は `repositories` 設定例入り）・初期構築／スモークテスト用スクリプト（全 `.sh` で `--role parent\|child` 必須）・開発ルール |
 
 > [!NOTE]
 > - デフォルトブランチが `develop` 以外（`main` など）の場合は、`deploy-and-loop.yml` の `on.push.branches: [develop]` を書き換えてください。
@@ -1193,7 +1208,7 @@ sed -i 's#mamepon-developers/toheros#<your-org>/toheros-private#g' .github/workf
 
 ### Step 3. ラベルとカンバンの作成
 
-`gh` CLI でラベル22個とカンバン（8ステータス）を作成します。通常の `gh auth login` 直後はカンバン操作用の **`project` スコープ**が付いていないため、先に `gh auth refresh` を実行してください。
+`gh` CLI でラベル22個とカンバン（8ステータス）を作成します。スターターの全 `.sh` スクリプト（`setup-labels.sh` / `setup-board.sh` / `cost-dashboard.sh` / `smoke-test.sh`）は **`--role <parent|child>` オプションが必須**です（デフォルト値や環境変数・設定ファイルからの自動判定はありません。子・単体リポジトリは `--role child`、親リポジトリは `--role parent` を明示してください）。通常の `gh auth login` 直後はカンバン操作用の **`project` スコープ**が付いていないため、先に `gh auth refresh` を実行してください。
 
 ```bash
 cd /path/to/your-product-repo
@@ -1201,14 +1216,20 @@ cd /path/to/your-product-repo
 # 0. gh CLI に project スコープを追加（初回のみ・承認画面に <product-org> が出たら横の「Grant」も押す）
 gh auth refresh -h github.com -s project
 
-# 1. ラベル22個を作成
-bash .github/scripts/setup-labels.sh <product-org>/<product-repo>
+# 1. ラベル22個を作成（子・単体リポジトリは --role child で status:taskgroup、親リポジトリは --role parent で status:projectgroup を作成）
+bash .github/scripts/setup-labels.sh --role child <product-org>/<product-repo>
+# 親リポジトリの場合:
+# bash .github/scripts/setup-labels.sh --role parent <product-org>/<parent-repo>
 
 # 2. カンバン作成・リポジトリ連携・8ステータス＋Impact/Severity・Boardビュー設定（ビルトインWorkflowsも監査）
-bash .github/scripts/setup-board.sh <product-org>/<product-repo>
+bash .github/scripts/setup-board.sh --role child <product-org>/<product-repo>
+# 親リポジトリの場合（先頭ステータスが ProjectGroup になります）:
+# bash .github/scripts/setup-board.sh --role parent <product-org>/<parent-repo>
 
 # 3. （Web UI でビルトイン Workflows 設定後）ON/OFF 設定漏れ・競合がないか監査のみ実行
-bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-repo>
+bash .github/scripts/setup-board.sh --role child --check-workflows <product-org>/<product-repo>
+# 親リポジトリの場合:
+# bash .github/scripts/setup-board.sh --role parent --check-workflows <product-org>/<parent-repo>
 ```
 
 - **`board.projectNumber` の記録**: `setup-board.sh` が最後に表示する `projectNumber`（例: `1`）を `.github/toheros.config.json` の `board.projectNumber` に記載します（`null` でも自動検出しますが、Org 内に複数カンバンがある場合は固定が確実です。1 以上の整数または `"3"` のような正の整数文字列のみ有効で、それ以外は `null` 扱いになります）。
@@ -1228,7 +1249,7 @@ bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-rep
 
 #### カンバン Web UI での初期設定手順
 
-カンバンを Web（`https://github.com/orgs/<product-org>/projects/<N>`）で開き、以下の手動項目を設定します。設定後に `bash .github/scripts/setup-board.sh --check-workflows <product-org>/<product-repo>` を実行すると設定漏れを確認できます。
+カンバンを Web（`https://github.com/orgs/<product-org>/projects/<N>`）で開き、以下の手動項目を設定します。設定後に `bash .github/scripts/setup-board.sh --role <parent|child> --check-workflows <product-org>/<product-repo>` を実行すると設定漏れを確認できます。
 
 1. 右上の **`...` メニュー > Workflows** を開き、**Auto-add to project**（対象リポジトリを選択し、フィルタ `is:issue is:open` で保存）と **Item added to project**（Set value: `Status: Backlog` で保存）の2つを **ON（必須）** にします。
 2. 同じ画面で、ステータス変更や自動クローズを行う他のビルトイン Workflow をすべて **OFF（必須）** にします（ON のままだと `Release` や `Wait` が上書きされたり、スモークテスト前に Issue が閉じられたりします）。
@@ -1455,7 +1476,7 @@ gh secret list   --repo "$TARGET_REPO"
 `.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます。
 
 > [!NOTE]
-> 実際の設定ファイル `.github/toheros.json`（旧名 `.github/toheros.config.json` も後方互換で読み込まれます。さらに旧名の `.github/ai-loop.config.json` にもフォールバックします）は標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は [`templates/caller-repo/.github/toheros.config.json`](./templates/caller-repo/.github/toheros.config.json) を参照してください。
+> 実際の設定ファイル `.github/toheros.json`（旧名 `.github/toheros.config.json` も後方互換で読み込まれます。さらに旧名の `.github/ai-loop.config.json` にもフォールバックします）は標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は子・単体用の [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) または親用の [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) を参照してください。
 
 ```jsonc
 {
@@ -1550,7 +1571,7 @@ gh secret list   --repo "$TARGET_REPO"
     "typecheck": "", // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm typecheck"）
     "build": "",     // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm build"）
     "test": "",      // スターター既定: ""（キー省略時のエンジン後方互換既定: "pnpm test"）
-    "smokeTest": "bash .github/scripts/smoke-test.sh" // default: ""（リリース後に実行。空文字ならスキップ）
+    "smokeTest": "bash .github/scripts/smoke-test.sh --role child" // default: ""（リリース後に実行。親用スターター既定は --role parent、空文字ならスキップ）
   },
 
   "guardrails": {
@@ -1906,7 +1927,7 @@ Issue / PR 本文テンプレート、エンジンが投稿する進行・保留
 - **自由記述の言語名**: 上記表にない言語名（例: `"language": "Italian"`）は原文のまま `{{OUTPUT_LANGUAGE}}` に渡り、表示ロケール（定型文・内蔵テンプレート）は `en` にフォールバックします。
 - **非推奨の互換キー `locale`**: 旧設定の `"locale": "ja"` 等も引き続き受け付け、有効な値なら `language` から導出した表示ロケールより優先されます（不正値は無視。新規設定では `language` のみを使用してください）。
 - **Claude の応答言語と統合 PR タイトル**: 全 9 種のプロンプトへ `{{OUTPUT_LANGUAGE}}` が渡され自然文応答がその言語になります（JSON キー名やコード識別子は不変）。また表示ロケールが `ja` 以外で統合 PR タイトル未指定の場合は英語の既定タイトルが使われます。
-- **ロケール別テンプレートの配置**: 内蔵テンプレートは `templates/locales/<locale>/**`（英語版は `templates/locales/en/github/**` および `templates/github/en/**`）に配置されています。英語運用の導入先向け手動仕様テンプレートも `templates/caller-repo/.github/ISSUE_TEMPLATE/task-spec.en.md`（および `templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md`）に用意しています。
+- **ロケール別テンプレートの配置**: 内蔵テンプレートは `templates/locales/<locale>/**`（英語版は `templates/locales/en/github/**` および `templates/github/en/**`）に配置されています。英語運用の導入先向け手動仕様テンプレートも `templates/caller-repo/{parent,child}/.github/ISSUE_TEMPLATE/task-spec.en.md`（および `templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md`）に用意しています。
 - **本文テンプレートの解決優先順位（代替順: 指定ロケール → en → ja）**: ① `pullRequest.*.bodyTemplatePath` のカスタムテンプレート（最優先） → ② 指定ロケールの内蔵テンプレート（`templates/locales/<locale>/**` / `templates/github/<locale>/**`） → ③ 英語（`en`）内蔵テンプレート → ④ 既定の日本語（`ja`）内蔵テンプレート（`templates/github/**`）の順で解決します。
 
 ---
@@ -1920,10 +1941,10 @@ pnpm install --frozen-lockfile                        # 依存パッケージの
 pnpm lint:check                                       # Lint・フォーマット検査 (biome check .)
 pnpm typecheck                                        # 型チェック (tsc --noEmit)
 pnpm test                                             # 単体テスト (node --import tsx --test)
-bash .github/scripts/smoke-test.sh                    # スモークテスト一括実行
-bash .github/scripts/setup-board.sh --check-workflows # カンバンのビルトイン Workflows 設定監査
-bash .github/scripts/cost-dashboard.sh --days 14      # 直近 14 日の Claude コスト集計ダッシュボード生成
-pnpm build:cost-dashboard                             # TypeScript (Logic層 + CLI) から cost-dashboard.sh 2本を再生成
+bash .github/scripts/smoke-test.sh                                  # スモークテスト一括実行
+bash .github/scripts/setup-board.sh --role child --check-workflows  # カンバンのビルトイン Workflows 設定監査
+bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 日の Claude コスト集計ダッシュボード生成
+pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
 ```
 
 - **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。

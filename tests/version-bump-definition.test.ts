@@ -85,7 +85,7 @@ describe("version_bump プロンプト定義と SemVer 3区分基準 (#920)", ()
 
   it("templates/caller-repo/CLAUDE.md が SemVer 3区分ラベルと更新式を含み整合している", () => {
     const content = readFileSync(
-      join(ROOT, "templates/caller-repo/CLAUDE.md"),
+      join(ROOT, "templates/caller-repo/child/CLAUDE.md"),
       "utf8",
     );
     for (const label of REQUIRED_LABELS) {

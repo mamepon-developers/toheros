@@ -45,6 +45,7 @@ const TEMPLATE_SCRIPT_PATH = join(
   "..",
   "templates",
   "caller-repo",
+  "child",
   ".github",
   "scripts",
   "cost-dashboard.sh",
@@ -506,11 +507,15 @@ process.exit(2);
       };
 
       const runScript = (scriptArgs: string[]) =>
-        spawnSync("bash", [standaloneScript, ...scriptArgs], {
-          cwd: callerDir,
-          encoding: "utf8",
-          env,
-        });
+        spawnSync(
+          "bash",
+          [standaloneScript, "--role", "child", ...scriptArgs],
+          {
+            cwd: callerDir,
+            encoding: "utf8",
+            env,
+          },
+        );
 
       // 1. --from / --to with --no-open --no-predict: fetches runs in range, skips Prepare/Apply & deploy-and-loop & kanban-sync, does NOT open browser
       const r1 = runScript([
@@ -782,6 +787,31 @@ process.exit(2);
       // 6. Invalid option exits non-zero
       const rBad = runScript(["--days", "0", "--no-open"]);
       assert.notEqual(rBad.status, 0);
+
+      // 7. Omitting --role or passing invalid --role exits non-zero with usage on stderr, while --role parent works
+      for (const badRoleArgs of [
+        ["--days", "7", "--no-open"],
+        ["--role"],
+        ["--role", "invalid", "--days", "7", "--no-open"],
+        ["--role=invalid", "--days", "7", "--no-open"],
+      ]) {
+        const badRun = spawnSync("bash", [standaloneScript, ...badRoleArgs], {
+          cwd: callerDir,
+          encoding: "utf8",
+          env,
+        });
+        assert.notEqual(badRun.status, 0);
+        assert.match(
+          badRun.stderr,
+          /Usage: cost-dashboard\.sh --role <parent\|child>/,
+        );
+      }
+      const rParent = spawnSync(
+        "bash",
+        [standaloneScript, "--role", "parent", "--days", "7", "--no-open"],
+        { cwd: callerDir, encoding: "utf8", env },
+      );
+      assert.equal(rParent.status, 0, rParent.stderr);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

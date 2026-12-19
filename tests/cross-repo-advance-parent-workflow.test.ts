@@ -550,7 +550,14 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
   it("kanban-sync.yml & spec-writer.yml support Cross-Repo bot triggers while blocking in-repo bot loops", () => {
     for (const base of [
       join(REPO_ROOT, ".github", "workflows"),
-      join(REPO_ROOT, "templates", "caller-repo", ".github", "workflows"),
+      join(
+        REPO_ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "workflows",
+      ),
     ]) {
       const ks = readFileSync(join(base, "kanban-sync.yml"), "utf8");
       const ksDoc = parseWorkflowYaml(ks) as YamlObject;
