@@ -51,6 +51,13 @@ export {
   isRetryableStatus,
   isTransientGraphQLError,
 } from "./GitHubHttpClient.ts";
+export type {
+  LogAnnotation,
+  LogContext,
+  LogErrorInfo,
+  LogRecord,
+} from "./LogRecord.ts";
+export { isLevelEnabled, parseLogLevel } from "./LogRecord.ts";
 export {
   DECISION_RESULT_FILENAME,
   ENGINE_ROOT,
