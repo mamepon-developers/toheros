@@ -981,6 +981,7 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
         REPO_ROOT,
         "templates",
         "caller-repo",
+        "child",
         ".github",
         "workflows",
         "revise-pr.yml",

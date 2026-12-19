@@ -13,6 +13,7 @@ const STARTER_WORKFLOWS_DIR = join(
   REPO_ROOT,
   "templates",
   "caller-repo",
+  "child",
   ".github",
   "workflows",
 );
@@ -74,7 +75,7 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
         path: join(SELF_WORKFLOWS_DIR, file),
       })),
       ...EXPECTED_CALLER_FILES.map((file) => ({
-        label: `templates/caller-repo/.github/workflows/${file}`,
+        label: `templates/caller-repo/child/.github/workflows/${file}`,
         file,
         path: join(STARTER_WORKFLOWS_DIR, file),
       })),
@@ -90,7 +91,7 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
       assert.equal(
         selfSrc,
         starterSrc,
-        `.github/workflows/${file} and templates/caller-repo/.github/workflows/${file} must be byte-for-byte identical`,
+        `.github/workflows/${file} and templates/caller-repo/child/.github/workflows/${file} must be byte-for-byte identical`,
       );
     }
 

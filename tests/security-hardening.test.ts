@@ -510,6 +510,7 @@ describe("Security: protected paths are rejected before push", () => {
               repoRoot,
               "templates",
               "caller-repo",
+              "child",
               ".github",
               "toheros.config.json",
             ),
@@ -540,6 +541,41 @@ describe("Security: protected paths are rejected before push", () => {
     }
   });
 
+  it("protects caller-repo workflows in both parent and child sets while allowing scripts and config (#1222)", () => {
+    const repoRoot = join(import.meta.dirname, "..");
+    const configLogic = createContainer({}).get<IConfigLogic>(
+      DI_TYPES.ConfigLogic,
+    );
+    const repoGlobs = configLogic
+      .normalizeConfig(
+        configLogic.parseConfigJson(
+          readFileSync(
+            join(repoRoot, ".github", "toheros.config.json"),
+            "utf8",
+          ),
+          "repo config",
+        ),
+      )
+      .guardrails.protectedGlobs.map((g) => g.getValue());
+
+    assert.deepEqual(
+      logic.findProtectedPathChanges(
+        [
+          "templates/caller-repo/child/.github/workflows/spec-writer.yml",
+          "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
+          "templates/caller-repo/child/.github/scripts/setup-labels.sh",
+          "templates/caller-repo/parent/.github/scripts/setup-board.sh",
+          "templates/caller-repo/parent/.github/toheros.config.json",
+        ].join("\n"),
+        repoGlobs,
+      ),
+      [
+        "templates/caller-repo/child/.github/workflows/spec-writer.yml",
+        "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
+      ],
+    );
+  });
+
   it("detects CLAUDE.md, .claude/**, prompts/**, and .github/toheros*.json in Gate 2 / findProtectedPathChanges while allowing src/foo.ts", () => {
     const c = createContainer({});
     const configLogic = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
@@ -560,7 +596,7 @@ describe("Security: protected paths are rejected before push", () => {
           ".github/toheros.config.json",
           ".github/toheros.json",
           "src/foo.ts",
-          "templates/caller-repo/CLAUDE.md",
+          "templates/caller-repo/child/CLAUDE.md",
         ].join("\n"),
         globs,
       ),

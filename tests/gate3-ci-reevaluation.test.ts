@@ -468,6 +468,7 @@ describe("Gate 3 CI 完了時再評価 (#937)", () => {
         REPO_ROOT,
         "templates",
         "caller-repo",
+        "child",
         ".github",
         "workflows",
         "auto-merge-gate3.yml",

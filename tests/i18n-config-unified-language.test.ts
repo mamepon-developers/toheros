@@ -86,6 +86,7 @@ describe("スターター設定と CLAUDE.md の統合キー記載", () => {
           ROOT,
           "templates",
           "caller-repo",
+          "child",
           ".github",
           "toheros.config.json",
         ),
@@ -99,7 +100,7 @@ describe("スターター設定と CLAUDE.md の統合キー記載", () => {
 
   it("caller-repo の CLAUDE.md が統合キー language と 9 ロケールを説明している", () => {
     const claudeMd = readFileSync(
-      join(ROOT, "templates", "caller-repo", "CLAUDE.md"),
+      join(ROOT, "templates", "caller-repo", "child", "CLAUDE.md"),
       "utf8",
     );
     assert.ok(claudeMd.includes("統合キー `language`"));
