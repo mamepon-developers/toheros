@@ -189,6 +189,7 @@ export class ProjectLogic implements IProjectLogic {
       ? `#${num}`
       : `${repo}#${num}`;
   }
+  // 表示専用の純粋計算。結果はステータス遷移・ブロック判定には使わない。
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],
   ): ChildTaskDependencyGraphDto {

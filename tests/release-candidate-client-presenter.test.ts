@@ -192,6 +192,23 @@ describe("リリース候補 PR の Presenter", () => {
     assert.ok(!body.includes("- v1.2.0\n"));
   });
 
+  it("template 未指定の既定タイトルは release: v<VERSION> になる", () => {
+    const { title } = build(false).presenter.renderReleaseCandidatePr({
+      ...input,
+      version: "3.0.0",
+    });
+    assert.equal(title, "release: v3.0.0");
+  });
+
+  it("titleTemplate が空文字でも既定タイトル release: v<VERSION> になる", () => {
+    const { title } = build(false).presenter.renderReleaseCandidatePr({
+      ...input,
+      version: "3.0.0",
+      template: { titleTemplate: "" },
+    });
+    assert.equal(title, "release: v3.0.0");
+  });
+
   it("未作成なら作成し、レビュアー指定と version ラベル付与を行う", async () => {
     const { calls, presenter } = build(false);
     const res = await presenter.createOrUpdateReleaseCandidatePr(repo, input);

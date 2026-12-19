@@ -112,6 +112,8 @@ export const zhCNMessages: MessageCatalog = {
   humanHandledBadge: "👤 人工",
   decomposedSubIssuesHeading: "## 已拆分的子 Issue",
   decomposeCriticalPathHeading: "### 关键路径",
+  decomposeCriticalPathAdvisoryNote:
+    "_注：仅供参考展示，不会强制子 Issue 的开工顺序和状态流转。_",
   decomposeCriticalPathLine: (path, steps): string => `${path}（${steps} 步）`,
   decomposeDependsOnNote: (refs): string => ` ／ 依赖：${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>

@@ -119,6 +119,8 @@ export const enMessages: MessageCatalog = {
   humanHandledBadge: "👤 Human",
   decomposedSubIssuesHeading: "## Decomposed Sub-issues",
   decomposeCriticalPathHeading: "### Critical Path",
+  decomposeCriticalPathAdvisoryNote:
+    "_Note: Reference display only. The start order and status transitions of child issues are not enforced._",
   decomposeCriticalPathLine: (path, steps): string =>
     `${path} (${steps} step(s))`,
   decomposeDependsOnNote: (refs): string => ` / Depends on: ${refs}`,

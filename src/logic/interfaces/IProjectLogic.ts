@@ -25,6 +25,7 @@ export type RawChildTaskInputDto = {
   readonly target_repository?: string | null;
 };
 /** 子タスク間の依存グラフ（いずれも 0 始まりのインデックス）。 */
+/** 親 Issue のクリティカルパス表示専用。子 Issue の着手順・ステータス遷移は強制しない。 */
 export type ChildTaskDependencyGraphDto = {
   readonly dependencies: readonly (readonly number[])[];
   readonly criticalPath: readonly number[];
@@ -88,6 +89,7 @@ export interface IProjectLogic {
     task: RawChildTaskInputDto,
     riskMatrix?: RiskMatrixDto | RiskMatrixPlain,
   ): ProjectChildTaskDto & { readonly initialStatus: KanbanStatus };
+  /** `depends_on` から表示専用の依存グラフとクリティカルパスを算出する（遷移・着手順は強制しない）。 */
   resolveChildTaskDependencyGraph(
     tasks: readonly RawChildTaskInputDto[],
   ): ChildTaskDependencyGraphDto;

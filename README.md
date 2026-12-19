@@ -328,7 +328,7 @@ flowchart LR
 
 | # | ワークフロー | 起動トリガー | 状態遷移 | 役割・主な処理 |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
+| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス（参考表示であり、着手順・遷移は強制されません）、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
 | 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>（空本文の `Backlog` に `AI`） | `Backlog` → `Backlog`<br/>（`Wait` 退避なし） | Issue タイトル・人間コメント・関連コードから、仕様・受け入れ条件・テスト計画・初期 `Impact / Severity`・`version:*` を起草して本文に追記します（記入済みなら上書きしません）。 |
 | 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>（`status:ready` + `AI`） | `Ready` → `InProgress` → `InReview`<br/>（不適格・失敗時は `Wait`） | チェック①（Gate 1）とディシジョン判定を通過後、作業ブランチでコード実装・品質ゲート・受け入れ条件検収を行い、PR 作成・`AI` ラベル付与・レビュアー指定を行います（`Wait` 再開時は既存 PR ブランチを引き継ぎます）。 |
 | 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>（違反・失敗時は `Wait`） | PR 差分に対して品質ゲートとチェック②（Gate 2: 保護パス・変更規模上限・テスト削除禁止・リスク再評価・仕様整合）を実行し、合格なら PR に `auto-release:eligible`、不合格なら `auto-release:blocked` を付与します。 |
@@ -338,6 +338,7 @@ flowchart LR
 | 8 | 🤖 **`deploy-and-loop.yml`** | `push`（ベースブランチ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | マージ後にスモークテスト（および任意の SSH デプロイ）を実行し、通過した `Release` Issue を完了クローズします。さらに `loop.enabled: true` かつ起票枠内なら次の改善案 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。 |
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期を行います（状態遷移図上では `👤 status:*` / `👤 Close → status:done` に相当）。子 Issue Close 時は `advance-parent` も起動します。 |
 
+- **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
 - **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、子 Issue が `Release` に到達した際に `6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml` の後続ジョブとして起動し、全子 Issue 完了時に親 `TaskGroup` / `ProjectGroup` の統合 PR を自動作成する共通ステージです。
 
 ### 自律ループの主な機能・挙動
@@ -905,7 +906,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 - **ビルド不要の直接実行**: TypeScript は `tsx`（InversifyJS デコレータ対応）で直接実行するため、事前トランスパイルは不要です。
 - **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 22 本）で構成されています。
-- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 22 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（3本）が共存しています。
+- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 23 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（4本）が共存しています。
 
 ### ディレクトリツリー
 
@@ -916,7 +917,7 @@ toheros/
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・コスト集計・スモークテスト
 │   ├── ISSUE_TEMPLATE/                # このリポジトリ自身の Issueテンプレート
-│   └── workflows/                     # 全 22 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（3本）
+│   └── workflows/                     # 全 23 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（4本）
 │       ├── reusable-kanban-sync.yml       # ラベル変更・Close → カンバンに反映
 │       ├── reusable-project-decomposer.yml # Project + AI: 複数子Issueへ自動分割
 │       ├── reusable-spec-writer.yml       # Backlog: 仕様を書く
@@ -928,6 +929,7 @@ toheros/
 │       ├── reusable-deploy-and-loop.yml   # Release: スモークテスト・完了クローズ・次の Issue起票
 │       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
 │       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（develop への push 時）
+│       ├── check-develop-base.yml         # develop 宛て PR の head ブランチ制約（feature/tag-x.y.z のみ許可）
 │       └── {lint,typecheck,test}.yml      # CI（3本）
 │
 ├── core/                              # 独立 Core 基盤（src/ への依存禁止）
@@ -1833,7 +1835,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
 - **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン。既定 `feature/tag-{{VERSION}}`） ← 統合ブランチ（`branches.projectBase`、既定 `ai/project-<親>`） ← 子Issue の作業ブランチ（`branches.childIssue`、既定 `ai/issue-<子>`）。なお `feature/base-issue-<親>` / `feature/issue-<子>` は既定値ではなく、後述の設定例で指定するブランチ名の一例です。
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
-- **`develop` への直接マージ禁止**: 統合ブランチは tag ブランチ経由でのみ `develop` に取り込みます。
+- **`develop` への直接マージ禁止**: 統合ブランチおよび単体 Issue ブランチは tag ブランチ経由でのみ `develop` に取り込みます（本リポジトリ自身では `.github/workflows/check-develop-base.yml` が `develop` 宛て PR の head ブランチを `^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$` で機械検査し、`feature/tag-x.y.z` 以外のマージをブロックします）。
 - **リリース PR は人間が判断**: tag ブランチ → `develop` のリリース PR は人間がレビューしてマージします。
 
 #### 使えるプレースホルダー
@@ -1947,7 +1949,7 @@ bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 
 pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
 ```
 
-- **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。
+- **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（ステータスチェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します（Branch protection / Ruleset の Required status checks に登録して強制します）。
 
 ### README の自動翻訳
 

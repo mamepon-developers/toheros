@@ -120,6 +120,8 @@ export const deMessages: MessageCatalog = {
   humanHandledBadge: "👤 Mensch",
   decomposedSubIssuesHeading: "## Aufgeteilte Sub-Issues",
   decomposeCriticalPathHeading: "### Kritischer Pfad",
+  decomposeCriticalPathAdvisoryNote:
+    "_Hinweis: Nur zur Orientierung. Die Reihenfolge und Statusübergänge der Sub-Issues werden nicht erzwungen._",
   decomposeCriticalPathLine: (path, steps): string =>
     `${path} (${steps} Schritt(e))`,
   decomposeDependsOnNote: (refs): string => ` / Hängt ab von: ${refs}`,
