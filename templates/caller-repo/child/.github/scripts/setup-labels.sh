@@ -2,30 +2,73 @@
 set -euo pipefail
 
 # Usage:
-#   ./.github/scripts/setup-labels.sh <owner/repo>
-#   (If omitted, resolves the current repository via `gh repo view`)
-REPO="${1:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
+#   ./.github/scripts/setup-labels.sh --role <parent|child> [owner/repo]
+#   (If [owner/repo] is omitted, resolves the current repository via `gh repo view`)
 
-if [ -z "$REPO" ]; then
-  echo "Usage: $0 <owner/repo>" >&2
+usage() {
+  echo "Usage: $0 --role <parent|child> [owner/repo]" >&2
+}
+
+ROLE=""
+REPO_ARG=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role)
+      if [ $# -lt 2 ]; then
+        echo "Error: --role requires a value (parent or child)." >&2
+        usage
+        exit 1
+      fi
+      ROLE="$2"
+      shift 2
+      ;;
+    --role=*)
+      ROLE="${1#--role=}"
+      shift
+      ;;
+    -*)
+      echo "Error: Unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      if [ -n "$REPO_ARG" ]; then
+        echo "Error: Unexpected argument: $1" >&2
+        usage
+        exit 1
+      fi
+      REPO_ARG="$1"
+      shift
+      ;;
+  esac
+done
+
+if [ "$ROLE" != "parent" ] && [ "$ROLE" != "child" ]; then
+  if [ -z "$ROLE" ]; then
+    echo "Error: --role <parent|child> is required." >&2
+  else
+    echo "Error: Invalid --role value '${ROLE}' (expected 'parent' or 'child')." >&2
+  fi
+  usage
   exit 1
 fi
 
-CONFIG_FILE=".github/toheros.config.json"
-REPO_ROLE="${REPO_ROLE:-}"
-if [ -z "$REPO_ROLE" ] && [ -f "$CONFIG_FILE" ]; then
-  REPO_ROLE="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),r=c?.repositories,role=String(r?.role||"").trim().toLowerCase();process.stdout.write(role==="parent"||(role!=="child"&&Array.isArray(r?.children)&&r.children.length>0)?"parent":"child");' "$CONFIG_FILE")"
-fi
-REPO_ROLE="${REPO_ROLE:-child}"
+REPO="${REPO_ARG:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
 
-echo "Creating AI Loop Engineering labels on ${REPO} (role: ${REPO_ROLE})..."
+if [ -z "$REPO" ]; then
+  usage
+  exit 1
+fi
+
+echo "Creating AI Loop Engineering labels on ${REPO} (role: ${ROLE})..."
 
 create_label() {
   local name="$1"
   local color="$2"
   local desc="$3"
-  if [ "$name" = "status:projectgroup" ] && [ "$REPO_ROLE" != "parent" ]; then return 0; fi
-  if [ "$name" = "status:taskgroup" ] && [ "$REPO_ROLE" = "parent" ]; then return 0; fi
+  if [ "$name" = "status:projectgroup" ] && [ "$ROLE" != "parent" ]; then return 0; fi
+  if [ "$name" = "status:taskgroup" ] && [ "$ROLE" = "parent" ]; then return 0; fi
   gh label create "$name" --repo "$REPO" --color "$color" --description "$desc" --force
 }
 
