@@ -51,6 +51,19 @@ export {
   isRetryableStatus,
   isTransientGraphQLError,
 } from "./GitHubHttpClient.ts";
+export {
+  formatLogRecord,
+  formatWorkflowCommand,
+  safeStringify,
+  toLogErrorInfo,
+} from "./LogFormatter.ts";
+export type {
+  ILogger,
+  LoggerOptions,
+  LogOptions,
+  LogWriter,
+} from "./Logger.ts";
+export { Logger } from "./Logger.ts";
 export type {
   LogAnnotation,
   LogContext,
