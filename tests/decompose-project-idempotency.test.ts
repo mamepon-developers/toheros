@@ -227,8 +227,11 @@ describe("DecomposeProject single-execution guarantees (#567)", () => {
 
   it("aborts before child creation and logs reason when concurrent run creates sub-issues", async () => {
     const logs: string[] = [],
-      orig = console.info;
-    console.info = (...a: unknown[]) => logs.push(a.join(" "));
+      orig = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((s: string | Uint8Array) => {
+      logs.push(String(s));
+      return true;
+    }) as typeof process.stdout.write;
     try {
       const h = buildHarness({
         onBeforeClaude: (s) =>
@@ -249,7 +252,7 @@ describe("DecomposeProject single-execution guarantees (#567)", () => {
       assert.equal(h.live.branchCreates, 0);
       assert.ok(logs.some((l) => /Aborting child creation.*#567/.test(l)));
     } finally {
-      console.info = orig;
+      process.stdout.write = orig;
     }
   });
 

@@ -18,7 +18,9 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  type ILogger,
   type IShellExecutor,
+  Logger,
   shellQuote,
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
@@ -60,6 +62,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.ProjectLogic)
     private readonly projectLogic: IProjectLogic,
+    @inject(DI_TYPES.Logger)
+    private readonly logger: ILogger = new Logger(),
   ) {}
   async handle(
     ctx: DeployAndDiscoverContextDto,
@@ -96,8 +100,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           const ssh = ctx.sshDeploy,
             knownHosts = ssh.knownHosts?.getValue();
           if (!knownHosts)
-            console.warn(
-              "::warning::DEPLOY_SSH_KNOWN_HOSTS is not set; the deploy host key is not verified (StrictHostKeyChecking=accept-new). Register the host key to prevent MITM.",
+            this.logger.warn(
+              "DEPLOY_SSH_KNOWN_HOSTS is not set; the deploy host key is not verified (StrictHostKeyChecking=accept-new). Register the host key to prevent MITM.",
             );
           // 鍵ファイルは ssh 実行中だけ存在させ、後続の AI 実行（issue-discoverer 等）から読めないようにする。
           withPrivateTempFiles(

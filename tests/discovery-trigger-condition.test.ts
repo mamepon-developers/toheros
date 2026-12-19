@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import {
+  type ILogger,
   type IShellExecutor,
+  Logger,
   ShellExecutor,
 } from "../core/entities/utility/index.ts";
 import {
@@ -203,6 +205,7 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
     c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
     );
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
       commands: { smokeTest: "true" },
       loop: { enabled: true, maxOpenAiBacklogIssues: 2 },
