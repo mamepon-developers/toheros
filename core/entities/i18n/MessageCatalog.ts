@@ -96,6 +96,8 @@ export interface MessageCatalog {
   readonly humanHandledBadge: string;
   readonly decomposedSubIssuesHeading: string;
   readonly decomposeCriticalPathHeading: string;
+  /** クリティカルパスが参考表示（非強制）である旨の注記。 */
+  readonly decomposeCriticalPathAdvisoryNote: string;
   readonly decomposeCriticalPathLine: (
     path: string,
     steps: number | string,

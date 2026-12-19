@@ -130,7 +130,11 @@ export function prepareDecomposedChildTasks(input: {
   });
 }
 
-/** 子 Issue 一覧の後に置くクリティカルパス見出し・行・Mermaid 依存グラフを生成する。 */
+/**
+ * 子 Issue 一覧の後に置くクリティカルパス見出し・注記・行・Mermaid 依存グラフを生成する。
+ * 出力は親 Issue の表示専用であり、子 Issue の着手順・ステータス遷移は強制しない
+ * （実際の遷移強制は `STATE_TRANSITIONS` / `StateTransitionLogic` が担う）。
+ */
 export function renderCriticalPath(
   graph: ChildTaskDependencyGraphDto,
   refOf: (i: number) => string,
@@ -155,6 +159,7 @@ export function renderCriticalPath(
   ];
   return [
     `\n${msg.decomposeCriticalPathHeading}`,
+    msg.decomposeCriticalPathAdvisoryNote,
     msg.decomposeCriticalPathLine(path.map(refOf).join(" → "), path.length),
     ...mermaid,
   ];

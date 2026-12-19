@@ -117,6 +117,8 @@ export const koMessages: MessageCatalog = {
   humanHandledBadge: "👤 사람",
   decomposedSubIssuesHeading: "## 분할된 하위 Issue",
   decomposeCriticalPathHeading: "### 크리티컬 패스",
+  decomposeCriticalPathAdvisoryNote:
+    "_참고: 참고용 표시입니다. 하위 Issue의 착수 순서와 상태 전이는 강제되지 않습니다._",
   decomposeCriticalPathLine: (path, steps): string => `${path} (${steps}단계)`,
   decomposeDependsOnNote: (refs): string => ` / 선행: ${refs}`,
   decomposedCompleteComment: (cnt, note, sum, list): string =>
