@@ -113,6 +113,8 @@ export const zhTWMessages: MessageCatalog = {
   humanHandledBadge: "👤 人工",
   decomposedSubIssuesHeading: "## 已拆分的子 Issue",
   decomposeCriticalPathHeading: "### 關鍵路徑",
+  decomposeCriticalPathAdvisoryNote:
+    "_註：僅供參考顯示，不會強制子 Issue 的開工順序與狀態轉換。_",
   decomposeCriticalPathLine: (path, steps): string =>
     `${path}（${steps} 步驟）`,
   decomposeDependsOnNote: (refs): string => ` ／ 前置依賴：${refs}`,

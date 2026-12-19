@@ -328,7 +328,7 @@ flowchart LR
 
 | # | ワークフロー | 起動トリガー | 状態遷移 | 役割・主な処理 |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
+| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス（参考表示であり、着手順・遷移は強制されません）、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
 | 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>（空本文の `Backlog` に `AI`） | `Backlog` → `Backlog`<br/>（`Wait` 退避なし） | Issue タイトル・人間コメント・関連コードから、仕様・受け入れ条件・テスト計画・初期 `Impact / Severity`・`version:*` を起草して本文に追記します（記入済みなら上書きしません）。 |
 | 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>（`status:ready` + `AI`） | `Ready` → `InProgress` → `InReview`<br/>（不適格・失敗時は `Wait`） | チェック①（Gate 1）とディシジョン判定を通過後、作業ブランチでコード実装・品質ゲート・受け入れ条件検収を行い、PR 作成・`AI` ラベル付与・レビュアー指定を行います（`Wait` 再開時は既存 PR ブランチを引き継ぎます）。 |
 | 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>（違反・失敗時は `Wait`） | PR 差分に対して品質ゲートとチェック②（Gate 2: 保護パス・変更規模上限・テスト削除禁止・リスク再評価・仕様整合）を実行し、合格なら PR に `auto-release:eligible`、不合格なら `auto-release:blocked` を付与します。 |

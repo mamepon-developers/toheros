@@ -117,6 +117,8 @@ export const jaMessages: MessageCatalog = {
   humanHandledBadge: "👤 人間対応",
   decomposedSubIssuesHeading: "## 分割された子 Issue（Sub-issues）",
   decomposeCriticalPathHeading: "### クリティカルパス",
+  decomposeCriticalPathAdvisoryNote:
+    "※ 参考表示です。子 Issue の着手順やステータス遷移は強制されません。",
   decomposeCriticalPathLine: (path, steps): string =>
     `${path}（${steps} ステップ）`,
   decomposeDependsOnNote: (refs): string => ` ／ 前提: ${refs}`,

@@ -122,6 +122,8 @@ export const ptMessages: MessageCatalog = {
   humanHandledBadge: "👤 Humano",
   decomposedSubIssuesHeading: "## Sub-issues decompostas",
   decomposeCriticalPathHeading: "### Caminho crítico",
+  decomposeCriticalPathAdvisoryNote:
+    "_Nota: Apenas exibição de referência. A ordem de início e as transições de status das sub-issues não são impostas._",
   decomposeCriticalPathLine: (path, steps): string =>
     `${path} (${steps} etapa(s))`,
   decomposeDependsOnNote: (refs): string => ` / Depende de: ${refs}`,

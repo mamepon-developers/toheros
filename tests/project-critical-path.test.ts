@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
+import { getMessages } from "../core/entities/constants/index.ts";
 import type { IssueContextDto } from "../core/entities/dto/index.ts";
 import {
   BodyVo,
@@ -16,6 +17,7 @@ import {
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { DecomposeProjectHandler } from "../src/handler/implement/DecomposeProjectHandler.ts";
+import { renderCriticalPath } from "../src/handler/implement/DecomposeProjectSupport.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
@@ -226,10 +228,36 @@ describe("DecomposeProjectHandler のクリティカルパス表示", () => {
       assert.ok(at("4. #104").endsWith(note));
       const headingIdx = lines.indexOf(heading);
       assert.ok(headingIdx > lines.indexOf(at("4. #104")));
-      assert.equal(lines[headingIdx + 1], line);
+      // 見出しの直後に参考表示の注記が入り、その次にパス行が続く
+      assert.equal(
+        lines[headingIdx + 1],
+        getMessages(locale).decomposeCriticalPathAdvisoryNote,
+      );
+      assert.equal(lines[headingIdx + 2], line);
       assert.match(body, /```mermaid\nflowchart LR\n/);
       assert.match(body, /T1\["#101"\] --> T2\["#102"\]/);
       assert.match(body, /class T1,T2,T4 critical/);
     });
   }
+});
+
+describe("renderCriticalPath の参考表示注記", () => {
+  const msg = getMessages("ja");
+  it("非空パスでは見出し → 注記 → パス行 → Mermaid の順で出力する", () => {
+    const out = renderCriticalPath(
+      { dependencies: [[], [0]], criticalPath: [0, 1] },
+      (i) => `#${i + 1}`,
+      msg,
+    );
+    assert.equal(out[0], `\n${msg.decomposeCriticalPathHeading}`);
+    assert.equal(out[1], msg.decomposeCriticalPathAdvisoryNote);
+    assert.equal(out[2], msg.decomposeCriticalPathLine("#1 → #2", 2));
+    assert.ok(out[3]?.includes("```mermaid"));
+  });
+  it("空グラフでは空配列を返し注記も出力しない", () => {
+    assert.deepEqual(
+      renderCriticalPath({ dependencies: [], criticalPath: [] }, String, msg),
+      [],
+    );
+  });
 });
