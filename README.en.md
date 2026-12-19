@@ -328,7 +328,7 @@ The triggers, state transitions, and responsibilities of the 9 workflows placed 
 
 | # | Workflow | Trigger | State Transition | Role & Main Actions |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:taskgroup` / `status:projectgroup` + `AI`) | `TaskGroup` / `ProjectGroup` (same status kept)<br/>(`Wait` on decision needed / error) | Investigates the parent `TaskGroup` / `ProjectGroup` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph, and an integration branch (default `ai/project-<parent>`). |
+| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>(`status:taskgroup` / `status:projectgroup` + `AI`) | `TaskGroup` / `ProjectGroup` (same status kept)<br/>(`Wait` on decision needed / error) | Investigates the parent `TaskGroup` / `ProjectGroup` Issue and automatically creates multiple self-contained child Issues (Sub-issues, initial status `Backlog`) within guardrail limits, a critical-path graph (for reference only; start order and transitions are not enforced), and an integration branch (default `ai/project-<parent>`). |
 | 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>(`AI` on empty-body `Backlog`) | `Backlog` → `Backlog`<br/>(never escalates to `Wait`) | Drafts the specification, acceptance criteria, test plan, initial `Impact / Severity`, and `version:*` from the Issue title, human comments, and related code, appending them to the Issue body (never overwrites existing specs). |
 | 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>(`status:ready` + `AI`) | `Ready` → `InProgress` → `InReview`<br/>(`Wait` if ineligible / failed) | After passing Check 1 (Gate 1) and the decision check, implements the code on a working branch, runs quality gates and acceptance-criteria verification, opens a PR, adds the `AI` label, and requests reviewers (resumes existing PR branches when returning from `Wait`). |
 | 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>(`Wait` on violation / failure) | Runs quality gates and Check 2 (Gate 2: protected paths, diff size limits, test deletion check, risk re-evaluation, and spec alignment) on the PR diff, adding `auto-release:eligible` on pass or `auto-release:blocked` on failure. |
@@ -338,6 +338,7 @@ The triggers, state transitions, and responsibilities of the 9 workflows placed 
 | 8 | 🤖 **`deploy-and-loop.yml`** | `push` (base branch)<br/>`workflow_dispatch` (`discover_only` supported) | `Release` → `Release`<br/>(`Wait` on failure) | Runs smoke tests (and optional SSH deploy) after merge and closes passing `Release` Issues. When `loop.enabled: true` and within quota, automatically discovers and files the next improvement Issue in `Backlog` (`AI` + `ai-discovered`). |
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `TaskGroup` / `ProjectGroup` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
 
+- **Note (title of the release candidate PR)**: The default title of a release candidate PR is `release: v<VERSION>` (e.g., `release: v3.0.0`). This is the default used when `pullRequest.*.titleTemplate` is not specified; there is no new configuration item.
 - **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `TaskGroup` / `ProjectGroup` integration PR once all child Issues are complete.
 
 ### Main features and behavior of the autonomous loop
@@ -905,7 +906,7 @@ Each prompt is assigned to Haiku or Sonnet according to its default model (`mode
 
 - **Direct execution with no build step**: TypeScript runs directly with `tsx` (which supports InversifyJS decorators), so no pre-transpilation is needed.
 - **Separation of Core and layers**: Composed of a standalone `core/` (VOs, DTOs, constants, error / result types, multilingual `i18n`, and common utilities) and the 6 layers under `src/` (`router` / `handler` / `presenter` / `client` / `repository` / `logic`) plus the Git working-tree layer `workspace/` and the launch shims in `stages/` (22 files in total).
-- **Dogfooding setup**: This repository itself also contains the calling workflows (9 files), `.github/toheros.config.json`, and `CLAUDE.md`; inside `.github/workflows/` (22 files in total), the `reusable-*.yml` files (9), the calling `*.yml` files (9), `translate-readme.yml` (1), and CI workflows (3) coexist.
+- **Dogfooding setup**: This repository itself also contains the calling workflows (9 files), `.github/toheros.config.json`, and `CLAUDE.md`; inside `.github/workflows/` (23 files in total), the `reusable-*.yml` files (9), the calling `*.yml` files (9), `translate-readme.yml` (1), and CI workflows (4) coexist.
 
 ### Directory tree
 
@@ -916,7 +917,7 @@ toheros/
 │   ├── dependabot.yml                 # Automatic update configuration for GitHub Actions dependencies
 │   ├── scripts/                       # Labels, Kanban, cost dashboard, and smoke test for this repository itself
 │   ├── ISSUE_TEMPLATE/                # Issue templates for this repository itself
-│   └── workflows/                     # 22 in total: reusable workflows (9) + self-calling (9) + automatic README translation (1) + CI (3)
+│   └── workflows/                     # 23 in total: reusable workflows (9) + self-calling (9) + automatic README translation (1) + CI (4)
 │       ├── reusable-kanban-sync.yml       # Label change / Close → reflect on the Kanban board
 │       ├── reusable-project-decomposer.yml # Project + AI: automatically split into multiple child Issues
 │       ├── reusable-spec-writer.yml       # Backlog: write the spec
@@ -928,6 +929,7 @@ toheros/
 │       ├── reusable-deploy-and-loop.yml   # Release: smoke test, close as completed, file the next Issue
 │       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
 │       ├── translate-readme.yml           # Automatic README.md → README.en.md translation (on push to develop)
+│       ├── check-develop-base.yml         # Head-branch constraint for PRs targeting develop (only feature/tag-x.y.z allowed)
 │       └── {lint,typecheck,test}.yml      # CI (3)
 │
 ├── core/                              # Standalone Core foundation (must not depend on src/)
@@ -1824,7 +1826,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 | Major<br>(`major`) | `version:major` | `(x+1).0.0` | Service-external breaking change (breaks backward compatibility)<br>• Removing or incompatibly changing public APIs (such as endpoints) or external contracts<br>• Removing or changing the meaning of user-facing configuration keys or output formats |
 - **4-level branches**: `develop` ← `feature/tag-<x.y.z>` (`branches.tag`, a pattern containing `{{VERSION}}`, default `feature/tag-{{VERSION}}`) ← integration branch (`branches.projectBase`, default `ai/project-<parent>`) ← child Issue working branch (`branches.childIssue`, default `ai/issue-<child>`). Note that `feature/base-issue-<parent>` / `feature/issue-<child>` are not the defaults, but an example of custom branch names shown below.
 - **Calculating, reusing, and bumping the tag branch**: The next version is calculated by applying the largest level among the target Issues to the latest release tag. If a tag branch for the same version exists it is reused, and when an Issue with a larger level is added it is bumped to a new version.
-- **No direct merges into `develop`**: Integration branches are brought into `develop` only via the tag branch.
+- **No direct merges into `develop`**: Integration branches and standalone Issue branches are brought into `develop` only via the tag branch (in this repository itself, `.github/workflows/check-develop-base.yml` mechanically checks the head branch of PRs targeting `develop` against `^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$` and blocks any merge from a branch other than `feature/tag-x.y.z`).
 - **Humans decide on the release PR**: A human reviews and merges the release PR from the tag branch into `develop`.
 
 #### Available placeholders
@@ -1938,7 +1940,7 @@ bash .github/scripts/cost-dashboard.sh --role child --days 14       # Generate C
 pnpm build:cost-dashboard                                           # Regenerate the three cost-dashboard.sh scripts from TypeScript (Logic + CLI)
 ```
 
-- **Parallel CI workflows**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) run automatically in parallel.
+- **Parallel CI workflows**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) run automatically in parallel. In addition, for Pull Requests targeting `develop`, [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml) (status check name: `Require feature/tag-x.y.z head branch`) inspects the head branch name and rejects direct merges from anything other than `feature/tag-<x.y.z>` (SemVer without `v`) (enforce this by registering it in Required status checks of Branch protection / Rulesets).
 
 ### Automatic README translation
 
