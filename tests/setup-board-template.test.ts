@@ -16,6 +16,7 @@ const SCRIPT_PATH = join(
   "..",
   "templates",
   "caller-repo",
+  "child",
   ".github",
   "scripts",
   "setup-board.sh",

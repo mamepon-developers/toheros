@@ -1,0 +1,117 @@
+{
+  "aiLabel": "AI",
+  "language": "ja",
+  "anthropic": {
+    "models": {
+      "acceptanceChecker": "sonnet"
+    }
+  },
+  "board": {
+    "owner": "<github-owner>",
+    "projectNumber": 1,
+    "fields": {
+      "status": "Status",
+      "impact": "Impact",
+      "severity": "Severity"
+    },
+    "statuses": {
+      "projectgroup": "ProjectGroup",
+      "taskgroup": "TaskGroup",
+      "backlog": "Backlog",
+      "ready": "Ready",
+      "inprogress": "InProgress",
+      "inreview": "InReview",
+      "release": "Release",
+      "wait": "Wait",
+      "done": "Done"
+    }
+  },
+  "packageManager": "",
+  "commands": {
+    "setup": "",
+    "install": "",
+    "lint": "",
+    "typecheck": "",
+    "build": "",
+    "test": "",
+    "smokeTest": "bash .github/scripts/smoke-test.sh"
+  },
+  "guardrails": {
+    "gate1": {
+      "enabled": true,
+      "riskMatrix": {
+        "Low": { "Low": true, "Medium": true, "High": false },
+        "Medium": { "Low": true, "Medium": true, "High": false },
+        "High": { "Low": false, "Medium": false, "High": false }
+      },
+      "requireRiskLabels": true,
+      "maxChangedFiles": 25,
+      "maxChangedLines": 500
+    },
+    "gate2": {
+      "enabled": true,
+      "riskMatrix": {
+        "Low": { "Low": true, "Medium": true, "High": false },
+        "Medium": { "Low": true, "Medium": false, "High": false },
+        "High": { "Low": false, "Medium": false, "High": false }
+      },
+      "checkRiskMatrix": true,
+      "checkSpecAlignment": true,
+      "maxChangedFiles": 40,
+      "maxChangedLines": 800
+    },
+    "gate3": {
+      "enabled": false,
+      "riskMatrix": {
+        "Low": { "Low": true, "Medium": false, "High": false },
+        "Medium": { "Low": false, "Medium": false, "High": false },
+        "High": { "Low": false, "Medium": false, "High": false }
+      },
+      "maxChangedFiles": 25,
+      "maxChangedLines": 500,
+      "excludeProjectChildPr": true
+    },
+    "maxReviewIterations": 3,
+    "autoRebaseOnConflict": true,
+    "protectedGlobs": [
+      ".github/**",
+      "CLAUDE.md",
+      ".claude/**",
+      "prompts/**",
+      "**/Dockerfile",
+      "migrations/**",
+      "src/auth/**"
+    ],
+    "testDirs": [],
+    "riskFloors": [
+      {
+        "globs": ["src/auth/**", "migrations/**"],
+        "impact": "High",
+        "severity": "Medium"
+      }
+    ],
+    "forbidTestDeletion": true
+  },
+  "reviewers": ["<github-username>"],
+  "loop": {
+    "enabled": true,
+    "maxOpenAiBacklogIssues": 2,
+    "focusAreas": ["src"]
+  },
+  "branches": {
+    "projectBase": "ai/project-{{ISSUE_NUMBER}}",
+    "issue": "ai/issue-{{ISSUE_NUMBER}}",
+    "childIssue": "ai/issue-{{ISSUE_NUMBER}}",
+    "tag": "feature/tag-{{VERSION}}"
+  },
+  "pullRequest": {
+    "issue": {
+      "titleTemplate": "feat: {{ISSUE_TITLE}} (#{{ISSUE_NUMBER}})",
+      "bodyTemplatePath": ""
+    },
+    "projectIntegration": {
+      "titleTemplate": "TaskGroup #{{ISSUE_NUMBER}}: 統合ブランチ {{HEAD_BRANCH}} を {{BASE_BRANCH}} へマージ",
+      "bodyTemplatePath": ""
+    }
+  }
+}

@@ -208,6 +208,16 @@ export function getCostDashboardOutputPaths(repoRoot = REPO_ROOT) {
       root,
       "templates",
       "caller-repo",
+      "child",
+      ".github",
+      "scripts",
+      "cost-dashboard.sh",
+    ),
+    join(
+      root,
+      "templates",
+      "caller-repo",
+      "parent",
       ".github",
       "scripts",
       "cost-dashboard.sh",
@@ -282,7 +292,7 @@ if (isMain) {
       }
     }
     console.log(
-      "[build-cost-dashboard] Both cost-dashboard.sh files are up to date.",
+      "[build-cost-dashboard] All cost-dashboard.sh files are up to date.",
     );
   } else {
     const { outputPaths } = await writeCostDashboardScripts();

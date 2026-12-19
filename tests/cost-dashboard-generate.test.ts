@@ -53,17 +53,23 @@ describe("cost-dashboard.sh esbuild generator (Issue #1081)", () => {
     const second = await buildCostDashboardScript({ repoRoot: REPO_ROOT });
     assert.equal(first, second, "buildCostDashboardScript must be idempotent");
 
-    const [selfPath, starterPath] = getCostDashboardOutputPaths(REPO_ROOT);
-    assert.ok(selfPath && starterPath);
+    const [selfPath, childPath, parentPath] =
+      getCostDashboardOutputPaths(REPO_ROOT);
+    assert.ok(selfPath && childPath && parentPath);
     assert.equal(
       readFileSync(selfPath, "utf8"),
       first,
       ".github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
     );
     assert.equal(
-      readFileSync(starterPath, "utf8"),
+      readFileSync(childPath, "utf8"),
       first,
-      "templates/caller-repo/.github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
+      "templates/caller-repo/child/.github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
+    );
+    assert.equal(
+      readFileSync(parentPath, "utf8"),
+      first,
+      "templates/caller-repo/parent/.github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
     );
   });
 

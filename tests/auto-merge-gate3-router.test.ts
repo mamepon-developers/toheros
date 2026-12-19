@@ -228,6 +228,7 @@ describe("auto-merge-gate3 workflows", () => {
     template = read(
       "templates",
       "caller-repo",
+      "child",
       ".github",
       "workflows",
       "auto-merge-gate3.yml",
