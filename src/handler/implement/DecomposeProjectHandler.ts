@@ -14,7 +14,11 @@ import {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
-import { buildClaudeUsageContext } from "../../../core/entities/utility/index.ts";
+import {
+  buildClaudeUsageContext,
+  type ILogger,
+  Logger,
+} from "../../../core/entities/utility/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
@@ -71,6 +75,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     @inject(DI_TYPES.HierarchyTermLogic)
     @optional()
     private readonly hierarchyTerm?: IHierarchyTermLogic,
+    @inject(DI_TYPES.Logger)
+    @optional()
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async handle(
@@ -103,7 +110,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         ),
       });
     if (!eligibility.eligible) {
-      console.info(
+      this.logger.info(
         `[decompose-project] Skipping #${num.getValue()}: ${eligibility.reason}`,
       );
       return ok(ErrorCode.Success, {
@@ -252,7 +259,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           preSubCount = preWrite.existingSubIssueCount.getValue();
         parentNodeId = preWrite.issueNodeId?.getValue() ?? parentNodeId;
         if (preSubCount > 0) {
-          console.info(
+          this.logger.info(
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${preSubCount} sub-issue(s) already exist before write.`,
           );
           return ok(ErrorCode.Success, {
@@ -276,7 +283,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           ),
         });
         if (!recheck.eligible) {
-          console.info(
+          this.logger.info(
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${recheck.reason}`,
           );
           return ok(ErrorCode.Success, {

@@ -25,11 +25,13 @@ import {
   type SupportedLocale,
 } from "../../../core/entities/i18n/index.ts";
 import type {
+  ILogger,
   IShellExecutor,
   ITemplateRenderer,
 } from "../../../core/entities/utility/index.ts";
 import {
   extractUnsatisfiedAcceptanceCriteria,
+  Logger,
   shellQuote,
 } from "../../../core/entities/utility/index.ts";
 import {
@@ -219,6 +221,9 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     @inject(DI_TYPES.ClientPullRequestLabelApi)
     @optional()
     private readonly pullRequestLabelApi?: IClientPullRequestLabelApi,
+    @inject(DI_TYPES.Logger)
+    @optional()
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   /** PR 自体のラベル操作はコードリポジトリ側（`RepositorySlug`）の PR 専用経路を使う。未バインド時は従来経路へ。 */
@@ -818,8 +823,9 @@ export class PullRequestPresenter implements IPullRequestPresenter {
   ): Promise<boolean> {
     if (!this.checkRunApi) return false;
     return this.checkRunApi.create(repository, input).catch((e) => {
-      console.warn(
+      this.logger.warn(
         `[check-run] Check Run の記録に失敗しました: ${e instanceof Error ? e.message : String(e)}`,
+        { error: e },
       );
       return false;
     });

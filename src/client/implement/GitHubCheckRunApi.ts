@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import type {
   ClientCheckRunDto,
   ClientCreateCheckRunInputDto,
@@ -6,6 +6,8 @@ import type {
 import {
   GitHubHttpError,
   type IGitHubHttpClient,
+  type ILogger,
+  Logger,
 } from "../../../core/entities/utility/index.ts";
 import {
   type CommitSha,
@@ -32,6 +34,9 @@ export class GitHubCheckRunApi implements IClientCheckRunApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.Logger)
+    @optional()
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async listForRef(
@@ -55,8 +60,9 @@ export class GitHubCheckRunApi implements IClientCheckRunApi {
       }));
     } catch (e) {
       if (!isPermissionError(e)) throw e;
-      console.warn(
+      this.logger.warn(
         "[check-run] Check Run を取得できません（checks 権限不足）。コメントによる判定へフォールバックします。",
+        { error: e },
       );
       return [];
     }
@@ -86,8 +92,9 @@ export class GitHubCheckRunApi implements IClientCheckRunApi {
       return true;
     } catch (e) {
       if (!isPermissionError(e)) throw e;
-      console.warn(
+      this.logger.warn(
         `[check-run] Check Run「${input.name.getValue()}」を作成できません。ワークフローの permissions に checks: write を追加してください。`,
+        { error: e },
       );
       return false;
     }

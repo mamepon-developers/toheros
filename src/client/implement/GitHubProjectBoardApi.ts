@@ -1,4 +1,4 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   GITHUB_MAX_PER_PAGE,
   MAX_BOARD_ITEMS_PAGES,
@@ -11,7 +11,11 @@ import type {
   ClientResolveBoardInputDto,
   ClientUpdateSingleSelectFieldInputDto,
 } from "../../../core/entities/dto/index.ts";
-import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
+import {
+  type IGitHubHttpClient,
+  type ILogger,
+  Logger,
+} from "../../../core/entities/utility/index.ts";
 import {
   CountVo,
   FlagVo,
@@ -62,6 +66,9 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
   constructor(
     @inject(DI_TYPES.GitHubHttpClient)
     private readonly http: IGitHubHttpClient,
+    @inject(DI_TYPES.Logger)
+    @optional()
+    private readonly logger: ILogger = new Logger(),
   ) {}
 
   async resolveBoard({
@@ -123,8 +130,9 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
               { projectId: boardIdStr, itemId: hit.id },
             )
             .catch((err) =>
-              console.warn(
+              this.logger.warn(
                 `[GitHubProjectBoardApi] unarchiveProjectV2Item failed (project=${boardIdStr}, item=${hit.id}): ${String(err)}`,
+                { error: err },
               ),
             );
         return new TextVo(hit.id);
