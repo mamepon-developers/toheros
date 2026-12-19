@@ -8,10 +8,12 @@ import { Container } from "inversify";
 import type { BoardConfigDto } from "../core/entities/dto/index.ts";
 import type {
   IGitHubHttpClient,
+  ILogger,
   IShellExecutor,
   ITemplateRenderer,
 } from "../core/entities/utility/index.ts";
 import {
+  Logger,
   ShellExecutor,
   TemplateRenderer,
 } from "../core/entities/utility/index.ts";
@@ -135,6 +137,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     c.bind<ITemplateRenderer>(DI_TYPES.TemplateRenderer).toConstantValue(
       new TemplateRenderer(),
     );
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({
         runFn: (cmd) => {
@@ -284,6 +287,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     c.bind<ITemplateRenderer>(DI_TYPES.TemplateRenderer).toConstantValue(
       new TemplateRenderer(),
     );
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
       ensureLabel: async (_repo, label) => {
         log.push(`ensure:${String(label)}`);
@@ -515,6 +519,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     c.bind<ITemplateRenderer>(DI_TYPES.TemplateRenderer).toConstantValue(
       new TemplateRenderer(),
     );
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({ runFn: () => {} }),
     );

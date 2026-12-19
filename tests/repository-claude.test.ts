@@ -23,10 +23,11 @@ import type {
 } from "../core/entities/dto/index.ts";
 import type {
   ClaudeProcessRunnerFn,
+  ILogger,
   ITemplateRenderer,
   PreparedClaudeAuthEnv,
 } from "../core/entities/utility/index.ts";
-import { TemplateRenderer } from "../core/entities/utility/index.ts";
+import { Logger, TemplateRenderer } from "../core/entities/utility/index.ts";
 import {
   AnthropicAuthModeVo,
   AnthropicOidcVo,
@@ -110,6 +111,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
 
   it("resolves OidcAuthProviderImpl via Inversify and handles OIDC / ANTHROPIC_API_KEY fallback & profile writing", async () => {
     const c = new Container();
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider)
       .to(OidcAuthProviderImpl)
       .inSingletonScope();
@@ -227,6 +229,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     };
 
     const c = new Container();
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider)
       .to(MockOidcAuth)
       .inSingletonScope();
@@ -282,10 +285,13 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       new TemplateRenderer(),
     );
     const logs: string[] = [];
-    const original = console.log;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      const line = chunk.trim();
+      if (line) logs.push(line);
+      return true;
+    }) as typeof process.stdout.write;
     try {
       const full = repo.extractJson(
         JSON.stringify({
@@ -317,7 +323,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       assert.deepEqual(partial, { a: 1 });
       assert.equal(logs.length, 0);
     } finally {
-      console.log = original;
+      process.stdout.write = origWrite;
     }
   });
 
@@ -364,6 +370,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     };
 
     const c = new Container();
+    c.bind<ILogger>(DI_TYPES.Logger).toConstantValue(new Logger());
     c.bind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider)
       .to(StubOidcAuth)
       .inSingletonScope();
@@ -765,10 +772,20 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       runner,
     );
     const logs: string[] = [];
-    const originalLog = console.log;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      for (const raw of chunk.split("\n")) {
+        const line = raw.trim();
+        if (!line) continue;
+        logs.push(
+          line.startsWith("{")
+            ? (JSON.parse(line) as { message: string }).message
+            : line,
+        );
+      }
+      return true;
+    }) as typeof process.stdout.write;
     try {
       streamedLines.push(
         "",
@@ -835,17 +852,27 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         "[claude-usage] prompt=inline total_cost_usd=0.01 num_turns=1",
       ]);
     } finally {
-      console.log = originalLog;
+      process.stdout.write = origWrite;
     }
   });
 
   it("defaultProcessRunner がチャンク分割された NDJSON を onStdoutLine で逐次中継し、全 NDJSON を stdout に保持しない (#1002)", async () => {
     const binDir = mkdtempSync(join(tmpdir(), "fake-claude-bin-"));
     const logs: string[] = [];
-    const originalLog = console.log;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      for (const raw of chunk.split("\n")) {
+        const line = raw.trim();
+        if (!line) continue;
+        logs.push(
+          line.startsWith("{")
+            ? (JSON.parse(line) as { message: string }).message
+            : line,
+        );
+      }
+      return true;
+    }) as typeof process.stdout.write;
     try {
       const fakeClaudePath = join(binDir, "claude");
       const assistantLine = JSON.stringify({
@@ -895,7 +922,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         "[claude-usage] prompt=inline total_cost_usd=0.02 num_turns=2",
       ]);
     } finally {
-      console.log = originalLog;
+      process.stdout.write = origWrite;
       rmSync(binDir, { recursive: true, force: true });
     }
   });
@@ -951,14 +978,23 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
     );
     const logs: string[] = [];
     const warnings: string[] = [];
-    const originalLog = console.log;
-    const originalWarn = console.warn;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
-    console.warn = (...a: unknown[]) => {
-      warnings.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      for (const raw of chunk.split("\n")) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (line.startsWith("::warning::")) {
+          const json = line.slice("::warning::".length);
+          warnings.push((JSON.parse(json) as { message: string }).message);
+        } else if (line.startsWith("{")) {
+          logs.push((JSON.parse(line) as { message: string }).message);
+        } else {
+          logs.push(line);
+        }
+      }
+      return true;
+    }) as typeof process.stdout.write;
     try {
       // 1. is_error: true (error_max_budget_usd)
       scenario = {
@@ -1100,8 +1136,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         "[core]\n\tbare = false\n",
       );
     } finally {
-      console.log = originalLog;
-      console.warn = originalWarn;
+      process.stdout.write = origWrite;
       rmSync(wsDir, { recursive: true, force: true });
     }
   });
@@ -1147,10 +1182,16 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       runner,
     );
     const logs: string[] = [];
-    const originalLog = console.log;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      for (const raw of chunk.split("\n")) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (!line.startsWith("{")) logs.push(line);
+      }
+      return true;
+    }) as typeof process.stdout.write;
     try {
       // 1. runJson: usageContext 全項目 + model / effort 指定
       await repo.runJson({
@@ -1207,7 +1248,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         "[claude-usage] prompt=inline total_cost_usd=0.25 num_turns=3 duration_ms=1500 input_tokens=100 output_tokens=50",
       ]);
     } finally {
-      console.log = originalLog;
+      process.stdout.write = origWrite;
     }
   });
 
@@ -1273,10 +1314,16 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
       runner,
     );
     const logs: string[] = [];
-    const originalLog = console.log;
-    console.log = (...a: unknown[]) => {
-      logs.push(a.join(" "));
-    };
+    const origWrite = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (typeof chunk !== "string") return origWrite(chunk);
+      for (const raw of chunk.split("\n")) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (!line.startsWith("{")) logs.push(line);
+      }
+      return true;
+    }) as typeof process.stdout.write;
     try {
       await repo.runAgent({
         prompt: new TextVo("Implement with subagent"),
@@ -1296,7 +1343,7 @@ describe("Repository layer (IOidcAuthProvider + IClaudeRepository)", () => {
         "[claude-usage] prompt=inline total_cost_usd=0.242058 num_turns=10 duration_ms=32000 input_tokens=22 output_tokens=4600 cache_creation_input_tokens=28000 cache_read_input_tokens=340000 model=haiku",
       ]);
     } finally {
-      console.log = originalLog;
+      process.stdout.write = origWrite;
     }
   });
 });

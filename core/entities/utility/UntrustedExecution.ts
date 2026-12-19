@@ -15,6 +15,7 @@ import {
   SENSITIVE_ENV_KEYS,
   SENSITIVE_ENV_SUFFIX_PATTERN,
 } from "../constants/index.ts";
+import { type ILogger, Logger } from "./Logger.ts";
 
 /**
  * AI エージェントや AI が生成したコード（テスト・ビルド等）を実行する子プロセス向けに、
@@ -155,10 +156,14 @@ export function snapshotGitConfig(
 }
 
 /** 変更を元に戻したパスがあれば GitHub Actions の警告として出力する。 */
-export function warnRestoredGitPaths(label: string, paths: string[]): void {
+export function warnRestoredGitPaths(
+  label: string,
+  paths: string[],
+  logger: ILogger = new Logger(),
+): void {
   if (paths.length === 0) return;
-  console.warn(
-    `::warning::[${label}] Restored tampered git config/hooks after untrusted execution: ${paths.join(", ")}`,
+  logger.warn(
+    `[${label}] Restored tampered git config/hooks after untrusted execution: ${paths.join(", ")}`,
   );
 }
 

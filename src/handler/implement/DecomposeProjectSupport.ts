@@ -5,6 +5,7 @@ import {
 import type {
   AiLoopConfigDto,
   ProjectChildTaskDto,
+  ProjectDecomposerOutputDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
@@ -31,6 +32,29 @@ export type DecomposerRawTask = RawChildTaskInputDto & {
   readonly test_plan?: string;
   readonly risk_rationale?: string;
 };
+
+export const toDecomposerRawTasks = (
+  tasks: ProjectDecomposerOutputDto["tasks"],
+): DecomposerRawTask[] =>
+  tasks
+    .filter((t) => Boolean(t.title.getValue().trim()))
+    .map((t) => ({
+      title: t.title.getValue(),
+      impact: t.impact?.getValue(),
+      severity: t.severity?.getValue(),
+      version_bump: t.versionBump?.getValue(),
+      ai_eligible: t.aiEligible?.getValue(),
+      spec_markdown: t.specMarkdown?.getValue(),
+      depends_on: t.hasDependsOn.getValue()
+        ? t.dependsOn.map((d) => d.getValue())
+        : undefined,
+      overview: t.overview?.getValue(),
+      investigation: t.investigation?.getValue(),
+      acceptance_criteria: t.acceptanceCriteria?.getValue(),
+      test_plan: t.testPlan?.getValue(),
+      risk_rationale: t.riskRationale?.getValue(),
+      target_repository: t.targetRepository?.getValue(),
+    }));
 
 export type PreparedDecomposedChildTask = {
   readonly idx: number;
