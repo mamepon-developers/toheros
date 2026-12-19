@@ -7,11 +7,14 @@ import {
 } from "../core/entities/constants/index.ts";
 
 const script = readFileSync(
-  "templates/caller-repo/.github/scripts/setup-labels.sh",
+  "templates/caller-repo/child/.github/scripts/setup-labels.sh",
   "utf8",
 );
 const starterConfig = JSON.parse(
-  readFileSync("templates/caller-repo/.github/toheros.config.json", "utf8"),
+  readFileSync(
+    "templates/caller-repo/child/.github/toheros.config.json",
+    "utf8",
+  ),
 ) as { branches: Record<string, string> };
 
 function scriptLabels(): Map<string, { color: string; desc: string }> {
@@ -54,7 +57,7 @@ describe("導入先スターターの整合", () => {
   });
 
   it("スターター CLAUDE.md に 4 階層ブランチ運用が記載されている", () => {
-    const md = readFileSync("templates/caller-repo/CLAUDE.md", "utf8");
+    const md = readFileSync("templates/caller-repo/child/CLAUDE.md", "utf8");
     assert.match(md, /feature\/tag-<x\.y\.z>/);
     assert.match(md, /version:major/);
     assert.match(md, /人間/);

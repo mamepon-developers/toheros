@@ -54,7 +54,7 @@ describe("FileBundleLogic.extractCandidatePaths (#980)", () => {
       "- [ImplementThinkHandler.ts](src/handler/implement/ImplementThinkHandler.ts#L154-L180)",
       "- `./tests/file-bundle-logic.test.ts`",
       "- 再掲: `src/handler/implement/ImplementHandler.ts` / `core/entities/vo/index.ts`",
-      "- テンプレート: `templates/caller-repo/.github/toheros.config.json`",
+      "- テンプレート: `templates/caller-repo/child/.github/toheros.config.json`",
     ].join("\n");
 
     assert.deepEqual(logic.extractCandidatePaths(body), [
@@ -62,7 +62,7 @@ describe("FileBundleLogic.extractCandidatePaths (#980)", () => {
       "core/entities/vo/index.ts",
       "src/handler/implement/ImplementThinkHandler.ts",
       "tests/file-bundle-logic.test.ts",
-      "templates/caller-repo/.github/toheros.config.json",
+      "templates/caller-repo/child/.github/toheros.config.json",
     ]);
   });
 

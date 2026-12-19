@@ -45,6 +45,7 @@ const TEMPLATE_SCRIPT_PATH = join(
   "..",
   "templates",
   "caller-repo",
+  "child",
   ".github",
   "scripts",
   "cost-dashboard.sh",

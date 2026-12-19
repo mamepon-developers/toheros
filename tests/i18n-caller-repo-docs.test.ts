@@ -25,7 +25,14 @@ const ROOT = resolve(import.meta.dirname, "..");
 describe("templates/caller-repo i18n configuration & starter templates", () => {
   it("configures locale: ja in templates/caller-repo/.github/toheros.config.json and normalizes via ConfigLogic", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(
@@ -41,7 +48,14 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
 
   it("スターター設定の gate1/gate2/gate3 変更規模上限が引き上げ後の値で正規化される", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(
@@ -118,7 +132,14 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
 
   it("templates/caller-repo/.github/toheros.config.json の guardrails.testDirs 既定値が [] である (#826)", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(
@@ -134,7 +155,14 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
 
   it("templates/caller-repo/.github/toheros.config.json の guardrails.riskFloors 既定値がプリセット値で警告なく正規化される (#1055, #942)", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(
@@ -168,7 +196,14 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
 
   it("templates/caller-repo/.github/toheros.config.json の anthropic.models.acceptanceChecker が sonnet で他ロールはエンジン既定値に正規化される (#942)", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(
@@ -191,7 +226,14 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
 
   it("templates/caller-repo/.github/toheros.config.json の guardrails.gate3 が enabled: false かつ excludeProjectChildPr: true で正規化される (#942)", () => {
     const raw = readFileSync(
-      join(ROOT, "templates", "caller-repo", ".github", "toheros.config.json"),
+      join(
+        ROOT,
+        "templates",
+        "caller-repo",
+        "child",
+        ".github",
+        "toheros.config.json",
+      ),
       "utf8",
     );
     const configLogic = createContainer({}).get<IConfigLogic>(

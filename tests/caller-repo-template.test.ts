@@ -17,6 +17,14 @@ const CALLER_GITHUB_DIR = join(
   REPO_ROOT,
   "templates",
   "caller-repo",
+  "child",
+  ".github",
+);
+const CALLER_PARENT_GITHUB_DIR = join(
+  REPO_ROOT,
+  "templates",
+  "caller-repo",
+  "parent",
   ".github",
 );
 
@@ -102,6 +110,7 @@ describe("branch naming / PR template documentation", () => {
       REPO_ROOT,
       "templates",
       "caller-repo",
+      "child",
       "CLAUDE.md",
     );
     assert.match(claudeMd, /branches\.\*/);
@@ -143,6 +152,7 @@ describe("branch naming / PR template documentation", () => {
       REPO_ROOT,
       "templates",
       "caller-repo",
+      "child",
       "CLAUDE.md",
     );
     assert.ok(starterClaude.includes("Claude の出力言語"));
@@ -322,7 +332,7 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
         path: join(selfWorkflowsDir, f),
       })),
       ...callerFiles.map((f) => ({
-        label: `templates/caller-repo/.github/workflows/${f}`,
+        label: `templates/caller-repo/child/.github/workflows/${f}`,
         path: join(callerWorkflowsDir, f),
       })),
     ];
@@ -510,6 +520,7 @@ describe("starter workflows security posture (#444)", () => {
       REPO_ROOT,
       "templates",
       "caller-repo",
+      "child",
       "CLAUDE.md",
     );
     assert.ok(doc.includes(".github/toheros.config.json"));
@@ -575,6 +586,7 @@ describe("language-neutral starter templates (#790)", () => {
       REPO_ROOT,
       "templates",
       "caller-repo",
+      "child",
       "CLAUDE.md",
     );
     for (const cmdKey of [
@@ -626,5 +638,80 @@ describe("スターター設定の decision 既定値", () => {
       ),
     );
     assert.equal(cfg.guardrails.decision.enabled, true);
+  });
+});
+
+describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
+  const engineRepoSlug = "mamepon-developers/toheros";
+  const pinLogic = new WorkflowPinLogic();
+
+  function loadGitTagCommitMap(): Map<string, string> {
+    const tagsRaw = execFileSync("git", ["tag", "-l"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    const map = new Map<string, string>();
+    for (const line of tagsRaw.split(/\r?\n/)) {
+      const tag = line.trim();
+      if (!tag) continue;
+      const sha = execFileSync(
+        "git",
+        ["rev-parse", "--verify", `${tag}^{commit}`],
+        {
+          cwd: REPO_ROOT,
+          encoding: "utf8",
+        },
+      )
+        .trim()
+        .toLowerCase();
+      map.set(tag, sha);
+    }
+    return map;
+  }
+
+  it("keeps all 9 workflows including project-decomposer.yml in child and only spec-writer.yml / project-decomposer.yml in parent", () => {
+    const childWorkflows = readdirSync(join(CALLER_GITHUB_DIR, "workflows"))
+      .filter((f) => f.endsWith(".yml"))
+      .sort();
+    assert.equal(childWorkflows.length, 9);
+    assert.ok(childWorkflows.includes("project-decomposer.yml"));
+    assert.ok(childWorkflows.includes("spec-writer.yml"));
+
+    const parentWorkflows = readdirSync(
+      join(CALLER_PARENT_GITHUB_DIR, "workflows"),
+    )
+      .filter((f) => f.endsWith(".yml"))
+      .sort();
+    assert.deepEqual(parentWorkflows, [
+      "project-decomposer.yml",
+      "spec-writer.yml",
+    ]);
+  });
+
+  it("pins parent spec-writer.yml and project-decomposer.yml to 40-char SHA + # vX.Y.Z identical to child", () => {
+    const tagToCommitSha = loadGitTagCommitMap();
+    for (const file of ["project-decomposer.yml", "spec-writer.yml"] as const) {
+      const childYaml = readRepoFile(CALLER_GITHUB_DIR, "workflows", file);
+      const parentYaml = readRepoFile(
+        CALLER_PARENT_GITHUB_DIR,
+        "workflows",
+        file,
+      );
+      assert.equal(
+        parentYaml,
+        childYaml,
+        `parent ${file} must match child ${file}`,
+      );
+      const verified = pinLogic.verifyPins(
+        parentYaml,
+        engineRepoSlug,
+        tagToCommitSha,
+      );
+      assert.equal(
+        verified.success,
+        true,
+        `parent ${file}: ${verified.success ? "" : verified.message}`,
+      );
+    }
   });
 });
