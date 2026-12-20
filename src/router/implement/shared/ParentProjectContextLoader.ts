@@ -125,7 +125,10 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
           .catch(() => null)
       : null;
     const parentLabels = parent.labels.map((l) => l.getValue()),
-      parentEvents = this.kanbanLogic.needsEventsForDisambiguation(parentLabels)
+      needHistory =
+        this.kanbanLogic.needsEventsForDisambiguation(parentLabels) ||
+        Boolean(parent.status && !parent.status.isGroup()),
+      parentEvents = needHistory
         ? await this.issueResolver
             .fetchIssueEvents(parentRepo, parent.issueNumber)
             .catch(() => [])

@@ -1,11 +1,13 @@
 import type {
   BranchPatternsDto,
   ClientIssueEventDto,
+  ParentStatusAggregationDto,
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
+  BodyVo,
   BranchName,
   BranchPatternVo,
   IssueNumber,
@@ -124,14 +126,22 @@ export interface IProjectLogic {
     readonly parentIssueNumber?: IssueNumber | null;
     readonly parentLabels?: readonly (LabelName | string)[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
     readonly projectBranchExists?: boolean;
     readonly projectBranchPattern?: BranchPatternVo | string;
     readonly parentInDifferentRepository?: boolean;
   }): ImplementationBaseBranchDecisionDto;
+  aggregateParentStatus(input: {
+    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
+    readonly subIssues: readonly SubIssueSummaryInputDto[];
+  }): ParentStatusAggregationDto;
   evaluateParentProjectCompletion(input: {
     readonly parentState: ItemStateVo | string;
     readonly parentLabels: readonly (LabelName | string)[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentProjectCompletionDecisionDto;
   evaluateProjectIntegrationAction(input: {

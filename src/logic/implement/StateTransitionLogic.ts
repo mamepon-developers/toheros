@@ -329,7 +329,8 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       const wfLabel = DIAGRAM_STAGE_META[stage]?.label ?? `🤖 ${stage}`;
       const canWait = r.canEscalateToWait.getValue();
       for (const f of r.from) {
-        if (!isShown(f)) continue;
+        if (!isShown(f) || (stage === "advance-parent" && !f.isGroup()))
+          continue;
         if (stage === "kanban-sync") {
           if (r.on.getValue() === "issues.labeled") {
             for (const target of [r.to, ...r.alternateTargets]) {
@@ -368,6 +369,8 @@ export class StateTransitionLogic implements IStateTransitionLogic {
         } else {
           add(solid, f, r.to, wfLabel);
           for (const alt of r.alternateTargets) {
+            if (stage === "advance-parent" && alt.equals(KanbanStatus.Release))
+              continue;
             add(solid, f, alt, wfLabel);
           }
           if (canWait && !f.equals(r.onFailure)) {
