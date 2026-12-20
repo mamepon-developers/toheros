@@ -669,7 +669,7 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
     return map;
   }
 
-  it("keeps all 9 workflows including project-decomposer.yml in child and only spec-writer.yml / project-decomposer.yml in parent", () => {
+  it("keeps all 9 workflows including project-decomposer.yml in child and 3 workflows in parent", () => {
     const childWorkflows = readdirSync(join(CALLER_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
@@ -683,14 +683,19 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
       .filter((f) => f.endsWith(".yml"))
       .sort();
     assert.deepEqual(parentWorkflows, [
+      "kanban-sync.yml",
       "project-decomposer.yml",
       "spec-writer.yml",
     ]);
   });
 
-  it("pins parent spec-writer.yml and project-decomposer.yml to 40-char SHA + # vX.Y.Z identical to child", () => {
+  it("pins parent workflows to 40-char SHA + # vX.Y.Z identical to child", () => {
     const tagToCommitSha = loadGitTagCommitMap();
-    for (const file of ["project-decomposer.yml", "spec-writer.yml"] as const) {
+    for (const file of [
+      "kanban-sync.yml",
+      "project-decomposer.yml",
+      "spec-writer.yml",
+    ] as const) {
       const childYaml = readRepoFile(CALLER_GITHUB_DIR, "workflows", file);
       const parentYaml = readRepoFile(
         CALLER_PARENT_GITHUB_DIR,
@@ -713,5 +718,14 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
         `parent ${file}: ${verified.success ? "" : verified.message}`,
       );
     }
+  });
+
+  it("includes workflow_dispatch parent inputs in parent kanban-sync.yml (#1256)", () => {
+    const y = readRepoFile(
+      CALLER_PARENT_GITHUB_DIR,
+      "workflows",
+      "kanban-sync.yml",
+    );
+    assert.match(y, /parent_issue_number:[\s\S]*parent_repository:/);
   });
 });

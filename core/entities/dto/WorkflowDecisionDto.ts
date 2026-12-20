@@ -66,3 +66,13 @@ export interface ReleasePromotionDecisionDto {
   readonly escalateToWait: FlagVo;
   readonly reason: TextVo;
 }
+
+/** Aggregated parent Kanban status derived from child sub-issue statuses. */
+export interface ParentStatusAggregationDto {
+  readonly status: KanbanStatus | null;
+  readonly currentStatus: KanbanStatus | null;
+  readonly isGroupParent: FlagVo;
+  readonly isTerminalParent: FlagVo;
+  readonly integrationPrStatus: KanbanStatus | null;
+  readonly reason: TextVo;
+}

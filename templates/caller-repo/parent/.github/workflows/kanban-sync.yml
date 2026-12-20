@@ -1,0 +1,64 @@
+name: "Kanban Label Sync (Label / Close -> Board)"
+
+on:
+  issues:
+    types: [labeled, closed]
+  workflow_dispatch:
+    inputs:
+      parent_issue_number:
+        description: "Parent Project Issue number to run advance-parent for"
+        required: true
+        type: string
+      parent_repository:
+        description: "Optional Parent Project repository slug (<owner>/<repo>; defaults to this repository)"
+        required: false
+        type: string
+        default: ""
+
+# セキュリティ: GITHUB_TOKEN は読み取りのみに固定し、エンジン解決用 OIDC（id-token: write）のみ許可する。ボード更新は GitHub App / PAT で行う。
+permissions:
+  id-token: write
+  contents: read
+
+# NOTE: ワークフローレベルの concurrency は jobs.*.if より先に評価されるため、
+# 同期対象外ラベル（human-decision-required, AI 等）の付与で起動した Run が
+# 実行中の正規同期 Run をキャンセルしてしまう（#423）。
+# 同一 Issue の同期の集約は reusable-kanban-sync.yml の sync-kanban ジョブの
+# concurrency で行う（if: で skipped になる呼び出しはグループに参入しない）。
+
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
+# develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
+jobs:
+  call-kanban-sync:
+    # Bot によるラベル更新・クローズは各 Handler 内で Projects v2 ボードまで直接同期するため再起動せず、人間の手動操作時のみ起動する。
+    # Cross-Repo 子リポジトリ完了時の workflow_dispatch（および人間の手動再実行）は親 Project の advance-parent 起動として受け付ける。
+    if: >-
+      (
+        github.event_name == 'workflow_dispatch' &&
+        inputs.parent_issue_number != ''
+      ) ||
+      (
+        github.event_name == 'issues' &&
+        !endsWith(github.event.sender.login, '[bot]') &&
+        github.event.sender.type != 'Bot' &&
+        (
+          github.event.action == 'closed' ||
+          (
+            github.event.action == 'labeled' &&
+            (
+              startsWith(github.event.label.name, 'status:') ||
+              startsWith(github.event.label.name, 'impact:') ||
+              startsWith(github.event.label.name, 'severity:')
+            )
+          )
+        )
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@07fcf09d09fa6c05821b4de5ebd1e334f8ae4960 # v3.1.0
+    with:
+      issue-number: ${{ github.event.issue.number || inputs.parent_issue_number }}
+      event-action: ${{ github.event.action || github.event_name }}
+      trigger-label: ${{ github.event.label.name || '' }}
+      gh-app-id: ${{ vars.GH_APP_ID }}
+    secrets:
+      GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+      PROJECT_PAT: ${{ secrets.PROJECT_PAT }}

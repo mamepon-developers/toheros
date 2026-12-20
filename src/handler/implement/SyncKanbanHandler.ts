@@ -132,7 +132,10 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       projectDoneStatus = this.stateTransition.resolveTargetStatus(
         "kanban-sync",
         this.stateTransition.resolveTargetStatus("project-decomposer"),
-      );
+      ),
+      inProgressStatus =
+        this.stateTransition.resolveInProgressStatus("implementer"),
+      inReviewStatus = this.stateTransition.resolveTargetStatus("implementer");
     await this.kanbanPresenter.syncIssueKanban({
       repository: ctx.issue.repository,
       issueNumber: ctx.issue.issueNumber,
@@ -157,12 +160,23 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
           : null);
       parentIssueNumber = parentCtx?.hierarchy?.parent.issueNumber ?? null;
     }
+    const crossParent =
+        latest.parentInDifferentRepository?.getValue() ??
+        ctx.issue.parentInDifferentRepository?.getValue() ??
+        false,
+      crossTriggers = crossParent
+        ? [inProgressStatus, inReviewStatus, waitStatus]
+        : [],
+      shouldDispatchCross = [
+        parentTriggerStatus,
+        projectDoneStatus,
+        ...crossTriggers,
+      ].some((s) => intent.status?.equals(s));
     let crossRepoParentTarget: CrossRepoParentTargetDto | null = null;
     if (
       !parentIssueNumber &&
       ctx.loadCrossRepoParentTarget &&
-      (intent.status?.equals(parentTriggerStatus) ||
-        intent.status?.equals(projectDoneStatus))
+      shouldDispatchCross
     ) {
       crossRepoParentTarget = await ctx.loadCrossRepoParentTarget();
     }

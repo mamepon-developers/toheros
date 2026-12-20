@@ -3,8 +3,12 @@ import {
   DEFAULT_AI_LABEL,
   DEFAULT_ISSUE_BRANCH_PATTERN,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+  PROJECT_DECOMPOSED_MARKER,
+  PROJECT_INTEGRATION_PR_LINE_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  ClientIssueEventDto,
+  ParentStatusAggregationDto,
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
   RiskMatrixDto,
@@ -13,12 +17,14 @@ import type {
   BranchName,
   BranchPatternVo,
   IssueNumber,
+  LabelName,
   RiskMatrixPlain,
 } from "../../../core/entities/vo/index.ts";
 import {
   BodyVo,
   DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
+  IssueEventTypeVo,
   KanbanStatus,
   ProjectIntegrationActionVo,
   TextVo,
@@ -262,11 +268,38 @@ export class ProjectLogic implements IProjectLogic {
       issueNumber,
     );
   }
+  private isGroupParentIssue(
+    labels: readonly (LabelName | string)[],
+    events: readonly ClientIssueEventDto[] = [],
+    body?: BodyVo | string | null,
+  ): boolean {
+    const cur = this.kanbanLogic.resolveLatestStatus(labels, events);
+    if (cur?.isGroup() || cur?.equals(KanbanStatus.Done)) return true;
+    let kind: "group" | "task" | null = null,
+      maxId = -1;
+    for (const ev of events) {
+      if (!ev.event.equals(IssueEventTypeVo.Labeled) || !ev.label) continue;
+      const l = ev.label.getValue().trim().toLowerCase(),
+        id = ev.id.getValue();
+      if (id < maxId) continue;
+      const isGrp = l === "status:projectgroup" || l === "status:taskgroup";
+      if (isGrp || l === "status:backlog" || l === "status:ready") {
+        maxId = id;
+        kind = isGrp ? "group" : "task";
+      }
+    }
+    if (kind !== null) return kind === "group";
+    const s = body instanceof BodyVo ? body.getValue() : String(body ?? "");
+    return [PROJECT_DECOMPOSED_MARKER, PROJECT_INTEGRATION_PR_LINE_MARKER].some(
+      (m) => s.includes(m),
+    );
+  }
   resolveImplementationBaseBranch({
     defaultBranch,
     parentIssueNumber,
     parentLabels = [],
     parentEvents = [],
+    parentBody,
     projectBranchExists = false,
     projectBranchPattern = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
     parentInDifferentRepository = false,
@@ -280,11 +313,13 @@ export class ProjectLogic implements IProjectLogic {
         reason:
           "Parent is in a different repository, so no integration branch is used.",
       };
+    const st = this.kanbanLogic.resolveLatestStatus(parentLabels, parentEvents);
     if (
       !parentIssueNumber?.isValid() ||
-      !this.kanbanLogic
-        .resolveLatestStatus(parentLabels, parentEvents)
-        ?.isGroup()
+      !st ||
+      st.equals(KanbanStatus.Done) ||
+      st.equals(KanbanStatus.Release) ||
+      !this.isGroupParentIssue(parentLabels, parentEvents, parentBody)
     )
       return {
         baseBranch: defaultBranch,
@@ -307,24 +342,68 @@ export class ProjectLogic implements IProjectLogic {
           reason: `Parent #${parentIssueNumber.getValue()} is a Project, but integration branch "${projBranch.getValue()}" is missing.`,
         };
   }
+  aggregateParentStatus(
+    inp: Parameters<IProjectLogic["aggregateParentStatus"]>[0],
+  ): ParentStatusAggregationDto {
+    const { parentLabels, parentEvents = [], parentBody, subIssues } = inp,
+      S = KanbanStatus,
+      cur = this.kanbanLogic.resolveLatestStatus(parentLabels, parentEvents),
+      grp = this.isGroupParentIssue(parentLabels, parentEvents, parentBody),
+      term = Boolean(cur?.equals(S.Done) || (!grp && cur?.equals(S.Release))),
+      prSt =
+        cur && !cur.isGroup() && !cur.equals(S.InReview) && !term
+          ? S.InReview
+          : null,
+      res = (status: KanbanStatus | null, reason: string) => ({
+        status,
+        currentStatus: cur,
+        isGroupParent: new FlagVo(grp),
+        isTerminalParent: new FlagVo(term),
+        integrationPrStatus: prSt,
+        reason: new TextVo(reason),
+      });
+    if (subIssues.length === 0) return res(null, "No sub-issues.");
+    const subs = subIssues.map((c) =>
+        this.kanbanLogic.resolveLatestStatus(c.labels),
+      ),
+      has = (t: KanbanStatus) => (s: KanbanStatus | null) =>
+        Boolean(s?.equals(t)),
+      done = (s: KanbanStatus | null) => has(S.Release)(s) || has(S.Done)(s),
+      rev = (s: KanbanStatus | null) => done(s) || has(S.InReview)(s);
+    if (subs.some(has(S.Wait))) return res(S.Wait, "Wait.");
+    if (subs.every(done)) return res(grp ? S.Done : S.Release, "Completed.");
+    if (subs.every(rev)) return res(S.InReview, "InReview.");
+    if (subs.some((s) => rev(s) || has(S.InProgress)(s)))
+      return res(S.InProgress, "InProgress.");
+    return res(null, "Unstarted.");
+  }
   evaluateParentProjectCompletion({
     parentState,
     parentLabels,
     parentEvents = [],
+    parentBody,
     subIssues,
   }: Parameters<
     IProjectLogic["evaluateParentProjectCompletion"]
   >[0]): ParentProjectCompletionDecisionDto {
     if (subIssues.length === 0)
       return { shouldComplete: false, reason: "No sub-issues." };
-    const effective = this.kanbanLogic.resolveLatestStatus(
+    if (
+      String(parentState ?? "")
+        .trim()
+        .toLowerCase() === "closed"
+    )
+      return { shouldComplete: false, reason: "Parent issue is closed." };
+    const agg = this.aggregateParentStatus({
       parentLabels,
       parentEvents,
-    );
-    if (!effective?.isGroup())
+      parentBody,
+      subIssues,
+    });
+    if (!agg.currentStatus || agg.isTerminalParent.getValue())
       return {
         shouldComplete: false,
-        reason: `Parent status is "${effective?.getValue() ?? "unset"}".`,
+        reason: `Parent status is "${agg.currentStatus?.getValue() ?? "unset"}".`,
       };
     const pending = subIssues.filter(
       (c) =>
