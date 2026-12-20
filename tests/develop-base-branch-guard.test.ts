@@ -23,20 +23,24 @@ describe("check-develop-base.yml (develop 宛て PR の head ブランチ制約 
   const job = doc.jobs?.["check-develop-head-branch"];
   const step = job?.steps?.[0];
 
-  it("トリガーが pull_request の branches: [develop] のみに限定され、push や main 宛て PR に影響しない", () => {
+  it("トリガーから branches フィルタを外して base 変更（edited）を捕捉しつつ、ジョブ if 条件で develop 関連イベントのみに限定する", () => {
     const onBlock = (doc.on ?? {}) as YamlObject;
     assert.deepEqual(Object.keys(onBlock), ["pull_request"]);
     const prTrigger = (onBlock.pull_request ?? {}) as YamlObject;
-    assert.deepEqual(prTrigger.branches, ["develop"]);
+    assert.equal(prTrigger.branches, undefined);
     assert.deepEqual(prTrigger.types, [
       "opened",
       "reopened",
       "synchronize",
       "edited",
     ]);
+    assert.equal(
+      job?.if,
+      "github.base_ref == 'develop' || (github.event.action == 'edited' && github.event.changes.base.ref.from == 'develop')",
+    );
   });
 
-  it("最小権限（contents: read のみ）で、github.head_ref を env 経由で参照し run 内で GitHub Actions 式を直接展開しない", () => {
+  it("最小権限（contents: read のみ）で、github.head_ref / github.base_ref を env 経由で参照し run 内で GitHub Actions 式を直接展開しない", () => {
     assert.deepEqual(doc.permissions, { contents: "read" });
     assert.ok(job, "check-develop-head-branch job must exist");
     assert.equal(job.permissions, undefined);
@@ -50,6 +54,7 @@ describe("check-develop-base.yml (develop 宛て PR の head ブランチ制約 
     }
 
     assert.equal(step.env?.HEAD_REF, `${"$"}{{ github.head_ref }}`);
+    assert.equal(step.env?.BASE_REF, `${"$"}{{ github.base_ref }}`);
     assert.doesNotMatch(
       step.run,
       /\$\{\{/,
@@ -147,6 +152,56 @@ describe("check-develop-base.yml (develop 宛て PR の head ブランチ制約 
         existsSync(pwnFile),
         false,
         "HEAD_REF must never be evaluated as shell command",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("BASE_REF が develop 以外（feature/tag-x.y.z や main への base 変更時）は検査対象外メッセージを出力して終了コード 0 で成功する", () => {
+    const runScript = step?.run;
+    assert.ok(runScript);
+    const dir = mkdtempSync(join(tmpdir(), "develop-guard-non-dev-"));
+    try {
+      const pwnFile = join(dir, "pwned");
+      const nonDevelopCases = [
+        { baseRef: "feature/tag-3.1.0", headRef: "feature/base-issue-45" },
+        { baseRef: "feature/tag-3.1.0", headRef: "feature/issue-123" },
+        { baseRef: "main", headRef: "feature/issue-123" },
+        { baseRef: "feature/base-issue-1250", headRef: "feature/issue-1264" },
+        { baseRef: `$(touch ${pwnFile})`, headRef: "feature/issue-123" },
+      ];
+
+      for (const { baseRef, headRef } of nonDevelopCases) {
+        const res: SpawnSyncReturns<string> = spawnSync(
+          "bash",
+          ["-c", runScript],
+          {
+            cwd: dir,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              HEAD_REF: headRef,
+              BASE_REF: baseRef,
+            },
+          },
+        );
+        assert.equal(
+          res.status,
+          0,
+          `expected BASE_REF='${baseRef}' HEAD_REF='${headRef}' to exit 0 (stderr: ${res.stderr})`,
+        );
+        assert.equal(res.stderr, "");
+        assert.match(
+          res.stdout,
+          /SKIP:.*not 'develop'/,
+          `stdout must state check does not apply for non-develop base (got: ${res.stdout})`,
+        );
+      }
+      assert.equal(
+        existsSync(pwnFile),
+        false,
+        "BASE_REF must never be evaluated as shell command",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
