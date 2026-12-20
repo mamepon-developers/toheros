@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -12,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE } from "../core/entities/constants/index.ts";
+import type { IGitHubHttpClient } from "../core/entities/utility/index.ts";
+import { IssueNumber, RepositorySlug } from "../core/entities/vo/index.ts";
+import { GitHubWorkflowDispatchApi } from "../src/client/implement/GitHubWorkflowDispatchApi.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { WorkflowPinLogic } from "../src/logic/implement/WorkflowPinLogic.ts";
@@ -46,6 +50,7 @@ const EXPECTED_CHILD_WORKFLOWS = [
 ] as const;
 
 const EXPECTED_PARENT_WORKFLOWS = [
+  "kanban-sync.yml",
   "project-decomposer.yml",
   "spec-writer.yml",
 ] as const;
@@ -125,11 +130,29 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
     );
   });
 
-  it("親用セットのワークフロー集合がちょうど spec-writer.yml / project-decomposer.yml である", () => {
+  it("親用セットのワークフロー集合がちょうど kanban-sync.yml / project-decomposer.yml / spec-writer.yml である", () => {
     const parentWorkflows = readdirSync(join(PARENT_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
     assert.deepEqual(parentWorkflows, [...EXPECTED_PARENT_WORKFLOWS]);
+  });
+
+  it("GitHubWorkflowDispatchApi が dispatch するワークフローファイル名が親用スターターに存在する (#1256)", async () => {
+    const paths: string[] = [];
+    const http: IGitHubHttpClient = {
+      rest: async <T>(p: string) =>
+        (paths.push(p) ? { default_branch: "main" } : {}) as T,
+      restText: async () => "",
+      graphql: async <T>() => ({}) as T,
+    };
+    const target = {
+      repository: new RepositorySlug("my-org/parent-repo"),
+      parentIssueNumber: new IssueNumber(100),
+    };
+    await new GitHubWorkflowDispatchApi(http).dispatchParentAdvance(target);
+    const wf = paths[1]?.split("/workflows/")[1]?.split("/")[0] ?? "";
+    assert.equal(wf, "kanban-sync.yml");
+    assert.equal(existsSync(join(PARENT_GITHUB_DIR, "workflows", wf)), true);
   });
 
   it("子用セットに project-decomposer.yml を含む全 9 ワークフローが含まれる", () => {

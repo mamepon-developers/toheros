@@ -82,6 +82,34 @@ export class AdvanceParentProjectHandler
         !s.repository.equals(parentRepository),
       crossRepo =
         ctx.parentRepository !== undefined || subIssues.some(isCrossRepo),
+      subSummaries = subIssues.map((s) => ({
+        issueNumber: s.issueNumber,
+        labels: s.labels,
+        ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
+      })),
+      agg = this.projectLogic.aggregateParentStatus({
+        parentLabels: parent.labels,
+        parentEvents: ctx.parentEvents,
+        parentBody: parent.body,
+        subIssues: subSummaries,
+      }),
+      syncParent = async (st: NonNullable<typeof agg.status>) => {
+        if (agg.currentStatus?.equals(st)) return;
+        const from = agg.currentStatus;
+        if (from)
+          this.stateTransition?.assertValidTransition(
+            "advance-parent",
+            from,
+            st,
+          );
+        await this.kanbanPresenter.syncIssueLabels({
+          repository: parentRepository,
+          trackerScope: TrackerScopeVo.fromRepository(parentRepository),
+          issueNumber: parent.issueNumber,
+          ...configuredBoardOption(ctx.config.board),
+          status: st,
+        });
+      },
       // 統合 PR 無しの完了更新（進捗リンク更新 + Done 進行）。親が既に Done なら completion が NotReady を返すため冪等。
       completeWithoutPr = async (): Promise<
         LogicResult<AdvanceParentProjectResultDto>
@@ -106,10 +134,12 @@ export class AdvanceParentProjectHandler
           trackerScope: TrackerScopeVo.fromRepository(parentRepository),
           issueNumber: parent.issueNumber,
           ...configuredBoardOption(ctx.config.board),
-          status: this.projectLogic.resolveTerminalStatus({
-            currentLabels: parent.labels,
-            subIssueCount: subIssues.length,
-          }),
+          status:
+            agg.status ??
+            this.projectLogic.resolveTerminalStatus({
+              currentLabels: parent.labels,
+              subIssueCount: subIssues.length,
+            }),
         });
         return ok(ErrorCode.Success, {
           action: AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
@@ -121,17 +151,18 @@ export class AdvanceParentProjectHandler
       parentState: parent.state,
       parentLabels: parent.labels,
       parentEvents: ctx.parentEvents,
-      subIssues: subIssues.map((s) => ({
-        issueNumber: s.issueNumber,
-        labels: s.labels,
-        ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
-      })),
+      parentBody: parent.body,
+      subIssues: subSummaries,
     });
-    if (!completion.shouldComplete)
+    if (!completion.shouldComplete) {
+      const open = parent.state.getValue().trim().toLowerCase() !== "closed";
+      if (open && !agg.isTerminalParent.getValue() && agg.status)
+        await syncParent(agg.status);
       return ok(ErrorCode.Success, {
         action: AdvanceParentProjectActionVo.NotReady,
         integrationPrNumber: null,
       });
+    }
 
     const expectedBranch = this.projectLogic.buildProjectBaseBranch(
       parent.issueNumber,
@@ -142,7 +173,9 @@ export class AdvanceParentProjectHandler
     const decision = this.projectLogic.evaluateProjectIntegrationAction({
       projectBranchExists,
       existingIntegrationPrNumber: ctx.existingIntegrationPrNumber,
-      ...(crossRepo ? { completeWithoutIntegrationBranch: true } : {}),
+      ...(crossRepo || !agg.isGroupParent.getValue()
+        ? { completeWithoutIntegrationBranch: true }
+        : {}),
     });
 
     if (
@@ -161,6 +194,7 @@ export class AdvanceParentProjectHandler
       });
     }
     if (decision.action.equals(ProjectIntegrationActionVo.AlreadyOpen)) {
+      if (agg.integrationPrStatus) await syncParent(agg.integrationPrStatus);
       const prNum = ctx.existingIntegrationPrNumber ?? null;
       if (prNum && isPendingBody(parent.body.getValue())) {
         const nextBody = this.issuePresenter.upsertProjectIntegrationPrLine(
@@ -233,6 +267,7 @@ export class AdvanceParentProjectHandler
     const pr = prRes.pullRequest;
     if (!pr) throw new Error("Integration pull request was not returned.");
     const prUrl = pr.htmlUrl.getValue();
+    if (agg.integrationPrStatus) await syncParent(agg.integrationPrStatus);
     if (!prRes.created.getValue()) {
       if (isPendingBody(parent.body.getValue())) {
         const nextBody = this.issuePresenter.upsertProjectIntegrationPrLine(

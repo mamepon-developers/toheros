@@ -275,11 +275,15 @@ flowchart LR
     DN["Done"]
     PRJ ~~~ B ~~~ RD ~~~ IP ~~~ IR ~~~ REL ~~~ W ~~~ DN
     PRJ ==>|"👤 Close → status:done"| DN
-    B ==>|"👤 status:ready"| RD
     B ==>|"👤 status:taskgroup"| PRJ
-    W ==>|"👤 status:ready"| RD
+    B ==>|"👤 status:ready"| RD
     W ==>|"👤 status:taskgroup"| PRJ
+    W ==>|"👤 status:ready"| RD
     PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
+    PRJ -->|"🤖 6/7/9. advance-parent"| IP
+    PRJ -->|"🤖 6/7/9. advance-parent"| IR
+    PRJ -->|"🤖 6/7/9. advance-parent"| W
+    PRJ -->|"🤖 6/7/9. advance-parent"| DN
     B -->|"🤖 2. spec-writer"| B
     RD -->|"🤖 3. implementer"| IP
     IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
@@ -339,7 +343,7 @@ flowchart LR
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期を行います（状態遷移図上では `👤 status:*` / `👤 Close → status:done` に相当）。子 Issue Close 時は `advance-parent` も起動します。 |
 
 - **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
-- **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、子 Issue が `Release` に到達した際に `6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml` の後続ジョブとして起動し、全子 Issue 完了時に親 `TaskGroup` / `ProjectGroup` の統合 PR を自動作成する共通ステージです。
+- **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、`6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml`（および Cross-Repo の子からの `workflow_dispatch`）の後続ジョブとして起動する共通ステージです。子 Issue 群の状態を集約して親 Issue のステータスを更新し（1 つでも `Wait` → `Wait`、全子がレビュー以降 → `InReview`、1 つでも着手済み → `InProgress`、全子完了時は統合ブランチがあれば統合 PR を作成し、統合ブランチがなければ親が `TaskGroup` / `ProjectGroup` なら `Done`・`Task` なら `Release`）、親統合を進行します。
 
 ### 自律ループの主な機能・挙動
 
@@ -1004,7 +1008,7 @@ toheros/
 │       └── parent/                    # 親リポジトリ（Cross-Repo 統括）向けスターター一式
 │           ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
 │           ├── .github/toheros.config.json  # repositories.role: "parent" / children 設定例付き
-│           ├── .github/workflows/{spec-writer,project-decomposer}.yml # 親用ワークフロー（2本のみ）
+│           ├── .github/workflows/{spec-writer,project-decomposer,kanban-sync}.yml # 親用ワークフロー（3本）
 │           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # child と同一（--role 必須）
 │           └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
 ├── README.md                          # 日本語版（正本）
@@ -1125,14 +1129,14 @@ sequenceDiagram
 1. プロダクト側 Org の **Settings > Actions > General** を開き、**Allow all actions and reusable workflows** が選択されていることを確認します（別 Org のワークフローを呼び出すため）。
 2. 導入先リポジトリの役割に応じて、[`templates/caller-repo/child/`](./templates/caller-repo/child)（**子・単体リポジトリ用**）または [`templates/caller-repo/parent/`](./templates/caller-repo/parent)（**Cross-Repo の親リポジトリ用**）をコピーし、スクリプトに実行権限を付与します。
    - **子・単体リポジトリ用（`child/`）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
-   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml` と分割用の `project-decomposer.yml` の **2 本のみ** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
+   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、分割用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **3 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
 
 ```bash
 # 子・単体リポジトリへ導入する場合
 cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
 chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 
-# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / project-decomposer.yml のみ）
+# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / project-decomposer.yml / kanban-sync.yml の 3 本）
 cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
 chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 ```
@@ -1141,7 +1145,7 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 | :--- | :---: | :--- |
 | `.github/workflows/project-decomposer.yml` | **親・子共通** | `AI` + `status:taskgroup` / `status:projectgroup` を付けたとき |
 | `.github/workflows/spec-writer.yml` | **親・子共通** | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
-| `.github/workflows/kanban-sync.yml` | 子・単体 | ラベル変更・Issue Close |
+| `.github/workflows/kanban-sync.yml` | **親・子・単体** | ラベル変更・Issue Close・子リポジトリからの `workflow_dispatch`（`advance-parent` 起動） |
 | `.github/workflows/implementer.yml` | 子・単体 | `AI` + `status:ready` を付けたとき |
 | `.github/workflows/review-gate.yml` | 子・単体 | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
 | `.github/workflows/revise-pr.yml` | 子・単体 | PR に Request changes、または AI PR の CI（`workflow_run`）失敗時に起動 |
@@ -1179,7 +1183,7 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 
 **エンジン事前バンドル（後続ジョブの `pnpm install` / `tsx` 省略）**: 複数ジョブ構成の 4 つの reusable workflow（`implementer` / `review-gate` / `revise-pr` / `approve-release`）では、初段の Prepare / `resolve-lock` ジョブが OIDC で検証済みのエンジンを `scripts/bundle-engine.mjs`（`pnpm bundle:engine`、esbuild）で `dist/bundled/` に ESM バンドル化し、`dist/bundled`・`.github/actions`・`prompts`・`templates` のみを含む軽量な `toheros-engine.tar` を artifact として配布します。`node_modules` は同梱せず、後続ジョブは artifact を展開し、`ENGINE_SHA` の一致と `node_modules` の不在を検証したうえで、`pnpm install` や `tsx` を使わず `node dist/bundled/stages/<stage>.mjs` で実行します。OIDC による engine 参照の境界は変わりません。バンドルが存在しない場合は従来経路（`pnpm install` + `tsx`、`tsx` が無ければ `node --experimental-strip-types`）にフォールバックします。
 
-**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに次の 9 ファイルの `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
+**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに `.github/workflows/` 配下のワークフロー（子・単体用は全 9 ファイル、親用は `spec-writer.yml` / `project-decomposer.yml` / `kanban-sync.yml` の 3 ファイル）の `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
 
 - `spec-writer.yml` / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml`（いずれも `.github/workflows/` 配下）
 
@@ -1892,9 +1896,9 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 
 - **子 Repo 側の再分解条件**: 子 Repo の Issue が `status:taskgroup` + `AI` で、かつ親が別リポジトリの場合に限り、子 Repo 側で 1 段階だけ再分解できます（孫 Issue のさらなる再分解は行いません）。
 - **子 Repo 側のブランチ運用**: 子 Repo の `TaskGroup` は `feature/base-issue-<子 Repo の TaskGroup 番号>` を統合ブランチとして使い、その配下の子 Issue PR を積み上げます。親が別リポジトリの単体 Issue は、統合ブランチを介さず子 Repo のデフォルトブランチ向けの通常 PR になります。
-- **親 Repo の完了ロールアップ条件**: 親 Issue の全 Sub-issues（別リポジトリ分を含む）が `Release` または `Done` になったとき完了と判定します。未完了の Sub-issue は `owner/repo#N` 形式の進捗リンクで一覧表示されます。親 Repo に統合ブランチがない場合は統合 PR の作成をスキップし、そのまま親 Issue を完了（`Done`）に更新します。
+- **親 Repo の状態集約・完了ロールアップ条件**: 親 Issue のステータスは全 Sub-issues（別リポジトリ分を含む）の状態から集約されます。1 つでも `Wait` があれば **`Wait`**（最優先）、全 Sub-issues がレビュー以降（`InReview` / `Release` / `Done`）に進んでおり未完了があれば **`InReview`**、1 つでも着手済み（`InProgress` 以降）があれば **`InProgress`**、すべて未着手（`Backlog` 等）または 0 件なら変更しません。全 Sub-issues が `Release` または `Done` になると完了と判定し、親 Repo に統合ブランチがある場合は統合 PR を作成（統合 PR のマージまで `Done` にはせず適切なステータスを維持）、統合ブランチがない場合は親が `TaskGroup` / `ProjectGroup` なら **`Done`**、親が `Task` なら **`Release`** に更新します（未完了の Sub-issue は `owner/repo#N` 形式の進捗リンクで一覧表示されます）。
 - **対象外**: `CostDashboardLogic` の集計では Cross-Repo のロールアップは対象外です。
-- **ワークフロートリガー連携**: 子 Repo 側で Sub-issue が `Release` または `Done` に到達すると（`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`）、親 Repo 単体・`permission-actions: write` のみの短命トークンで親 Repo の `kanban-sync.yml` を `workflow_dispatch`（`parent_issue_number` / `parent_repository`）起動し、親 Repo 側で排他ロック（`toheros-<親Repo>-issue-<親番号>`）のもと `advance-parent` ステージ（`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`）を実行します。
+- **ワークフロートリガー連携**: 子 Repo 側で Sub-issue が `Release` または `Done`（`kanban-sync` 経由のラベル同期では `InProgress` / `InReview` / `Wait` も含む）に遷移すると（`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`）、親 Repo 単体・`permission-actions: write` のみの短命トークンで親 Repo（`templates/caller-repo/parent/.github/workflows/kanban-sync.yml` 同梱）の `kanban-sync.yml` を `workflow_dispatch`（`parent_issue_number` / `parent_repository`）起動し、親 Repo 側で排他ロック（`toheros-<親Repo>-issue-<親番号>`）のもと `advance-parent` ステージ（`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`）を実行します。
 
 #### カスタム本文テンプレートの配置とフォールバック
 
