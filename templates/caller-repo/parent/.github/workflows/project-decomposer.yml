@@ -33,7 +33,7 @@ jobs:
           contains(github.event.issue.labels.*.name, 'AI')
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-project-decomposer.yml@07fcf09d09fa6c05821b4de5ebd1e334f8ae4960 # v3.1.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-project-decomposer.yml@2c4234c1d58f08d24f030af11fd4968ff0f9b152 # v3.2.0
     with:
       issue-number: ${{ github.event.issue.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
