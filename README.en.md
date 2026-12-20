@@ -280,6 +280,10 @@ flowchart LR
     W ==>|"👤 status:taskgroup"| PRJ
     W ==>|"👤 status:ready"| RD
     PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
+    PRJ -->|"🤖 6/7/9. advance-parent"| IP
+    PRJ -->|"🤖 6/7/9. advance-parent"| IR
+    PRJ -->|"🤖 6/7/9. advance-parent"| W
+    PRJ -->|"🤖 6/7/9. advance-parent"| DN
     B -->|"🤖 2. spec-writer"| B
     RD -->|"🤖 3. implementer"| IP
     IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
@@ -339,7 +343,7 @@ The triggers, state transitions, and responsibilities of the 9 workflows placed 
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>(human actions only; Bots excluded) | One-way sync from `status:*` labels to Kanban<br/>(on Close: `TaskGroup` / `ProjectGroup` → `Done`, others → `Release`) | Deduplicates human-applied `status:*` / `impact:*` / `severity:*` labels and syncs them one-way to the GitHub Projects v2 Kanban board (represented as `👤 status:*` / `👤 Close → status:done` in the state diagram). Also triggers `advance-parent` when a child Issue closes. |
 
 - **Note (title of the release candidate PR)**: The default title of a release candidate PR is `release: v<VERSION>` (e.g., `release: v3.0.0`). This is the default used when `pullRequest.*.titleTemplate` is not specified; there is no new configuration item.
-- **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it runs as a follow-up job inside `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` whenever a child Issue reaches `Release`, automatically opening the parent `TaskGroup` / `ProjectGroup` integration PR once all child Issues are complete.
+- **Note (`6/7/9. advance-parent`)**: `🤖 6/7/9. advance-parent` in the state diagram is not a separate workflow file; it is a common stage that runs as a follow-up job of `6. approve-release.yml`, `7. auto-merge-gate3.yml`, and `9. kanban-sync.yml` (as well as `workflow_dispatch` from Cross-Repo children). It aggregates the states of the child Issues to update the parent Issue's status (any `Wait` → `Wait`; all children at review or later → `InReview`; any child started → `InProgress`; when all children are complete, an integration PR is created if there is an integration branch, and if there is none, the parent becomes `Done` when it is a `TaskGroup` / `ProjectGroup`, or `Release` when it is a `Task`), and advances the parent integration.
 
 ### Main features and behavior of the autonomous loop
 
@@ -1004,7 +1008,7 @@ toheros/
 │       └── parent/                    # Starter set for the parent repository (Cross-Repo orchestration)
 │           ├── .github/ISSUE_TEMPLATE/      # Issue templates (config.yml / task-spec.md / task-spec.en.md)
 │           ├── .github/toheros.config.json  # Includes example repositories.role: "parent" / children settings
-│           ├── .github/workflows/{spec-writer,project-decomposer}.yml # Parent workflows (only 2)
+│           ├── .github/workflows/{spec-writer,project-decomposer,kanban-sync}.yml # Parent workflows (3 files)
 │           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # Same as child (--role required)
 │           └── CLAUDE.md                    # Template of development rules for Claude Code
 ├── README.md                          # Japanese version (source of truth)
@@ -1125,14 +1129,14 @@ These are the steps to adopt this into a product repository (`<product-org>/<pro
 1. Open **Settings > Actions > General** of the product-side Org and confirm that **Allow all actions and reusable workflows** is selected (because workflows from another Org are called).
 2. Depending on the role of the adopting repository, copy [`templates/caller-repo/child/`](./templates/caller-repo/child) (**for child / standalone repositories**) or [`templates/caller-repo/parent/`](./templates/caller-repo/parent) (**for the parent repository in Cross-Repo**), and make the scripts executable.
    - **For child / standalone repositories (`child/`)**: Includes the full set of 9 workflows, including `project-decomposer.yml`. Use this for a normal single-repository adoption and for child repositories in Cross-Repo.
-   - **For the parent repository (`parent/`)**: `.github/workflows/` contains **only 2** workflows: `spec-writer.yml` for Issue spec writing and `project-decomposer.yml` for decomposition (the configuration file includes example `repositories.role: "parent"` / `children` settings).
+   - **For the parent repository (`parent/`)**: `.github/workflows/` contains **3** workflows: `spec-writer.yml` for Issue spec writing, `project-decomposer.yml` for decomposition, and `kanban-sync.yml` for kanban synchronization and receiving progress notifications from children (the configuration file includes example `repositories.role: "parent"` / `children` settings).
 
 ```bash
 # When adopting into a child / standalone repository
 cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
 chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 
-# When adopting into the parent repository of Cross-Repo (workflows are only spec-writer.yml / project-decomposer.yml)
+# When adopting into the parent repository of Cross-Repo (the workflows are the 3 files spec-writer.yml / project-decomposer.yml / kanban-sync.yml)
 cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
 chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 ```
@@ -1141,7 +1145,7 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 | :--- | :---: | :--- |
 | `.github/workflows/project-decomposer.yml` | **Parent & child** | When `AI` + `status:taskgroup` / `status:projectgroup` is added |
 | `.github/workflows/spec-writer.yml` | **Parent & child** | When the `AI` label is added to an Issue with no body written (status unset / `status:backlog`) |
-| `.github/workflows/kanban-sync.yml` | Child / standalone | Label change / Issue Close |
+| `.github/workflows/kanban-sync.yml` | **Parent, child & standalone** | Label change / Issue Close / `workflow_dispatch` from child repositories (starts `advance-parent`) |
 | `.github/workflows/implementer.yml` | Child / standalone | When `AI` + `status:ready` is added |
 | `.github/workflows/review-gate.yml` | Child / standalone | When a PR with the `AI` label or on an `ai/issue-*` branch is created / updated (integration PRs without the `AI` label are excluded) |
 | `.github/workflows/revise-pr.yml` | Child / standalone | When a PR gets Request changes or when CI (`workflow_run`) fails on an AI PR |
@@ -1179,7 +1183,7 @@ Have a human review each update PR before merging.
 
 **Pre-bundled engine (skipping `pnpm install` / `tsx` in downstream jobs)**: In the four multi-job reusable workflows (`implementer` / `review-gate` / `revise-pr` / `approve-release`), the initial Prepare / `resolve-lock` job bundles the OIDC-verified engine into ESM under `dist/bundled/` using `scripts/bundle-engine.mjs` (`pnpm bundle:engine`, esbuild) and distributes a lightweight `toheros-engine.tar` artifact containing only `dist/bundled`, `.github/actions`, `prompts`, and `templates`. `node_modules` is excluded; downstream jobs unpack the artifact, verify `ENGINE_SHA` parity and the absence of `node_modules`, and run stages directly with `node dist/bundled/stages/<stage>.mjs` without `pnpm install` or `tsx`. The OIDC engine-ref trust boundary is unchanged. When no pre-built bundle is present, execution falls back to the traditional path (`pnpm install` + `tsx`, or `node --experimental-strip-types` if `tsx` is absent).
 
-**Replacing `uses:`**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` cannot be parameterized with `${{ }}`. When using a private fork, replace **only the repository path** in `uses:` in the following 9 files for each adopting repository (keep `@<40-char SHA> # vX.Y.Z` in the same format, matching the corresponding SHA and tag in your fork).
+**Replacing `uses:`**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` cannot be parameterized with `${{ }}`. When using a private fork, replace **only the repository path** in `uses:` in the workflows under `.github/workflows/` (all 9 files for child / standalone repositories; the 3 files `spec-writer.yml` / `project-decomposer.yml` / `kanban-sync.yml` for the parent repository) for each adopting repository (keep `@<40-char SHA> # vX.Y.Z` in the same format, matching the corresponding SHA and tag in your fork).
 
 - `spec-writer.yml` / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml` (all under `.github/workflows/`)
 
@@ -1883,9 +1887,9 @@ In a Cross-Repo setup where the parent `ProjectGroup` Issue and child Issues liv
 
 - **Re-decomposition condition on the child Repo**: Only when a child Repo Issue has `status:taskgroup` + `AI` and its parent is in another repository, it can be re-decomposed one level on the child Repo side (grandchild Issues are not decomposed any further).
 - **Branch operation on the child Repo**: A `TaskGroup` on the child Repo uses `feature/base-issue-<child Repo's TaskGroup number>` as its integration branch and stacks its child Issue PRs onto it. A standalone Issue whose parent is in another repository becomes a normal PR against the child Repo's default branch, without an integration branch.
-- **Completion rollup condition on the parent Repo**: The parent Issue is considered complete when all of its Sub-issues (including those in other repositories) are `Release` or `Done`. Incomplete Sub-issues are listed as `owner/repo#N` progress links. When the parent Repo has no integration branch, creation of the integration PR is skipped and the parent Issue is updated directly to completion (`Done`).
+- **Status aggregation and completion rollup condition on the parent Repo**: The parent Issue's status is aggregated from the states of all its Sub-issues (including those in other repositories). If any is `Wait`, it becomes **`Wait`** (highest priority); if all Sub-issues have advanced to review or later (`InReview` / `Release` / `Done`) and some are incomplete, **`InReview`**; if any has started (`InProgress` or later), **`InProgress`**; if all are not started (`Backlog`, etc.) or there are 0, it is left unchanged. When all Sub-issues are `Release` or `Done`, the parent is considered complete: if the parent Repo has an integration branch, an integration PR is created (the parent does not become `Done` until the integration PR is merged, and an appropriate status is kept); if there is no integration branch, the parent is updated to **`Done`** when it is a `TaskGroup` / `ProjectGroup`, or to **`Release`** when it is a `Task` (incomplete Sub-issues are listed as `owner/repo#N` progress links).
 - **Out of scope**: The Cross-Repo rollup is not covered by the `CostDashboardLogic` aggregation.
-- **Workflow trigger integration**: When a Sub-issue on a child Repo reaches `Release` or `Done` (`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`), a short-lived token scoped solely to the parent Repo with `permission-actions: write` dispatches `workflow_dispatch` (`parent_issue_number` / `parent_repository`) on the parent Repo's `kanban-sync.yml`, running the `advance-parent` stage (`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`) under the parent Issue lock (`toheros-<parentRepo>-issue-<parentNumber>`).
+- **Workflow trigger integration**: When a Sub-issue on a child Repo transitions to `Release` or `Done` (also `InProgress` / `InReview` / `Wait` for label sync via `kanban-sync`) (`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`), a short-lived token scoped solely to the parent Repo with `permission-actions: write` dispatches `workflow_dispatch` (`parent_issue_number` / `parent_repository`) on the parent Repo's `kanban-sync.yml` (bundled in `templates/caller-repo/parent/.github/workflows/kanban-sync.yml`), running the `advance-parent` stage (`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`) under the parent Issue lock (`toheros-<parentRepo>-issue-<parentNumber>`).
 
 #### Placement of custom body templates and fallbacks
 
