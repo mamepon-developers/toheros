@@ -103,6 +103,14 @@
     "childIssue": "feature/issue-{{ISSUE_NUMBER}}",
     "tag": "feature/tag-{{VERSION}}"
   },
+  "repositories": {
+    "role": "child",
+    "parents": [
+      {
+        "slug": "mamepon-developers/project"
+      }
+    ]
+  },
   "pullRequest": {
     "issue": {
       "titleTemplate": "feat: {{ISSUE_TITLE}} (#{{ISSUE_NUMBER}})",
