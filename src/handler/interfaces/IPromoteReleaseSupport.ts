@@ -8,6 +8,7 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   GitAuthorVo,
   IssueNumber,
+  KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { PromoteReleaseContextDto } from "./IPromoteReleaseHandler.ts";
@@ -24,8 +25,12 @@ export type PromoteEscalateWaitFn = (
 
 /** PromoteReleaseHandler の prepare / think / apply で共有する状態判定・結果組み立てヘルパー。 */
 export interface IPromoteReleaseSupport {
-  targetStatus(): ReturnType<IStateTransitionLogic["resolveTargetStatus"]>;
+  targetStatus(
+    from?: KanbanStatus | null,
+  ): ReturnType<IStateTransitionLogic["resolveTargetStatus"]>;
   failureStatus(): ReturnType<IStateTransitionLogic["resolveFailureStatus"]>;
+  /** 親 Project 統合 PR（`branches.projectBase` -> ベースブランチ）か判定する。 */
+  isProjectIntegrationPr(ctx: AnyPromoteContext): boolean;
   /** 既に人間が手動マージした親 Project 統合 PR（feature/base-issue-* -> feature/tag-<x.y.z>）か判定する。 */
   isMergedProjectIntegrationOnTag(
     ctx: AnyPromoteContext,

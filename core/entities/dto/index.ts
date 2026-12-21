@@ -9,6 +9,7 @@ export {
   filterRevisionReplies,
   isExternalIssueRef,
   parseAcceptanceCheckOutput,
+  parseDecisionItems,
   parseProjectDecomposerOutput,
   parseReviewJudgeOutput,
   parseRevisionSummary,

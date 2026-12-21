@@ -5,8 +5,31 @@ import {
   type LogicResult,
   ok,
 } from "../errors/index.ts";
-import { CountVo, FlagVo, RepositorySlug, TextVo } from "../vo/index.ts";
+import {
+  CountVo,
+  DECISION_ITEM_CATEGORY_VALUES,
+  DecisionItemCategoryVo,
+  FlagVo,
+  RepositorySlug,
+  TextVo,
+} from "../vo/index.ts";
 import type { RevisionReplyDto } from "./PrMergeDto.ts";
+
+/** 判断項目の選択肢（追加で実装してもよい内容）。 */
+export interface DecisionOptionDto {
+  readonly label: TextVo;
+  readonly description: TextVo | null;
+}
+
+/** 仕様策定が提示する判断項目 1 件。 */
+export interface DecisionItemDto {
+  readonly category: DecisionItemCategoryVo;
+  readonly question: TextVo;
+  readonly options: readonly DecisionOptionDto[];
+  /** 推奨する選択肢の 0 始まり index。推奨なし・範囲外は null。 */
+  readonly recommendedIndex: CountVo | null;
+  readonly recommendationReason: TextVo | null;
+}
 
 /** spec-writer の応答。欠落した任意フィールドは null。 */
 export interface SpecWriterOutputDto {
@@ -15,6 +38,8 @@ export interface SpecWriterOutputDto {
   readonly versionBump: TextVo | null;
   readonly needsHumanDecision: FlagVo;
   readonly decisionReason: TextVo | null;
+  /** 構造化された判断項目。欠落・不正な要素は除外され、無ければ空配列。 */
+  readonly decisionItems: readonly DecisionItemDto[];
   readonly specMarkdown: TextVo | null;
   readonly overview: TextVo | null;
   readonly investigation: TextVo | null;
@@ -138,6 +163,63 @@ const SPEC_TEXT_KEYS = [
   "risk_rationale",
 ] as const;
 
+const DECISION_CATEGORY_LABELS: Readonly<
+  Record<string, DecisionItemCategoryVo>
+> = {
+  仕様の曖昧さ: DecisionItemCategoryVo.SpecAmbiguity,
+  設計の選択: DecisionItemCategoryVo.DesignChoice,
+  考えうるリスク: DecisionItemCategoryVo.Risk,
+  対象となるスコープ: DecisionItemCategoryVo.Scope,
+};
+
+function nonEmptyText(v: unknown): TextVo | null {
+  return typeof v === "string" && v.trim() ? new TextVo(v.trim()) : null;
+}
+
+function parseDecisionCategory(v: unknown): DecisionItemCategoryVo | null {
+  if (typeof v !== "string") return null;
+  const key = v.trim();
+  const byId = DECISION_ITEM_CATEGORY_VALUES.find((c) => c === key);
+  return byId
+    ? new DecisionItemCategoryVo(byId)
+    : (DECISION_CATEGORY_LABELS[key] ?? null);
+}
+
+function parseDecisionItem(raw: unknown): DecisionItemDto | null {
+  if (!isRecord(raw)) return null;
+  const category = parseDecisionCategory(raw.category);
+  const question = nonEmptyText(raw.question);
+  if (!category || !question || !Array.isArray(raw.options)) return null;
+  const options: DecisionOptionDto[] = [];
+  for (const o of raw.options) {
+    const label = isRecord(o) ? nonEmptyText(o.label) : null;
+    if (!isRecord(o) || !label) continue;
+    options.push({ label, description: nonEmptyText(o.description) });
+  }
+  if (options.length === 0) return null;
+  const rec = raw.recommendation;
+  const recIndex =
+    typeof rec === "number" && Number.isInteger(rec) && rec >= 0
+      ? rec
+      : typeof rec === "string"
+        ? options.findIndex((o) => o.label.getValue() === rec.trim())
+        : -1;
+  const valid = recIndex >= 0 && recIndex < options.length;
+  return {
+    category,
+    question,
+    options,
+    recommendedIndex: valid ? new CountVo(recIndex) : null,
+    recommendationReason: nonEmptyText(raw.recommendation_reason),
+  };
+}
+
+/** `decision_items` を寛容にパースする。配列でない場合は空、不正な要素は読み飛ばす。 */
+export function parseDecisionItems(raw: unknown): DecisionItemDto[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r) => parseDecisionItem(r) ?? []);
+}
+
 export function parseSpecWriterOutput(
   input: unknown,
 ): LogicResult<SpecWriterOutputDto> {
@@ -153,6 +235,7 @@ export function parseSpecWriterOutput(
     versionBump: optText(input, "version_bump") ?? null,
     needsHumanDecision: new FlagVo(input.needs_human_decision === true),
     decisionReason: optText(input, "decision_reason") ?? null,
+    decisionItems: parseDecisionItems(input.decision_items),
     specMarkdown: optText(input, "spec_markdown") ?? null,
     overview: optText(input, "overview") ?? null,
     investigation: optText(input, "investigation") ?? null,

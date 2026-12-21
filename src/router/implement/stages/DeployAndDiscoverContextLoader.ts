@@ -3,19 +3,16 @@ import {
   AI_BACKLOG_ISSUES_QUERY_LIMIT,
   LABEL_STATUS_BACKLOG,
   LABEL_STATUS_RELEASE,
-  LABEL_STATUS_WAIT,
   RECENT_ISSUES_DISCOVERY_LIMIT,
   RELEASE_ISSUES_QUERY_LIMIT,
 } from "../../../../core/entities/constants/index.ts";
 import type { ReleaseTargetInputDto } from "../../../../core/entities/dto/index.ts";
 import type { IShellExecutor } from "../../../../core/entities/utility/index.ts";
-import { extractLinkedPullRequestNumbersFromIssueBody } from "../../../../core/entities/utility/index.ts";
 import {
   CountVo,
   IssueNumber,
   IssueStateFilterVo,
   LabelName,
-  PullRequestNumber,
   TextVo,
   TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
@@ -28,6 +25,7 @@ import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.t
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+import { collectMergedLinkedReleaseIssueNumbers } from "./StaleWaitMergedLoader.ts";
 
 /** DeployAndDiscover ステージのコンテキストを組み立てる。 */
 @injectable()
@@ -57,7 +55,6 @@ export class DeployAndDiscoverContextLoader
       tracker = TrackerScopeVo.fromRepository(repo),
       config = this.configSource.loadConfig(),
       ev = this.configSource.readEventPayload(),
-      ai = config.aiLabel.getValue(),
       discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true",
       releaseTargets: ReleaseTargetInputDto[] = [];
     if (!discoverOnly) {
@@ -83,7 +80,8 @@ export class DeployAndDiscoverContextLoader
             );
             if (
               !cand.raw.isPullRequest?.getValue() &&
-              this.riskLogic.hasLabel(cand.dto.labels, config.aiLabel)
+              (this.riskLogic.hasLabel(cand.dto.labels, config.aiLabel) ||
+                cand.dto.status?.isGroup())
             )
               nums = [cand.dto.issueNumber];
           } catch {
@@ -92,46 +90,22 @@ export class DeployAndDiscoverContextLoader
         }
       }
       for (const issueNumber of nums) releaseTargets.push({ issueNumber });
-      if (this.prApi?.get) {
-        const waitRaw = await this.issueApi
-            .listByLabels(tracker, {
-              state: IssueStateFilterVo.Open,
-              labels: [new LabelName(LABEL_STATUS_WAIT)],
-              limit: new CountVo(RELEASE_ISSUES_QUERY_LIMIT),
-            })
-            .catch(() => []),
-          defBranch = this.configSource.resolveDefaultBranch
-            ? await this.configSource
-                .resolveDefaultBranch(repo, ev)
-                .catch(() => null)
-            : null,
-          seen = new Set(releaseTargets.map((t) => t.issueNumber.getValue()));
-        for (const w of waitRaw) {
-          if (seen.has(w.issueNumber.getValue())) continue;
-          const prNums = extractLinkedPullRequestNumbersFromIssueBody(
-            w.body?.getValue() ?? "",
-          );
-          for (const prNum of prNums) {
-            const pr = await this.prApi
-              .get(repo, new PullRequestNumber(prNum))
-              .catch(() => null);
-            if (!pr?.merged?.getValue()) continue;
-            const baseStillOpen =
-              defBranch &&
-              !pr.baseBranch.equals(defBranch) &&
-              this.prApi.branchExists
-                ? await this.prApi
-                    .branchExists(repo, pr.baseBranch)
-                    .catch(() => false)
-                : false;
-            if (!baseStillOpen) {
-              seen.add(w.issueNumber.getValue());
-              releaseTargets.push({ issueNumber: w.issueNumber });
-              break;
-            }
-          }
-        }
-      }
+      const defBranch = this.configSource.resolveDefaultBranch
+          ? await this.configSource
+              .resolveDefaultBranch(repo, ev)
+              .catch(() => null)
+          : null,
+        extra = await collectMergedLinkedReleaseIssueNumbers({
+          repo,
+          issueApi: this.issueApi,
+          prApi: this.prApi,
+          defaultBranch: defBranch,
+          tagPattern: config.branches.tag,
+          alreadySelected: new Set(
+            releaseTargets.map((t) => t.issueNumber.getValue()),
+          ),
+        });
+      for (const issueNumber of extra) releaseTargets.push({ issueNumber });
     }
     let sshDeploy: DeployAndDiscoverContextDto["sshDeploy"] = null;
     if (

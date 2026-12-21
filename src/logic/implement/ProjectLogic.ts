@@ -54,6 +54,7 @@ export class ProjectLogic implements IProjectLogic {
   isProjectIssue({
     currentLabels,
     issueEvents = [],
+    issueBody,
     hasParent = false,
     subIssueCount = 0,
     parentInDifferentRepository = false,
@@ -67,13 +68,17 @@ export class ProjectLogic implements IProjectLogic {
       Boolean(
         latest?.isGroup() ||
           latest?.equals(KanbanStatus.Done) ||
-          subIssueCount > 0,
+          subIssueCount > 0 ||
+          (issueBody !== undefined &&
+            issueBody !== null &&
+            this.isGroupParentIssue(currentLabels, issueEvents, issueBody)),
       )
     );
   }
   resolveTerminalStatus({
     currentLabels,
     issueEvents = [],
+    issueBody,
     hasParent = false,
     subIssueCount = 0,
     parentInDifferentRepository = false,
@@ -81,6 +86,7 @@ export class ProjectLogic implements IProjectLogic {
     return this.isProjectIssue({
       currentLabels,
       issueEvents,
+      issueBody,
       hasParent,
       subIssueCount,
       parentInDifferentRepository,

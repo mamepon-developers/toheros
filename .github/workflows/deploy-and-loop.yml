@@ -2,7 +2,7 @@ name: "Release Deploy, Verify & Autonomous Loop"
 
 on:
   push:
-    branches: [develop]
+    branches: ["feature/tag-*"]
   workflow_dispatch:
     inputs:
       discover_only:
@@ -19,7 +19,15 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-deploy-and-loop:
-    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@e3891138b9fc0e448c300e121b960e56f58de0bc # v3.2.1
+    # 自動翻訳コミット（Translated-From: トレーラー付き）や github-actions[bot] による push では再起動しない。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'push' &&
+        github.actor != 'github-actions[bot]' &&
+        !contains(github.event.head_commit.message || '', 'Translated-From:')
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@d3e9e29714aa547ae93f551a59d77da8e3656a3f # v3.3.0
     with:
       discover-only: ${{ inputs.discover_only || false }}
       gh-app-id: ${{ vars.GH_APP_ID }}

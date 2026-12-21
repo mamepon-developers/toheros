@@ -100,11 +100,15 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
     ctx: AnyPromoteContext,
     reason: string,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    await this.prPresenter.setAutoReleaseGateLabel(
-      ctx.pullRequest.repository,
-      ctx.pullRequest.pullRequestNumber,
-      false,
-    );
+    const isProjectIntegration =
+      this.support.isProjectIntegrationPr?.(ctx) ?? false;
+    if (!isProjectIntegration) {
+      await this.prPresenter.setAutoReleaseGateLabel(
+        ctx.pullRequest.repository,
+        ctx.pullRequest.pullRequestNumber,
+        false,
+      );
+    }
     const locale = ctx.config.locale.getValue(),
       m = getMessages(locale),
       holdBody = m.promoteHoldWaitReason(
@@ -112,7 +116,7 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         reason,
         m.runLogSuffix(optStr(ctx.runUrl)),
       );
-    if (ctx.linkedIssue) {
+    if (ctx.linkedIssue && !isProjectIntegration) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: ctx.pullRequest.repository,
         issueNumber: ctx.linkedIssue.issueNumber,
@@ -126,6 +130,12 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         locale,
         WaitReasonCategory.ReleaseHold,
         ctx.config.aiLabel,
+      );
+    } else if (ctx.linkedIssue) {
+      await this.issuePresenter.postComment(
+        ctx.pullRequest.repository,
+        ctx.linkedIssue.issueNumber,
+        holdBody,
       );
     } else {
       await this.prPresenter.postComment?.(
@@ -147,7 +157,9 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
     rebased: boolean,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, linkedIssue } = ctx,
-      repo = pr.repository;
+      repo = pr.repository,
+      isProjectIntegration =
+        this.support.isProjectIntegrationPr?.(ctx) ?? false;
     let explicitlyClosedIssue = false;
     if (
       pr.labels.some(
@@ -162,13 +174,16 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         true,
       );
     }
-    await this.upsertReleaseCandidatePr(ctx);
+    await this.upsertReleaseCandidatePr(
+      ctx,
+      isProjectIntegration ? { closesLinkedIssue: true } : undefined,
+    );
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: this.support.targetStatus(),
+        status: this.support.targetStatus(linkedIssue.status),
       });
       if (
         this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
