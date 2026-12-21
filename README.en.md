@@ -1417,6 +1417,7 @@ Register them under **Settings > Secrets and variables > Actions** of the produc
 | `ANTHROPIC_SERVICE_ACCOUNT_ID` | ✅ | The Service Account ID from Step 5 (`svac_...`) |
 | `ANTHROPIC_WORKSPACE_ID` | ✅ | The Workspace ID from Step 5 (`wrkspc_...`) |
 | `DEPLOY_ENVIRONMENT` | Optional | The name of the GitHub Environment in which the deploy job runs. Setting **Required reviewers** or branch restrictions on the Environment makes human approval mandatory before deployment |
+| `LOG_LEVEL` | Optional | The minimum level of engine logs to output (`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`, default `INFO`. See [Log output (`LOG_LEVEL`)](#log-output-log_level) for details) |
 
 #### Secrets (the `Secrets` tab)
 
@@ -1479,7 +1480,7 @@ GitHub App permissions cannot be granted on a personal account's Kanban board (`
 
 ## 8. Configuration Reference
 
-This is the list of settings in `.github/toheros.config.json`. Every key is optional, and when omitted the default value stated in the comment is used.
+This is the list of settings in `.github/toheros.config.json`. Every key is optional, and when omitted the default value stated in the comment is used (for the log output level, which is specified via GitHub Actions Variables, see [Log output (`LOG_LEVEL`)](#log-output-log_level)).
 
 > [!NOTE]
 > The actual configuration file `.github/toheros.json` (the legacy name `.github/toheros.config.json` is still loaded for backward compatibility, and it also falls back to the older `.github/ai-loop.config.json`) is standard JSON, so comments (`// ...`) cannot be written in it. For a template you can use as is, see [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) for child / standalone repositories or [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) for the parent repository.
@@ -1639,11 +1640,12 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     ],
     // string[] (default: []) — test directories (prefix or glob; e.g. ["tests", "src/**/__tests__"]) excluded from the change-size checks (maxChangedFiles / maxChangedLines) of gate1 to gate3 and the pre-patch-application verification. protectedGlobs (protected-path check) and forbidTestDeletion (test-deletion check) are not excluded
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (engine default: [] / starter config: src/auth/** and migrations/** set to High × Medium) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are parsed ignoring case and surrounding whitespace, and unrecognized values (typos or non-strings) fail safe to High with a warning log.
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (engine default: [] / starter config: src/payment/** and infra/** set to High × Medium) — when a changed path matches globs, imposes a minimum (floor) Impact / Severity on the PR. An omitted axis is Low (no floor). Entries with empty globs are ignored. Values are parsed ignoring case and surrounding whitespace, and unrecognized values (typos or non-strings) fail safe to High with a warning log.
+    // Whereas protectedGlobs stops changes to matching paths themselves and moves them to Wait, riskFloors is a setting for rating the risk (Impact / Severity) higher without stopping the change, so specify paths that do not overlap with protectedGlobs.
     // If multiple entries match, the maximum of each axis is used. Not applied to Gate 1; Gate 2 evaluates the risk matrix with max(AI judgment, existing floor, path floor) and Gate 3 with max(label, path floor).
     // Matching is not affected by testDirs (files under testDirs are also matched). If Gate 3 cannot obtain the changed paths, it fails safe with risk_not_allowed (no auto-merge). The default empty array leaves behavior unchanged
     "riskFloors": [
-      { "globs": ["src/auth/**", "migrations/**"], "impact": "High", "severity": "Medium" }
+      { "globs": ["src/payment/**", "infra/**"], "impact": "High", "severity": "Medium" }
     ],
     // boolean (default: true) — whether to forbid deleting existing tests (deleting test files, a decrease in the number of it() / test())
     "forbidTestDeletion": true,
@@ -1758,7 +1760,7 @@ An optional setting for handling parent/child Issues that span multiple reposito
 
 ### Log output (`LOG_LEVEL`)
 
-Engine logs are written to standard output in JSON Lines format, one JSON object per line. The environment variable `LOG_LEVEL` (`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`, case-insensitive) specifies the minimum level to output. When it is unset or invalid, it defaults to `INFO`. Only the Composition Root (`src/di.config.ts`) reads `LOG_LEVEL` and passes the parsed level to the Logger. On GitHub Actions, setting `LOG_LEVEL` as a Repository / Organization Variable in the target repository (or this repository) applies it to all `reusable-*.yml` stages without editing the caller workflows.
+Engine logs are written to standard output in JSON Lines format, one JSON object per line. The environment variable `LOG_LEVEL` (`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`, case-insensitive) specifies the minimum level to output. When it is unset or invalid, it defaults to `INFO`. Only the Composition Root (`src/di.config.ts`) reads `LOG_LEVEL` and passes the parsed level to the Logger. On GitHub Actions, setting `LOG_LEVEL` as a Repository / Organization Variable in the target repository (or this repository) applies it to all `reusable-*.yml` stages without editing the caller workflows. Note that Claude billing telemetry (`[claude-usage]` lines) is extracted mechanically from the job logs by `cost-dashboard.sh`, so it is output as-is regardless of `LOG_LEVEL`.
 
 ### Runtime setup (`commands.setup`)
 
