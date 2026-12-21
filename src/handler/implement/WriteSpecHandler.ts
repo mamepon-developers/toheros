@@ -9,6 +9,7 @@ import {
   LABEL_HUMAN_DECISION_REQUIRED,
 } from "../../../core/entities/constants/index.ts";
 import {
+  parseDecisionItems,
   parseSpecWriterOutput,
   unwrapParsed,
   type WriteSpecResultDto,
@@ -153,14 +154,26 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           impact: typeof d.impact === "string" ? d.impact : null,
           severity: typeof d.severity === "string" ? d.severity : null,
           needs_human_decision: needsHuman,
-          reason: typeof d.reason === "string" ? d.reason : null,
+          reason:
+            typeof d.reason === "string" && d.reason.trim()
+              ? d.reason
+              : typeof d.decision_reason === "string"
+                ? d.decision_reason
+                : null,
         });
         if (!evaluation.canDraft) {
           // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了し、AI ラベルを外す。
           const dec = evaluation.decision,
-            reason =
+            summaryReason =
               dec.reason.getValue().trim() ||
-              msg.specBlankDecisionDefaultReason;
+              msg.specBlankDecisionDefaultReason,
+            deciderItemsBlock = renderDecisionItems(
+              parseDecisionItems(d.decision_items),
+              locale,
+            ),
+            reason = deciderItemsBlock
+              ? `${summaryReason}\n\n${deciderItemsBlock}`
+              : summaryReason;
           const status =
             this.stateTransition.resolveTargetStatus("spec-writer");
           await this.issuePresenter.addLabels(repo, num, [
