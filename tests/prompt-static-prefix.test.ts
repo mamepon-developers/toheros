@@ -145,6 +145,16 @@ const PROMPT_SPECS: Record<string, PromptStaticPrefixSpec> = {
       '"decomposition_summary"',
     ],
   },
+  "project-sync.md": {
+    staticPlaceholders: ["REPO_CONFIG_JSON", "OUTPUT_LANGUAGE"],
+    dynamicPlaceholders: ["ISSUE_TITLE", "ISSUE_BODY", "HUMAN_COMMENTS"],
+    staticAnchors: [
+      "## 子リポジトリ Issue 発行の絶対ルール（1Repo1Issue）",
+      "## バージョン影響度（SemVer 3区分・`version_bump`）",
+      "## 出力フォーマット（厳守）",
+      '"sync_summary"',
+    ],
+  },
   "review-judge.md": {
     staticPlaceholders: ["OUTPUT_LANGUAGE"],
     dynamicPlaceholders: [

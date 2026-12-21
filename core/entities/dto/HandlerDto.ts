@@ -155,6 +155,7 @@ export interface DecomposeProjectLatestStateDto {
   readonly issueEvents: readonly ClientIssueEventDto[];
   readonly hasParent: FlagVo;
   readonly existingSubIssueCount: CountVo;
+  readonly existingSubIssues?: readonly IssueContextDto[];
   readonly parentInDifferentRepository?: FlagVo;
 }
 

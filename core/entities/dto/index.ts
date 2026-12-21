@@ -11,6 +11,7 @@ export {
   parseAcceptanceCheckOutput,
   parseDecisionItems,
   parseProjectDecomposerOutput,
+  parseProjectSyncOutput,
   parseReviewJudgeOutput,
   parseRevisionSummary,
   parseSpecWriterOutput,

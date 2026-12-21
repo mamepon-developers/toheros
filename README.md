@@ -258,7 +258,7 @@ block-beta
 カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
 
 - **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
-- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。`status:projectgroup` と `status:taskgroup` の分解仕様は同一であり、`AI` 併用時はいずれも**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します（子リポジトリへの Cross-Repo 分解は行いません）。
+- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。`status:projectgroup` と `status:taskgroup` の分解仕様は同一であり、`AI` 併用時はいずれも**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します。一方、親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、`repositories.children` の中から影響のある子リポジトリを AI が判定し、各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、細かい実装分解は子リポジトリ側（`write-spec` や `status:taskgroup`）に委ねます。
 - **親Issue（`TaskGroup` / `ProjectGroup`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → `feature/tag-<x.y.z>`）が作成されます。**人がこの統合 PR をレビューして Approve し、Bot がマージしてスモークテストを通過した時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します（人が自分でマージ操作を行うのは `feature/tag-<x.y.z>` → `develop` のリリース PR のみです）。
 - **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します（親リポジトリでは `TaskGroup` / `status:taskgroup` が `ProjectGroup` / `status:projectgroup` に置き換わります）。
 
@@ -1673,7 +1673,7 @@ gh secret list   --repo "$TARGET_REPO"
   },
 
   "repositories": {
-    // object[] (default: []) — Cross-Repo 連携対象の子リポジトリ一覧（`status:projectgroup` / `status:taskgroup` の分解では他リポジトリへ分割せず同一リポジトリ内に起票）
+    // object[] (default: []) — `status:sync` 付与時に影響判定のうえ 1Repo1Issue で起票できる管理対象の子リポジトリ一覧（`status:projectgroup` / `status:taskgroup` の分解では他リポジトリへ分割せず同一リポジトリ内に起票）
     "children": [
       // slug: "owner/repo" 形式（必須）、role / description: 任意（分割時の振り分けの手がかり）
       { "slug": "your-org/your-backend", "role": "backend", "description": "API サーバー" }

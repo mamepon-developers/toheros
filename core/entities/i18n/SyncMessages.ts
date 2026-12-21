@@ -1,0 +1,110 @@
+import {
+  PROJECT_SYNCED_MARKER,
+  SYNC_CHILD_MARKER_PREFIX,
+  SYNC_PARENT_MARKER_PREFIX,
+} from "../constants/WorkflowDefaultsConst.ts";
+import type { VersionBumpVo } from "../vo/index.ts";
+import type { SupportedLocale } from "./Locale.ts";
+import type { MessageCatalog } from "./MessageCatalog.ts";
+
+export interface SyncLocaleMessages {
+  readonly syncedIssuesHeading: string;
+  readonly emptyChildrenWaitReason: string;
+  readonly noImpactedReposWaitReason: (detail?: string) => string;
+  readonly needsDecisionWaitReason: (reason?: string) => string;
+  readonly unregisteredIgnoredWarning: (repos: readonly string[]) => string;
+  readonly syncCompleteComment: (
+    newCount: number,
+    summary: string,
+    list: string,
+  ) => string;
+  readonly syncErrorWaitReason: (log: string, partial: string) => string;
+}
+
+const JA_SYNC: SyncLocaleMessages = {
+  syncedIssuesHeading: "## 同期発行された子 Issue（Synced Child Issues）",
+  emptyChildrenWaitReason:
+    "`repositories.children` が未設定または空のため、`status:sync` による子リポジトリへの Issue 発行対象がありません。\n\n`.github/toheros.config.json` の `repositories.children` を設定したうえで、再度 `status:sync` ラベルを付与してください。",
+  noImpactedReposWaitReason: (detail): string =>
+    `${detail?.trim() || "親 Issue の要件から影響のある子リポジトリ（`repositories.children`）が 0 件と判定されたため、子 Issue は発行しませんでした。"}\n\n要件や対象子リポジトリを補足したうえで、再度 \`status:sync\` ラベルを付与してください。`,
+  needsDecisionWaitReason: (reason): string =>
+    `${reason?.trim() || "親 Issue の要件に判断が必要な箇所があり、影響のある子リポジトリを一意に確定できませんでした。"}\n\n補足コメントまたは本文を追記のうえ、再度 \`status:sync\` ラベルを付与してください。`,
+  unregisteredIgnoredWarning: (repos): string =>
+    `⚠️ \`repositories.children\` に未登録のリポジトリ指定（${repos.map((r) => `\`${r}\``).join(", ")}）は発行対象から除外しました。`,
+  syncCompleteComment: (cnt, sum, list): string =>
+    `🔄 **Sync 子リポジトリ Issue 発行完了（${cnt} 件を作成）**:\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  syncErrorWaitReason: (log, partial): string =>
+    `Sync による子リポジトリ Issue 発行中にエラーが発生しました${log}。${partial}`,
+};
+
+const EN_SYNC: SyncLocaleMessages = {
+  syncedIssuesHeading: "## Synced Child Issues",
+  emptyChildrenWaitReason:
+    "`repositories.children` is unset or empty, so there are no child repositories to emit issues to for `status:sync`.\n\nPlease configure `repositories.children` in `.github/toheros.config.json` and re-apply the `status:sync` label.",
+  noImpactedReposWaitReason: (detail): string =>
+    `${detail?.trim() || "No impacted child repositories in `repositories.children` were identified from the parent Issue requirements, so no child issues were created."}\n\nPlease clarify the requirements or target repositories and re-apply the \`status:sync\` label.`,
+  needsDecisionWaitReason: (reason): string =>
+    `${reason?.trim() || "The parent Issue requirements involve design decisions that prevented uniquely determining the impacted child repositories."}\n\nPlease add details to the Issue body or comments and re-apply the \`status:sync\` label.`,
+  unregisteredIgnoredWarning: (repos): string =>
+    `⚠️ Ignored repository targets not registered in \`repositories.children\`: ${repos.map((r) => `\`${r}\``).join(", ")}.`,
+  syncCompleteComment: (cnt, sum, list): string =>
+    `🔄 **Sync Child Repository Issue Emission Complete (created ${cnt} issue(s))**:\n\n${sum ? `${sum}\n\n` : ""}${list}`,
+  syncErrorWaitReason: (log, partial): string =>
+    `An error occurred during Sync child repository issue emission${log}.${partial}`,
+};
+
+export function getSyncMessages(locale: SupportedLocale): SyncLocaleMessages {
+  return locale === "ja" ? JA_SYNC : EN_SYNC;
+}
+
+export function buildSyncParentMarker(parentRef: string): string {
+  return `${SYNC_PARENT_MARKER_PREFIX} ${parentRef.trim().toLowerCase()} -->`;
+}
+
+export function buildSyncChildMarker(childRef: string): string {
+  return `${SYNC_CHILD_MARKER_PREFIX} ${childRef.trim().toLowerCase()} -->`;
+}
+
+export function renderSyncedChildIssueBody(input: {
+  readonly parentRef: string;
+  readonly overview: string;
+  readonly acceptanceCriteria: string;
+  readonly msg: MessageCatalog;
+}): string {
+  const normalizedRef = input.parentRef.trim().toLowerCase();
+  const requirementBody = input.msg.decomposeChildRepositoryRequirementBody(
+    normalizedRef,
+    input.overview,
+    input.acceptanceCriteria,
+  );
+  return `${buildSyncParentMarker(normalizedRef)}\n${requirementBody}`;
+}
+
+export function stripProjectSyncedSection(body: string): string {
+  const raw = String(body ?? "");
+  const markerIdx = raw.indexOf(PROJECT_SYNCED_MARKER);
+  if (markerIdx < 0) return raw.trim();
+  const before = raw
+    .slice(0, markerIdx)
+    .replace(/\n*---\s*\n*$/, "")
+    .trim();
+  return before;
+}
+
+export function buildSyncedParentSection(input: {
+  readonly parentBump: VersionBumpVo;
+  readonly summary: string;
+  readonly lines: readonly string[];
+  readonly syncMsg: SyncLocaleMessages;
+}): string {
+  const { parentBump, summary, lines, syncMsg } = input;
+  return [
+    PROJECT_SYNCED_MARKER,
+    syncMsg.syncedIssuesHeading,
+    `**Version impact (SemVer)**: \`${parentBump.toLabel()}\`\n`,
+    summary ? `${summary}\n` : "",
+    ...lines,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
