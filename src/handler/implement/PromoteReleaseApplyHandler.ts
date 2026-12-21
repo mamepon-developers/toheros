@@ -103,7 +103,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     }
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
+    const isProjectIntegration =
+        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
           ? effectiveLinked.body.getValue()
@@ -111,9 +113,10 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
               "string"
             ? String((effectiveLinked as { body?: unknown }).body)
             : "",
-      unsatisfied = linkedBody
-        ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
-        : [];
+      unsatisfied =
+        !isProjectIntegration && linkedBody
+          ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+          : [];
     if (unsatisfied.length > 0) {
       return this.effects.escalateWait(
         { ...ctx, linkedIssue: effectiveLinked },
@@ -163,7 +166,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
+    const isProjectIntegration =
+        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
           ? effectiveLinked.body.getValue()
@@ -171,9 +176,10 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
               "string"
             ? String((effectiveLinked as { body?: unknown }).body)
             : "",
-      unsatisfied = linkedBody
-        ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
-        : [];
+      unsatisfied =
+        !isProjectIntegration && linkedBody
+          ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+          : [];
     if (unsatisfied.length > 0) {
       return this.effects.escalateWait(
         { ...ctx, linkedIssue: effectiveLinked },
@@ -193,6 +199,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
       linkedIssueLabels: ctx.linkedIssue?.labels,
       aiLabel: ctx.config.aiLabel,
       headCiState: ctx.headCiState ?? null,
+      headBranch: ctx.pullRequest.headBranch,
+      tagPattern: ctx.config.branches?.tag,
+      isProjectIntegrationPr: isProjectIntegration,
       locale: ctx.config.locale.getValue(),
     });
     // prepare 時点で既に昇格条件を満たしていた場合（競合解消不可・autoRebase 無効等での hold）は直接マージへバイパスしない。
@@ -217,6 +226,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           linkedIssueLabels: linked?.labels,
           aiLabel: ctx.config.aiLabel,
           headCiState: effectiveCiState,
+          headBranch: ctx.pullRequest.headBranch,
+          tagPattern: ctx.config.branches?.tag,
+          isProjectIntegrationPr: isProjectIntegration,
           locale: ctx.config.locale.getValue(),
         });
       if (promo.shouldPromote.getValue()) {

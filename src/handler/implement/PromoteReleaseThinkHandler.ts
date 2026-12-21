@@ -231,22 +231,11 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
         throw new Error("IStateTransitionLogic is required.");
       }
       if (
-        !this.stateTransition.resolveRule(
+        !this.stateTransition.isAllowedFromStatus(
           "approve-release",
-          undefined,
-          new TransitionEventVo("pull_request_review.submitted"),
-        ).from[0] ||
-        !this.stateTransition
-          .resolveRule(
-            "approve-release",
-            undefined,
-            new TransitionEventVo("pull_request_review.submitted"),
-          )
-          .from.some((f) =>
-            latest.linkedIssue?.status
-              ? f.equals(latest.linkedIssue.status)
-              : false,
-          )
+          latest.linkedIssue.status,
+          { event: new TransitionEventVo("pull_request_review.submitted") },
+        )
       )
         return true;
     }

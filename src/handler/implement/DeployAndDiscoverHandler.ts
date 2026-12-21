@@ -128,6 +128,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           }
           const terminalStatus = this.projectLogic.resolveTerminalStatus({
             currentLabels: latest?.labels ?? [],
+            issueBody: latest?.body,
           });
           await this.issuePresenter.postComment(
             repo,
