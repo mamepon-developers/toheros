@@ -102,6 +102,16 @@ export interface IProjectLogic {
     parentRepository: string,
     children: readonly string[],
   ): ResolvedTargetRepositoryDto;
+  /**
+   * `status:projectgroup` / `status:taskgroup` 共通の分解先リポジトリ解決。
+   * いずれのラベルでも常に同一リポジトリ（`parentRepository`）内の Task サブ Issue へ分解し、
+   * `repositories.children`（`configuredChildren`）への他リポジトリ分解は行わない。
+   */
+  resolveGroupDecompositionTargets(input: {
+    readonly tasks: readonly Pick<RawChildTaskInputDto, "target_repository">[];
+    readonly parentRepository: string;
+    readonly configuredChildren?: readonly string[];
+  }): readonly ResolvedTargetRepositoryDto[];
   formatIssueReference(
     issueNumber: IssueNumber | number,
     repository: string,

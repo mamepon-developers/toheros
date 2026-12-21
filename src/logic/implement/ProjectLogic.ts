@@ -189,6 +189,27 @@ export class ProjectLogic implements IProjectLogic {
       ? { repository: requested, unregistered: false, requested: null }
       : { repository: parent, unregistered: true, requested };
   }
+  resolveGroupDecompositionTargets({
+    tasks,
+    parentRepository,
+    configuredChildren = [],
+  }: Parameters<
+    IProjectLogic["resolveGroupDecompositionTargets"]
+  >[0]): readonly ResolvedTargetRepositoryDto[] {
+    const parent = parentRepository.trim().toLowerCase(),
+      known = new Set(
+        configuredChildren.map((c) => c.trim().toLowerCase()).filter(Boolean),
+      );
+    return tasks.map((task) => {
+      const requested = String(task.target_repository ?? "")
+        .trim()
+        .toLowerCase();
+      if (requested === "" || requested === parent || known.has(requested)) {
+        return { repository: parent, unregistered: false, requested: null };
+      }
+      return { repository: parent, unregistered: true, requested };
+    });
+  }
   formatIssueReference(
     issueNumber: IssueNumber | number,
     repository: string,

@@ -3,9 +3,14 @@ on:
   workflow_call:
     inputs:
       issue-number:
-        description: "Parent Project Issue number to decompose into child sub-issues"
+        description: "Parent TaskGroup / ProjectGroup Issue number to decompose into same-repository Task sub-issues"
         required: true
         type: string
+      trigger-label:
+        description: "Label name added when triggered by issues.labeled (status:projectgroup | status:taskgroup | AI)"
+        required: false
+        type: string
+        default: ""
       config-path:
         description: "Path to toheros.config.json (containing board & guardrail config) in caller repo"
         required: false
@@ -160,6 +165,7 @@ jobs:
           github-token: ${{ steps.stage-env.outputs.github-token }}
           app-slug: ${{ steps.stage-env.outputs.app-slug }}
           issue-number: ${{ inputs.issue-number }}
+          trigger-label: ${{ inputs.trigger-label || github.event.label.name }}
           config-path: ${{ inputs.config-path }}
           claude-prefix: ${{ steps.stage-env.outputs.claude-prefix }}
           anthropic-federation-rule-id: ${{ inputs.anthropic-federation-rule-id }}
