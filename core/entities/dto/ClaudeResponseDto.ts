@@ -215,7 +215,7 @@ function parseDecisionItem(raw: unknown): DecisionItemDto | null {
 }
 
 /** `decision_items` を寛容にパースする。配列でない場合は空、不正な要素は読み飛ばす。 */
-function parseDecisionItems(raw: unknown): DecisionItemDto[] {
+export function parseDecisionItems(raw: unknown): DecisionItemDto[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((r) => parseDecisionItem(r) ?? []);
 }
