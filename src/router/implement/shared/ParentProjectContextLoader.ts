@@ -24,6 +24,10 @@ import type {
   ParentHierarchy,
 } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+import {
+  hydrateSyncedSubIssues,
+  resolveCrossRepoParentOrMarker,
+} from "./SyncHierarchyHelper.ts";
 
 @injectable()
 export class ParentProjectContextLoader implements IParentProjectContextLoader {
@@ -89,11 +93,12 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     childNum: IssueNumber,
   ): Promise<CrossRepoParentTargetDto | null> {
     const h = await this.fetchHierarchy(repo, childNum);
-    if (!h.parent || h.parent.repository.equals(repo)) return null;
-    return {
-      parentRepository: h.parent.repository,
-      parentIssueNumber: h.parent.issueNumber,
-    };
+    return resolveCrossRepoParentOrMarker({
+      repo,
+      childNum,
+      parent: h.parent,
+      fetchIssue: (r, n) => this.issueResolver.fetchIssue(r, n),
+    });
   }
   async buildAdvanceContext(
     repo: RepositorySlug,
@@ -132,7 +137,12 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
         ? await this.issueResolver
             .fetchIssueEvents(parentRepo, parent.issueNumber)
             .catch(() => [])
-        : [];
+        : [],
+      hydratedSubs = await hydrateSyncedSubIssues({
+        parentBody: parent.body?.getValue() ?? "",
+        existingSubIssues: subIssues,
+        fetchIssue: (r, n) => this.issueResolver.fetchIssue(r, n),
+      });
     return {
       repository: repo,
       ...(sameRepo ? {} : { parentRepository: parentRepo }),
@@ -140,7 +150,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
       defaultBranch: defBranch,
       hierarchy: {
         parent,
-        subIssues,
+        subIssues: hydratedSubs,
         integrationBranch: exists ? intBranch : null,
       },
       parentEvents,

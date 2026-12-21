@@ -568,6 +568,7 @@ export class ConfigLogic implements IConfigLogic {
         statuses: StatusOptionMapVo.fromPlain({
           projectgroup: trimmed(st.projectgroup, "ProjectGroup"),
           taskgroup: trimmed(st.taskgroup, "TaskGroup"),
+          sync: trimmed(st.sync, "Sync"),
           backlog: trimmed(st.backlog, "Backlog"),
           ready: trimmed(st.ready, "Ready"),
           inprogress: trimmed(st.inprogress, "InProgress"),

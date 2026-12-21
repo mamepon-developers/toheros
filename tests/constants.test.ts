@@ -38,11 +38,12 @@ const readRepoFile = (rel: string): string =>
   readFileSync(join(repoRoot, rel), "utf8");
 
 describe("constants module integrity & backward-compatible re-exports", () => {
-  it("defines all 23 standard workflow labels in LABEL_COLORS (including status:projectgroup and status:taskgroup)", () => {
-    assert.equal(Object.keys(LABEL_COLORS).length, 23);
+  it("defines all 24 standard workflow labels in LABEL_COLORS (including status:projectgroup, status:taskgroup, and status:sync)", () => {
+    assert.equal(Object.keys(LABEL_COLORS).length, 24);
     assert.ok(LABEL_COLORS[DEFAULT_AI_LABEL]);
     assert.ok(LABEL_COLORS[LABEL_STATUS_PROJECTGROUP]);
     assert.ok(LABEL_COLORS[LABEL_STATUS_TASKGROUP]);
+    assert.ok(LABEL_COLORS["status:sync"]);
     assert.ok(LABEL_COLORS["status:backlog"]);
     assert.ok(LABEL_COLORS["auto-release:eligible"]);
     assert.ok(LABEL_COLORS["auto-release:blocked"]);
@@ -131,10 +132,10 @@ describe("constants module integrity & backward-compatible re-exports", () => {
 });
 
 describe("standard label definitions stay in sync across constants and setup-labels.sh", () => {
-  it("defines LABEL_DESCRIPTIONS with exactly the same 23 keys as LABEL_COLORS", () => {
+  it("defines LABEL_DESCRIPTIONS with exactly the same 24 keys as LABEL_COLORS", () => {
     const descKeys = Object.keys(LABEL_DESCRIPTIONS).sort();
     const colorKeys = Object.keys(LABEL_COLORS).sort();
-    assert.equal(descKeys.length, 23);
+    assert.equal(descKeys.length, 24);
     assert.deepEqual(descKeys, colorKeys);
     for (const key of descKeys) {
       assert.ok(
@@ -162,8 +163,8 @@ describe("standard label definitions stay in sync across constants and setup-lab
     const rawLines = script
       .split("\n")
       .filter((line) => /^create_label\s/.test(line));
-    assert.equal(rawLines.length, 23);
-    assert.equal(entries.length, 23);
+    assert.equal(rawLines.length, 24);
+    assert.equal(entries.length, 24);
     assert.deepEqual(
       entries.map((e) => e.name).sort(),
       Object.keys(LABEL_COLORS).sort(),

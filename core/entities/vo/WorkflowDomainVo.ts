@@ -3,6 +3,7 @@ import { ValueObject } from "./ValueObject.ts";
 export const KANBAN_STATUS_VALUES = [
   "projectgroup",
   "taskgroup",
+  "sync",
   "backlog",
   "ready",
   "inprogress",
@@ -42,10 +43,11 @@ function includes<V extends string>(
   );
 }
 
-/** Kanban status (ProjectGroup / TaskGroup + 7 execution/lifecycle statuses). */
+/** Kanban status (ProjectGroup / TaskGroup / Sync + 7 execution/lifecycle statuses). */
 export class KanbanStatus extends ValueObject<KanbanStatusValue> {
   static readonly ProjectGroup = new KanbanStatus("projectgroup");
   static readonly TaskGroup = new KanbanStatus("taskgroup");
+  static readonly Sync = new KanbanStatus("sync");
   static readonly Backlog = new KanbanStatus("backlog");
   static readonly Ready = new KanbanStatus("ready");
   static readonly InProgress = new KanbanStatus("inprogress");
@@ -67,6 +69,11 @@ export class KanbanStatus extends ValueObject<KanbanStatusValue> {
   /** `ProjectGroup` / `TaskGroup`（リポジトリ内で子 Issue へ分割される親アンブレラステータス）か判定する。 */
   isGroup(): boolean {
     return this.value === "projectgroup" || this.value === "taskgroup";
+  }
+
+  /** `Sync`（親リポジトリから影響子リポジトリへ 1Repo1Issue 同期起票する親ステータス）か判定する。 */
+  isSync(): boolean {
+    return this.value === "sync";
   }
 
   protected validator(value: KanbanStatusValue): boolean {

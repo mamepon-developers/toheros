@@ -68,6 +68,7 @@ create_label() {
   local color="$2"
   local desc="$3"
   if [ "$name" = "status:projectgroup" ] && [ "$ROLE" != "parent" ]; then return 0; fi
+  if [ "$name" = "status:sync" ] && [ "$ROLE" != "parent" ]; then return 0; fi
   if [ "$name" = "status:taskgroup" ] && [ "$ROLE" = "parent" ]; then return 0; fi
   gh label create "$name" --repo "$REPO" --color "$color" --description "$desc" --force
 }
@@ -79,6 +80,7 @@ create_label "AI"                "7057ff" "Eligible for autonomous AI implementa
 # ProjectGroup/TaskGroup: Orange, Backlog: Gray, Ready: Blue, InProgress: Green, InReview: Yellow, Release: Purple, Wait: Red, Done: Pink
 create_label "status:projectgroup" "fb8500" "Kanban Status: ProjectGroup (Orange - parent repository umbrella)"
 create_label "status:taskgroup"    "fb8500" "Kanban Status: TaskGroup (Orange - child repository task umbrella)"
+create_label "status:sync"         "1d76db" "Kanban Status: Sync (Blue - parent cross-repository issue sync)"
 create_label "status:backlog"    "cfd3d7" "Kanban Status: Backlog (Gray)"
 create_label "status:ready"      "0969da" "Kanban Status: Ready (Blue - triggers AI Implementer)"
 create_label "status:inprogress" "1a7f37" "Kanban Status: InProgress (Green)"

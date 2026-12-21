@@ -40,10 +40,14 @@ export const LABEL_HUMAN_DECISION_REQUIRED = "human-decision-required";
 
 export const DEFAULT_FALLBACK_LABEL_COLOR = "ededed";
 
+/** GitHub Projects v2 single-select color fixed to Blue for `status:sync`. */
+export const KANBAN_BOARD_STATUS_SYNC_COLOR = "BLUE" as const;
+
 export const LABEL_COLORS: Readonly<Record<string, string>> = {
   [DEFAULT_AI_LABEL]: "7057ff",
   [LABEL_STATUS_PROJECTGROUP]: "fb8500",
   [LABEL_STATUS_TASKGROUP]: "fb8500",
+  [LABEL_STATUS_SYNC]: "1d76db",
   [LABEL_STATUS_BACKLOG]: "cfd3d7",
   [LABEL_STATUS_READY]: "0969da",
   [LABEL_STATUS_INPROGRESS]: "1a7f37",
@@ -72,6 +76,8 @@ export const LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Kanban Status: ProjectGroup (Orange - parent repository umbrella)",
   [LABEL_STATUS_TASKGROUP]:
     "Kanban Status: TaskGroup (Orange - child repository task umbrella)",
+  [LABEL_STATUS_SYNC]:
+    "Kanban Status: Sync (Blue - parent cross-repository issue sync)",
   [LABEL_STATUS_BACKLOG]: "Kanban Status: Backlog (Gray)",
   [LABEL_STATUS_READY]: "Kanban Status: Ready (Blue - triggers AI Implementer)",
   [LABEL_STATUS_INPROGRESS]: "Kanban Status: InProgress (Green)",

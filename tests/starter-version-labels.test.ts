@@ -213,6 +213,7 @@ describe("setup-labels.sh --role 必須オプション (#1223)", () => {
       const parentCalls = readCalls();
       const parentLabels = extractCreatedLabelNames(parentCalls);
       assert.ok(parentLabels.includes("status:projectgroup"));
+      assert.ok(parentLabels.includes("status:sync"));
       assert.equal(parentLabels.includes("status:taskgroup"), false);
       assert.deepEqual(
         parentLabels.sort(),
@@ -234,9 +235,12 @@ describe("setup-labels.sh --role 必須オプション (#1223)", () => {
       const childLabels = extractCreatedLabelNames(childCalls);
       assert.ok(childLabels.includes("status:taskgroup"));
       assert.equal(childLabels.includes("status:projectgroup"), false);
+      assert.equal(childLabels.includes("status:sync"), false);
       assert.deepEqual(
         childLabels.sort(),
-        allExpected.filter((n) => n !== "status:projectgroup").sort(),
+        allExpected
+          .filter((n) => n !== "status:projectgroup" && n !== "status:sync")
+          .sort(),
       );
       assert.ok(
         childCalls.every((c) => c.includes("--repo my-org/child-repo ")),

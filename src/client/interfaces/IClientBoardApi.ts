@@ -1,6 +1,8 @@
 import type {
   ClientAddBoardItemResultDto,
   ClientBoardDto,
+  ClientBoardFieldOptionDto,
+  ClientEnsureSingleSelectOptionInputDto,
   ClientResolveBoardInputDto,
   ClientUpdateSingleSelectFieldInputDto,
 } from "../../../core/entities/dto/index.ts";
@@ -18,4 +20,7 @@ export interface IClientBoardApi {
   updateSingleSelectField(
     input: ClientUpdateSingleSelectFieldInputDto,
   ): Promise<void>;
+  ensureSingleSelectOption?(
+    input: ClientEnsureSingleSelectOptionInputDto,
+  ): Promise<ClientBoardFieldOptionDto | null>;
 }

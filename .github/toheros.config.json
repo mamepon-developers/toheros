@@ -12,6 +12,7 @@
     "statuses": {
       "projectgroup": "ProjectGroup",
       "taskgroup": "TaskGroup",
+      "sync": "Sync",
       "backlog": "Backlog",
       "ready": "Ready",
       "inprogress": "InProgress",

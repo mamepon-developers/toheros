@@ -113,10 +113,12 @@ REPO_NAME="${REPO##*/}"
 CFG_OWNER=""
 CFG_NUMBER=""
 GROUP_STATUS_NAME=""
+SYNC_STATUS_NAME=""
 if [ -f "$CONFIG_FILE" ]; then
   CFG_OWNER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.owner || ""));' "$CONFIG_FILE")"
   CFG_NUMBER="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(c?.board?.projectNumber || ""));' "$CONFIG_FILE")"
   GROUP_STATUS_NAME="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),st=c?.board?.statuses||{},role=process.argv[2];process.stdout.write(String((role==="parent"?st.projectgroup:st.taskgroup)||"").trim());' "$CONFIG_FILE" "$ROLE")"
+  SYNC_STATUS_NAME="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),st=c?.board?.statuses||{};process.stdout.write(String(st.sync||"").trim());' "$CONFIG_FILE")"
 fi
 
 BOARD_OWNER="${CFG_OWNER:-$REPO_OWNER}"
@@ -132,7 +134,7 @@ else
   echo "Configuring GitHub Projects v2 Kanban for ${REPO} (owner: ${BOARD_OWNER}, role: ${ROLE})..."
 fi
 
-export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY ROLE GROUP_STATUS_NAME
+export REPO_OWNER REPO_NAME BOARD_OWNER PROJECT_NUMBER PROJECT_TITLE CHECK_WORKFLOWS_ONLY ROLE GROUP_STATUS_NAME SYNC_STATUS_NAME
 
 node --input-type=module <<'EOF'
 import { execFileSync } from "node:child_process";
@@ -154,6 +156,8 @@ if (role !== "parent" && role !== "child") {
 const groupStatusName =
   (process.env.GROUP_STATUS_NAME || "").trim() ||
   (role === "parent" ? "ProjectGroup" : "TaskGroup");
+const syncStatusName =
+  (process.env.SYNC_STATUS_NAME || "").trim() || "Sync";
 
 function graphql(query, variables = {}) {
   const inputPayload = { query, variables };
@@ -427,6 +431,16 @@ const desiredFields = [
             ? "Parent repository umbrella issue (ProjectGroup); decomposed into child Project / cross-repo TaskGroup issues when AI-labeled"
             : "Child/standalone repository umbrella issue (TaskGroup); decomposed into child Task sub-issues when AI-labeled",
       },
+      ...(role === "parent"
+        ? [
+            {
+              name: syncStatusName,
+              color: "BLUE",
+              description:
+                "Parent repository cross-repo sync issue; emits 1 issue per impacted child repository and closes when all child issues close",
+            },
+          ]
+        : []),
       { name: "Backlog", color: "GRAY", description: "AI specification research / backlog" },
       { name: "Ready", color: "BLUE", description: "Approved by human; triggers AI Implementer for AI-tagged issues" },
       { name: "InProgress", color: "GREEN", description: "AI implementation and quality gates in progress" },

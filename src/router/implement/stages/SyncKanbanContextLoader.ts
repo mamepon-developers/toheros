@@ -9,6 +9,7 @@ import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.t
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
+import { parseSyncParentMarkerTarget } from "../shared/SyncHierarchyHelper.ts";
 import {
   fetchStaleWaitMergedIssues,
   hasMergedLinkedPullRequest,
@@ -88,25 +89,34 @@ export class SyncKanbanContextLoader
       ev,
       triggerLabel,
     );
-    // Only an explicit `false` (`parent_issue_url: null`) means "no parent"; `undefined` must still be explored.
-    const mayHaveParent = raw.hasParent?.getValue() !== false;
+    const markerCross = parseSyncParentMarkerTarget(
+      dto.body?.getValue() ?? "",
+      repo,
+    );
+    // Only an explicit `false` (`parent_issue_url: null`) without sync marker means "no parent"; `undefined` must still be explored.
+    const mayHaveParent =
+      raw.hasParent?.getValue() !== false || markerCross !== null;
     // 親の存在が確定している場合のみ階層を取得する（不明時は遅延ロードに任せ API を叩かない）
-    let diffRepo = false,
-      cachedCrossTarget: CrossRepoParentTargetDto | null | undefined;
-    const hasConfirmedParent = Boolean(raw.hasParent?.getValue());
-    if (hasConfirmedParent) {
+    let diffRepo = markerCross !== null,
+      cachedCrossTarget: CrossRepoParentTargetDto | null | undefined =
+        markerCross ?? undefined;
+    const hasNativeParent = Boolean(raw.hasParent?.getValue()),
+      hasConfirmedParent = hasNativeParent || markerCross !== null;
+    if (hasNativeParent) {
       try {
         const h = await this.parentLoader.fetchHierarchy(repo, num);
-        diffRepo = h.parent ? !h.parent.repository.equals(repo) : false;
+        diffRepo = h.parent
+          ? !h.parent.repository.equals(repo)
+          : markerCross !== null;
         cachedCrossTarget =
           h.parent && diffRepo
             ? {
                 parentRepository: h.parent.repository,
                 parentIssueNumber: h.parent.issueNumber,
               }
-            : null;
+            : (markerCross ?? null);
       } catch {
-        diffRepo = false;
+        diffRepo = markerCross !== null;
       }
     }
     const parentInDifferentRepository = new FlagVo(diffRepo);
