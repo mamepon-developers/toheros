@@ -932,7 +932,7 @@ toheros/
 │       ├── reusable-auto-merge-gate3.yml  # Auto-merge eligible PRs under Gate 3 conditions (opt-in)
 │       ├── reusable-deploy-and-loop.yml   # Release: smoke test, close as completed, file the next Issue
 │       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
-│       ├── translate-readme.yml           # Automatic README.md → README.en.md translation (on push to develop)
+│       ├── translate-readme.yml           # Automatic README.md → README.en.md translation (on push to feature/tag-*)
 │       ├── check-develop-base.yml         # Head-branch constraint for PRs targeting develop (only feature/tag-x.y.z allowed)
 │       └── {lint,typecheck,test}.yml      # CI (3)
 │
@@ -1952,7 +1952,7 @@ pnpm build:cost-dashboard                                           # Regenerate
 
 ### Automatic README translation
 
-`README.en.md` is automatically translated and updated by [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml) (`TranslateReadmeHandler` / `prompts/translate-readme.md`) when `README.md` changes on a push to `develop`. **Do not edit `README.en.md` by hand; update only `README.md` (the Japanese version).**
+`README.en.md` is automatically translated and updated by [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml) (`TranslateReadmeHandler` / `prompts/translate-readme.md`) when `README.md` changes on a push to a release-candidate branch (`feature/tag-*`), and the update is committed to that same branch (it never pushes directly to `develop`, so the latest `README.en.md` is already included at the time of the release tag `vX.Y.Z`). **Do not edit `README.en.md` by hand; update only `README.md` (the Japanese version).**
 
 ---
 
