@@ -13,5 +13,10 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["core/**/*.ts", "src/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "core/**/*.ts",
+    "src/**/*.ts",
+    "scripts/release/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }
