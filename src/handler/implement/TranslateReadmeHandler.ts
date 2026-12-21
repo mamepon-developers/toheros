@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { inject, injectable } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
+  CLAUDE_EFFORT_LEVELS,
   CLAUDE_MAX_TURNS,
+  CLAUDE_MAX_TURNS_LIGHT_AGENT,
   CLAUDE_TOOLS_AGENT_WRITE,
 } from "../../../core/entities/constants/index.ts";
 import type {
@@ -29,6 +31,7 @@ import {
   TranslateReadmeOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IReadmeTranslationLogic } from "../../logic/interfaces/IReadmeTranslationLogic.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { ITranslateReadmeHandler } from "../interfaces/ITranslateReadmeHandler.ts";
@@ -43,6 +46,8 @@ export class TranslateReadmeHandler implements ITranslateReadmeHandler {
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
+    @inject(DI_TYPES.ExecutionProfileLogic)
+    private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
   async handle(
@@ -121,15 +126,45 @@ export class TranslateReadmeHandler implements ITranslateReadmeHandler {
         rangeText.length > MAX_RANGE_TEXT_LENGTH
           ? `${rangeText.slice(0, MAX_RANGE_TEXT_LENGTH)} ... (truncated; see README_DIFF_PATH)`
           : rangeText;
+      const profile = this.executionProfileLogic
+          ? this.executionProfileLogic.resolveTranslateReadmeProfile({
+              fullTranslation: changed.fullTranslation,
+              configuredModel: config.anthropic?.models?.implementer ?? null,
+              configuredEffort: config.anthropic?.efforts?.implementer ?? null,
+            })
+          : null,
+        isFull = changed.fullTranslation.getValue(),
+        explicitEffort =
+          config.anthropic?.efforts?.implementer?.getValue().trim() ?? "",
+        fallbackEffort =
+          explicitEffort ||
+          (isFull ? CLAUDE_EFFORT_LEVELS.STANDARD : CLAUDE_EFFORT_LEVELS.LOW),
+        resolvedMaxTurns = profile
+          ? profile.maxTurns
+          : new PositiveIntVo(
+              isFull
+                ? CLAUDE_MAX_TURNS.IMPLEMENTER
+                : CLAUDE_MAX_TURNS_LIGHT_AGENT,
+            ),
+        resolvedModel = profile
+          ? new TextVo(profile.model.getValue())
+          : new TextVo(
+              config.anthropic?.models?.implementer?.getValue() ??
+                CLAUDE_DEFAULT_MODELS.implementer,
+            ),
+        resolvedEffort = profile
+          ? profile.effort.getValue()
+            ? profile.effort
+            : config.anthropic?.efforts?.implementer
+          : fallbackEffort
+            ? new TextVo(fallbackEffort)
+            : config.anthropic?.efforts?.implementer;
       await this.claudeRepo.runAgent({
         promptFileName: new TextVo("translate-readme.md"),
         allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
-        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
-        model: new TextVo(
-          config.anthropic?.models?.implementer?.getValue() ??
-            CLAUDE_DEFAULT_MODELS.implementer,
-        ),
-        effort: config.anthropic?.efforts?.implementer,
+        maxTurns: resolvedMaxTurns,
+        model: resolvedModel,
+        effort: resolvedEffort,
         maxBudgetUsd: config.anthropic?.maxBudgetUsd?.implementer,
         oidcConfig: config.anthropic?.oidc,
         variables: TemplateVariablesVo.fromPlain({

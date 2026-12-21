@@ -13,6 +13,7 @@ import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContex
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
 import {
+  overlayThinkDecision,
   resolveImplementApplyDecision,
   serializeImplementBundle,
 } from "./DecisionArtifactHelper.ts";
@@ -113,7 +114,12 @@ export class ImplementBundleLoader
     return [dir, { context, prepared }];
   }
   async loadThinkInput(): Promise<dto.ImplementThinkStageInputDto> {
-    return this.readBundle("implement-think")[1];
+    const [dir, { context, prepared }] = this.readBundle("implement-think");
+    const { decisionResultPath } = resolveImplementArtifactPaths(dir);
+    return {
+      context,
+      prepared: overlayThinkDecision(prepared, decisionResultPath),
+    };
   }
   async loadApplyInput(): Promise<dto.ImplementApplyStageInputDto> {
     const [dir, { context, prepared }] = this.readBundle("implement-apply");

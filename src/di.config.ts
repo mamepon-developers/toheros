@@ -77,6 +77,7 @@ import { CostDashboardRenderLogic } from "./logic/implement/CostDashboardRenderL
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
 import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
+import { ExecutionProfileLogic } from "./logic/implement/ExecutionProfileLogic.ts";
 import { FileBundleLogic } from "./logic/implement/FileBundleLogic.ts";
 import { HierarchyTermLogic } from "./logic/implement/HierarchyTermLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
@@ -286,6 +287,7 @@ export function buildBaseContainer(
     [DI_TYPES.WorkflowPinLogic, WorkflowPinLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
+    [DI_TYPES.ExecutionProfileLogic, ExecutionProfileLogic],
     [DI_TYPES.FileBundleLogic, FileBundleLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],

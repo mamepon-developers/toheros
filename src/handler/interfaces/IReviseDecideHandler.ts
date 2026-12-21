@@ -7,6 +7,8 @@ import type {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   RiskLevelValue,
+  TaskCategoryValue,
+  TaskCategoryVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type { RevisionDecisionEvaluationDto } from "../../logic/interfaces/IPrMergeLogic.ts";
@@ -22,6 +24,7 @@ export interface ReviseDecisionResultPayload {
   readonly waitReason: WaitReasonCategory | null;
   readonly estimatedImpact?: RiskLevelValue | null;
   readonly estimatedSeverity?: RiskLevelValue | null;
+  readonly taskCategory?: TaskCategoryValue | null;
   readonly deciderReason?: string;
   readonly candidatePaths: readonly string[];
   readonly protectedCandidatePaths: readonly string[];
@@ -32,6 +35,7 @@ export interface ReviseDecideOutput {
   readonly outcome: DecideOutcome;
   readonly decision: ReviseDecisionDto;
   readonly evaluation: RevisionDecisionEvaluationDto;
+  readonly taskCategory?: TaskCategoryVo | null;
   readonly candidatePaths: readonly TextVo[];
   readonly protectedCandidatePaths: readonly TextVo[];
   readonly resultJson: string;

@@ -98,6 +98,16 @@ export {
   EVALUATE_GATE_VERDICTS,
   EvaluateGateVerdictVo,
 } from "./EvaluateGateVerdictVo.ts";
+export type {
+  ExecutionProfileTierValue,
+  TaskCategoryValue,
+} from "./ExecutionProfileVo.ts";
+export {
+  EXECUTION_PROFILE_TIER_VALUES,
+  ExecutionProfileTierVo,
+  TASK_CATEGORY_VALUES,
+  TaskCategoryVo,
+} from "./ExecutionProfileVo.ts";
 export { FlagVo } from "./FlagVo.ts";
 export {
   BranchName,

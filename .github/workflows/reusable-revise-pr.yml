@@ -65,9 +65,7 @@ jobs:
     name: "Prepare (Review Check & PR Context)"
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
+    permissions: { contents: read, id-token: write }
     outputs:
       outcome: ${{ steps.run-prepare.outputs.outcome }}
       lock-key: ${{ steps.run-prepare.outputs.lock-key }}
@@ -189,9 +187,7 @@ jobs:
     concurrency:
       group: ${{ needs.prepare.outputs.lock-key }}-decide
       cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
+    permissions: { contents: read, id-token: write }
     outputs:
       outcome: ${{ steps.run-decide.outputs.outcome }}
     steps:
@@ -259,9 +255,7 @@ jobs:
     concurrency:
       group: ${{ needs.prepare.outputs.lock-key }}-think
       cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
+    permissions: { contents: read, id-token: write }
     steps:
       - name: Download Prepared Engine Modules Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -292,6 +286,11 @@ jobs:
         with:
           config-path: ${{ inputs.config-path }}
           context-artifact-name: revise-pr-prepare-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Download Decide Result Artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: revise-pr-decide-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/toheros-artifacts
       - name: Run PR Reviser Think Stage
         uses: ./.toheros/.github/actions/run-stage
         with:
@@ -325,8 +324,7 @@ jobs:
     concurrency:
       group: ${{ needs.prepare.outputs.lock-key }}
       cancel-in-progress: false
-    permissions:
-      contents: read
+    permissions: { contents: read }
     steps:
       - name: Download Prepared Engine Modules Artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

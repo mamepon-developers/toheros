@@ -26,6 +26,7 @@ import {
   FlagVo,
   PositiveIntVo,
   type RiskLevelValue,
+  TaskCategoryVo,
   TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -58,12 +59,22 @@ type ParsedImplementDeciderJson = {
   readonly touchesProtectedPaths: boolean;
   readonly estimatedImpact: string;
   readonly estimatedSeverity: string;
+  readonly taskCategory: TaskCategoryVo | null;
   readonly candidatePaths: readonly string[];
   readonly reason: string;
 };
 
 const isRiskLevelString = (v: unknown): v is string =>
   typeof v === "string" && /^(low|medium|high)$/i.test(v.trim());
+
+function parseOptionalTaskCategory(raw: unknown): TaskCategoryVo | null {
+  if (raw === undefined || raw === null) return null;
+  const parsed = TaskCategoryVo.parse(raw);
+  if (!parsed) {
+    throw new Error("implement-decider output has invalid task_category.");
+  }
+  return parsed;
+}
 
 function parseImplementDeciderJson(raw: unknown): ParsedImplementDeciderJson {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
@@ -91,6 +102,7 @@ function parseImplementDeciderJson(raw: unknown): ParsedImplementDeciderJson {
     touchesProtectedPaths: obj.touches_protected_paths,
     estimatedImpact: impact.trim(),
     estimatedSeverity: severity.trim(),
+    taskCategory: parseOptionalTaskCategory(obj.task_category),
     candidatePaths: obj.candidate_paths.map((p) => p.trim()).filter(Boolean),
     reason: obj.reason.trim(),
   };
@@ -229,6 +241,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         protectedMatches,
         false,
         parsed.reason,
+        parsed.taskCategory,
       );
     } catch (err) {
       const labelRisk = this.riskLogic.extractRiskFromLabels(issue.labels),
@@ -251,6 +264,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
     protectedCandidatePaths: readonly string[],
     bypassed: boolean,
     deciderReason = "",
+    taskCategory: TaskCategoryVo | null = null,
   ): LogicResult<ImplementDecideOutput> {
     const proceed = evaluation.action === "proceed",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
@@ -274,6 +288,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         estimatedSeverity:
           (evaluation.severity?.getValue() as RiskLevelValue | undefined) ??
           null,
+        ...(taskCategory ? { taskCategory: taskCategory.getValue() } : {}),
         ...(deciderReason ? { deciderReason } : {}),
         candidatePaths,
         protectedCandidatePaths,
@@ -294,6 +309,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
       outcome,
       decision,
       evaluation,
+      taskCategory,
       candidatePaths: candidatePaths.map((p) => new TextVo(p)),
       protectedCandidatePaths: protectedCandidatePaths.map(
         (p) => new TextVo(p),

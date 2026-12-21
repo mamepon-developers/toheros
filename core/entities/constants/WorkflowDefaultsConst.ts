@@ -173,6 +173,20 @@ export const CLAUDE_MAX_TURNS = {
   ISSUE_DISCOVERER: 12,
 } as const;
 
+/** 軽量プロファイル（docs / README 差分翻訳 / 初回軽微指摘修正）エージェントの最大ターン数。 */
+export const CLAUDE_MAX_TURNS_LIGHT_AGENT = 15;
+
+export const CLAUDE_EFFORT_LEVELS = {
+  LOW: "low",
+  STANDARD: "",
+  HIGH: "high",
+} as const;
+
+/** `test-only` を軽量プロファイルへ振り分ける変更候補ファイル数の上限。 */
+export const LIGHT_TEST_ONLY_MAX_CANDIDATE_PATHS = 3;
+/** `revise-pr` 初回の軽微な指摘修正（`refactor` かつ `Low×Low`）を軽量プロファイルへ振り分ける変更候補ファイル数の上限。 */
+export const LIGHT_REVISE_REFACTOR_MAX_CANDIDATE_PATHS = 2;
+
 /** ツール無効（差分埋め込み済み）ステージの最大ターン数。 */
 export const CLAUDE_MAX_TURNS_TOOLLESS = 1;
 
