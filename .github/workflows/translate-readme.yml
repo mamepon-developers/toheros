@@ -1,17 +1,17 @@
 name: "Translate README (README.md -> README.en.md)"
 
-# develop への README.md の push を契機に、翻訳ステージ（src/stages/translate-readme.ts）で
-# README.en.md を差分翻訳し、github-actions[bot] が [skip ci] 付きで develop へ直接コミットする。
+# リリース候補ブランチ（feature/tag-*）への README.md の push を契機に、翻訳ステージ（src/stages/translate-readme.ts）で
+# README.en.md を差分翻訳し、toheros[bot]（GitHub App 短命トークン）が同ブランチへコミット・push する。
 #
-# - 起動条件: develop への push かつ README.md を含む変更のみ（main / README.en.md のみの変更では起動しない）
-# - 認証: Anthropic OIDC（Workload Identity Federation）のみ。API キーのシークレットは使わない
-# - 無限ループ防止: bot 自身の push では起動しない（if:）。コミットメッセージにも [skip ci] を付ける
-# - 連続 push: concurrency で直列化する。待機中の実行は最新 1 件に置き換わるため、翻訳の基点は
-#   push の before ではなく「最後に翻訳したコミット（Translated-From トレーラー）」から求め、取りこぼしを防ぐ
+# - 起動条件: feature/tag-* への push かつ README.md を含む変更のみ（develop / main / README.en.md のみの変更では起動しない）
+# - 認証（翻訳）: Anthropic OIDC（Workload Identity Federation）のみ。API キーや GitHub トークンは翻訳ステップに渡さない
+# - 認証（push）: 翻訳出力の検証後にのみ対象リポジトリ・contents: write 限定の GitHub App トークンを発行し、[skip ci] を付けずに push してリリース PR の必須 CI を起動させる
+# - 無限ループ防止: github-actions[bot] および翻訳コミット自身（Translated-From: トレーラー付き）では起動しない（toheros[bot] による PR マージでは起動させる）
+# - 連続 push: concurrency で直列化し、最新ブランチ先端（github.ref）を取得して最後に翻訳したコミット（Translated-From トレーラー）から差分を求めることで取りこぼしを防ぐ
 
 on:
   push:
-    branches: [develop]
+    branches: ["feature/tag-*"]
     paths:
       - README.md
 
@@ -25,7 +25,9 @@ concurrency:
 jobs:
   translate:
     name: "Translate README.md -> README.en.md"
-    if: github.actor != 'github-actions[bot]'
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message || '', 'Translated-From:')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -35,6 +37,8 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # 直列待機中に先行翻訳コミットが積まれていた場合も最新先端を取得する。
+          ref: ${{ github.ref }}
           # 翻訳済みコミットの基点（Translated-From）まで遡れるよう全履歴を取得する。
           fetch-depth: 0
           # トークンを .git/config に残さない（AI エージェントから読めないようにする）。
@@ -55,8 +59,8 @@ jobs:
         id: base
         env:
           EVENT_BEFORE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
         run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
           # 空ツリー（初回翻訳・基点が取れない場合のフォールバック。全文が差分として扱われる）
           EMPTY_TREE="$(git hash-object -t tree /dev/null)"
           BASE=""
@@ -73,27 +77,28 @@ jobs:
             BASE="${EMPTY_TREE}"
           fi
           echo "Translation base: ${BASE} -> ${HEAD_SHA}"
-          echo "sha=${BASE}" >> "${GITHUB_OUTPUT}"
+          {
+            echo "sha=${BASE}"
+            echo "head_sha=${HEAD_SHA}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Translate README.md
         env:
-          # 認証は Anthropic OIDC のみ。GH_TOKEN などの GitHub トークンはこのステップに渡さない。
+          # 認証は Anthropic OIDC のみ。GH_TOKEN などの GitHub トークンやシークレットはこのステップに渡さない。
           ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
           ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
           ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
           ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           ANTHROPIC_OIDC_AUDIENCE: "https://api.anthropic.com"
           TRANSLATE_README_BEFORE: ${{ steps.base.outputs.sha }}
-          TRANSLATE_README_SHA: ${{ github.sha }}
+          TRANSLATE_README_SHA: ${{ steps.base.outputs.head_sha }}
           LOG_LEVEL: ${{ vars.LOG_LEVEL }}
         run: node_modules/.bin/tsx src/stages/translate-readme.ts
 
-      - name: Commit and Push README.en.md
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.sha }}
+      - name: Verify Translation Output
+        id: verify
         run: |
-          # 翻訳ステージが変更してよいのは README.en.md のみ。それ以外が変わっていたら中断する。
+          # 翻訳ステージが変更してよいのは README.en.md のみ。それ以外が変わっていたらトークン発行前に中断する。
           UNEXPECTED="$(git status --porcelain | grep -v -E '^( M|\?\?|A ) README\.en\.md$' || true)"
           if [ -n "${UNEXPECTED}" ]; then
             echo "::error::Unexpected changes outside README.en.md:"
@@ -103,14 +108,41 @@ jobs:
           git add README.en.md
           if git diff --cached --quiet; then
             echo "README.en.md is already up to date; nothing to commit."
-            exit 0
+            echo "has_changes=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_changes=true" >> "${GITHUB_OUTPUT}"
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Generate GitHub App Installation Token
+        id: app-token
+        if: ${{ steps.verify.outputs.has_changes == 'true' && vars.GH_APP_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Commit and Push README.en.md
+        if: ${{ steps.verify.outputs.has_changes == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          HEAD_SHA: ${{ steps.base.outputs.head_sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${TARGET_BRANCH}" =~ ^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Refusing to push README.en.md to non-release-tag branch '${TARGET_BRANCH}'."
+            exit 1
+          fi
+
+          git config user.name "toheros[bot]"
+          git config user.email "365208317+toheros[bot]@users.noreply.github.com"
           # フックは無効化する（エージェントが仕込んだ hooks を実行しない）。
+          # リリース候補 PR 上で必須ステータスチェック（lint / typecheck / test / check-develop-base）を起動させるため [skip ci] は付けない。
           git -c core.hooksPath=/dev/null commit -q \
-            -m "docs(readme): update README.en.md from README.md [skip ci]" \
+            -m "docs(readme): update README.en.md from README.md" \
             -m "Translated-From: ${HEAD_SHA}"
 
           # トークンは URL / .git/config に残さず、このコマンド限りの credential helper で渡す。
@@ -121,13 +153,13 @@ jobs:
               "$@"
           }
           for attempt in 1 2 3; do
-            if git_auth push origin HEAD:develop; then
-              echo "Pushed README.en.md to develop."
+            if git_auth push origin "HEAD:refs/heads/${TARGET_BRANCH}"; then
+              echo "Pushed README.en.md to ${TARGET_BRANCH}."
               exit 0
             fi
-            echo "Push failed (attempt ${attempt}/3); rebasing onto latest develop."
-            git_auth fetch -q origin develop
-            git -c core.hooksPath=/dev/null rebase -q origin/develop
+            echo "Push failed (attempt ${attempt}/3); rebasing onto latest ${TARGET_BRANCH}."
+            git_auth fetch -q origin "refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
+            git -c core.hooksPath=/dev/null rebase -q "refs/remotes/origin/${TARGET_BRANCH}"
           done
-          echo "::error::Failed to push README.en.md to develop. If develop is protected, allow github-actions[bot] to bypass the rule (see README)."
+          echo "::error::Failed to push README.en.md to ${TARGET_BRANCH}."
           exit 1

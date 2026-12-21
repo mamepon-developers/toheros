@@ -19,20 +19,26 @@ const BODY = WORKFLOW.split("\n")
   .filter((l) => !l.trimStart().startsWith("#"))
   .join("\n");
 
-describe("translate-readme.yml (#416)", () => {
-  it("triggers only on push to develop that touches README.md", () => {
+describe("translate-readme.yml (#416 / #1269)", () => {
+  it("triggers only on push to feature/tag-* that touches README.md", () => {
     assert.match(
       BODY,
-      /on:\s+push:\s+branches: \[develop\]\s+paths:\s+- README\.md\s/,
+      /on:\s+push:\s+branches: \["feature\/tag-\*"\]\s+paths:\s+- README\.md\s/,
     );
     assert.doesNotMatch(BODY, /^\s+pull_request/m);
     assert.doesNotMatch(BODY, /workflow_dispatch|schedule:/);
+    assert.doesNotMatch(BODY, /branches:.*develop/);
     assert.doesNotMatch(BODY, /branches:.*main/);
     assert.doesNotMatch(BODY, /paths:\s+- README\.md\s+- /);
   });
 
-  it("does not run for github-actions[bot] and serializes runs without cancelling", () => {
-    assert.match(BODY, /if: github\.actor != 'github-actions\[bot\]'/);
+  it("allows toheros[bot] merges while guarding against github-actions[bot] and Translated-From self-loop, and serializes runs without cancelling", () => {
+    assert.match(BODY, /github\.actor != 'github-actions\[bot\]'/);
+    assert.match(
+      BODY,
+      /!contains\(github\.event\.head_commit\.message \|\| '', 'Translated-From:'\)/,
+    );
+    assert.doesNotMatch(BODY, /github\.actor != 'toheros\[bot\]'/);
     assert.match(
       BODY,
       /concurrency:\s+group: translate-readme\s+cancel-in-progress: false/,
@@ -44,9 +50,18 @@ describe("translate-readme.yml (#416)", () => {
     assert.match(BODY, /permissions:\s+contents: write\s+id-token: write/);
   });
 
-  it("authenticates with Anthropic OIDC only (no API key secret)", () => {
+  it("authenticates the translation step with Anthropic OIDC only (no API key or GitHub secret in agent step)", () => {
     assert.doesNotMatch(BODY, /ANTHROPIC_API_KEY/);
-    assert.doesNotMatch(BODY, /secrets\./);
+    const translateIdx = BODY.indexOf("- name: Translate README.md");
+    const verifyIdx = BODY.indexOf("- name: Verify Translation Output");
+    const tokenIdx = BODY.indexOf(
+      "- name: Generate GitHub App Installation Token",
+    );
+    assert.ok(
+      translateIdx > 0 && verifyIdx > translateIdx && tokenIdx > verifyIdx,
+    );
+    const beforeVerify = BODY.slice(0, verifyIdx);
+    assert.doesNotMatch(beforeVerify, /secrets\./);
     for (const k of [
       "ANTHROPIC_FEDERATION_RULE_ID",
       "ANTHROPIC_ORGANIZATION_ID",
@@ -56,17 +71,32 @@ describe("translate-readme.yml (#416)", () => {
       assert.match(BODY, new RegExp(`${k}: \\$\\{\\{ vars\\.${k} \\}\\}`));
   });
 
-  it("commits as github-actions[bot] with [skip ci] and keeps the GitHub token away from the agent step", () => {
-    assert.match(BODY, /user\.name "github-actions\[bot\]"/);
-    assert.match(BODY, /update README\.en\.md from README\.md \[skip ci\]/);
+  it("mints a repo-scoped contents:write App token after verification and pushes to feature/tag-x.y.z without [skip ci]", () => {
     const translateStep = BODY.slice(
       BODY.indexOf("- name: Translate README.md"),
-      BODY.indexOf("- name: Commit and Push README.en.md"),
+      BODY.indexOf("- name: Verify Translation Output"),
     );
     assert.ok(translateStep.includes("translate-readme.ts"));
-    assert.doesNotMatch(translateStep, /GH_TOKEN|github\.token|GITHUB_TOKEN/);
+    assert.doesNotMatch(
+      translateStep,
+      /GH_TOKEN|github\.token|GITHUB_TOKEN|app-token|secrets\./,
+    );
     assert.match(BODY, /persist-credentials: false/);
     assert.match(BODY, /core\.hooksPath=\/dev\/null/);
+    assert.match(BODY, /permission-contents: write/);
+    assert.match(
+      BODY,
+      /repositories: \$\{\{ github\.event\.repository\.name \}\}/,
+    );
+    assert.match(BODY, /user\.name "toheros\[bot\]"/);
+    assert.match(
+      BODY,
+      /-m "docs\(readme\): update README\.en\.md from README\.md"/,
+    );
+    assert.doesNotMatch(BODY, /\[skip ci\]/);
+    assert.match(BODY, /\^feature\/tag-\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/);
+    assert.match(BODY, /HEAD:refs\/heads\/\$\{TARGET_BRANCH\}/);
+    assert.doesNotMatch(BODY, /HEAD:develop/);
   });
 
   it("pins third-party actions to commit SHAs", () => {
