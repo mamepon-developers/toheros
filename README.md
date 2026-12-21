@@ -1855,6 +1855,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
   2. **`vX.Y.Z` タグ作成**: `C1` にリリースタグ `vX.Y.Z` を作成して push します。
   3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチに、自己呼び出し・スターター計 20 ワークフローの `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
   4. **Approve → Create a merge commit**: リリース PR を Approve（メンテナー作成 PR の場合のみ PR Bypass を使用）し、**Create a merge commit** で `develop` にマージします。
+- **リリース手順書**: CHANGELOG の更新から GitHub Release の作成・既存タグへの遡及作成までの手順は [`docs/release.md`](./docs/release.md) を参照してください。
 
 #### 使えるプレースホルダー
 
