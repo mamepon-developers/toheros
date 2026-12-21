@@ -12,7 +12,7 @@ const PARENT = "mamepon-developers/toheros";
 const CHILD = "mamepon-developers/child-app";
 const MARKER = "<!-- ai-spec-generated -->";
 
-function harness(claudeOut: unknown, failCreateIn?: string) {
+function harness(claudeOut: unknown, failCreateAfter?: number) {
   const c = createContainer({}),
     calls: string[] = [],
     created: string[] = [],
@@ -26,8 +26,10 @@ function harness(claudeOut: unknown, failCreateIn?: string) {
       parent: number;
       child: number;
       node?: string;
+      childRepo?: string;
     }> = [];
-  let seq = 700;
+  let seq = 700,
+    createCalls = 0;
   c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
     ensureLabel: async () => {},
     syncVersionLabel: async (r: vo.RepositorySlug, n: vo.IssueNumber) =>
@@ -62,7 +64,8 @@ function harness(claudeOut: unknown, failCreateIn?: string) {
     createComment: async (_r: unknown, _i: unknown, b: string) =>
       void comments.push(b),
     create: async (r: vo.RepositorySlug) => {
-      if (failCreateIn && r.getValue() === failCreateIn)
+      createCalls += 1;
+      if (failCreateAfter !== undefined && createCalls > failCreateAfter)
         throw new Error("create failed");
       const next = ++seq;
       created.push(r.getValue());
@@ -79,6 +82,7 @@ function harness(claudeOut: unknown, failCreateIn?: string) {
         parentIssueNumber: vo.IssueNumber;
         childIssueNumber: vo.IssueNumber;
         childNodeId?: vo.TextVo;
+        childRepository?: vo.RepositorySlug;
       },
     ) => {
       calls.push(`link:${r.getValue()}`);
@@ -87,6 +91,7 @@ function harness(claudeOut: unknown, failCreateIn?: string) {
         parent: i.parentIssueNumber.getValue(),
         child: i.childIssueNumber.getValue(),
         node: i.childNodeId?.getValue(),
+        childRepo: i.childRepository?.getValue(),
       });
     },
   });
@@ -136,35 +141,32 @@ const task = (title: string, target?: string) => ({
   ...(target ? { target_repository: target } : {}),
 });
 
-describe("DecomposeProjectHandler multi-repo (#1106)", () => {
-  it("各タスクの target_repository へ起票・同期し、他リポジトリ宛て本文はマーカーなしにする", async () => {
+describe("DecomposeProjectHandler multi-repo (#1106 / #1285)", () => {
+  it("status:projectgroup は childRepositories 設定時でも全タスクを同一リポジトリ内のマーカー付き仕様本文で起票する", async () => {
     const h = harness({
       tasks: [task("self", PARENT), task("other", CHILD)],
     });
     const res = await h.run([CHILD]);
     assert.equal(res.success && res.data?.outcome.getValue(), "decomposed");
-    assert.deepEqual(h.created, [PARENT, CHILD]);
-    assert.ok(h.labelSync.some((l) => l.repo === CHILD && l.num === 702));
-    assert.ok(h.versionSync.includes(`${CHILD}#702`));
-    assert.ok(h.calls.includes(`addLabels:${CHILD}#702`));
+    assert.deepEqual(h.created, [PARENT, PARENT]);
+    assert.ok(h.labelSync.some((l) => l.repo === PARENT && l.num === 702));
+    assert.ok(!h.labelSync.some((l) => l.repo === CHILD));
+    assert.ok(h.versionSync.includes(`${PARENT}#702`));
+    assert.ok(h.calls.includes(`addLabels:${PARENT}#702`));
     const selfBody = h.bodies.find((b) => b.num === 701);
     const otherBody = h.bodies.find((b) => b.num === 702);
-    assert.equal(otherBody?.repo, CHILD);
+    assert.equal(otherBody?.repo, PARENT);
     assert.ok(selfBody?.body.includes(MARKER));
-    assert.ok(!otherBody?.body.includes(MARKER));
-    assert.match(otherBody?.body ?? "", new RegExp(`${PARENT}#264`));
+    assert.ok(otherBody?.body.includes(MARKER));
     const parentBody = h.bodies.at(-1)?.body ?? "";
     assert.match(parentBody, /1\. #701 self/);
-    assert.match(parentBody, new RegExp(`2\\. ${CHILD}#702 other.*前提: #701`));
-    assert.match(parentBody, new RegExp(`#701 → ${CHILD}#702`));
-    assert.match(
-      parentBody,
-      new RegExp(`T1\\["#701"\\] --> T2\\["${CHILD}#702"\\]`),
-    );
+    assert.match(parentBody, /2\. #702 other.*前提: #701/);
+    assert.match(parentBody, /#701 → #702/);
+    assert.match(parentBody, /T1\["#701"\] --> T2\["#702"\]/);
     assert.deepEqual(h.branches, [`${PARENT}:ai/project-264`]);
   });
 
-  it("クリティカルパス・依存表示・英語ロケールで他リポジトリは owner/repo#N、自リポジトリは #N と描画される", async () => {
+  it("クリティカルパス・依存表示も同一リポジトリの #N として描画される", async () => {
     const h = harness({
       tasks: [
         { ...task("child-first", CHILD), depends_on: [] },
@@ -174,24 +176,18 @@ describe("DecomposeProjectHandler multi-repo (#1106)", () => {
     const res = await h.run([CHILD]);
     assert.ok(res.success);
     const parentBody = h.bodies.at(-1)?.body ?? "";
-    assert.match(
-      parentBody,
-      new RegExp(`2\\. #702 self-second.*前提: ${CHILD}#701`),
-    );
-    assert.match(parentBody, new RegExp(`${CHILD}#701 → #702`));
-    assert.match(
-      parentBody,
-      new RegExp(`T1\\["${CHILD}#701"\\] --> T2\\["#702"\\]`),
-    );
+    assert.match(parentBody, /2\. #702 self-second.*前提: #701/);
+    assert.match(parentBody, /#701 → #702/);
+    assert.match(parentBody, /T1\["#701"\] --> T2\["#702"\]/);
   });
 
-  it("全タスクが他リポジトリ宛てなら統合ブランチを作成せず null を返す", async () => {
+  it("全タスクに子 Repo の target_repository があっても同一リポジトリへ起票し統合ブランチを作成する", async () => {
     const h = harness({ tasks: [task("a", CHILD), task("b", CHILD)] });
     const res = await h.run([CHILD]);
     assert.ok(res.success);
-    assert.equal(res.data?.integrationBranch, null);
-    assert.deepEqual(h.branches, []);
-    assert.deepEqual(h.created, [CHILD, CHILD]);
+    assert.equal(res.data?.integrationBranch?.getValue(), "ai/project-264");
+    assert.deepEqual(h.branches, [`${PARENT}:ai/project-264`]);
+    assert.deepEqual(h.created, [PARENT, PARENT]);
   });
 
   it("未登録リポジトリは自リポジトリへフォールバックし警告コメントを残す", async () => {
@@ -216,32 +212,32 @@ describe("DecomposeProjectHandler multi-repo (#1106)", () => {
     assert.ok(!h.comments[0].includes("フォールバック"));
   });
 
-  it("他リポジトリの子 Issue を親リポジトリの親 Issue へ Sub-issue 紐付けしボードへ同期する", async () => {
+  it("子 Repo 指定タスクも同一リポジトリの親 Issue へ Sub-issue 紐付けし自リポジトリのボードへ同期する", async () => {
     const h = harness({ tasks: [task("other", CHILD)] });
     const res = await h.run([CHILD]);
     assert.ok(res.success);
     assert.deepEqual(h.links, [
-      { repo: PARENT, parent: 264, child: 701, node: "N_701" },
+      {
+        repo: PARENT,
+        parent: 264,
+        child: 701,
+        node: "N_701",
+        childRepo: undefined,
+      },
     ]);
-    assert.ok(h.labelSync.some((l) => l.repo === CHILD && l.num === 701));
+    assert.ok(h.labelSync.some((l) => l.repo === PARENT && l.num === 701));
+    assert.ok(!h.labelSync.some((l) => l.repo === CHILD));
   });
 
-  it("一部リポジトリへの起票失敗時は作成済み子 Issue を owner/repo#N で Wait コメントに含める", async () => {
+  it("途中の起票失敗時は作成済みの同一リポジトリ子 Issue を #N で Wait コメントに含める", async () => {
     const h = harness(
       { tasks: [task("self", PARENT), task("other", CHILD)] },
-      CHILD,
+      1,
     );
     const res = await h.run([CHILD]);
     assert.ok(!res.success);
     assert.ok(h.comments.some((c) => c.includes("#701")));
     assert.ok(!h.comments.some((c) => c.includes(`${CHILD}#`)));
-    const h2 = harness(
-      { tasks: [task("other", CHILD), task("self", PARENT)] },
-      PARENT,
-    );
-    const res2 = await h2.run([CHILD]);
-    assert.ok(res2.success === false);
-    assert.ok(h2.comments.some((c) => c.includes(`${CHILD}#701`)));
   });
 
   it("親リポジトリでは ProjectGroup、子／単一リポジトリでは TaskGroup の呼称でコメント・子ノートを生成する", async () => {
