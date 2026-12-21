@@ -15,8 +15,43 @@ import type {
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  RepositorySlug,
+  RiskImpact,
   RiskMatrixPlain,
+  RiskSeverity,
+  TextVo,
+  TitleVo,
+  VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
+export type DecompositionMode = "group" | "sync";
+export type RawSyncTargetInput = {
+  readonly target_repository?: string | null;
+  readonly title?: string | null;
+  readonly impact?: string | null;
+  readonly severity?: string | null;
+  readonly version_bump?: string | null;
+  readonly overview?: string | null;
+  readonly acceptance_criteria?: string | null;
+};
+export type ExistingSyncedIssue = {
+  readonly repository: string;
+  readonly issueNumber: number;
+  readonly title: string;
+};
+export type PlannedSyncTarget = {
+  readonly targetRepository: RepositorySlug;
+  readonly title: TitleVo;
+  readonly impact: RiskImpact;
+  readonly severity: RiskSeverity;
+  readonly versionBump: VersionBumpVo;
+  readonly overview: string;
+  readonly acceptanceCriteria: string;
+};
+export type SyncTargetPlan = {
+  readonly toCreate: readonly PlannedSyncTarget[];
+  readonly skippedExistingRepositories: readonly string[];
+  readonly ignoredUnregisteredRepositories: readonly string[];
+};
 export type RawChildTaskInputDto = {
   readonly title?: string | null;
   readonly impact?: string | null;
@@ -89,6 +124,41 @@ export interface IProjectLogic {
     readonly existingSubIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
+  resolveDecompositionMode(input: {
+    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly triggerLabel?: LabelName | string;
+  }): DecompositionMode | null;
+  evaluateSyncEligibility(input: {
+    readonly issueState: ItemStateVo | string;
+    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly triggerLabel?: LabelName | string;
+    readonly hasParent?: boolean;
+    readonly parentInDifferentRepository?: boolean;
+  }): ProjectDecompositionEligibilityDto;
+  normalizeSyncChildRepositories(
+    parentRepository: string,
+    children?: readonly string[],
+  ): readonly string[];
+  extractExistingSyncedIssues(input: {
+    readonly parentRepository: string;
+    readonly parentBody?: string | null;
+    readonly existingSubIssues?: readonly {
+      readonly repository?: RepositorySlug | string | null;
+      readonly issueNumber: IssueNumber | number;
+      readonly title?: TextVo | string | null;
+    }[];
+    readonly configuredChildren: readonly string[];
+  }): readonly ExistingSyncedIssue[];
+  planSyncTargetIssues(input: {
+    readonly rawTargets: readonly RawSyncTargetInput[];
+    readonly parentRepository: string;
+    readonly configuredChildren: readonly string[];
+    readonly alreadySyncedRepositories?:
+      | ReadonlySet<string>
+      | readonly string[];
+  }): SyncTargetPlan;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
     riskMatrix?: RiskMatrixDto | RiskMatrixPlain,

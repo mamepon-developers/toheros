@@ -18,13 +18,26 @@ import { ptMessages } from "./messages/pt.ts";
 import { zhCNMessages } from "./messages/zh-CN.ts";
 import { zhTWMessages } from "./messages/zh-TW.ts";
 import { SECTION_HEADINGS, type SectionHeadingSet } from "./SectionHeadings.ts";
+import {
+  buildSyncChildMarker,
+  buildSyncedParentSection,
+  buildSyncParentMarker,
+  getSyncMessages,
+  renderSyncedChildIssueBody,
+  type SyncLocaleMessages,
+  stripProjectSyncedSection,
+} from "./SyncMessages.ts";
 
 export {
+  buildSyncChildMarker,
+  buildSyncedParentSection,
+  buildSyncParentMarker,
   DEFAULT_LOCALE,
   deMessages,
   enMessages,
   esMessages,
   frMessages,
+  getSyncMessages,
   isSupportedLocale,
   jaMessages,
   koMessages,
@@ -32,11 +45,14 @@ export {
   type MessageCatalog,
   parseLocaleAlias,
   ptMessages,
+  renderSyncedChildIssueBody,
   resolveLocale,
   SECTION_HEADINGS,
   type SectionHeadingSet,
   SUPPORTED_LOCALES,
   type SupportedLocale,
+  type SyncLocaleMessages,
+  stripProjectSyncedSection,
   zhCNMessages,
   zhTWMessages,
 };

@@ -78,6 +78,26 @@ export interface ProjectDecomposerOutputDto {
   readonly tasks: readonly DecomposedTaskDto[];
 }
 
+/** project-sync が提案する子リポジトリ宛て 1Repo1Issue タスク 1 件。 */
+export interface SyncTargetIssueDto {
+  readonly targetRepository: RepositorySlug;
+  readonly title: TextVo;
+  readonly impact: TextVo | null;
+  readonly severity: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly overview: TextVo | null;
+  readonly acceptanceCriteria: TextVo | null;
+}
+
+/** project-sync の応答。 */
+export interface ProjectSyncOutputDto {
+  readonly needsHumanDecision: FlagVo;
+  readonly decisionReason: TextVo | null;
+  readonly syncSummary: TextVo | null;
+  readonly versionBump: TextVo | null;
+  readonly targets: readonly SyncTargetIssueDto[];
+}
+
 /** acceptance-checker の応答（0 始まりのチェックリスト index）。 */
 export interface AcceptanceCheckOutputDto {
   readonly verifiedIndices: readonly CountVo[];
@@ -328,6 +348,59 @@ export function parseProjectDecomposerOutput(
     decompositionSummary: optText(input, "decomposition_summary") ?? null,
     versionBump: optText(input, "version_bump") ?? null,
     tasks,
+  });
+}
+
+const SYNC_TARGET_TEXT_KEYS = [
+  "title",
+  "impact",
+  "severity",
+  "version_bump",
+  "overview",
+  "acceptance_criteria",
+] as const;
+
+export function parseProjectSyncOutput(
+  input: unknown,
+): LogicResult<ProjectSyncOutputDto> {
+  const label = "ProjectSyncOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const badText = firstInvalid(
+    input,
+    ["decision_reason", "sync_summary", "version_bump"],
+    "text",
+  );
+  if (badText) return bad(label, `invalid ${badText}`);
+  if (optFlag(input, "needs_human_decision") === undefined)
+    return bad(label, "invalid needs_human_decision");
+  const rawTargets = input.targets ?? [];
+  if (!Array.isArray(rawTargets)) return bad(label, "invalid targets");
+  const targets: SyncTargetIssueDto[] = [];
+  for (const t of rawTargets) {
+    if (!isRecord(t)) return bad(label, "invalid target entry");
+    const tBad = firstInvalid(t, SYNC_TARGET_TEXT_KEYS, "text");
+    if (tBad) return bad(label, `invalid target.${tBad}`);
+    const targetRepository = optRepositorySlug(t, "target_repository");
+    if (!targetRepository)
+      return bad(label, "invalid target.target_repository");
+    const titleStr = String(t.title ?? "").trim();
+    if (!titleStr) return bad(label, "invalid target.title");
+    targets.push({
+      targetRepository,
+      title: new TextVo(titleStr),
+      impact: optText(t, "impact") ?? null,
+      severity: optText(t, "severity") ?? null,
+      versionBump: optText(t, "version_bump") ?? null,
+      overview: optText(t, "overview") ?? null,
+      acceptanceCriteria: optText(t, "acceptance_criteria") ?? null,
+    });
+  }
+  return ok(ErrorCode.Success, {
+    needsHumanDecision: new FlagVo(input.needs_human_decision === true),
+    decisionReason: optText(input, "decision_reason") ?? null,
+    syncSummary: optText(input, "sync_summary") ?? null,
+    versionBump: optText(input, "version_bump") ?? null,
+    targets,
   });
 }
 

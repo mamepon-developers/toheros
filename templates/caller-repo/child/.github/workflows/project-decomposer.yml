@@ -18,6 +18,7 @@ jobs:
     if: >-
       github.event.action == 'labeled' &&
       (
+        github.event.label.name == 'status:sync' ||
         (
           github.event.label.name == 'AI' &&
           (

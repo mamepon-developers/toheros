@@ -11,6 +11,7 @@ export const LABEL_PREFIX_AUTO_RELEASE = "auto-release:" as const;
 
 export const LABEL_STATUS_PROJECTGROUP = `${LABEL_PREFIX_STATUS}projectgroup`;
 export const LABEL_STATUS_TASKGROUP = `${LABEL_PREFIX_STATUS}taskgroup`;
+export const LABEL_STATUS_SYNC = `${LABEL_PREFIX_STATUS}sync`;
 export const LABEL_STATUS_BACKLOG = `${LABEL_PREFIX_STATUS}backlog`;
 export const LABEL_STATUS_READY = `${LABEL_PREFIX_STATUS}ready`;
 export const LABEL_STATUS_INPROGRESS = `${LABEL_PREFIX_STATUS}inprogress`;
@@ -112,5 +113,6 @@ export const AUTOMATED_SYSTEM_COMMENT_PREFIXES: readonly string[] = [
   "🎉 **ProjectGroup",
   "🎉 **TaskGroup",
   "🎉 **Project",
+  "🔄 **Sync",
   "🔀 **",
 ];

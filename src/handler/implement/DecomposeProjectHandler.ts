@@ -52,6 +52,7 @@ import {
   prepareDecomposedChildTasks,
   toDecomposerRawTasks,
 } from "./DecomposeProjectSupport.ts";
+import { executeProjectSync } from "./DecomposeProjectSyncSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
@@ -93,22 +94,45 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     const latest = ctx.reloadLatestState ? await ctx.reloadLatestState() : null,
       issue = latest?.issue ?? ctx.issue,
       initialNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
-      eligibility = this.projectLogic.evaluateDecompositionEligibility({
-        issueState: issue.state,
-        issueBody: issue.body.getValue(),
+      latestEvents = latest?.issueEvents ?? ctx.issueEvents;
+    if (
+      this.projectLogic.resolveDecompositionMode({
         currentLabels: issue.labels,
-        issueEvents: latest?.issueEvents ?? ctx.issueEvents,
+        issueEvents: latestEvents,
         triggerLabel: ctx.triggerLabel,
-        aiLabel: config.aiLabel,
-        hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
-        existingSubIssueCount: latest
-          ? latest.existingSubIssueCount.getValue()
-          : ctx.existingSubIssueCount,
-        parentInDifferentRepository: diffRepo(
-          latest?.parentInDifferentRepository ??
-            issue.parentInDifferentRepository,
-        ),
-      });
+      }) === "sync"
+    ) {
+      return executeProjectSync(
+        {
+          configLogic: this.configLogic,
+          projectLogic: this.projectLogic,
+          kanbanLogic: this.kanbanLogic,
+          claudeRepo: this.claudeRepo,
+          issuePresenter: this.issuePresenter,
+          kanbanPresenter: this.kanbanPresenter,
+          stateTransition: this.stateTransition,
+          logger: this.logger,
+        },
+        ctx,
+        latest,
+      );
+    }
+    const eligibility = this.projectLogic.evaluateDecompositionEligibility({
+      issueState: issue.state,
+      issueBody: issue.body.getValue(),
+      currentLabels: issue.labels,
+      issueEvents: latest?.issueEvents ?? ctx.issueEvents,
+      triggerLabel: ctx.triggerLabel,
+      aiLabel: config.aiLabel,
+      hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
+      existingSubIssueCount: latest
+        ? latest.existingSubIssueCount.getValue()
+        : ctx.existingSubIssueCount,
+      parentInDifferentRepository: diffRepo(
+        latest?.parentInDifferentRepository ??
+          issue.parentInDifferentRepository,
+      ),
+    });
     if (!eligibility.eligible) {
       this.logger.info(
         `[decompose-project] Skipping #${num.getValue()}: ${eligibility.reason}`,

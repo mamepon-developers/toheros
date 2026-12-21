@@ -115,6 +115,7 @@ export class DecomposeProjectContextLoader
               freshIssue.subIssueCount?.getValue() ?? 0,
             ),
           ),
+          existingSubIssues: latestH.subIssues,
         };
       };
     const initDiffRepo = new FlagVo(
@@ -130,6 +131,7 @@ export class DecomposeProjectContextLoader
       issueComments: comments,
       hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
       existingSubIssueCount: h.subIssues.length,
+      existingSubIssues: h.subIssues,
       ...(config.repositories?.children.length
         ? {
             childRepositories: config.repositories.children.map((c) =>
