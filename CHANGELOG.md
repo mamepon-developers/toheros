@@ -4,9 +4,262 @@
 
 - 各版の「破壊的変更」は、利用者の設定キー・出力形式の削除や意味変更、公開契約（Reusable Workflow の入力など）の非互換変更があるかを示します。
 - 版数見出しの比較リンクは、ファイル末尾に `[X.Y.Z]: .../compare/v<前版>...vX.Y.Z` の形式で定義します（最初の版はタグへのリンク）。
-- v1.0.0 〜 v2.8.1 の節は、git の履歴から遡って再構成したものです。
+- v1.0.0 〜 v4.0.0 の節は、git の履歴から遡って再構成したものです。
 
 ## [Unreleased]
+
+### Added
+
+- タグと `package.json` の版数の整合チェック、CHANGELOG の節を抽出するスクリプト（`scripts/release/`） (#1300)
+- Keep a Changelog 形式の `CHANGELOG.md` (#1294)
+
+### Changed
+
+- 解説スライドに v4.0.0 までの変更を反映 (1918747)
+
+## [4.0.0] - 2026-12-21
+
+破壊的変更: あり
+
+- `status:projectgroup` の分解は `status:taskgroup` と同じ扱いになり、他リポジトリへは子 Issue を起票せず同一リポジトリ内に起票します。子リポジトリへの起票には `status:sync` を使います。
+
+### Added
+
+- `status:sync` で影響のある子リポジトリへ 1 リポジトリ 1 Issue を冪等に発行（`reusable-project-decomposer.yml` の任意入力 `trigger-label` を追加） (#1286)
+- `status:sync` のボード Status 同期と、親 Issue へのクローズ連動（ボードの `Sync` ステータスを追加） (#1287)
+
+### Changed
+
+- `status:projectgroup` の分解仕様を `status:taskgroup` と統一 (#1285)
+
+## [3.3.0] - 2026-12-21
+
+破壊的変更: なし
+
+### Added
+
+- 仕様策定の出力に構造化した判断項目 `decision_items` を追加 (#1279, #1280)
+- 判断コメントをカテゴリ・質問・選択肢・推奨の形式で表示し、9 ロケールに対応 (3b335a8, d8b2d78)
+
+### Changed
+
+- `deploy-and-loop` の起動条件を `feature/tag-*` への push に変更し、親統合 PR も Approve で自動マージ (569a15b)
+
+## [3.2.1] - 2026-12-21
+
+破壊的変更: なし
+
+### Added
+
+- Decide ゲートの判定結果に応じてモデルと Effort を切り替えるルーティング (#1274)
+
+### Changed
+
+- `translate-readme` の翻訳・push 先を `feature/tag-*` ブランチに変更 (#1270)
+- README に `develop` の Rulesets 構成・リリース手順・`LOG_LEVEL` を追記し、テンプレートの `riskFloors` の例を変更 (#1271, #1273)
+- 親リポジトリとの連携設定を追加 (c5f7159)
+
+### Fixed
+
+- `check-develop-base` が PR の base 変更時にも起動し直すように修正 (#1268)
+
+## [3.2.0] - 2026-12-20
+
+破壊的変更: なし
+
+### Added
+
+- 子リポジトリからの通知で親 Issue の状態を集約更新する、親用の `kanban-sync.yml` (#1258)
+
+### Changed
+
+- 子 Issue 群の状態を親 Issue のステータスへ反映（1 つでも `Wait` なら `Wait` など） (#1258)
+
+## [3.1.0] - 2026-12-19
+
+破壊的変更: あり
+
+- エンジンのログ出力を JSON Lines と GitHub Actions ワークフローコマンドの形式に変更しました。従来のログ文面を機械的に読んでいる場合は対応が必要です（`[claude-usage]` 行は生出力のままです）。
+
+### Added
+
+- `Logger` と環境変数 `LOG_LEVEL`（既定 `INFO`） (#1246, #1247, #1249)
+
+### Changed
+
+- `console.*` による出力を `Logger` に置換 (#1251, #1252, #1253)
+
+## [3.0.1] - 2026-12-19
+
+破壊的変更: なし
+
+### Changed
+
+- 状態遷移表で、遷移を強制する規則と図の描画用の規則を区別 (#1235)
+- `develop` 宛て PR の head ブランチを `feature/tag-x.y.z` に限定 (#1237)
+- 統合 PR・リリース PR のタイトル書式を統一し、大きなリリースのレビュー記録手順を追加 (#1238)
+
+## [3.0.0] - 2026-12-19
+
+破壊的変更: あり
+
+- 導入先スターターを `templates/caller-repo/{parent,child}/` に再編しました。旧パスを参照している場合は更新が必要です。
+- スターターの全 `.sh` スクリプトで `--role parent|child` が必須になりました。
+
+### Added
+
+- 親リポジトリ用のワークフローと設定 (#1227, #1230)
+- `setup-labels.sh` / `setup-board.sh` の `--role` オプション (#1228, #1229)
+
+### Changed
+
+- 親用・子用スターターの導入手順と構成図を README に反映 (#1231)
+- 解説スライドを更新 (1dd7534, 3fb0dde)
+
+## [2.15.2] - 2026-12-18
+
+破壊的変更: なし
+
+### Changed
+
+- テンプレートの既定値を見直し (#1219)
+
+## [2.15.1] - 2026-12-18
+
+破壊的変更: なし
+
+### Changed
+
+- 解説スライドに v2.15.0 と TaskGroup の呼称を反映 (#1217)
+
+## [2.15.0] - 2026-12-18
+
+破壊的変更: なし
+
+### Added
+
+- Prepare ステージで変更対象ファイルを事前にバンドルして注入 (#1214)
+
+### Changed
+
+- テンプレートの既定値を見直し (#1213)
+
+## [2.14.2] - 2026-12-18
+
+破壊的変更: なし
+
+### Changed
+
+- 解説スライドの図表レイアウトを修正 (#1209)
+
+### Fixed
+
+- 受け入れ条件の自動チェックが動くようにし、未達のままクローズしないように修正 (#1210)
+
+## [2.14.1] - 2026-12-18
+
+破壊的変更: なし
+
+### Changed
+
+- README の `TaskGroup` / `ProjectGroup` の呼称を更新 (#1207)
+
+## [2.14.0] - 2026-12-18
+
+破壊的変更: あり
+
+- `status:project` ラベルとボードの設定キー `board.statuses.project` を廃止し、`projectgroup` / `taskgroup` に分けました。ラベル・カンバン・設定の更新が必要です。
+- 統合 PR タイトルの既定値が `Project #...` から `TaskGroup #...` に変わりました。
+
+### Changed
+
+- 親子リポジトリで呼称・ラベル・カンバンを `ProjectGroup` / `TaskGroup` に区別 (#1203)
+
+## [2.13.0] - 2026-12-17
+
+破壊的変更: なし
+
+### Added
+
+- 親子リポジトリ階層の設定 `repositories` と、Cross-Repo の Sub-issue リンク (#1133)
+- 子タスクの `target_repository` に応じた Cross-Repo 起票 (#1141)
+- 別リポジトリの親を持つ Project の再分解と、子リポジトリ横断の完了ロールアップ (#1151)
+- 設定 `tracker.provider` と、チケット管理先とコードリポジトリの分離 (#1163)
+
+### Changed
+
+- `actions/upload-artifact` / `actions/download-artifact` を更新 (#1158, #1159)
+
+## [2.12.2] - 2026-12-16
+
+破壊的変更: なし
+
+### Added
+
+- 解説スライドを GitHub Pages（`docs/`）に追加 (fdc9afd)
+
+### Fixed
+
+- `riskFloors` の `impact` / `severity` が不正な値でも警告なしに `Low` になる不具合を修正 (#1089)
+
+## [2.12.1] - 2026-12-16
+
+破壊的変更: なし
+
+### Changed
+
+- `cost-dashboard.sh` を TypeScript の Logic 層から生成する方式に統一 (#1083)
+- README の状態遷移図とワークフロー解説表を更新 (#1084, #1087)
+
+## [2.12.0] - 2026-12-15
+
+破壊的変更: なし
+
+### Added
+
+- 変更パスに応じたリスク下限の設定 `guardrails.riskFloors` (#1061)
+- Claude の利用量を開発単位で集計するコストダッシュボード `cost-dashboard.sh` (#1078)
+
+## [2.11.1] - 2026-12-15
+
+破壊的変更: なし
+
+### Changed
+
+- composite action を 4 つに再構成し、Reusable Workflow の重複と後続ジョブの `id-token` 権限を削減 (#1047)
+
+## [2.11.0] - 2026-12-15
+
+破壊的変更: なし
+
+### Added
+
+- エンジンの事前バンドル（esbuild）と、バンドル配布による後続ジョブの依存インストール省略 (#1037)
+
+### Changed
+
+- `runAgent` の利用量を実測値で `[claude-usage]` に記録 (#1037)
+
+## [2.10.0] - 2026-12-15
+
+破壊的変更: なし
+
+### Changed
+
+- Handler を段階ごとに分割して 500 行以下にし、未使用の `evaluate-gate` ステージを削除 (#1026)
+
+### Fixed
+
+- 自動マージが進まない 4 つの原因を修正 (#1022)
+- テスト失敗時の Gate 2 の競合解消と、CI 失敗ログの要約を改善 (#1023)
+
+## [2.9.0] - 2026-12-14
+
+破壊的変更: なし
+
+### Added
+
+- CI の失敗結果をもとに `revise-pr` が自己修正（入力 `pr-number` は任意に変更） (#1008)
 
 ## [2.8.1] - 2026-12-14
 
@@ -329,6 +582,27 @@
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
 [Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/mamepon-developers/toheros/compare/v3.3.0...v4.0.0
+[3.3.0]: https://github.com/mamepon-developers/toheros/compare/v3.2.1...v3.3.0
+[3.2.1]: https://github.com/mamepon-developers/toheros/compare/v3.2.0...v3.2.1
+[3.2.0]: https://github.com/mamepon-developers/toheros/compare/v3.1.0...v3.2.0
+[3.1.0]: https://github.com/mamepon-developers/toheros/compare/v3.0.1...v3.1.0
+[3.0.1]: https://github.com/mamepon-developers/toheros/compare/v3.0.0...v3.0.1
+[3.0.0]: https://github.com/mamepon-developers/toheros/compare/v2.15.2...v3.0.0
+[2.15.2]: https://github.com/mamepon-developers/toheros/compare/v2.15.1...v2.15.2
+[2.15.1]: https://github.com/mamepon-developers/toheros/compare/v2.15.0...v2.15.1
+[2.15.0]: https://github.com/mamepon-developers/toheros/compare/v2.14.2...v2.15.0
+[2.14.2]: https://github.com/mamepon-developers/toheros/compare/v2.14.1...v2.14.2
+[2.14.1]: https://github.com/mamepon-developers/toheros/compare/v2.14.0...v2.14.1
+[2.14.0]: https://github.com/mamepon-developers/toheros/compare/v2.13.0...v2.14.0
+[2.13.0]: https://github.com/mamepon-developers/toheros/compare/v2.12.2...v2.13.0
+[2.12.2]: https://github.com/mamepon-developers/toheros/compare/v2.12.1...v2.12.2
+[2.12.1]: https://github.com/mamepon-developers/toheros/compare/v2.12.0...v2.12.1
+[2.12.0]: https://github.com/mamepon-developers/toheros/compare/v2.11.1...v2.12.0
+[2.11.1]: https://github.com/mamepon-developers/toheros/compare/v2.11.0...v2.11.1
+[2.11.0]: https://github.com/mamepon-developers/toheros/compare/v2.10.0...v2.11.0
+[2.10.0]: https://github.com/mamepon-developers/toheros/compare/v2.9.0...v2.10.0
+[2.9.0]: https://github.com/mamepon-developers/toheros/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/mamepon-developers/toheros/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/mamepon-developers/toheros/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/mamepon-developers/toheros/compare/v2.7.0...v2.7.1
