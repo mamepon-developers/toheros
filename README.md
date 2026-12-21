@@ -1845,6 +1845,14 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
 - **`develop` への直接マージ禁止**: 統合ブランチおよび単体 Issue ブランチは tag ブランチ経由でのみ `develop` に取り込みます（本リポジトリ自身では `.github/workflows/check-develop-base.yml` が `develop` 宛て PR の head ブランチを `^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$` で機械検査し、`feature/tag-x.y.z` 以外のマージをブロックします）。
 - **リリース PR は人間が判断**: tag ブランチ → `develop` のリリース PR は人間がレビューしてマージします。
+- **本リポジトリの `develop` ブランチ保護（Rulesets 2 本構成）**: 本リポジトリ（`mamepon-developers/toheros`）では `refs/heads/develop`（`enforcement: active`）に対して役割を分離した 2 本の Ruleset を重ねて適用しています（既存のタグ保護 `protect-engine-tags` と併用）。
+  - **`protect-develop-branch`（Bypass なし: `bypass_actors: []`）**: bot を含む一切の Bypass を認めず、ブランチ削除禁止（`deletion`）・force push 禁止（`non_fast_forward`）・直接 push 禁止（PR 経由必須: `pull_request` / `required_approving_review_count: 0`）・**Merge commit のみ許可**（`allowed_merge_methods: ["merge"]`。後述のリリースタグ付与コミット `C1` の SHA を書き換えずに `develop` の祖先履歴として保持するため）・必須ステータスチェック 4 本（すべて GitHub Actions `integration_id: 15368` 指定: `Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）を強制します。
+  - **`require-develop-review`（Repository Admin ロール `actor_id: 5` のみ `bypass_mode: "pull_request"`）**: PR 承認 1 件必須（`required_approving_review_count: 1`、`require_last_push_approval: false`、`allowed_merge_methods: ["merge"]`）を強制します。`toheros[bot]` が自動作成したリリース PR はメンテナーが通常どおり Approve してマージし、メンテナー自身が PR 作成者となって自己 Approve できない場合のみ承認要件だけを PR Bypass してマージします（`protect-develop-branch` に Bypass がないため、Admin であっても直接 push や必須チェック未通過でのマージはできません）。
+- **本リポジトリのリリース手順（`feature/tag-X.Y.Z` 内で完結）**: リリース後の別 PR は作らず、1 本のリリース PR（`feature/tag-X.Y.Z` → `develop`）内でタグ作成とエンジン参照更新まで完結させます。
+  1. **`C1` の確認**: `feature/tag-X.Y.Z` 上で収録変更および `README.en.md` の翻訳コミットが揃い、必須チェック 4 本（`Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）が Green になったコミット（`C1`）を確認します。
+  2. **`vX.Y.Z` タグ作成**: `C1` にリリースタグ `vX.Y.Z` を作成して push します。
+  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチに、自己呼び出し・スターター計 20 ワークフローの `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
+  4. **Approve → Create a merge commit**: リリース PR を Approve（メンテナー作成 PR の場合のみ PR Bypass を使用）し、**Create a merge commit** で `develop` にマージします。
 
 #### 使えるプレースホルダー
 
@@ -1957,7 +1965,7 @@ bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 
 pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
 ```
 
-- **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（ステータスチェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します（Branch protection / Ruleset の Required status checks に登録して強制します）。
+- **並列 CI ワークフローと `develop` Rulesets**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)（チェック名: `lint`）・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)（`typecheck`）・[`.github/workflows/test.yml`](./.github/workflows/test.yml)（`test`）の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（チェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します。これら 4 本のチェックは `refs/heads/develop` 対象の Ruleset `protect-develop-branch`（Bypass なし・直接 push / force push / 削除禁止・Merge commit のみ許可）で Required status checks（`integration_id: 15368`）として強制され、あわせて `require-develop-review`（承認 1 件必須・Repository Admin の PR Bypass のみ許可）によりレビュー記録を残します（詳細は[「バージョン管理とリリース手順」](#バージョン管理とリリース手順semver4-階層ブランチ)参照）。
 
 ### README の自動翻訳
 
