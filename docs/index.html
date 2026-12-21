@@ -124,7 +124,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
 <div id="app">
   <div id="viewport"><div id="deck">
 <section class="slide cover" data-section="はじめに">
-  <div class="arch"><h1>Toheros</h1><span class="ver">v2.15.2</span></div>
+  <div class="arch"><h1>Toheros</h1><span class="ver">v3.2.0</span></div>
   <div class="body">
     <p class="lead">徒労を減らしタスクを現れなくする魔法のワークフロー🪄</p>
     <p class="sub">GitHub Projects v2 × GitHub Actions × GitHub App × Anthropic × TypeScript<br>のループエンジニアリング共通ワークフローモジュール群</p>
@@ -876,15 +876,15 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
         <tr><td class="num">6</td><td><code>approve-release</code></td><td>Approve</td><td>InReview → Release</td><td>検収確認・Squash Merge</td></tr>
         <tr><td class="num">7</td><td><code>auto-merge-gate3</code></td><td>auto-release:eligible</td><td>InReview → Release</td><td>承認なしマージ <span class="chip o">opt-in</span></td></tr>
         <tr><td class="num">8</td><td><code>deploy-and-loop</code></td><td>ベースへ push</td><td>Release</td><td>スモーク・次を起票</td></tr>
-        <tr><td class="num">9</td><td><code>kanban-sync</code></td><td>ラベル操作・Close・子完了通知</td><td>ラベル → カンバン</td><td>一方向同期・親進行判定</td></tr>
+        <tr><td class="num">9</td><td><code>kanban-sync</code></td><td>ラベル操作・Close・子の進行通知</td><td>ラベル → カンバン</td><td>一方向同期・親進行判定</td></tr>
       </tbody>
     </table>
   </div>
   <p class="msg">ステータスごとに担当ワークフローが1本ずつ決まっている</p>
   <aside class="notes">
-    <p>導入先に置く 9 本のワークフローです。番号は状態遷移図の丸数字と対応しています。各ファイル名には <code>.yml</code> が付きます。失敗時や要判断時は、spec-writer を除いて Wait に退避します。</p>
+    <p>導入先に置くワークフローです（子・単体リポジトリは全 9 本、Cross-Repo の親リポジトリは 1・2・9 の 3 本）。番号は状態遷移図の丸数字と対応しています。各ファイル名には <code>.yml</code> が付きます。失敗時や要判断時は、spec-writer を除いて Wait に退避します（project-decomposer が出力するクリティカルパスは参考表示で、着手順や遷移は強制されません）。</p>
     <p>implementer と revise-pr は実装・手直し後に <code>acceptance-checker</code> で受け入れ条件のチェックリストを自動検収・更新し、未達項目が残っていれば Wait へ退避します（人間が <code>~~取り消し線~~</code> や <code>(N/A)</code> を付けた対象外項目は除外）。review-gate は保護パス・変更規模・テスト削除禁止・リスク再評価・仕様整合を監査します。approve-release と auto-merge-gate3 も受け入れ条件の全達成（<code>acceptance_criteria_satisfied</code>）を確認してからマージするため、未達のまま Issue が閉じることはありません。</p>
-    <p>補足: 図の advance-parent は単独ファイルではなく、6・7・8・9 の後続または <code>workflow_dispatch</code>（Cross-Repo で子リポジトリの Sub-issue が完了した際の親への通知）として動き、全子 Issue 完了時に統合 PR 作成または親の <code>Done</code> 更新を行う共通ステージです。</p>
+    <p>補足: 図の advance-parent は単独ファイルではなく、6・7・8・9 の後続または <code>workflow_dispatch</code>（Cross-Repo で子リポジトリの Sub-issue が状態遷移・完了した際の親への通知）として動く共通ステージです。子 Issue 群の状態を親へ集約（1 つでも <code>Wait</code> なら <code>Wait</code>、全子レビュー以降なら <code>InReview</code>、1 つでも着手済みなら <code>InProgress</code>）し、全子 Issue 完了時に統合 PR 作成または親の <code>Done</code>（<code>Task</code> 親は <code>Release</code>）更新を行います。</p>
   </aside>
 </section>
 
@@ -981,8 +981,8 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <text x="174" y="232" text-anchor="middle" style="font-size:13px" class="b tc">親レポでも ProjectGroupでSub-Issue は作れる</text>
 
       <rect class="n-o" x="18" y="276" width="312" height="74" rx="6"/>
-      <text x="174" y="307" text-anchor="middle" class="b">advance-parent（完了判定）</text>
-      <text x="174" y="333" text-anchor="middle" class="t-s">全 Sub-issue 完了 → 親を Done へ</text>
+      <text x="174" y="307" text-anchor="middle" class="b">advance-parent（状態集約）</text>
+      <text x="174" y="333" text-anchor="middle" style="font-size:14px">進行状態を集約・全完了で親を Done へ</text>
 
       <!-- Child Repos -->
       <rect class="grp" x="500" y="6" width="668" height="362" rx="6"/>
@@ -1017,7 +1017,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <path class="e" d="M997,248 V272"/>
 
       <rect class="n" x="518" y="276" width="632" height="74" rx="6"/>
-      <text x="834" y="307" text-anchor="middle" class="t-s b">Release / Done 到達で親の <tspan class="mono">kanban-sync.yml</tspan> を起動</text>
+      <text x="834" y="307" text-anchor="middle" class="t-s b">子の状態遷移・完了で親の <tspan class="mono">kanban-sync.yml</tspan> を起動</text>
       <text x="834" y="333" text-anchor="middle" class="t-s m">親単体・<tspan class="mono">permission-actions: write</tspan> のみの短命トークンを発行</text>
 
       <!-- Cross-repo arrows -->
@@ -1044,7 +1044,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
   <aside class="notes">
     <p>複数リポジトリにまたがる施策を 1 つの親 Issue から横断で回せる Cross-Repo 機能です。親リポジトリ（<code>repositories.children</code> 設定あり、または <code>repositories.role: "parent"</code>）では親を <code>ProjectGroup</code>（<code>status:projectgroup</code>）・子を <code>Project</code> と呼び、子／単一リポジトリでは親を <code>TaskGroup</code>（<code>status:taskgroup</code>）・子を <code>Task</code> と呼びます。<code>project-decomposer</code> が各子タスクの <code>target_repository</code> に従って宛先リポジトリへ子 Issue を起票します。</p>
     <p>仕様化は 2 段構えです。親は子リポジトリのコードを持たないため要件メモ（<code>&lt;!-- ai-spec-generated --&gt;</code> マーカー無し）＋ <code>AI</code> ラベルで起票して Cross-Repo Sub-issue として紐付け、宛先リポジトリ自身にリンクされた Projects v2 カンバン（<code>repository.projectsV2</code>）へ登録します。すると子側の <code>spec-writer</code> が連鎖発火して詳細仕様を起草します。子 Issue は単体なら子のデフォルトブランチへ通常 PR、大きい場合は子側で <code>status:taskgroup</code> + <code>AI</code> により 1 段階だけ再分解（孫の再分解は不可）して子の統合ブランチに積み上げられます。</p>
-    <p>子リポジトリで Sub-issue が <code>Release</code> または <code>Done</code> に到達すると、親単体・<code>permission-actions: write</code> だけに絞った短命トークンで親の <code>kanban-sync.yml</code> を <code>workflow_dispatch</code> 起動し、親 Issue ロックのもと <code>advance-parent</code> が走ります。親リポジトリ側では branch や Pull Request は使わず、全 Sub-issue が完了した時点でそのまま親を <code>Done</code> に更新します。補足: Cross-Repo の紐付けやボード登録が一部失敗した場合は <code>Wait</code> で通知し、<code>CostDashboardLogic</code> の集計では Cross-Repo ロールアップは対象外です。</p>
+    <p>子リポジトリで Sub-issue が <code>Release</code> または <code>Done</code>（<code>kanban-sync</code> 経由では <code>InProgress</code> / <code>InReview</code> / <code>Wait</code> も含む）に遷移すると、親単体・<code>permission-actions: write</code> だけに絞った短命トークンで親（<code>templates/caller-repo/parent/.github/workflows/kanban-sync.yml</code> 同梱）の <code>kanban-sync.yml</code> を <code>workflow_dispatch</code> 起動し、親 Issue ロックのもと <code>advance-parent</code> が走ります。親のステータスは全 Sub-issue から自動集約（1 つでも <code>Wait</code> なら <code>Wait</code>、全子レビュー以降なら <code>InReview</code>、1 つでも着手済みなら <code>InProgress</code>）され、親リポジトリ側では branch や Pull Request は使わず全 Sub-issue が完了した時点でそのまま親を <code>Done</code> に更新します。補足: Cross-Repo の紐付けやボード登録が一部失敗した場合は <code>Wait</code> で通知し、<code>CostDashboardLogic</code> の集計では Cross-Repo ロールアップは対象外です。</p>
   </aside>
 </section>
 
@@ -1080,15 +1080,15 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <text x="370" y="166" text-anchor="middle" class="t-s m">設定を読む</text>
       <!-- workflows breakdown -->
       <text x="30" y="322" class="t-s b mono">.github/workflows/</text>
-      <text x="30" y="346" class="t-s m">全 22 本の内訳</text>
-      <rect class="n-f" x="260.0" y="300" width="182.1" height="32" rx="4"/>
-      <text x="351.0" y="322" text-anchor="middle" class="t-s b w">reusable 9</text>
-      <rect class="n" x="444.1" y="300" width="182.1" height="32" rx="4"/>
-      <text x="535.1" y="322" text-anchor="middle" class="t-s b tc">呼び出し 9</text>
-      <rect class="n-l" x="628.2" y="300" width="18.5" height="32" rx="4"/>
-      <rect class="n-g" x="648.6" y="300" width="59.4" height="32" rx="4"/>
-      <text x="678.3" y="322" text-anchor="middle" class="t-s b ">CI 3</text>
-      <path class="ln" d="M637.4,334 V350"/><text x="637.4" y="368" text-anchor="middle" class="t-s m">translate-readme</text>
+      <text x="30" y="346" class="t-s m">全 23 本の内訳</text>
+      <rect class="n-f" x="260.0" y="300" width="173.0" height="32" rx="4"/>
+      <text x="346.5" y="322" text-anchor="middle" class="t-s b w">reusable 9</text>
+      <rect class="n" x="435.0" y="300" width="173.0" height="32" rx="4"/>
+      <text x="521.5" y="322" text-anchor="middle" class="t-s b tc">呼び出し 9</text>
+      <rect class="n-l" x="610.0" y="300" width="19.2" height="32" rx="4"/>
+      <rect class="n-g" x="631.2" y="300" width="76.8" height="32" rx="4"/>
+      <text x="669.6" y="322" text-anchor="middle" class="t-s b">CI 4</text>
+      <path class="ln" d="M619.6,334 V350"/><text x="619.6" y="368" text-anchor="middle" class="t-s m">translate-readme</text>
       <!-- self-improvement loop -->
       <rect class="n-f" x="840" y="2" width="300" height="64" rx="6"/>
       <text x="990" y="30" text-anchor="middle" class="b w">Projects v2 カンバン</text>
@@ -1115,7 +1115,7 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
   <p class="msg">提供者自身が使い、その改善もまたワークフローで回している</p>
   <aside class="notes">
     <p>Toheros のリポジトリ自身も、自分のワークフローとカンバンで自律運用されています。いわゆるドッグフーディングです。同じリポジトリの中に、提供する側のエンジン（reusable-*.yml 9 本と TypeScript のコード、プロンプト、テンプレート）と、それを自分で使う側の呼び出し用ワークフロー 9 本、設定ファイル toheros.config.json、開発ルールの CLAUDE.md が同居しています。</p>
-    <p>.github/workflows/ には全 22 本あり、内訳は reusable が 9 本、呼び出し用が 9 本、README を英訳する translate-readme が 1 本、lint・typecheck・test の CI が 3 本です。右側のループのとおり、カンバンの Issue を AI が実装して PR を出し、人がマージするとエンジン自身が良くなり、その改善版が次の Issue を回します。</p>
+    <p>.github/workflows/ には全 23 本あり、内訳は reusable が 9 本、呼び出し用が 9 本、README を英訳する translate-readme が 1 本、lint・typecheck・test・check-develop-base（develop 宛て PR の head ブランチ制約検査）の CI が 4 本です。右側のループのとおり、カンバンの Issue を AI が実装して PR を出し、人がマージするとエンジン自身が良くなり、その改善版が次の Issue を回します。</p>
     <p>補足: 導入を検討するときは、このリポジトリの toheros.config.json と CLAUDE.md が実運用設定の生きた例になります。表紙に載せた projects/1 が実際の盤面です。</p>
   </aside>
 </section>
@@ -1839,21 +1839,22 @@ svg .ln{fill:none;stroke:var(--line);stroke-width:2}
       <text class="t-s m" x="150" y="442" text-anchor="middle">Project・工程・日次</text>
     </svg>
     <div style="width:440px;flex:none">
-<pre class="code"># 直近 30 日（既定）
-bash .github/scripts/cost-dashboard.sh
+<pre class="code" style="font-size:16px"># 直近 30 日（--role parent|child 必須）
+bash .github/scripts/cost-dashboard.sh \
+  --role child
 
 # 期間・単位を指定
-… --days 14
-… --project 811
-… --issue 1066
-… --no-open</pre>
+… --role child --days 14
+… --role child --project 811
+… --role child --issue 1066
+… --role child --no-open</pre>
       <p style="margin:12px 0 0;font-size:16px;color:var(--ink-2)">必要なのは <code>gh</code> と <code>node</code> だけ。出力先 <code>.cache/toheros-cost/</code></p>
     </div>
   </div>
   <p class="msg">決定論で済む所は Claude を呼ばず、実測ログで費用を見える化する</p>
   <aside class="notes">
     <p>コスト対策はすべて既定で有効です。Gate 1 不可、ハード違反、maxReviewIterations 超過、保護パス競合など決定論的コードで確定する経路は、Claude を起動せずに Wait へ退避します。Claude は必要時のみ起動し、担当は 12 タスクに限定しています。モデルは specWriter や implementer などが sonnet、reviewJudge や各 Decider などの軽量役割がエンジン既定 haiku（スターター設定では検収精度のため acceptanceChecker のみ sonnet）で、models / efforts で役割ごとに変えられます。さらに implement-prepare では仕様書内の変更候補パスを自動抽出し、型定義・シグネチャ抜粋（最大 12 ファイル・1 件 6 KiB・合計 24 KiB、保護パスや symlink 脱出は除外）を <code>implementer.md</code> に事前添付して序盤の探索ターンを削ります。</p>
-    <p>Claude を起動する全ステージは、コスト・ターン数・トークン・stage / model / issue などを [claude-usage] として1行ログに出します。cost-dashboard.sh はこれと Issue 親子関係を集め、Project / 子 Issue・工程別・日次の HTML ダッシュボードと CSV / JSON を作ります。2回目以降は未キャッシュの Run だけ差分取得します。</p>
+    <p>Claude を起動する全ステージは、コスト・ターン数・トークン・stage / model / issue などを [claude-usage] として1行ログに出します（<code>LOG_LEVEL</code> に依らず常時出力）。<code>cost-dashboard.sh</code>（<code>--role parent|child</code> 必須、<code>pnpm build:cost-dashboard</code> で本リポジトリと <code>caller-repo/{parent,child}</code> の 3 本を単一実装から生成）はこれと Issue 親子関係を集め、Project / 子 Issue・工程別・日次の HTML ダッシュボードと CSV / JSON を作ります。2回目以降は未キャッシュの Run だけ差分取得します。</p>
     <p>補足: ANTHROPIC_ADMIN_API_KEY を渡すと Anthropic 側の実課金で日次データを補正、未指定なら実測から欠損期間を予測補完します。--from / --to で日付範囲も指定できます。ほかに自律起票上限（loop.maxOpenAiBacklogIssues 既定 2）もあります。</p>
   </aside>
 </section>
@@ -2161,7 +2162,7 @@ bash .github/scripts/cost-dashboard.sh
   </div>
   <p class="msg">エンジン既定ではコード編集は Sonnet、判断と要約は Haiku</p>
   <aside class="notes">
-    <p>層 3・4 の LLM タスクは 12 本のプロンプト（prompts/*.md）で、エンジン既定の使用モデルに従って Haiku 担当 7 本と Sonnet 担当 5 本に分かれています。縦軸は権限、横軸はモデルです（なお導入先用のスターター設定 <code>templates/caller-repo/.github/toheros.config.json</code> では、受け入れ条件検収の精度を高めるため <code>acceptanceChecker</code> のみ <code>"sonnet"</code> を初期指定しています）。</p>
+    <p>層 3・4 の LLM タスクは 12 本のプロンプト（prompts/*.md）で、エンジン既定の使用モデルに従って Haiku 担当 7 本と Sonnet 担当 5 本に分かれています。縦軸は権限、横軸はモデルです（なお導入先用のスターター設定 <code>templates/caller-repo/{child,parent}/.github/toheros.config.json</code> では、受け入れ条件検収の精度を高めるため <code>acceptanceChecker</code> のみ <code>"sonnet"</code> を初期指定しています）。</p>
     <p>Haiku はツール無し・1 ターンの 3 つの decider に加え、読み取り専用ツールで動く acceptance-checker（実装差分とテスト結果が受け入れ条件を満たすか）、review-judge（実差分の意味的リスク再評価と仕様逸脱の監査）、revision-summarizer（修正サマリーとインライン返信文）、issue-discoverer（focusAreas と直近 Issue から次の改善 Issue 候補を 1 件）を担当します。</p>
     <p>Sonnet は project-decomposer と spec-writer が読み取り専用、implementer・pr-reviser・conflict-resolver がワークスペースを編集するエージェントです。つまり既定でコードを書き換えるのは Sonnet だけです。1 行に複数モデルが関わる場合は Sonnet 側に分類しています。補足: README 用の translate-readme.md を含めるとプロンプトは 13 本です。</p>
   </aside>
@@ -2239,7 +2240,7 @@ bash .github/scripts/cost-dashboard.sh
       <!-- core/entities foundation -->
       <rect class="n-l" x="24" y="382" width="1120" height="80" rx="6"/>
       <text class="t-l mono b tc" x="48" y="416">core/entities</text>
-      <text class="t-s m" x="48" y="446">vo ・ dto ・ constants ・ errors ・ i18n ・ utility</text>
+      <text class="t-s m" x="48" y="446">vo ・ dto ・ constants ・ errors ・ i18n ・ utility（Logger / JSON Lines）</text>
       <text class="b" x="1120" y="416" text-anchor="end">全レイヤーから参照される共通基盤</text>
       <text class="t-s m" x="1120" y="446" text-anchor="end">core → src への依存は禁止</text>
     </svg>
@@ -2248,7 +2249,7 @@ bash .github/scripts/cost-dashboard.sh
   <aside class="notes">
     <p>矢印は「呼び出す／参照する」向きです。各レイヤーは interfaces/I*.ts（抽象）と implement/*.ts（@injectable() 具象）に分かれ、依存性逆転で結合しています。具象は他レイヤーの interface だけを参照し、具象同士の結合は Composition Root の src/di.config.ts に集約します。</p>
     <p>router はイベントペイロードと設定（RouterConfigSource）、信頼境界検証（TrustPolicy）を優先して VO / DTO を組み立て、不足する関連情報だけを IClient*Api で補完します。カンバン状態は読みません。logic は FS / HTTP / Shell / process.env を持たない純粋判定層です。外部への書き込み整形は presenter、Git の読み取りと検証済みパッチの公開は workspace、Claude 通信は repository が担います。</p>
-    <p>最下段の core/entities は、全レイヤーから参照される共通基盤です。ドメインの ValueObject（vo）、レイヤー間で受け渡す DTO（dto）、ラベルや状態遷移の定数（constants）、エラー型と LogicResult（errors）、9 ロケールのメッセージ（i18n）、TemplateRenderer などの道具（utility）が入っています。参照はつねに src から core への一方向で、core から src へは依存しません。</p>
+    <p>最下段の core/entities は、全レイヤーから参照される共通基盤です。ドメインの ValueObject（vo）、レイヤー間で受け渡す DTO（dto）、ラベル・状態遷移・ログレベル（<code>LogLevelConst</code>）の定数（constants）、エラー型と LogicResult（errors）、9 ロケールのメッセージ（i18n）、そして構造化ログの <code>Logger</code> / <code>ILogger</code> や <code>TemplateRenderer</code> などの道具（utility）が入っています。<code>Logger</code> は各層へ <code>DI_TYPES.Logger</code> で注入され、<code>console.*</code> を直接呼ばず 1 行 1 JSON の JSON Lines ＋ GitHub Actions ワークフローコマンド（<code>::error::</code> / <code>::warning::</code> / <code>::debug::</code>）形式で出力します（環境変数 <code>LOG_LEVEL</code> の参照は Composition Root の <code>src/di.config.ts</code> のみ）。参照はつねに src から core への一方向で、core から src へは依存しません。</p>
     <p>補足: Think コンテナでは IGitPublisher を非バインドにして push を遮断しています。client 層は IClient* / Client* がクライアント非依存の抽象、GitHub* が具象で、さらに「チケット管理空間（TrackerScopeVo）」と「コードリポジトリ（RepositorySlug）」で契約を分離しています（次のスライドで詳述）。GitHubHttpClient を参照できるのは src/client/implement/** と di.config.ts のみ。Git シェル操作は client 層に含めません。</p>
   </aside>
 </section>
@@ -2368,11 +2369,11 @@ bash .github/scripts/cost-dashboard.sh
       <!-- .github/workflows -->
       <path class="ln" d="M40,76 H64"/>
       <text class="mono b" x="72" y="82">.github/</text>
-      <text class="m" x="340" y="82">workflows 22 本 ＋ 内部 Composite Actions 4 本</text>
+      <text class="m" x="340" y="82">workflows 23 本 ＋ 内部 Composite Actions 4 本</text>
       <!-- core -->
       <path class="ln" d="M40,126 H64"/>
       <text class="mono b" x="72" y="132">core/</text>
-      <text class="m" x="340" y="132">VO・DTO・定数・エラー・i18n（<tspan class="oc b">src/ への依存禁止</tspan>）</text>
+      <text class="m" x="340" y="132">VO・DTO・定数・エラー・i18n・Logger（<tspan class="oc b">src/ への依存禁止</tspan>）</text>
       <!-- src -->
       <path class="ln" d="M40,176 H64"/>
       <text class="mono b" x="72" y="182">src/</text>
@@ -2398,7 +2399,7 @@ bash .github/scripts/cost-dashboard.sh
       <text class="m" x="340" y="350">Issue / PR 本文テンプレート・多言語</text>
       <path class="ln" d="M92,358 V390 H108"/>
       <text class="mono b" x="116" y="396">caller-repo/</text>
-      <text class="m" x="340" y="396">プロダクト側にコピーする一式</text>
+      <text class="m" x="340" y="396">導入先スターター（<tspan class="mono">child/</tspan> 9 本 ・ <tspan class="mono">parent/</tspan> 3 本）</text>
       <!-- tests -->
       <path class="ln" d="M40,438 H64"/>
       <text class="mono b" x="72" y="444">tests/</text>
@@ -2408,9 +2409,9 @@ bash .github/scripts/cost-dashboard.sh
   <p class="msg">Core は独立させ、エンジンは src/ の層で組む</p>
   <aside class="notes">
     <p>主要ディレクトリだけに絞ったツリーです。複数ジョブ系では初段で esbuild の ESM 事前バンドル（<code>dist/bundled/stages/*.mjs</code>）を作って配布し、未バンドル時は <code>tsx</code>（InversifyJS デコレータ対応）で直接実行します。</p>
-    <p>core/ は VO（<code>TrackerTargetVo</code> 等を含む）・DTO・定数・エラー／結果型（LogicResult）・9 ロケールの i18n・共通ユーティリティ（<code>AcceptanceChecklist</code> 等）を持つ独立した基盤で、src/ へは依存しません。src/ は router・handler（21 本）・presenter（5 本）・client（8 IF）・repository・logic（20 本：<code>FileBundleLogic</code>・<code>HierarchyTermLogic</code> を含む）の 6 レイヤーに、Git 作業領域・候補ファイル読取層の workspace/（3 IF）と、Reusable Workflow や内部 Composite Actions から呼ばれる薄い起動シム stages/（全 26 本）を加えた構成です。</p>
-    <p>prompts/ は Claude Code へのプロンプト 13 本、templates/ は AI が作る Issue / PR 本文と 8 ロケールの多言語テンプレート、caller-repo/ はプロダクト側にコピーする呼び出し用ワークフロー 9 本・設定・setup-board.sh などのスクリプト・CLAUDE.md のひな形です。</p>
-    <p>補足: <code>.github/actions/</code> には内部 Composite Actions 4 本（<code>prepare-trusted-stage</code> / <code>prepare-isolated-stage</code> / <code>archive-engine</code> / <code>run-stage</code>）があり、<code>.github/workflows/</code> には reusable 9 本・呼び出し用 9 本・translate-readme.yml・CI 3 本（lint / typecheck / test）の計 22 本が共存しています。README.en.md は自動翻訳物で手動編集不可です。</p>
+    <p>core/ は VO（<code>TrackerTargetVo</code> 等を含む）・DTO・定数（<code>LogLevelConst</code> 等）・エラー／結果型（LogicResult）・9 ロケールの i18n・共通ユーティリティ（JSON Lines 構造化ログの <code>Logger</code> / <code>LogFormatter</code>、<code>AcceptanceChecklist</code> 等）を持つ独立した基盤で、src/ へは依存しません。src/ は router・handler（21 本）・presenter（5 本）・client（8 IF）・repository・logic（20 本：<code>FileBundleLogic</code>・<code>HierarchyTermLogic</code> を含む）の 6 レイヤーに、Git 作業領域・候補ファイル読取層の workspace/（3 IF）と、Reusable Workflow や内部 Composite Actions から呼ばれる薄い起動シム stages/（全 26 本）を加えた構成です。</p>
+    <p>prompts/ は Claude Code へのプロンプト 13 本、templates/ は AI が作る Issue / PR 本文と 8 ロケールの多言語テンプレート、<code>caller-repo/</code> はプロダクト側にコピーする導入先スターターで、子・単体リポジトリ用の <code>child/</code>（呼び出し用ワークフロー全 9 本）と Cross-Repo 親リポジトリ用の <code>parent/</code>（<code>spec-writer</code> / <code>project-decomposer</code> / <code>kanban-sync</code> の 3 本＋<code>repositories</code> 設定例）に分かれています（同梱の <code>.sh</code> スクリプト 4 本はいずれも <code>--role parent|child</code> 必須）。</p>
+    <p>補足: <code>.github/actions/</code> には内部 Composite Actions 4 本（<code>prepare-trusted-stage</code> / <code>prepare-isolated-stage</code> / <code>archive-engine</code> / <code>run-stage</code>）があり、<code>.github/workflows/</code> には reusable 9 本・呼び出し用 9 本・translate-readme.yml・CI 4 本（lint / typecheck / test / check-develop-base）の計 23 本が共存しています。README.en.md は自動翻訳物で手動編集不可です。</p>
   </aside>
 </section>
 
@@ -2517,8 +2518,9 @@ bash .github/scripts/cost-dashboard.sh
 
       <!-- deliverables -->
       <rect class="n-l" x="8" y="228" width="150" height="96" rx="6"/>
-      <text x="83" y="270" text-anchor="middle" class="t-s mono">caller-repo</text>
-      <text x="83" y="296" text-anchor="middle" class="t-s">一式コピー</text>
+      <text x="83" y="256" text-anchor="middle" class="t-s mono">caller-repo/</text>
+      <text x="83" y="280" text-anchor="middle" class="t-s mono tc">child / parent</text>
+      <text x="83" y="304" text-anchor="middle" class="t-s">役割別コピー</text>
 
       <rect class="n-l" x="175" y="228" width="150" height="96" rx="6"/>
       <text x="250" y="256" text-anchor="middle" class="t-s mono">config.json</text>
@@ -2526,7 +2528,7 @@ bash .github/scripts/cost-dashboard.sh
       <text x="250" y="304" text-anchor="middle" class="t-s mono">smoke-test.sh</text>
 
       <rect class="n-l" x="342" y="228" width="150" height="96" rx="6"/>
-      <text x="417" y="256" text-anchor="middle" class="t-s">ラベル 23個</text>
+      <text x="417" y="256" text-anchor="middle" class="t-s">ラベル 22個</text>
       <text x="417" y="280" text-anchor="middle" class="t-s">カンバン</text>
       <text x="417" y="304" text-anchor="middle" class="t-s">8ステータス</text>
 
@@ -2553,7 +2555,7 @@ bash .github/scripts/cost-dashboard.sh
   </div>
   <p class="msg">ワークフローはデフォルトブランチにマージして初めて動く</p>
   <aside class="notes">
-    <p>導入はプロダクトのリポジトリに対して Step 1〜7 を順番に進めます。Step 1 で Org の Actions 設定が「Allow all actions and reusable workflows」になっているか確認し、templates/caller-repo を丸ごとコピーします。ワークフロー 9 本、Issue テンプレート、設定ファイル、スクリプト、CLAUDE.md が入ります。Step 2 で toheros.config.json・CLAUDE.md・smoke-test.sh の 3 ファイルをプロダクト向けに書きます。Step 3 でラベルとカンバン、Step 4〜6 で GitHub App・Anthropic の OIDC・Variables/Secrets を用意し、Step 7 でマージして動作確認です。</p>
+    <p>導入はプロダクトのリポジトリに対して Step 1〜7 を順番に進めます。Step 1 で Org の Actions 設定が「Allow all actions and reusable workflows」になっているか確認し、導入先の役割に応じて <code>templates/caller-repo/child/</code>（子・単体リポジトリ用：ワークフロー全 9 本）または <code>templates/caller-repo/parent/</code>（Cross-Repo 親リポジトリ用：<code>spec-writer</code> / <code>project-decomposer</code> / <code>kanban-sync</code> の 3 本）を丸ごとコピーします。Issue テンプレート、設定ファイル、スクリプト（全 <code>.sh</code> で <code>--role parent|child</code> 必須）、CLAUDE.md も一緒に入ります。Step 2 で toheros.config.json・CLAUDE.md・smoke-test.sh の 3 ファイルをプロダクト向けに書きます。Step 3 でラベルとカンバン、Step 4〜6 で GitHub App・Anthropic の OIDC・Variables/Secrets を用意し、Step 7 でマージして動作確認です。</p>
     <p>補足: リポジトリとカンバンは GitHub Organization 配下（Free プランで可）が推奨です。App にカンバン権限を付けられ、個人 PAT が不要になります。エンジンは uses: の 1 箇所で 40 桁コミット SHA 固定。develop やタグだけの参照は禁止で、更新は Renovate / Dependabot で SHA とタグコメントを同時に更新できます。デフォルトブランチが develop 以外なら deploy-and-loop.yml の on.push.branches を書き換えます。</p>
   </aside>
 </section>
@@ -2565,41 +2567,43 @@ bash .github/scripts/cost-dashboard.sh
     <div class="sep"></div>
   </div>
   <div class="stage">
-    <svg viewBox="0 0 1168 470" role="img" aria-label="スクリプトで自動化される範囲と Web UI で手動の範囲、ラベル23個のカテゴリ構成">
+    <svg viewBox="0 0 1168 470" role="img" aria-label="スクリプトで自動化される範囲と Web UI で手動の範囲、ラベル22個のカテゴリ構成">
       <!-- left: auto vs manual -->
       <rect class="n-f" x="0" y="0" width="270" height="48" rx="6"/>
       <text x="135" y="31" text-anchor="middle" class="b w">スクリプトで自動</text>
       <rect class="n-g" x="290" y="0" width="270" height="48" rx="6"/>
       <text x="425" y="31" text-anchor="middle" class="b">Web UI で手動</text>
 
-      <rect class="n-l" x="0" y="66" width="270" height="50" rx="6"/><text x="135" y="97" text-anchor="middle" class="t-s">ラベル 23個</text>
+      <rect class="n-l" x="0" y="66" width="270" height="50" rx="6"/><text x="135" y="97" text-anchor="middle" class="t-s">ラベル 22個</text>
       <rect class="n-l" x="0" y="128" width="270" height="50" rx="6"/><text x="135" y="159" text-anchor="middle" class="t-s">カンバン作成・リポジトリ連携</text>
       <rect class="n-l" x="0" y="190" width="270" height="50" rx="6"/><text x="135" y="221" text-anchor="middle" class="t-s">ステータス等フィールド</text>
       <rect class="n-l" x="0" y="252" width="270" height="50" rx="6"/><text x="135" y="283" text-anchor="middle" class="t-s">Kanban ビュー作成</text>
       <rect class="n-l" x="0" y="314" width="270" height="50" rx="6"/><text x="135" y="345" text-anchor="middle" class="t-s">Workflows 設定の監査</text>
-      <text x="135" y="400" text-anchor="middle" class="t-s mono m">setup-labels.sh</text>
-      <text x="135" y="424" text-anchor="middle" class="t-s mono m">setup-board.sh</text>
+      <text x="135" y="396" text-anchor="middle" class="t-s mono m">setup-labels.sh</text>
+      <text x="135" y="420" text-anchor="middle" class="t-s mono m">setup-board.sh</text>
+      <text x="135" y="444" text-anchor="middle" class="t-s mono tc">--role parent|child 必須</text>
 
       <rect class="n-o" x="290" y="66" width="270" height="50" rx="6"/><text x="425" y="97" text-anchor="middle" class="t-s b">Workflows ON / OFF</text>
       <rect class="n" x="290" y="128" width="270" height="50" rx="6"/><text x="425" y="159" text-anchor="middle" class="t-s">フィルタ・セット値</text>
       <rect class="n" x="290" y="190" width="270" height="50" rx="6"/><text x="425" y="221" text-anchor="middle" class="t-s">カード表示項目</text>
       <text x="425" y="276" text-anchor="middle" class="t-s m">API が未提供のため</text>
       <path class="e-d" d="M425 296 V339 H276"/>
-      <text x="425" y="400" text-anchor="middle" class="t-s m">設定後に</text>
-      <text x="425" y="424" text-anchor="middle" class="t-s mono m">--check-workflows</text>
+      <text x="425" y="396" text-anchor="middle" class="t-s m">設定後に</text>
+      <text x="425" y="420" text-anchor="middle" class="t-s mono m">--check-workflows</text>
+      <text x="425" y="444" text-anchor="middle" class="t-s m">（<tspan class="mono">--role</tspan> と併用）</text>
 
       <line class="ln" x1="592" y1="0" x2="592" y2="470"/>
 
-      <!-- right: 23 labels -->
-      <text x="620" y="24" class="b">作成されるラベル 23個</text>
+      <!-- right: 22 labels -->
+      <text x="620" y="24" class="b">作成されるラベル 22個（役割別）</text>
 
       <text x="620" y="86" class="t-s">AI 実行対象</text>
       <rect class="n-f" x="810" y="67" width="26" height="26" rx="4"/>
       <text x="1080" y="88" text-anchor="end" class="t-l b tc">1</text>
 
       <text x="620" y="148" class="t-s">ステータス</text>
-      <rect class="n-l" x="810" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="838" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="866" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="894" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="922" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="950" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="978" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="1006" y="129" width="24" height="26" rx="4"/><rect class="n-l" x="1034" y="129" width="24" height="26" rx="4"/>
-      <text x="1080" y="150" text-anchor="end" class="t-l b tc">9</text>
+      <rect class="n-l" x="810" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="842" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="874" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="906" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="938" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="970" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="1002" y="129" width="26" height="26" rx="4"/><rect class="n-l" x="1034" y="129" width="26" height="26" rx="4"/>
+      <text x="1080" y="150" text-anchor="end" class="t-l b tc">8</text>
       <text x="1096" y="148" class="t-s m">択一</text>
 
       <text x="620" y="210" class="t-s">Impact（影響度）</text>
@@ -2623,14 +2627,14 @@ bash .github/scripts/cost-dashboard.sh
 
       <line class="ln" x1="620" y1="422" x2="1168" y2="422"/>
       <text x="620" y="455" class="t-s b">合計</text>
-      <text x="1080" y="457" text-anchor="end" class="t-l b">23</text>
+      <text x="1080" y="457" text-anchor="end" class="t-l b">22</text>
     </svg>
   </div>
   <p class="msg">API で作れない部分だけ Web UI で手動設定する</p>
   <aside class="notes">
-    <p>Step 3 では gh CLI に project スコープを足してから（gh auth refresh -h github.com -s project）、setup-labels.sh でラベル 23 個、setup-board.sh でカンバン作成・リポジトリ連携・8 ステータス（親 Repo は ProjectGroup、子／単一 Repo は TaskGroup）と Impact/Severity フィールド・Board ビューを作ります。最後に表示される projectNumber は config の board.projectNumber に書いておくと確実です。</p>
-    <p>一方、ビルトイン Workflows の ON/OFF、フィルタやセット値、カード表示項目は GitHub API が無いため Web UI で設定します。ON は Auto-add to project（is:issue is:open）と Item added to project（Status: Backlog）の 2 つ。Item closed や Pull request merged などステータスを書き換えるものはすべて OFF にします。ON のままだと Release や Wait が上書きされます。設定後は --check-workflows で監査できます。</p>
-    <p>補足: ラベルはステータス 9（status:projectgroup / status:taskgroup を含む）・Impact 3・Severity 3・SemVer 3 がそれぞれ 1 つだけ付く択一です。PR ゲート・ループ系は auto-release:eligible / blocked、ai-discovered、human-decision-required の 4 つです。</p>
+    <p>Step 3 では gh CLI に project スコープを足してから（gh auth refresh -h github.com -s project）、<code>setup-labels.sh --role &lt;parent|child&gt;</code> でラベル 22 個、<code>setup-board.sh --role &lt;parent|child&gt;</code> でカンバン作成・リポジトリ連携・8 ステータス（<code>--role parent</code> は先頭が <code>ProjectGroup</code>、<code>--role child</code> は <code>TaskGroup</code>）と Impact/Severity フィールド・Board ビューを作ります（スターターの全 <code>.sh</code> スクリプトで <code>--role</code> オプションが必須です）。最後に表示される projectNumber は config の board.projectNumber に書いておくと確実です。</p>
+    <p>一方、ビルトイン Workflows の ON/OFF、フィルタやセット値、カード表示項目は GitHub API が無いため Web UI で設定します。ON は Auto-add to project（is:issue is:open）と Item added to project（Status: Backlog）の 2 つ。Item closed や Pull request merged などステータスを書き換えるものはすべて OFF にします。ON のままだと Release や Wait が上書きされます。設定後は <code>--role &lt;parent|child&gt; --check-workflows</code> で監査できます。</p>
+    <p>補足: ラベルはステータス 8（親用は <code>status:projectgroup</code>、子・単体用は <code>status:taskgroup</code> ＋ 共通 7 種）・Impact 3・Severity 3・SemVer 3 がそれぞれ 1 つだけ付く択一です。PR ゲート・ループ系は auto-release:eligible / blocked、ai-discovered、human-decision-required の 4 つです。</p>
   </aside>
 </section>
 
@@ -2706,7 +2710,7 @@ bash .github/scripts/cost-dashboard.sh
   <aside class="notes">
     <p>Step 4 では AI 用の Bot を GitHub App として「プロダクト側の Organization」で作ります。個人の settings/apps/new で作ると Org のカンバン権限を付けられないので注意です。権限は Contents / Issues / Pull requests の Read and write と、カンバンを使う場合の Organization の Projects だけ。Workflows 権限は AI が .github/workflows を push できないよう付与しません（単一リポジトリ運用では Actions 権限も不要。Cross-Repo 運用で子リポジトリから親へ完了通知ディスパッチを行う子側 App にのみ Actions: Read and write を追加します）。Webhook は無効、インストールは Only select repositories。App ID と .pem 秘密鍵を 1 つ控えます。</p>
     <p>Step 5 は Anthropic Console の Workload Identity Federation で Rule を作り、GitHub Actions の OIDC トークンで Claude Code を使えるようにします。Subject は repo:&lt;org&gt;@&lt;org_id&gt;/&lt;repo&gt;@&lt;repo_id&gt;:* 形式で、gh api で ID を取得して作ります。Step 6 で App ID と 4 つの ID を Variables、.pem を Secrets に登録します。Free プランの Org では Repository 単位で登録するのが確実です。</p>
-    <p>補足: 任意で DEPLOY_ENVIRONMENT（Required reviewers で人の承認）、SSH デプロイ用 Secrets、ANTHROPIC_API_KEY（OIDC の代替）。PROJECT_PAT は権限が広くなりやすいため非推奨の予備手段です（GitHub App を推奨、やむを得ず使う場合のみ対象リポジトリと最小権限に絞った Fine-grained PAT）。別 Org 移管時は Subject Pattern と Claim Conditions の両方を更新します。</p>
+    <p>補足: 任意 Variables として <code>LOG_LEVEL</code>（JSON Lines ログの出力最小レベル <code>FATAL</code>〜<code>TRACE</code>、既定 <code>INFO</code>。呼び出し側ワークフロー無編集で全 <code>reusable-*.yml</code> へ反映）や <code>DEPLOY_ENVIRONMENT</code>（Required reviewers で人の承認）、任意 Secrets として SSH デプロイ用や <code>ANTHROPIC_API_KEY</code>（OIDC の代替）があります。PROJECT_PAT は権限が広くなりやすいため非推奨の予備手段です（GitHub App を推奨、やむを得ず使う場合のみ対象リポジトリと最小権限に絞った Fine-grained PAT）。別 Org 移管時は Subject Pattern と Claim Conditions の両方を更新します。</p>
   </aside>
 </section>
 
@@ -2805,7 +2809,7 @@ bash .github/scripts/cost-dashboard.sh
   <aside class="notes">
     <p>設定は 1 ファイルで、キーはすべて省略可能、省略時はデフォルト値が使われます。大きく 9 グループに分けて見てください。トップレベルは AI ラベル名、言語、チケット・ボード操作基盤を切り替える tracker.provider（既定 "github"、"jira" は未実装時 AppError で停止）、Jira 等のキー接頭辞 issueKeyPrefix、レビュアー、Node.js 向けの packageManager。anthropic は OIDC と役割別のモデル・推論強度・1 回あたりの課金上限 maxBudgetUsd。board はカンバンの Org 名・番号・フィールド名・ステータス名の対応付け。commands は品質ゲートで上から順に実行するコマンドです。</p>
     <p>guardrails が安全装置の中心で、チェック①〜③（gate1〜gate3）のリスク表と変更規模上限、AI に触らせない protectedGlobs、パスに応じたリスク下限 riskFloors、規模判定から外す testDirs、自動手直しの上限回数などを持ちます。loop は改善 Issue の自動起票、branches と pullRequest は命名とテンプレート、repositories は複数リポジトリ横断 Project（Cross-Repo）用の children / parents 設定です。Step 2 で最低限埋めるのは board.owner、commands、protectedGlobs、reviewers、branches / pullRequest、loop.focusAreas です。</p>
-    <p>補足: 実ファイル名は .github/toheros.json で、旧名 toheros.config.json・ai-loop.config.json も後方互換で読まれます。標準 JSON なのでコメントは書けません。スターター設定では安全側・精度重視の既定値として <code>anthropic.models.acceptanceChecker: "sonnet"</code>、<code>gate3.enabled: false</code>、<code>gate3.excludeProjectChildPr: true</code>、および <code>src/auth/**</code>・<code>migrations/**</code> の <code>riskFloors</code>（<code>High × Medium</code>）が初期設定されています。</p>
+    <p>補足: 実ファイル名は .github/toheros.json で、旧名 toheros.config.json・ai-loop.config.json も後方互換で読まれます（ひな形は子・単体用 <code>templates/caller-repo/child/.github/toheros.config.json</code>、親用 <code>templates/caller-repo/parent/.github/toheros.config.json</code>）。標準 JSON なのでコメントは書けません。スターター設定では安全側・精度重視の既定値として <code>anthropic.models.acceptanceChecker: "sonnet"</code>、<code>gate3.enabled: false</code>、<code>gate3.excludeProjectChildPr: true</code>、および <code>src/auth/**</code>・<code>migrations/**</code> の <code>riskFloors</code>（<code>High × Medium</code>）が初期設定されています。またログ出力レベルは設定ファイルではなく環境変数／Actions Variable の <code>LOG_LEVEL</code>（<code>FATAL</code> / <code>ERROR</code> / <code>WARN</code> / <code>INFO</code> / <code>DEBUG</code> / <code>TRACE</code>、既定 <code>INFO</code>）で制御します。</p>
   </aside>
 </section>
 
@@ -2869,8 +2873,9 @@ bash .github/scripts/cost-dashboard.sh
       <text x="764" y="102" class="t-s b oc">リリース PR は人</text>
 
       <path class="e-r" d="M912 274 H950 V34 H916"/>
-      <text x="960" y="150" class="t-s rc b">直接</text>
-      <text x="960" y="172" class="t-s rc b">マージ禁止</text>
+      <text x="960" y="142" class="t-s rc b">直接</text>
+      <text x="960" y="164" class="t-s rc b">マージ禁止</text>
+      <text x="960" y="186" style="font-size:12.5px" class="rc">CI で機械検査</text>
 
       <!-- SemVer -->
       <text x="1109" y="40" text-anchor="middle" class="t-s b">SemVer</text>
@@ -2892,7 +2897,7 @@ bash .github/scripts/cost-dashboard.sh
   <aside class="notes">
     <p>左の Think ジョブの仕組みはエンジンの機能なので、Toheros リポジトリに限らず導入先リポジトリでも同じです。導入先の toheros.config.json の packageManager / commands に自分のプロダクトのコマンドを書けば動きます。</p>
     <p>左は Think ジョブです。エンジンが事前に入れるのは自分と Claude Code CLI 用の Node.js だけで、プロダクトの言語ランタイムは packageManager と commands で準備します。setup → install → lint → typecheck → build → test の順に実行され、空文字のステップはスキップされます。README には Python（uv）、Go、Rust、Node（pnpm）の例があります。各コマンドは別々の bash -c で動くため、setup 内の export PATH は後続に引き継がれません。既定 PATH のディレクトリに置くか絶対パスを書いてください。setup / install はトークン・API キーを除いた環境で実行されます。</p>
-    <p>右はブランチです。子Issue の作業ブランチ → 親の統合ブランチ → SemVer の tag ブランチ → develop の 4 階層。tag の版は version:patch / minor / major ラベルの最大区分で算出し、迷ったら minor です。統合ブランチから develop への直接マージは禁止で、tag → develop のリリース PR は人間がレビューしてマージします。</p>
+    <p>右はブランチです。子Issue の作業ブランチ → 親の統合ブランチ → SemVer の tag ブランチ → develop の 4 階層。tag の版は version:patch / minor / major ラベルの最大区分で算出し、迷ったら minor です。統合ブランチや単体 Issue ブランチから develop への直接マージは禁止（<code>check-develop-base.yml</code> が head ブランチ <code>feature/tag-x.y.z</code> を CI で機械検査）で、tag → develop のリリース PR（既定タイトル <code>release: v&lt;VERSION&gt;</code>）は人間がレビューしてマージします。</p>
     <p>補足: ブランチ名は {{ISSUE_NUMBER}}・{{VERSION}} をちょうど 1 回含む必要があります。PR タイトル・本文はテンプレートとプレースホルダーでカスタマイズでき、不正なパスは内蔵テンプレートにフォールバックします。aiLabel を変えたら review-gate.yml の if 条件の 'AI' も合わせます。</p>
     <p>右のバージョン管理（SemVer の version:* ラベルと develop ← feature/tag ← feature/base-issue ← feature/issue の 4 階層ブランチ）は、Toheros リポジトリ自身で適用している運用です。ブランチ名は .github/toheros.config.json の branches（feature/base-issue-{{ISSUE_NUMBER}} / feature/issue-{{ISSUE_NUMBER}} / feature/tag-{{VERSION}}）で指定しています。エンジン自身の既定値は作業ブランチが ai/issue-&lt;N&gt;、統合ブランチが ai/project-&lt;N&gt; です。</p>
   </aside>
@@ -2935,7 +2940,7 @@ bash .github/scripts/cost-dashboard.sh
 
       <!-- Right: Cross-Repo branch rules & rollup -->
       <rect class="grp" x="594" y="0" width="574" height="464" rx="6"/>
-      <text x="614" y="30" class="t-s b m">Cross-Repo のブランチ運用と完了ロールアップ</text>
+      <text x="614" y="30" class="t-s b m">Cross-Repo のブランチ運用と親の状態集約</text>
 
       <rect class="n" x="614" y="48" width="534" height="118" rx="6"/>
       <text x="632" y="78" class="t-s b tc">① 親が別リポジトリの単体 Sub-issue</text>
@@ -2948,17 +2953,17 @@ bash .github/scripts/cost-dashboard.sh
       <text x="632" y="268" class="t-s m"><tspan class="mono">feature/base-issue-&lt;子N&gt;</tspan> に積上げ（孫のさらなる再分解は不可）</text>
 
       <rect class="n-l" x="614" y="316" width="534" height="130" rx="6"/>
-      <text x="632" y="346" class="t-s b tc">③ 親 Project の完了ロールアップ条件</text>
-      <text x="632" y="376" class="t-s">別 Repo 分を含む全 Sub-issues が <tspan class="mono">Release</tspan> / <tspan class="mono">Done</tspan> で完了</text>
-      <text x="632" y="402" class="t-s">親 Repo に統合ブランチが無い場合は統合 PR 作成をスキップし</text>
-      <text x="632" y="428" class="t-s b">そのまま親 Issue を <tspan class="mono">Done</tspan> へ更新（手動 <tspan class="mono">workflow_dispatch</tspan> も冪等）</text>
+      <text x="632" y="346" class="t-s b tc">③ 親 Issue の状態集約・完了ロールアップ</text>
+      <text x="632" y="376" class="t-s">子の進行を集約（<tspan class="mono">Wait</tspan> / <tspan class="mono">InReview</tspan> / <tspan class="mono">InProgress</tspan>）</text>
+      <text x="632" y="402" class="t-s">全 Sub-issues が <tspan class="mono">Release</tspan> / <tspan class="mono">Done</tspan> 到達で完了判定</text>
+      <text x="632" y="428" class="t-s b">親に統合ブランチ無しなら統合 PR を省き親を <tspan class="mono">Done</tspan> へ更新</text>
     </svg>
   </div>
   <p class="msg">親子で App を分離し、完了通知は actions: write だけの最小権限トークンで行う</p>
   <aside class="notes">
     <p>Cross-Repo を使う場合、<code>toheros.config.json</code> の <code>repositories.children</code>（必須の <code>slug: "owner/repo"</code> と任意の <code>role</code> / <code>description</code>）・<code>repositories.parents</code>（<code>slug</code>）・任意の <code>repositories.role</code>（<code>"parent" | "child"</code>、省略時は <code>children</code> が 1 件以上なら <code>"parent"</code>、それ以外は <code>"child"</code>）を設定します。多対多に対応しており、未指定または有効要素 0 件なら従来どおり単一リポジトリ（<code>TaskGroup</code> / <code>Task</code>）動作です。</p>
-    <p>認証は親子それぞれのリポジトリに専用 GitHub App を作って権限を分離します。親側 App は Step 4 の標準権限のみで <code>Actions</code> 権限は不要、インストール対象は親＋全子リポジトリです。トークンスコープは既定ブランチの <code>toheros.config.json</code> から解決されるため、PR 上での <code>repositories</code> 変更は反映されません。また、設定した関連リポジトリが App の Repository access に未追加の場合は単一リポジトリへ縮退フォールバックせず、事前検査（<code>verify-app-repos</code>）でエラー終了して不足リポジトリと対処手順を Job Summary に出力します。子側 App は親リポジトリにもインストールして <code>Actions: Read and write</code> を追加し、完了通知時は <code>run-stage</code> が親単体・<code>permission-actions: write</code> のみの短命トークンを別発行します（<code>PROJECT_PAT</code> は非推奨の予備手段）。</p>
-    <p>スターターの <code>kanban-sync.yml</code> には <code>on.workflow_dispatch</code>（受け取る <code>parent_repository</code> は自リポジトリのみに制限）が入っており、親リポジトリの Actions タブから <code>parent_issue_number</code> を指定して手動で進行判定を再実行することもできます（冪等）。</p>
+    <p>認証は親子それぞれのリポジトリに専用 GitHub App を作って権限を分離します。親側 App は Step 4 の標準権限のみで <code>Actions</code> 権限は不要、インストール対象は親＋全子リポジトリです。トークンスコープは既定ブランチの <code>toheros.config.json</code> から解決されるため、PR 上での <code>repositories</code> 変更は反映されません。また、設定した関連リポジトリが App の Repository access に未追加の場合は単一リポジトリへ縮退フォールバックせず、事前検査（<code>verify-app-repos</code>）でエラー終了して不足リポジトリと対処手順を Job Summary に出力します。子側 App は親リポジトリにもインストールして <code>Actions: Read and write</code> を追加し、完了・進行通知時は <code>run-stage</code> が親単体・<code>permission-actions: write</code> のみの短命トークンを別発行します（<code>PROJECT_PAT</code> は非推奨の予備手段）。</p>
+    <p>親用スターター（<code>templates/caller-repo/parent/.github/workflows/</code>、全 3 本）に同梱された <code>kanban-sync.yml</code> が子からの <code>on.workflow_dispatch</code>（<code>parent_repository</code> は自リポジトリのみに制限）を受け取り、<code>advance-parent</code> が全 Sub-issues の状態を親へ集約します（1 つでも <code>Wait</code> → <code>Wait</code>、全子レビュー以降 → <code>InReview</code>、1 つでも着手済み → <code>InProgress</code>、全子完了時は統合ブランチが無ければ親 <code>TaskGroup</code> / <code>ProjectGroup</code> を <code>Done</code>、<code>Task</code> を <code>Release</code> に更新）。Actions タブから <code>parent_issue_number</code> を指定して手動で進行判定を再実行することもできます（冪等）。</p>
   </aside>
 </section>
 
@@ -3042,7 +3047,7 @@ bash .github/scripts/cost-dashboard.sh
   <aside class="notes">
     <p>多言語化は統合キー language 1 つで制御します。既定は "ja" です。ja / en / zh-CN / zh-TW / es / fr / de / ko / pt の 9 ロケールと、ja-JP・日本語・English のような別名を大文字小文字や区切りの違いを無視して解決し、Claude の自然文応答言語（{{OUTPUT_LANGUAGE}}、全 9 種のプロンプトに渡る）と、エンジンの定型コメントや内蔵テンプレートの表示ロケールの両方を決めます。JSON キー名やコード識別子は変わりません。表にない "Italian" のような自由記述は、応答はその言語、表示ロケールは en になります。旧キー locale は非推奨ですが、有効値なら表示ロケールで優先されます。</p>
     <p>PR 本文テンプレートは、bodyTemplatePath のカスタム → 指定ロケールの内蔵 → en → ja の順に解決します。左側の language / テンプレート解決はエンジンの機能なので、導入先リポジトリでも .github/toheros.config.json に language を書くだけで同じように使えます。右側の README 自動翻訳は Toheros リポジトリ自身の運用で、9 本の reusable ワークフローには含まれません（translate-readme.yml はこのリポジトリにだけ置かれている）。README.en.md は develop への push で README.md が変わると translate-readme.yml が自動差分翻訳して直接コミットするため、CLAUDE.md の全ステージ共通規約でも英語 Markdown を変更対象や子 Issue・受け入れ条件に含めることを禁止し、日本語版 README.md のみを更新対象としています。</p>
-    <p>補足: 開発コマンドは pnpm install --frozen-lockfile、lint:check、typecheck、test、smoke-test.sh、cost-dashboard.sh --days 14 など。CI は lint / typecheck / test の 3 本が並列で動きます。</p>
+    <p>補足: 開発コマンドは pnpm install --frozen-lockfile、lint:check、typecheck、test、smoke-test.sh、<code>setup-board.sh --role child --check-workflows</code>、<code>cost-dashboard.sh --role child --days 14</code> など。CI は lint / typecheck / test の並列 3 本に加え、develop 宛て PR の head ブランチ名（<code>feature/tag-x.y.z</code>）を強制する <code>check-develop-base</code> の計 4 本が動きます。</p>
   </aside>
 </section>
 
