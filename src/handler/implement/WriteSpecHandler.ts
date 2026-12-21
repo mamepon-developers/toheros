@@ -15,6 +15,7 @@ import {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
+import { renderDecisionItems } from "../../../core/entities/i18n/DecisionItemsRenderer.ts";
 import { buildClaudeUsageContext } from "../../../core/entities/utility/index.ts";
 import {
   PositiveIntVo,
@@ -299,11 +300,14 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             status: recheck.effectiveStatus,
           });
       }
+      const decisionItemsBlock = needsDecision
+        ? renderDecisionItems(out.decisionItems, locale)
+        : "";
       const banner = needsDecision
         ? msg.specHumanDecisionBanner(
             LABEL_HUMAN_DECISION_REQUIRED,
             spec.decision_reason || msg.specBannerDefaultReason,
-          )
+          ) + (decisionItemsBlock ? `${decisionItemsBlock}\n\n` : "")
         : "";
       const specVars = {
         AUTHOR_NOTES_BLOCK: authorNotes
