@@ -7,6 +7,8 @@ import type {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   RiskLevelValue,
+  TaskCategoryValue,
+  TaskCategoryVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type { ImplementDecisionEvaluationDto } from "../../logic/interfaces/IRiskLogic.ts";
@@ -24,6 +26,7 @@ export interface ImplementDecisionResultPayload {
   readonly waitReason: WaitReasonCategory | null;
   readonly estimatedImpact: RiskLevelValue | null;
   readonly estimatedSeverity: RiskLevelValue | null;
+  readonly taskCategory?: TaskCategoryValue | null;
   readonly deciderReason?: string;
   readonly candidatePaths: readonly string[];
   readonly protectedCandidatePaths: readonly string[];
@@ -34,6 +37,7 @@ export interface ImplementDecideOutput {
   readonly outcome: DecideOutcome;
   readonly decision: ImplementDecisionDto;
   readonly evaluation: ImplementDecisionEvaluationDto;
+  readonly taskCategory?: TaskCategoryVo | null;
   readonly candidatePaths: readonly TextVo[];
   readonly protectedCandidatePaths: readonly TextVo[];
   readonly resultJson: string;

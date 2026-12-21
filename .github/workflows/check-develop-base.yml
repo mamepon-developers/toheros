@@ -2,7 +2,6 @@ name: "Check Develop Base Branch"
 
 on:
   pull_request:
-    branches: [develop]
     types: [opened, reopened, synchronize, edited]
 
 permissions:
@@ -15,6 +14,9 @@ concurrency:
 jobs:
   check-develop-head-branch:
     name: "Require feature/tag-x.y.z head branch"
+    if: >-
+      github.base_ref == 'develop' ||
+      (github.event.action == 'edited' && github.event.changes.base.ref.from == 'develop')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -24,6 +26,10 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
+          if [[ "$BASE_REF" != "develop" ]]; then
+            echo "SKIP: Base branch is '${BASE_REF}' (not 'develop'); head branch pattern check does not apply."
+            exit 0
+          fi
           PATTERN='^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$'
           if [[ "$HEAD_REF" == *$'\n'* || "$HEAD_REF" == *$'\r'* ]] || ! [[ "$HEAD_REF" =~ $PATTERN ]]; then
             echo "::error::Direct merge into '${BASE_REF}' from '${HEAD_REF}' is blocked. Only release candidate branches matching 'feature/tag-x.y.z' (e.g. 'feature/tag-2.6.2') are allowed to merge into 'develop'." >&2

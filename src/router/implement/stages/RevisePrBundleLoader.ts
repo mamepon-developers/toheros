@@ -13,7 +13,10 @@ import type { IStageBundleLoader } from "../../interfaces/IStageBundleLoader.ts"
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
-import { resolveRevisePrApplyDecision } from "./DecisionArtifactHelper.ts";
+import {
+  overlayThinkDecision,
+  resolveRevisePrApplyDecision,
+} from "./DecisionArtifactHelper.ts";
 import {
   parseFailedCheckRuns,
   parseRevisePrPrepared,
@@ -22,9 +25,14 @@ import {
 } from "./RevisePrBundleSerializer.ts";
 
 type Ctx = dto.RevisePrContextDto & RevisePrReloadableContext;
+type ThinkIn = dto.RevisePrThinkStageInputDto;
+type ApplyIn = dto.RevisePrApplyStageInputDto;
+type Prep = dto.RevisePrPrepareDto;
 type Rec = Record<string, unknown>;
 const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb),
   arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []),
+  strArr = (v: unknown): string[] =>
+    arr(v).filter((x): x is string => typeof x === "string"),
   optCnt = (v: unknown): vo.CountVo | null =>
     typeof v === "number" && Number.isSafeInteger(v) && v >= 0
       ? new vo.CountVo(v)
@@ -33,13 +41,7 @@ const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb),
 /** revise-pr の Think / Apply 入力の読み込みと直行 Apply バンドルの永続化。 */
 @injectable()
 export class RevisePrBundleLoader
-  implements
-    IStageBundleLoader<
-      Ctx,
-      dto.RevisePrThinkStageInputDto,
-      dto.RevisePrApplyStageInputDto,
-      dto.RevisePrPrepareDto
-    >
+  implements IStageBundleLoader<Ctx, ThinkIn, ApplyIn, Prep>
 {
   constructor(
     @inject(DI_TYPES.RevisePrContextLoader)
@@ -61,7 +63,7 @@ export class RevisePrBundleLoader
     if (!dir) throw new Error(`STAGE_ARTIFACT_DIR is required for ${stage}.`);
     return dir;
   }
-  private readBundle(artifactDir: string): dto.RevisePrThinkStageInputDto {
+  private readBundle(artifactDir: string): ThinkIn {
     const { contextPath } = resolveRevisePrArtifactPaths(artifactDir);
     if (!existsSync(contextPath))
       throw new Error(`Missing revise-pr context artifact: ${contextPath}`);
@@ -73,24 +75,22 @@ export class RevisePrBundleLoader
       config = this.configLogic.normalizeConfig((raw.config ?? {}) as Rec),
       prBody = str(raw.prBody),
       rl = raw.linkedIssue as Rec | null,
-      strArr = (v: unknown): string[] =>
-        arr(v).filter((x): x is string => typeof x === "string"),
+      issObj = {
+        number: Number(rl?.issueNumber),
+        title: str(rl?.title),
+        body: str(rl?.body),
+        state: str(rl?.state, "open"),
+        labels: strArr(rl?.labels),
+      },
       linkedIssue =
         rl && typeof rl.issueNumber === "number"
-          ? this.iss.toIssueDto(repo, {
-              number: rl.issueNumber,
-              title: str(rl.title),
-              body: str(rl.body),
-              state: str(rl.state, "open"),
-              labels: strArr(rl.labels),
-            })
+          ? this.iss.toIssueDto(repo, issObj)
           : null,
+      prefix = config.issueKeyPrefix.getValue(),
       linkedNum =
         linkedIssue?.issueNumber ??
-        this.pm.extractLinkedIssueNumber(
-          prBody,
-          config.issueKeyPrefix.getValue(),
-        ),
+        this.pm.extractLinkedIssueNumber(prBody, prefix),
+      ar = this.ar,
       context: Ctx = {
         pullRequest: {
           repository: repo,
@@ -105,12 +105,12 @@ export class RevisePrBundleLoader
         prState: vo.ItemStateVo.from(str(raw.prState, "open")),
         linkedIssue,
         linkedIssueComments: arr(raw.linkedIssueComments).map((c) =>
-          this.ar.rehydrateComment(c),
+          ar.rehydrateComment(c),
         ),
         config,
-        reviews: arr(raw.reviews).map((r) => this.ar.rehydrateReview(r)),
+        reviews: arr(raw.reviews).map((r) => ar.rehydrateReview(r)),
         inlineComments: arr(raw.inlineComments).map((c) =>
-          this.ar.rehydrateReviewComment(c),
+          ar.rehydrateReviewComment(c),
         ),
         targetReviewId: optCnt(raw.targetReviewId),
         failedCheckRuns: parseFailedCheckRuns(raw.failedCheckRuns),
@@ -124,24 +124,23 @@ export class RevisePrBundleLoader
       };
     return { context, prepared: parseRevisePrPrepared(raw) };
   }
-  async loadThinkInput(): Promise<dto.RevisePrThinkStageInputDto> {
-    return this.readBundle(this.dir("revise-pr-think"));
+  async loadThinkInput(): Promise<ThinkIn> {
+    const dir = this.dir("revise-pr-think"),
+      { context, prepared } = this.readBundle(dir),
+      decPath = resolveRevisePrArtifactPaths(dir).decisionResultPath;
+    return { context, prepared: overlayThinkDecision(prepared, decPath) };
   }
-  async loadApplyInput(): Promise<dto.RevisePrApplyStageInputDto> {
+  async loadApplyInput(): Promise<ApplyIn> {
     const dir = this.dir("revise-pr-apply"),
       { context, prepared } = this.readBundle(dir);
     if (prepared.outcome.equals(vo.RevisePrPrepareOutcomeVo.EscalatedWait))
       return { context, prepared, patch: null };
     const pth = resolveRevisePrArtifactPaths(dir),
-      dec = resolveRevisePrApplyDecision(
-        context,
-        prepared,
-        pth.decisionResultPath,
-        this.env,
-      );
+      decPath = pth.decisionResultPath,
+      dec = resolveRevisePrApplyDecision(context, prepared, decPath, this.env);
     if (dec.earlyExit) return dec.earlyExit;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
-      fail = (r: string) => ({
+      fail = (r: string): ApplyIn => ({
         context,
         prepared: dec.prepared,
         patch: null,
@@ -155,12 +154,12 @@ export class RevisePrBundleLoader
       tId = resolveTargetReviewId(context, (l, t) =>
         this.kanban.isBotLogin(l, t),
       ),
-      replyIds =
-        context.isCiFailureTrigger?.getValue() && !tId
-          ? []
-          : this.pm
-              .selectRevisionReplyTargetComments(context.inlineComments, tId)
-              .map((c) => c.id.getValue()),
+      noTargets = Boolean(context.isCiFailureTrigger?.getValue() && !tId),
+      replyIds = noTargets
+        ? []
+        : this.pm
+            .selectRevisionReplyTargetComments(context.inlineComments, tId)
+            .map((c) => c.id.getValue()),
       qErr = str(p.qualityGateErrorMessage);
     return {
       context: {
@@ -179,18 +178,18 @@ export class RevisePrBundleLoader
       patch: parsed.artifact,
     };
   }
-  persistDirectApplyBundle(input: {
+  persistDirectApplyBundle(inVal: {
     readonly context: Ctx;
-    readonly prepared: dto.RevisePrPrepareDto;
+    readonly prepared: Prep;
   }): void {
-    const dir = str(
-      input.context.artifactDir?.getValue() ?? this.env.STAGE_ARTIFACT_DIR,
-    ).trim();
+    const rawDir =
+      inVal.context.artifactDir?.getValue() ?? this.env.STAGE_ARTIFACT_DIR;
+    const dir = str(rawDir).trim();
     if (!dir) return;
     const target = resolveRevisePrArtifactPaths(dir).contextPath;
     if (existsSync(target)) return;
     mkdirSync(dir, { recursive: true });
-    const json = serializeRevisePrBundle(input.context, input.prepared);
-    writeFileSync(target, json, "utf8");
+    const body = serializeRevisePrBundle(inVal.context, inVal.prepared);
+    writeFileSync(target, body, "utf8");
   }
 }

@@ -51,6 +51,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -59,6 +60,9 @@ import type {
   IRevisePrThinkHandler,
   RevisePrThinkFailHandler,
 } from "../interfaces/IRevisePrThinkHandler.ts";
+
+const toErrText = (e: unknown): string | null =>
+  e === null ? null : e instanceof Error ? e.message : String(e);
 
 /** RevisePrHandler.think() の実体。Claude による修正・品質ゲート・パッチ生成のみを担う。 */
 @injectable()
@@ -71,39 +75,73 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
+    @inject(DI_TYPES.ExecutionProfileLogic)
+    private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
+
+  private buildUsageCtx(ctx: RevisePrContextDto) {
+    return buildPrClaudeUsageContext({
+      stage: "Revise",
+      pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+      headBranch: ctx.pullRequest.headBranch.getValue(),
+      projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
+      linkedIssueNumber:
+        ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
+    });
+  }
 
   private async runReviser(
     ctx: RevisePrContextDto,
     dec: { iteration: number; maxIterations: number; feedbackMarkdown: string },
+    prepared: RevisePrPrepareDto,
   ): Promise<void> {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
       m = getMessages(locale),
-      prNum = pr.pullRequestNumber,
-      cwd = ctx.cwd?.getValue();
-    await this.claudeRepo.runAgent({
-      promptFileName: new TextVo("pr-reviser.md"),
-      usageContext: buildPrClaudeUsageContext({
-        stage: "Revise",
-        pullRequestNumber: ctx.pullRequest.pullRequestNumber,
-        headBranch: ctx.pullRequest.headBranch.getValue(),
-        projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
-        linkedIssueNumber:
-          ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
-      }),
-      allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
-      maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PR_REVISER),
-      model: new TextVo(
-        config.anthropic?.models?.prReviser?.getValue() ??
+      anth = config.anthropic,
+      cwd = ctx.cwd?.getValue(),
+      decisionEnabled =
+        config.guardrails?.decision?.enabled?.getValue() ?? true,
+      hasDecide = Boolean(
+        prepared.decidedFromGate?.getValue() || prepared.decidedTaskCategory,
+      ),
+      profile =
+        this.executionProfileLogic && decisionEnabled && hasDecide
+          ? this.executionProfileLogic.resolveReviseProfile({
+              taskCategory: prepared.decidedTaskCategory ?? null,
+              candidatePaths: prepared.decidedCandidatePaths,
+              impact: prepared.decidedImpact ?? linkedIssue?.impact ?? null,
+              severity:
+                prepared.decidedSeverity ?? linkedIssue?.severity ?? null,
+              iteration: prepared.iteration,
+              routingEnabled: new FlagVo(true),
+              configuredModel: anth?.models?.prReviser ?? null,
+              configuredEffort: anth?.efforts?.prReviser ?? null,
+            })
+          : null,
+      maxTurns = profile
+        ? profile.maxTurns
+        : new PositiveIntVo(CLAUDE_MAX_TURNS.PR_REVISER),
+      model = new TextVo(
+        profile?.model.getValue() ??
+          anth?.models?.prReviser?.getValue() ??
           CLAUDE_DEFAULT_MODELS.prReviser,
       ),
-      effort: config.anthropic?.efforts?.prReviser,
-      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.prReviser,
-      oidcConfig: config.anthropic?.oidc,
+      effort = profile?.effort.getValue()
+        ? profile.effort
+        : anth?.efforts?.prReviser;
+    await this.claudeRepo.runAgent({
+      promptFileName: new TextVo("pr-reviser.md"),
+      usageContext: this.buildUsageCtx(ctx),
+      allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
+      maxTurns,
+      model,
+      effort,
+      maxBudgetUsd: anth?.maxBudgetUsd?.prReviser,
+      oidcConfig: anth?.oidc,
       cwd: ctx.cwd,
       variables: TemplateVariablesVo.fromPlain({
-        PR_NUMBER: prNum.getValue(),
+        PR_NUMBER: pr.pullRequestNumber.getValue(),
         ISSUE_NUMBER: linkedIssue?.issueNumber.getValue() ?? "N/A",
         ISSUE_TITLE: linkedIssue?.title.getValue() || pr.title.getValue(),
         ISSUE_BODY: linkedIssue?.body.getValue() || m.noLinkedIssueBody,
@@ -115,9 +153,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
         ITERATION: dec.iteration,
         MAX_ITERATIONS: dec.maxIterations,
         REVIEW_FEEDBACK_MARKDOWN: dec.feedbackMarkdown,
-        CURRENT_PR_DIFF: this.git.diffAgainst(pr.baseBranch, 35_000, {
-          cwd,
-        }),
+        CURRENT_PR_DIFF: this.git.diffAgainst(pr.baseBranch, 35_000, { cwd }),
         REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
         CMD_LINT: config.commands.lint.getValue(),
         CMD_TYPECHECK: config.commands.typecheck.getValue(),
@@ -134,8 +170,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     revisionDiff: string,
   ): Promise<RevisionSummaryDto> {
     const { pullRequest: pr, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
+      m = getMessages(config.locale.getValue()),
       targetRev = this.resolveTargetReview(ctx),
       replyTargets =
         ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId
@@ -144,17 +179,10 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
               ctx.inlineComments,
               targetRev?.id ?? ctx.targetReviewId,
             );
-    const sumOut = await this.claudeRepo
+    return this.claudeRepo
       .runJson<unknown>({
         promptFileName: new TextVo("revision-summarizer.md"),
-        usageContext: buildPrClaudeUsageContext({
-          stage: "Revise",
-          pullRequestNumber: ctx.pullRequest.pullRequestNumber,
-          headBranch: ctx.pullRequest.headBranch.getValue(),
-          projectBasePattern: ctx.config.branches?.projectBase?.getValue(),
-          linkedIssueNumber:
-            ctx.linkedIssue?.issueNumber ?? ctx.pullRequest.linkedIssueNumber,
-        }),
+        usageContext: this.buildUsageCtx(ctx),
         tools: new TextVo(CLAUDE_TOOLS_NONE),
         maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
         model: new TextVo(
@@ -189,13 +217,11 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
         ),
       )
       .catch((): RevisionSummaryDto => emptyRevisionSummary());
-    return sumOut;
   }
 
   resolveTargetReview(ctx: RevisePrContextDto) {
-    if (ctx.isCiFailureTrigger?.getValue() && !ctx.targetReviewId) {
+    if (ctx.isCiFailureTrigger?.getValue() && !ctx.targetReviewId)
       return undefined;
-    }
     return (
       (ctx.targetReviewId
         ? ctx.reviews.find((r) => r.id.equals(ctx.targetReviewId))
@@ -232,10 +258,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
             ctx.pullRequest.headBranch,
             { cwd },
           );
-          if (
-            currentRemote !== null &&
-            !currentRemote.equals(prepared.expectedRemote)
-          ) {
+          if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
             const emptyArtifact: PatchArtifactDto = {
                 baseSha: prepared.expectedRemote,
                 patch: new TextVo(""),
@@ -271,7 +294,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
           { cwd },
         );
       }
-      await this.runReviser(ctx, dec);
+      await this.runReviser(ctx, dec, prepared);
       try {
         this.shell.runQualityGates(withoutTestCommand(ctx.config.commands), {
           restoreFormatterChanges: true,
@@ -286,12 +309,8 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
           "No code changes were produced to address the review feedback.",
         );
       }
-      if (gateErr !== null && !artifactDir) {
-        throw gateErr;
-      }
-      const artifact = this.git.exportPatch(prepared.expectedRemote, {
-        cwd,
-      });
+      if (gateErr !== null && !artifactDir) throw gateErr;
+      const artifact = this.git.exportPatch(prepared.expectedRemote, { cwd });
       if (artifactDir) {
         const patchSlice = artifact.patch.getValue().slice(0, 35_000),
           linkedIssue = ctx.linkedIssue,
@@ -335,14 +354,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
           try {
             const checkRaw = await this.claudeRepo.runJson<unknown>({
               promptFileName: new TextVo("acceptance-checker.md"),
-              usageContext: buildPrClaudeUsageContext({
-                stage: "Revise",
-                pullRequestNumber: ctx.pullRequest.pullRequestNumber,
-                headBranch: ctx.pullRequest.headBranch.getValue(),
-                projectBasePattern:
-                  ctx.config.branches?.projectBase?.getValue(),
-                linkedIssueNumber: linkedIssue.issueNumber,
-              }),
+              usageContext: this.buildUsageCtx(ctx),
               tools: new TextVo(checkerTools),
               allowedTools: new TextVo(checkerTools),
               maxTurns: new PositiveIntVo(checkerMaxTurns),
@@ -369,37 +381,37 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
                 OUTPUT_LANGUAGE: config.language.getValue(),
               }),
             });
-            const hasAcceptancePayload =
+            const hasPayload =
                 typeof checkRaw === "object" &&
                 checkRaw !== null &&
                 ("verified_indices" in checkRaw ||
                   "unmet_required_indices" in checkRaw),
               check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw)),
-              activeIndexSet = new Set(
+              activeSet = new Set(
                 activeUnchecked.map((i) => i.index.getValue()),
               ),
               explicitUnmet = check.unmetRequiredIndices
                 .map((n) => n.getValue())
-                .filter((idx) => activeIndexSet.has(idx)),
+                .filter((idx) => activeSet.has(idx)),
               explicitUnmetSet = new Set(explicitUnmet),
               rawVerified = check.verifiedIndices
                 .map((n) => n.getValue())
                 .filter(
-                  (idx) =>
-                    activeIndexSet.has(idx) && !explicitUnmetSet.has(idx),
+                  (idx) => activeSet.has(idx) && !explicitUnmetSet.has(idx),
                 ),
-              rawVerifiedSet = new Set(rawVerified),
-              unverifiedActive = hasAcceptancePayload
-                ? activeUnchecked
-                    .map((i) => i.index.getValue())
-                    .filter(
-                      (idx) =>
-                        !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
-                    )
-                : [];
+              rawVerifiedSet = new Set(rawVerified);
             verifiedIndices = rawVerified;
             unmetIndices =
-              explicitUnmet.length > 0 ? explicitUnmet : unverifiedActive;
+              explicitUnmet.length > 0
+                ? explicitUnmet
+                : hasPayload
+                  ? activeUnchecked
+                      .map((i) => i.index.getValue())
+                      .filter(
+                        (idx) =>
+                          !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
+                      )
+                  : [];
           } catch (e) {
             agentErr = e;
           }
@@ -434,18 +446,6 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
               };
             }),
           },
-          qualityGateErrorMessage =
-            gateErr === null
-              ? null
-              : gateErr instanceof Error
-                ? gateErr.message
-                : String(gateErr),
-          agentErrorMessage =
-            agentErr === null
-              ? null
-              : agentErr instanceof Error
-                ? agentErr.message
-                : String(agentErr),
           paths = resolveRevisePrArtifactPaths(artifactDir);
         mkdirSync(artifactDir, { recursive: true });
         writeFileSync(
@@ -456,8 +456,8 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
             revisionSummary: revisionSummary
               ? serializeRevisionSummary(revisionSummary)
               : null,
-            qualityGateErrorMessage,
-            agentErrorMessage,
+            qualityGateErrorMessage: toErrText(gateErr),
+            agentErrorMessage: toErrText(agentErr),
           }),
           "utf8",
         );

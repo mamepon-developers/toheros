@@ -458,6 +458,7 @@ var DI_TYPES = {
   EngineOriginLogic: /* @__PURE__ */ Symbol.for("DI.EngineOriginLogic"),
   WorkflowPinLogic: /* @__PURE__ */ Symbol.for("DI.WorkflowPinLogic"),
   DiffGuardrailLogic: /* @__PURE__ */ Symbol.for("DI.DiffGuardrailLogic"),
+  ExecutionProfileLogic: /* @__PURE__ */ Symbol.for("DI.ExecutionProfileLogic"),
   FileBundleLogic: /* @__PURE__ */ Symbol.for("DI.FileBundleLogic"),
   PatchVerificationLogic: /* @__PURE__ */ Symbol.for("DI.PatchVerificationLogic"),
   EvaluateGateThinkResultLogic: /* @__PURE__ */ Symbol.for("DI.EvaluateGateThinkResultLogic"),

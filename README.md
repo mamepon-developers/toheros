@@ -800,7 +800,7 @@ flowchart LR
 | **1. GitHub Projects v2（カンバン）標準 Workflows でやるべき機能** | 設定ファイルやドメインルールに依存せず、GitHub 標準イベントだけで即時完結するカンバン登録と初期配置 | GitHub 標準機能（Actions ランナー起動ゼロ） | `Release` / `Done` / `Wait` などのドメイン固有ステータス遷移には関与させない（競合する標準項目は OFF） |
 | **2. GitHub Actions の決定論的コードでやるべき機能（LLM は使わない）** | 入力に対して結果が一意に決まるルール判定・ガードレール・状態遷移・Git / GitHub API 操作・コマンド実行 | GitHub Actions 上の TypeScript（LLM 呼び出し・CLI セットアップゼロ） | 決定論的にスキップ・`Wait` 退避・合格が確定する経路では LLM を起動しない |
 | **3. ディシジョンモデルでやるべき機能（判断のみ）** | 埋め込み済みの入力（差分・仕様・ガードレール結果など）から「進めてよいか／合否／要人間判断か」を構造化 JSON で返すだけの意味判定 | 軽量モデル（既定 `haiku`）・ツール無し・1 ターンの Claude Code CLI（隔離した Decide コンテナ） | ファイル生成・編集・ツール実行は一切させない。出力は決定論的コードで検証し、ラベル・カンバン・PR は操作させない |
-| **4. Claude（生成・編集）でやるべき機能** | コード読解・設計／分割・コード生成／編集・仕様書や要約の起草など、ツールを使う推論と編集 | Claude Code CLI（`Think` 段階でのみ遅延起動。既定 `sonnet` / 軽量タスクは `haiku`） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
+| **4. Claude（生成・編集）でやるべき機能** | コード読解・設計／分割・コード生成／編集・仕様書や要約の起草など、ツールを使う推論と編集 | Claude Code CLI（`Think` 段階でのみ遅延起動。既定 `sonnet`、Decide の `task_category`・実質リスク・リトライ状況に応じて `--effort`（`low` / `middle` / `high`）と `--max-turns`（`15` / `50`）を動的ルーティング） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
 
 ### 3 と 4 の境界ルール・再分類マトリクス
 
@@ -828,8 +828,8 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | ジョブ | 層 | 役割 |
 | :--- | :--- | :--- |
 | `Prepare` | 2 | 適格性判定・ブランチ準備・入力の収集（決定論的コード） |
-| `Decide` | 3 | `Prepare` と `Think` の間で実行するディシジョンモデル判定（ツール無し・1 ターン・書き込み権限を持たない `buildDecideContainer`・呼び出し元リポジトリ未チェックアウト）。`decision-result.json` と `outcome`（`proceed` / `wait`、`revise-pr-decide` の外部レビュー起動時は `skipped_untrusted`）を出力します。`guardrails.decision.enabled` が `false` の場合は LLM を呼ばず（`bypassed: true`）、決定論的なリスク表・事前判定のみで `proceed`（不適格時は `wait`）を返して従来フローと同様に進行します |
-| `Think` | 4 | Claude による生成・編集（`Decide` が `outcome=proceed` を返した場合のみ起動） |
+| `Decide` | 3 | `Prepare` と `Think` の間で実行するディシジョンモデル判定（ツール無し・1 ターン・書き込み権限を持たない `buildDecideContainer`・呼び出し元リポジトリ未チェックアウト）。進行可否・保護パス接触・実質リスクに加え、タスク種別 `task_category`（`docs` / `test-only` / `refactor` / `feature`）を含む `decision-result.json` と `outcome`（`proceed` / `wait`、`revise-pr-decide` の外部レビュー起動時は `skipped_untrusted`）を出力します。`guardrails.decision.enabled` が `false` の場合は LLM を呼ばず（`bypassed: true`）、決定論的なリスク表・事前判定のみで `proceed`（不適格時は `wait`）を返して従来フローと同様に進行します |
+| `Think` | 4 | Claude による生成・編集（`Decide` が `outcome=proceed` を返した場合のみ起動。`decision-result.json` の `task_category`・実質リスク・リトライ状況から `ExecutionProfileLogic` が決定論的に実行プロファイルを導出し、軽微な `docs` / 低リスク `test-only` / 初回軽微指摘修正は `sonnet` + `--effort low` + `maxTurns: 15`、通常実装は `sonnet` + `middle` effort + `maxTurns: 50`、`Medium×Medium` 以上の複雑変更およびリトライ時は `sonnet` + `--effort high` + `maxTurns: 50` で実行します） |
 | `Apply` | 2 | 出力の検証・Push・PR 作成・ラベル／カンバン更新、または `Prepare` / `Decide` が退避判定した場合の `Wait` 退避（決定論的コード） |
 
 - **安全側優先と `wait` 時の退避**: 判断が曖昧・不整合な場合や保護パス接触・リスク上限超過を検出した場合は `outcome=wait` へ倒します。`outcome=wait` のとき `Think` は起動せず、`Apply` が `decision-result.json` を読み取ってコード変更・Push を行わずに理由コメント投稿と `status:wait` 退避（`AI` ラベル除去）を実行します。
@@ -887,10 +887,10 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | トリガー（呼び出し元ワークフローと起動条件） | プロンプト定義（`prompts/*.md`） | 権限・出力形式 | Claude が行う推論・編集内容 |
 | :--- | :--- | :--- | :--- |
 | **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（`decision.enabled` 有効時） | **`spec-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | Issue タイトルとコメントから初期 `Impact / Severity` と仕様起草へ進めてよい粒度かを事前判定する。 |
-| **`implementer.yml`**<br/>`implement-prepare` 通過後、`Think` 起動前の `implement-decide` 実行時（`decision.enabled` 有効時） | **`implement-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | 仕様・人間回答コメントから実装へ進めてよいか・保護パス接触・推定 `Impact / Severity` を判定する（不可時は `Wait` 退避）。 |
+| **`implementer.yml`**<br/>`implement-prepare` 通過後、`Think` 起動前の `implement-decide` 実行時（`decision.enabled` 有効時） | **`implement-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | 仕様・人間回答コメントから実装へ進めてよいか・保護パス接触・推定 `Impact / Severity`・タスク種別 `task_category`（`docs` / `test-only` / `refactor` / `feature`）を判定する（不可時は `Wait` 退避）。 |
 | **`implementer.yml`**<br/>実装＆品質ゲート通過後、未チェックの受け入れ条件があるとき | **`acceptance-checker.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 実装差分（`git diff`）とテスト結果が各受け入れ条件を満たしているかを検証する（必須項目未達なら決定論的コード側で `Wait` 退避）。 |
 | **`review-gate.yml`**<br/>チェック②ハード制約通過後、`checkRiskMatrix` / `checkSpecAlignment` 有効時 | **`review-judge.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | ハード制約を通過した実差分の意味的なリスク（`Impact / Severity`）再評価と、Issue 仕様からの逸脱有無の監査を行う。 |
-| **`revise-pr.yml`**<br/>`revise-pr-prepare` 通過後、`Think` 起動前の `revise-pr-decide` 実行時（`decision.enabled` 有効時） | **`revise-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | レビュー指摘と仕様から自動手直しを進めてよいか・保護パス接触・要人間判断かを判定する（不可時は `Wait` 退避）。 |
+| **`revise-pr.yml`**<br/>`revise-pr-prepare` 通過後、`Think` 起動前の `revise-pr-decide` 実行時（`decision.enabled` 有効時） | **`revise-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | レビュー指摘と仕様から自動手直しを進めてよいか・保護パス接触・要人間判断か・修正の `task_category` を判定する（不可時は `Wait` 退避）。 |
 | **`revise-pr.yml`** または **`implementer.yml`**<br/>レビュー手直し（`Wait` 再開含む）の Push 直後 | **`revision-summarizer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | レビュー指摘に対して何をどう直したかの全体修正サマリーと、各インラインスレッドへの返信文を生成する。 |
 | **`deploy-and-loop.yml`**<br/>リリース完了後（または `discover_only: true` 時）で起票枠内のとき | **`issue-discoverer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | `focusAreas` のコードと直近 Issue を調査し、重複しない次の自律改善 Issue 候補（タイトル）を1件発見・提案する。 |
 
@@ -932,7 +932,7 @@ toheros/
 │       ├── reusable-auto-merge-gate3.yml  # eligible PR を Gate 3 条件下で自動マージ（オプトイン）
 │       ├── reusable-deploy-and-loop.yml   # Release: スモークテスト・完了クローズ・次の Issue起票
 │       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
-│       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（develop への push 時）
+│       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（feature/tag-* への push 時）
 │       ├── check-develop-base.yml         # develop 宛て PR の head ブランチ制約（feature/tag-x.y.z のみ許可）
 │       └── {lint,typecheck,test}.yml      # CI（3本）
 │
@@ -1417,6 +1417,7 @@ echo "repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:*"
 | `ANTHROPIC_SERVICE_ACCOUNT_ID` | ✅ | Step 5 の Service Account ID（`svac_...`） |
 | `ANTHROPIC_WORKSPACE_ID` | ✅ | Step 5 の Workspace ID（`wrkspc_...`） |
 | `DEPLOY_ENVIRONMENT` | 任意 | デプロイジョブを実行する GitHub Environment 名。Environment 側で **Required reviewers** やブランチ制限を設定すると、デプロイ前に人間の承認を必須にできます |
+| `LOG_LEVEL` | 任意 | エンジンログの出力最小レベル（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、既定 `INFO`。詳細は[ログ出力（`LOG_LEVEL`）](#ログ出力log_level)を参照） |
 
 #### Secrets（`Secrets` タブ）
 
@@ -1479,7 +1480,7 @@ gh secret list   --repo "$TARGET_REPO"
 
 ## 8. 設定リファレンス
 
-`.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます。
+`.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます（GitHub Actions Variables で指定するログ出力レベルについては[ログ出力（`LOG_LEVEL`）](#ログ出力log_level)を参照してください）。
 
 > [!NOTE]
 > 実際の設定ファイル `.github/toheros.json`（旧名 `.github/toheros.config.json` も後方互換で読み込まれます。さらに旧名の `.github/ai-loop.config.json` にもフォールバックします）は標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は子・単体用の [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) または親用の [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) を参照してください。
@@ -1639,11 +1640,12 @@ gh secret list   --repo "$TARGET_REPO"
     ],
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (エンジン既定: [] / スターター設定: src/auth/**, migrations/** を High × Medium に設定) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (エンジン既定: [] / スターター設定: src/payment/**, infra/** を High × Medium に設定) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
+    // protectedGlobs が該当パスの変更自体を止めて Wait へ移すのに対し、riskFloors は変更を止めずに危険度（Impact / Severity）を高めに見るための設定であり、protectedGlobs と重ならないパスを指定する。
     // 複数のエントリに一致した場合は各軸の最大値を採用。Gate 1 には適用されず、Gate 2 は max(AI 判定, 既存下限, パス下限)、Gate 3 は max(ラベル, パス下限) でリスク表を判定する。
     // 一致判定は testDirs の影響を受けない（testDirs 配下のファイルも対象）。Gate 3 で変更パスを取得できない場合は安全側に倒し risk_not_allowed（自動マージ不可）。既定の空配列では挙動は変わらない
     "riskFloors": [
-      { "globs": ["src/auth/**", "migrations/**"], "impact": "High", "severity": "Medium" }
+      { "globs": ["src/payment/**", "infra/**"], "impact": "High", "severity": "Medium" }
     ],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true,
@@ -1767,7 +1769,7 @@ gh secret list   --repo "$TARGET_REPO"
 
 ### ログ出力（`LOG_LEVEL`）
 
-エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。GitHub Actions 上では、導入先（または本リポジトリ）の Repository / Organization Variable に `LOG_LEVEL` を設定すると、呼び出し側ワークフローを編集せずに全 `reusable-*.yml` ステージへ反映されます。
+エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。GitHub Actions 上では、導入先（または本リポジトリ）の Repository / Organization Variable に `LOG_LEVEL` を設定すると、呼び出し側ワークフローを編集せずに全 `reusable-*.yml` ステージへ反映されます。なお、Claude の課金テレメトリ（`[claude-usage]` 行）は `cost-dashboard.sh` がジョブログから機械抽出するため、`LOG_LEVEL` に関係なくそのまま出力されます。
 
 ### ランタイムでのセットアップ（`commands.setup`）
 
@@ -1843,8 +1845,16 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 | メジャー<br>(`major`) | `version:major` | `(x+1).0.0` | サービス外部での破壊的変更（後方互換を壊す変更）<br>・公開 API（エンドポイント等）や外部契約の削除・非互換変更<br>・利用者の設定キーや出力形式の削除・意味変更 |
 - **4 階層ブランチ**: `develop` ← `feature/tag-<x.y.z>`（`branches.tag`、`{{VERSION}}` を含むパターン。既定 `feature/tag-{{VERSION}}`） ← 統合ブランチ（`branches.projectBase`、既定 `ai/project-<親>`） ← 子Issue の作業ブランチ（`branches.childIssue`、既定 `ai/issue-<子>`）。なお `feature/base-issue-<親>` / `feature/issue-<子>` は既定値ではなく、後述の設定例で指定するブランチ名の一例です。
 - **tag ブランチの算出・再利用・繰り上げ**: 最新リリースタグに、対象 Issue の最大区分を適用して次バージョンを算出します。同一バージョンの tag ブランチがあれば再利用し、より大きな区分の Issue が加わったら新バージョンへ繰り上げます。
-- **`develop` への直接マージ禁止**: 統合ブランチおよび単体 Issue ブランチは tag ブランチ経由でのみ `develop` に取り込みます（本リポジトリ自身では `.github/workflows/check-develop-base.yml` が `develop` 宛て PR の head ブランチを `^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$` で機械検査し、`feature/tag-x.y.z` 以外のマージをブロックします）。
+- **`develop` への直接マージ禁止**: 統合ブランチおよび単体 Issue ブランチは tag ブランチ経由でのみ `develop` に取り込みます（本リポジトリ自身では `.github/workflows/check-develop-base.yml` が `develop` 宛て PR の head ブランチを `^feature/tag-[0-9]+\.[0-9]+\.[0-9]+$` で機械検査し、`feature/tag-x.y.z` 以外のマージをブロックします。base ブランチ変更（`edited`）時にも起動し、base を `develop` 以外へ変更した場合は検査対象外として `SUCCESS` になり先に記録された失敗ステータスが上書きされ、`develop` へ変更した場合は従来どおり head を検査します）。
 - **リリース PR は人間が判断**: tag ブランチ → `develop` のリリース PR は人間がレビューしてマージします。
+- **本リポジトリの `develop` ブランチ保護（Rulesets 2 本構成）**: 本リポジトリ（`mamepon-developers/toheros`）では `refs/heads/develop`（`enforcement: active`）に対して役割を分離した 2 本の Ruleset を重ねて適用しています（既存のタグ保護 `protect-engine-tags` と併用）。
+  - **`protect-develop-branch`（Bypass なし: `bypass_actors: []`）**: bot を含む一切の Bypass を認めず、ブランチ削除禁止（`deletion`）・force push 禁止（`non_fast_forward`）・直接 push 禁止（PR 経由必須: `pull_request` / `required_approving_review_count: 0`）・**Merge commit のみ許可**（`allowed_merge_methods: ["merge"]`。後述のリリースタグ付与コミット `C1` の SHA を書き換えずに `develop` の祖先履歴として保持するため）・必須ステータスチェック 4 本（すべて GitHub Actions `integration_id: 15368` 指定: `Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）を強制します。
+  - **`require-develop-review`（Repository Admin ロール `actor_id: 5` のみ `bypass_mode: "pull_request"`）**: PR 承認 1 件必須（`required_approving_review_count: 1`、`require_last_push_approval: false`、`allowed_merge_methods: ["merge"]`）を強制します。`toheros[bot]` が自動作成したリリース PR はメンテナーが通常どおり Approve してマージし、メンテナー自身が PR 作成者となって自己 Approve できない場合のみ承認要件だけを PR Bypass してマージします（`protect-develop-branch` に Bypass がないため、Admin であっても直接 push や必須チェック未通過でのマージはできません）。
+- **本リポジトリのリリース手順（`feature/tag-X.Y.Z` 内で完結）**: リリース後の別 PR は作らず、1 本のリリース PR（`feature/tag-X.Y.Z` → `develop`）内でタグ作成とエンジン参照更新まで完結させます。
+  1. **`C1` の確認**: `feature/tag-X.Y.Z` 上で収録変更および `README.en.md` の翻訳コミットが揃い、必須チェック 4 本（`Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）が Green になったコミット（`C1`）を確認します。
+  2. **`vX.Y.Z` タグ作成**: `C1` にリリースタグ `vX.Y.Z` を作成して push します。
+  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチに、自己呼び出し・スターター計 20 ワークフローの `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
+  4. **Approve → Create a merge commit**: リリース PR を Approve（メンテナー作成 PR の場合のみ PR Bypass を使用）し、**Create a merge commit** で `develop` にマージします。
 
 #### 使えるプレースホルダー
 
@@ -1957,11 +1967,11 @@ bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 
 pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
 ```
 
-- **並列 CI ワークフロー**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)・[`.github/workflows/test.yml`](./.github/workflows/test.yml) の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（ステータスチェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します（Branch protection / Ruleset の Required status checks に登録して強制します）。
+- **並列 CI ワークフローと `develop` Rulesets**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)（チェック名: `lint`）・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)（`typecheck`）・[`.github/workflows/test.yml`](./.github/workflows/test.yml)（`test`）の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（チェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します。これら 4 本のチェックは `refs/heads/develop` 対象の Ruleset `protect-develop-branch`（Bypass なし・直接 push / force push / 削除禁止・Merge commit のみ許可）で Required status checks（`integration_id: 15368`）として強制され、あわせて `require-develop-review`（承認 1 件必須・Repository Admin の PR Bypass のみ許可）によりレビュー記録を残します（詳細は[「バージョン管理とリリース手順」](#バージョン管理とリリース手順semver4-階層ブランチ)参照）。
 
 ### README の自動翻訳
 
-`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、`develop` への push で `README.md` が変更されたときに自動翻訳して更新します。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
+`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、リリース候補ブランチ（`feature/tag-*`）への push で `README.md` が変更されたときに自動翻訳して同ブランチへコミット更新します（通常の差分翻訳は軽量プロファイル `sonnet` + `--effort low` + `maxTurns: 15`、初回全文翻訳のみ `middle` プロファイルで実行します。`develop` への直接 push は行わず、リリースタグ `vX.Y.Z` 時点ですでに最新の `README.en.md` が含まれます）。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
 
 ---
 

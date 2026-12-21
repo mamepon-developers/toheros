@@ -16,6 +16,7 @@ export const DI_TYPES = {
   EngineOriginLogic: Symbol.for("DI.EngineOriginLogic"),
   WorkflowPinLogic: Symbol.for("DI.WorkflowPinLogic"),
   DiffGuardrailLogic: Symbol.for("DI.DiffGuardrailLogic"),
+  ExecutionProfileLogic: Symbol.for("DI.ExecutionProfileLogic"),
   FileBundleLogic: Symbol.for("DI.FileBundleLogic"),
   PatchVerificationLogic: Symbol.for("DI.PatchVerificationLogic"),
   EvaluateGateThinkResultLogic: Symbol.for("DI.EvaluateGateThinkResultLogic"),

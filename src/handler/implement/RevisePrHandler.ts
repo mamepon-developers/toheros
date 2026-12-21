@@ -34,6 +34,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
@@ -88,6 +89,8 @@ export class RevisePrHandler implements IRevisePrHandler {
     @inject(DI_TYPES.RevisePrApplySupport)
     @optional()
     applySupport?: IRevisePrApplySupport,
+    @inject(DI_TYPES.ExecutionProfileLogic)
+    executionProfileLogic?: IExecutionProfileLogic,
   ) {
     // 未注入（直接 new）の場合は自身の依存から think / apply 補助を組み立てる。
     this.thinkHandler =
@@ -99,6 +102,7 @@ export class RevisePrHandler implements IRevisePrHandler {
         claudeRepo,
         shell,
         git,
+        executionProfileLogic,
       );
     this.applySupport =
       applySupport ??

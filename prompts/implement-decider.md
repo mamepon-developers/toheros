@@ -11,6 +11,7 @@
 - 未解消の重大な仕様の曖昧さ・設計質問・人間への確認事項が残っている場合は `should_wait: true`、`can_implement: false` としてください（直近の `Wait` 以降に人間から明確な回答があり解消済みの場合は進行可）。
 - `protectedGlobs` に該当する保護パスの変更が不可避である場合は `touches_protected_paths: true`、`can_implement: false` としてください。変更見込みパスを `candidate_paths`（リポジトリルート相対パス配列）に列挙してください。
 - 仕様から見込まれる実質リスクを `estimated_impact` / `estimated_severity`（`"Low" | "Medium" | "High"`）に出力してください。
+- 変更内容の主たるタスク種別を `task_category`（`"docs" | "test-only" | "refactor" | "feature"`）に出力してください（ドキュメント・コメント・文言修正のみは `"docs"`、テストファイルのみの追加・修正は `"test-only"`、外部仕様を変えない構造整理・リネーム・Lint 修正等は `"refactor"`、機能追加・仕様変更・不具合修正等は `"feature"`）。
 - **進行 OK（`can_implement: true` かつ `should_wait: false` かつ `touches_protected_paths: false`）のときは `reason` を必ず空文字 `""` にしてください**。`Wait` 退避・実装不可と判定したときのみ、`reason` に `{{OUTPUT_LANGUAGE}}` で 1〜2 文の簡潔な理由を出力してください（JSON のキー名・区分値・ファイルパスは原文のまま維持）。
 
 ## 出力フォーマット（厳守）
@@ -21,6 +22,7 @@
   "touches_protected_paths": false,
   "estimated_impact": "Low | Medium | High",
   "estimated_severity": "Low | Medium | High",
+  "task_category": "docs | test-only | refactor | feature",
   "candidate_paths": ["src/logic/implement/RiskLogic.ts"],
   "reason": ""
 }
