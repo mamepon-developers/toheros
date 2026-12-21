@@ -35,23 +35,23 @@ describe("renderReadmeStateDiagramMermaid", () => {
 });
 
 describe("状態遷移表の実態整合", () => {
-  it("project-decomposer の遷移元は ProjectGroup / TaskGroup のみ", () => {
+  it("project-decomposer の遷移元は ProjectGroup / TaskGroup / Sync のみ", () => {
     const rules = logic.getRulesForStage("project-decomposer");
     assert.deepEqual(
       rules.flatMap((r) => r.from.map((f) => f.getValue())),
-      ["projectgroup", "taskgroup"],
+      ["projectgroup", "taskgroup", "sync"],
     );
   });
   it("advance-parent と deploy-and-loop はステータスを維持する", () => {
     const apRules = logic.getRulesForStage("advance-parent");
     assert.deepEqual(
       apRules.map((r) => r.to.getValue()),
-      ["projectgroup", "taskgroup"],
+      ["projectgroup", "taskgroup", "sync"],
     );
     const [dl] = logic.getRulesForStage("deploy-and-loop");
     assert.equal(dl?.to.getValue(), "release");
   });
-  it("kanban-sync の issues.closed は親 ProjectGroup / TaskGroup のみ Done、他は Release", () => {
+  it("kanban-sync の issues.closed は親 ProjectGroup / TaskGroup / Sync のみ Done、他は Release", () => {
     const rules = logic
       .getRulesForStage("kanban-sync")
       .filter((r) => r.on.getValue() === "issues.closed");
@@ -65,7 +65,7 @@ describe("状態遷移表の実態整合", () => {
     }
     assert.deepEqual(
       rules[0]?.from.map((f) => f.getValue()),
-      ["projectgroup", "taskgroup"],
+      ["projectgroup", "taskgroup", "sync"],
     );
   });
   it("図に spec-writer / kanban-sync / advance-parent の Wait 点線エッジが無い", () => {

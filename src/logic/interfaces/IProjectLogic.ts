@@ -15,8 +15,43 @@ import type {
   KanbanStatus,
   LabelName,
   PullRequestNumber,
+  RepositorySlug,
+  RiskImpact,
   RiskMatrixPlain,
+  RiskSeverity,
+  TextVo,
+  TitleVo,
+  VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
+export type DecompositionMode = "group" | "sync";
+export type RawSyncTargetInput = {
+  readonly target_repository?: string | null;
+  readonly title?: string | null;
+  readonly impact?: string | null;
+  readonly severity?: string | null;
+  readonly version_bump?: string | null;
+  readonly overview?: string | null;
+  readonly acceptance_criteria?: string | null;
+};
+export type ExistingSyncedIssue = {
+  readonly repository: string;
+  readonly issueNumber: number;
+  readonly title: string;
+};
+export type PlannedSyncTarget = {
+  readonly targetRepository: RepositorySlug;
+  readonly title: TitleVo;
+  readonly impact: RiskImpact;
+  readonly severity: RiskSeverity;
+  readonly versionBump: VersionBumpVo;
+  readonly overview: string;
+  readonly acceptanceCriteria: string;
+};
+export type SyncTargetPlan = {
+  readonly toCreate: readonly PlannedSyncTarget[];
+  readonly skippedExistingRepositories: readonly string[];
+  readonly ignoredUnregisteredRepositories: readonly string[];
+};
 export type RawChildTaskInputDto = {
   readonly title?: string | null;
   readonly impact?: string | null;
@@ -54,6 +89,8 @@ export type ImplementationBaseBranchDecisionDto = {
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
   readonly labels: readonly (LabelName | string)[];
+  /** 子 Issue の open / closed 状態（`status:sync` 親のクローズ連動判定に使用）。 */
+  readonly state?: ItemStateVo | string;
   /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
   readonly repository?: string;
 };
@@ -89,6 +126,41 @@ export interface IProjectLogic {
     readonly existingSubIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
+  resolveDecompositionMode(input: {
+    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly triggerLabel?: LabelName | string;
+  }): DecompositionMode | null;
+  evaluateSyncEligibility(input: {
+    readonly issueState: ItemStateVo | string;
+    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly triggerLabel?: LabelName | string;
+    readonly hasParent?: boolean;
+    readonly parentInDifferentRepository?: boolean;
+  }): ProjectDecompositionEligibilityDto;
+  normalizeSyncChildRepositories(
+    parentRepository: string,
+    children?: readonly string[],
+  ): readonly string[];
+  extractExistingSyncedIssues(input: {
+    readonly parentRepository: string;
+    readonly parentBody?: string | null;
+    readonly existingSubIssues?: readonly {
+      readonly repository?: RepositorySlug | string | null;
+      readonly issueNumber: IssueNumber | number;
+      readonly title?: TextVo | string | null;
+    }[];
+    readonly configuredChildren: readonly string[];
+  }): readonly ExistingSyncedIssue[];
+  planSyncTargetIssues(input: {
+    readonly rawTargets: readonly RawSyncTargetInput[];
+    readonly parentRepository: string;
+    readonly configuredChildren: readonly string[];
+    readonly alreadySyncedRepositories?:
+      | ReadonlySet<string>
+      | readonly string[];
+  }): SyncTargetPlan;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
     riskMatrix?: RiskMatrixDto | RiskMatrixPlain,
@@ -102,6 +174,16 @@ export interface IProjectLogic {
     parentRepository: string,
     children: readonly string[],
   ): ResolvedTargetRepositoryDto;
+  /**
+   * `status:projectgroup` / `status:taskgroup` 共通の分解先リポジトリ解決。
+   * いずれのラベルでも常に同一リポジトリ（`parentRepository`）内の Task サブ Issue へ分解し、
+   * `repositories.children`（`configuredChildren`）への他リポジトリ分解は行わない。
+   */
+  resolveGroupDecompositionTargets(input: {
+    readonly tasks: readonly Pick<RawChildTaskInputDto, "target_repository">[];
+    readonly parentRepository: string;
+    readonly configuredChildren?: readonly string[];
+  }): readonly ResolvedTargetRepositoryDto[];
   formatIssueReference(
     issueNumber: IssueNumber | number,
     repository: string,
@@ -140,6 +222,19 @@ export interface IProjectLogic {
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentStatusAggregationDto;
   evaluateParentProjectCompletion(input: {
+    readonly parentState: ItemStateVo | string;
+    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
+    readonly subIssues: readonly SubIssueSummaryInputDto[];
+  }): ParentProjectCompletionDecisionDto;
+  isSyncParentIssue(input: {
+    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
+  }): boolean;
+  evaluateSyncParentCompletion(input: {
+    readonly parentRepository?: RepositorySlug | string;
     readonly parentState: ItemStateVo | string;
     readonly parentLabels: readonly (LabelName | string)[];
     readonly parentEvents?: readonly ClientIssueEventDto[];

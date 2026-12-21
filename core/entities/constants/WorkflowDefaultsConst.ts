@@ -39,6 +39,9 @@ export const DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN =
 
 export const SPEC_GENERATED_MARKER = "<!-- ai-spec-generated -->";
 export const PROJECT_DECOMPOSED_MARKER = "<!-- ai-project-decomposed -->";
+export const PROJECT_SYNCED_MARKER = "<!-- ai-project-synced -->";
+export const SYNC_PARENT_MARKER_PREFIX = "<!-- ai-sync-parent:";
+export const SYNC_CHILD_MARKER_PREFIX = "<!-- ai-sync-child:";
 export const PR_SECTION_START_MARKER = "<!-- ai-pr-link-start -->";
 export const PR_SECTION_END_MARKER = "<!-- ai-pr-link-end -->";
 export const CHILD_PR_LINKS_START_MARKER = "<!-- ai-child-pr-links-start -->";

@@ -85,6 +85,9 @@ export class StatusOptionMapVo extends StructVo<
   get taskgroup(): TitleVo {
     return this.value.taskgroup;
   }
+  get sync(): TitleVo {
+    return this.value.sync;
+  }
   get backlog(): TitleVo {
     return this.value.backlog;
   }

@@ -85,6 +85,7 @@ export class AdvanceParentProjectHandler
       subSummaries = subIssues.map((s) => ({
         issueNumber: s.issueNumber,
         labels: s.labels,
+        state: s.state,
         ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
       })),
       agg = this.projectLogic.aggregateParentStatus({
@@ -147,6 +148,73 @@ export class AdvanceParentProjectHandler
         });
       };
     this.stateTransition?.getRulesForStage("advance-parent");
+    if (
+      this.projectLogic.isSyncParentIssue?.({
+        parentLabels: parent.labels,
+        parentEvents: ctx.parentEvents,
+        parentBody: parent.body,
+      })
+    ) {
+      const syncCompletion = this.projectLogic.evaluateSyncParentCompletion({
+        parentRepository,
+        parentState: parent.state,
+        parentLabels: parent.labels,
+        parentEvents: ctx.parentEvents,
+        parentBody: parent.body,
+        subIssues: subSummaries,
+      });
+      if (!syncCompletion.shouldComplete) {
+        return ok(ErrorCode.Success, {
+          action: AdvanceParentProjectActionVo.NotReady,
+          integrationPrNumber: null,
+        });
+      }
+      const terminalStatus = this.projectLogic.resolveTerminalStatus({
+          currentLabels: parent.labels,
+          issueEvents: ctx.parentEvents,
+          issueBody: parent.body,
+          subIssueCount: subIssues.length,
+        }),
+        parentScope = TrackerScopeVo.fromRepository(parentRepository),
+        nextBody = this.issuePresenter.upsertSubIssueProgressLinks(
+          parent.body.getValue(),
+          subIssues.map((s) => ({
+            issueNumber: s.issueNumber.getValue(),
+            title: s.title.getValue(),
+            ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
+          })),
+        );
+      if (nextBody !== parent.body.getValue())
+        await this.issuePresenter.updateIssueBody(
+          parentRepository,
+          parent.issueNumber,
+          nextBody,
+          parentScope,
+        );
+      if (agg.currentStatus && !agg.currentStatus.equals(terminalStatus)) {
+        this.stateTransition?.assertValidTransition(
+          "advance-parent",
+          agg.currentStatus,
+          terminalStatus,
+        );
+      }
+      await this.kanbanPresenter.syncIssueLabels({
+        repository: parentRepository,
+        trackerScope: parentScope,
+        issueNumber: parent.issueNumber,
+        ...configuredBoardOption(ctx.config.board),
+        status: terminalStatus,
+      });
+      await this.issuePresenter.closeIssue(
+        parentRepository,
+        parent.issueNumber,
+        parentScope,
+      );
+      return ok(ErrorCode.Success, {
+        action: AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
+        integrationPrNumber: null,
+      });
+    }
     const completion = this.projectLogic.evaluateParentProjectCompletion({
       parentState: parent.state,
       parentLabels: parent.labels,

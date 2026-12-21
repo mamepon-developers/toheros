@@ -52,6 +52,7 @@ import {
   prepareDecomposedChildTasks,
   toDecomposerRawTasks,
 } from "./DecomposeProjectSupport.ts";
+import { executeProjectSync } from "./DecomposeProjectSyncSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
@@ -93,22 +94,45 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
     const latest = ctx.reloadLatestState ? await ctx.reloadLatestState() : null,
       issue = latest?.issue ?? ctx.issue,
       initialNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
-      eligibility = this.projectLogic.evaluateDecompositionEligibility({
-        issueState: issue.state,
-        issueBody: issue.body.getValue(),
+      latestEvents = latest?.issueEvents ?? ctx.issueEvents;
+    if (
+      this.projectLogic.resolveDecompositionMode({
         currentLabels: issue.labels,
-        issueEvents: latest?.issueEvents ?? ctx.issueEvents,
+        issueEvents: latestEvents,
         triggerLabel: ctx.triggerLabel,
-        aiLabel: config.aiLabel,
-        hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
-        existingSubIssueCount: latest
-          ? latest.existingSubIssueCount.getValue()
-          : ctx.existingSubIssueCount,
-        parentInDifferentRepository: diffRepo(
-          latest?.parentInDifferentRepository ??
-            issue.parentInDifferentRepository,
-        ),
-      });
+      }) === "sync"
+    ) {
+      return executeProjectSync(
+        {
+          configLogic: this.configLogic,
+          projectLogic: this.projectLogic,
+          kanbanLogic: this.kanbanLogic,
+          claudeRepo: this.claudeRepo,
+          issuePresenter: this.issuePresenter,
+          kanbanPresenter: this.kanbanPresenter,
+          stateTransition: this.stateTransition,
+          logger: this.logger,
+        },
+        ctx,
+        latest,
+      );
+    }
+    const eligibility = this.projectLogic.evaluateDecompositionEligibility({
+      issueState: issue.state,
+      issueBody: issue.body.getValue(),
+      currentLabels: issue.labels,
+      issueEvents: latest?.issueEvents ?? ctx.issueEvents,
+      triggerLabel: ctx.triggerLabel,
+      aiLabel: config.aiLabel,
+      hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
+      existingSubIssueCount: latest
+        ? latest.existingSubIssueCount.getValue()
+        : ctx.existingSubIssueCount,
+      parentInDifferentRepository: diffRepo(
+        latest?.parentInDifferentRepository ??
+          issue.parentInDifferentRepository,
+      ),
+    });
     if (!eligibility.eligible) {
       this.logger.info(
         `[decompose-project] Skipping #${num.getValue()}: ${eligibility.reason}`,
@@ -280,34 +304,25 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           ctx.childRepositories ??
           config.repositories?.children.map((c) => c.slug.getValue()) ??
           [],
-        targets = rawTasks.map((raw) =>
-          this.projectLogic.resolveTargetRepository(
-            raw.target_repository,
-            parentSlug,
-            configuredChildren,
-          ),
-        ),
-        hasSelfTask = targets.some((t) => t.repository === parentSlug);
-      // 自リポジトリ宛てタスクが 1 件以上ある場合のみ統合ブランチを作成する
-      const projectBranch = hasSelfTask
-        ? this.projectLogic.buildProjectBaseBranch(
-            num,
-            config.branches.projectBase,
-          )
-        : null;
-      if (projectBranch) {
-        await this.prPresenter.createRemoteBranchFromBase(
-          repo,
-          projectBranch,
-          ctx.defaultBranch,
+        // status:projectgroup / status:taskgroup はいずれも同一リポジトリ内の Task サブ Issue へ分解する
+        targets = this.projectLogic.resolveGroupDecompositionTargets({
+          tasks: rawTasks,
+          parentRepository: parentSlug,
+          configuredChildren,
+        }),
+        projectBranch = this.projectLogic.buildProjectBaseBranch(
+          num,
+          config.branches.projectBase,
         );
-      }
-      const branchNote = projectBranch
-        ? msg.projectIntegrationBranchNote(
-            projectBranch.getValue(),
-            ctx.defaultBranch.getValue(),
-          )
-        : "";
+      await this.prPresenter.createRemoteBranchFromBase(
+        repo,
+        projectBranch,
+        ctx.defaultBranch,
+      );
+      const branchNote = msg.projectIntegrationBranchNote(
+        projectBranch.getValue(),
+        ctx.defaultBranch.getValue(),
+      );
       const fallbackWarnings = targets
         .map((t, i) =>
           t.unregistered && t.requested
@@ -333,7 +348,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         item: PreparedDecomposedChildTask;
       }> = [];
       for (const item of prepared) {
-        const child = await this.issuePresenter.createIssue(item.target, {
+        const child = await this.issuePresenter.createIssue(repo, {
           title: item.norm.title.getValue(),
           body: "",
         });
@@ -341,7 +356,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         createdChildRefs.push(
           this.projectLogic.formatIssueReference(
             child.issueNumber,
-            item.target.getValue(),
+            parentSlug,
             parentSlug,
           ),
         );
@@ -351,47 +366,39 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           childIssueNumber: child.issueNumber,
           childNodeId: child.nodeId,
           childDatabaseId: child.id,
-          ...(!item.target.equals(repo)
-            ? { childRepository: item.target }
-            : {}),
         });
         created.push({ child, item });
       }
       const refOf = (i: number): string =>
         this.projectLogic.formatIssueReference(
           created[i].child.issueNumber,
-          created[i].item.target.getValue(),
+          parentSlug,
           parentSlug,
         );
       const lines: string[] = [];
       for (const {
         child,
-        item: { idx, norm, versionBump, body, target },
+        item: { idx, norm, versionBump, body },
       } of created) {
         await this.issuePresenter.updateIssueBody(
-          target,
+          repo,
           child.issueNumber,
           body,
         );
         if (norm.aiEligible.getValue())
-          await this.issuePresenter.addLabels(target, child.issueNumber, [
+          await this.issuePresenter.addLabels(repo, child.issueNumber, [
             config.aiLabel,
           ]);
-        // 他リポジトリ宛ての子 Issue は宛先リポジトリ自身の Projects v2 カンバンを自動検出する
-        const childBoard =
-          !target.equals(repo) && config.board
-            ? { ...config.board, projectNumber: null }
-            : config.board;
         await this.kanbanPresenter.syncIssueLabels({
-          repository: target,
+          repository: repo,
           issueNumber: child.issueNumber,
-          ...configuredBoardOption(childBoard),
+          ...configuredBoardOption(config.board),
           status: norm.initialStatus,
           impact: norm.impact,
           severity: norm.severity,
         });
         await this.kanbanPresenter.syncVersionLabel(
-          target,
+          repo,
           child.issueNumber,
           versionBump,
         );

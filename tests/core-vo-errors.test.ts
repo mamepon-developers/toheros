@@ -111,10 +111,11 @@ test("LabelName requires non-empty trimmed text", () => {
   assert.equal(new LabelName("   ").isValid(), false);
 });
 
-test("KanbanStatus static instances cover ProjectGroup / TaskGroup and execution statuses and are valid", () => {
+test("KanbanStatus static instances cover ProjectGroup / TaskGroup / Sync and execution statuses and are valid", () => {
   const statics = [
     KanbanStatus.ProjectGroup,
     KanbanStatus.TaskGroup,
+    KanbanStatus.Sync,
     KanbanStatus.Backlog,
     KanbanStatus.Ready,
     KanbanStatus.InProgress,
@@ -128,6 +129,7 @@ test("KanbanStatus static instances cover ProjectGroup / TaskGroup and execution
     [
       "projectgroup",
       "taskgroup",
+      "sync",
       "backlog",
       "ready",
       "inprogress",
@@ -139,7 +141,10 @@ test("KanbanStatus static instances cover ProjectGroup / TaskGroup and execution
   );
   assert.equal(KanbanStatus.ProjectGroup.isGroup(), true);
   assert.equal(KanbanStatus.TaskGroup.isGroup(), true);
+  assert.equal(KanbanStatus.Sync.isGroup(), false);
+  assert.equal(KanbanStatus.Sync.isSync(), true);
   assert.equal(KanbanStatus.Backlog.isGroup(), false);
+  assert.equal(KanbanStatus.Backlog.isSync(), false);
   for (const s of statics) assert.equal(s.isValid(), true);
   assert.equal(
     new KanbanStatus("unknown" as KanbanStatusValue).isValid(),

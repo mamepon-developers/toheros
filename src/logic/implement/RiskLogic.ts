@@ -2,6 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import {
   DEFAULT_AI_LABEL,
   LABEL_HUMAN_DECISION_REQUIRED,
+  LABEL_PREFIX_STATUS,
   SPEC_GENERATED_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
@@ -16,6 +17,7 @@ import {
   CountVo,
   DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
+  KANBAN_STATUS_VALUES,
   KanbanStatus,
   LabelName,
   PositiveIntVo,
@@ -676,8 +678,14 @@ export class RiskLogic implements IRiskLogic {
           subIssueCount > 0),
       hasMarker = String(issueBody ?? "").includes(SPEC_GENERATED_MARKER),
       isUnsetOrBacklog =
-        effectiveStatus === null ||
-        effectiveStatus.equals(KanbanStatus.Backlog);
+        (effectiveStatus === null ||
+          effectiveStatus.equals(KanbanStatus.Backlog)) &&
+        this.kanbanLogic.pickLatestPrefixedValue(
+          currentLabels,
+          LABEL_PREFIX_STATUS,
+          new Set<string>([...KANBAN_STATUS_VALUES, "sync"]),
+          issueEvents,
+        ) !== "sync";
     const ok =
       String(issueState ?? "")
         .trim()

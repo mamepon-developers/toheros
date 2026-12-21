@@ -1,12 +1,14 @@
 import { inject, injectable, optional } from "inversify";
 import {
   DEFAULT_FALLBACK_LABEL_COLOR,
+  KANBAN_BOARD_STATUS_SYNC_COLOR,
   LABEL_COLORS,
   LABEL_DESCRIPTIONS,
   LABEL_PREFIX_IMPACT,
   LABEL_PREFIX_SEVERITY,
   LABEL_PREFIX_STATUS,
   LABEL_PREFIX_VERSION,
+  LABEL_STATUS_SYNC,
   PROJECT_ITEM_RESEARCH_ATTEMPTS,
   PROJECT_ITEM_RESEARCH_BACKOFF_MS,
 } from "../../../core/entities/constants/index.ts";
@@ -29,6 +31,7 @@ import {
   LabelName,
   LabelTargetVo,
   TextVo,
+  TitleVo,
   TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IClientBoardApi } from "../../client/interfaces/IClientBoardApi.ts";
@@ -272,22 +275,47 @@ export class KanbanPresenter implements IKanbanPresenter {
     });
     if (!project) return null;
     const itemId = await this.ensureItemId(project.id, nodeId);
-    for (const [fieldName, optVal] of [
+    for (const [isStatusField, fieldName, optVal] of [
       [
+        true,
         board.fields.status.getValue(),
         status ? board.statuses.get(status.getValue()).getValue() : "",
       ],
-      [board.fields.impact.getValue(), impact ? impact.getValue() : ""],
-      [board.fields.severity.getValue(), severity ? severity.getValue() : ""],
+      [false, board.fields.impact.getValue(), impact ? impact.getValue() : ""],
+      [
+        false,
+        board.fields.severity.getValue(),
+        severity ? severity.getValue() : "",
+      ],
     ] as const) {
       const field = optVal
-          ? project.fields.find(
-              (f) => normKey(f.name.getValue()) === normKey(fieldName),
-            )
-          : undefined,
-        option = field?.options.find(
-          (o) => normKey(o.name.getValue()) === normKey(optVal),
-        );
+        ? project.fields.find(
+            (f) => normKey(f.name.getValue()) === normKey(fieldName),
+          )
+        : undefined;
+      let option = field?.options.find(
+        (o) => normKey(o.name.getValue()) === normKey(optVal),
+      );
+      if (
+        field &&
+        isStatusField &&
+        status?.isSync() &&
+        typeof this.boardApi.ensureSingleSelectOption === "function" &&
+        (!option ||
+          (option.color &&
+            option.color.getValue().trim().toUpperCase() !==
+              KANBAN_BOARD_STATUS_SYNC_COLOR))
+      ) {
+        option =
+          (await this.boardApi
+            .ensureSingleSelectOption({
+              fieldId: field.id,
+              optionName: new TitleVo(optVal),
+              color: new TextVo(KANBAN_BOARD_STATUS_SYNC_COLOR),
+              description: new TextVo(LABEL_DESCRIPTIONS[LABEL_STATUS_SYNC]),
+            })
+            .catch(() => option ?? null)) ?? option;
+      }
       if (field && option)
         await this.boardApi.updateSingleSelectField({
           boardId: project.id,

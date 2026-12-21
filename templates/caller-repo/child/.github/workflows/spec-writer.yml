@@ -19,6 +19,7 @@ jobs:
       github.event.action == 'labeled' &&
       !contains(github.event.issue.body || '', '<!-- ai-spec-generated -->') &&
       !contains(github.event.issue.labels.*.name, 'human-decision-required') &&
+      !contains(github.event.issue.labels.*.name, 'status:sync') &&
       !contains(github.event.issue.labels.*.name, 'status:projectgroup') &&
       !contains(github.event.issue.labels.*.name, 'status:taskgroup') &&
       !contains(github.event.issue.labels.*.name, 'status:ready') &&
@@ -31,7 +32,7 @@ jobs:
         github.event.label.name == 'AI' ||
         (github.event.label.name == 'status:backlog' && contains(github.event.issue.labels.*.name, 'AI'))
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@d3e9e29714aa547ae93f551a59d77da8e3656a3f # v3.3.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-spec-writer.yml@47894a8c71da5ce7318f426b6f4f0264e07f38ef # v4.0.0
     with:
       issue-number: ${{ github.event.issue.number }}
       event-action: ${{ github.event.action }}

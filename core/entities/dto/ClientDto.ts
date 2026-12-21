@@ -100,6 +100,7 @@ export interface ClientCreatePullRequestResultDto {
 export interface ClientBoardFieldOptionDto {
   readonly id: TextVo;
   readonly name: TitleVo;
+  readonly color?: TextVo;
 }
 
 export interface ClientBoardFieldDto {
@@ -126,6 +127,13 @@ export interface ClientUpdateSingleSelectFieldInputDto {
   readonly itemId: TextVo;
   readonly fieldId: TextVo;
   readonly optionId: TextVo;
+}
+
+export interface ClientEnsureSingleSelectOptionInputDto {
+  readonly fieldId: TextVo;
+  readonly optionName: TitleVo;
+  readonly color: TextVo;
+  readonly description?: TextVo;
 }
 
 export interface ClientAddBoardItemResultDto {
