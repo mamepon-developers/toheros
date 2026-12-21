@@ -53,10 +53,9 @@ import type {
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
-const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>([
-  ...KANBAN_STATUS_VALUES,
-  "sync",
-]);
+const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>(
+  KANBAN_STATUS_VALUES,
+);
 const BUMP_RANK: Readonly<Record<"patch" | "minor" | "major", number>> = {
   patch: 0,
   minor: 1,
@@ -92,11 +91,17 @@ export class ProjectLogic implements IProjectLogic {
       !parentExcludes &&
       Boolean(
         latest?.isGroup() ||
+          latest?.isSync() ||
           latest?.equals(KanbanStatus.Done) ||
           subIssueCount > 0 ||
           (issueBody !== undefined &&
             issueBody !== null &&
-            this.isGroupParentIssue(currentLabels, issueEvents, issueBody)),
+            (this.isGroupParentIssue(currentLabels, issueEvents, issueBody) ||
+              this.isSyncParentIssue({
+                parentLabels: currentLabels,
+                parentEvents: issueEvents,
+                parentBody: issueBody,
+              }))),
       )
     );
   }
@@ -707,6 +712,134 @@ export class ProjectLogic implements IProjectLogic {
           shouldComplete: true,
           reason: `All ${subIssues.length} sub-issue(s) released or done (state="${parentState}").`,
         };
+  }
+  isSyncParentIssue({
+    parentLabels,
+    parentEvents = [],
+    parentBody,
+  }: Parameters<IProjectLogic["isSyncParentIssue"]>[0]): boolean {
+    const bodyStr =
+      parentBody instanceof BodyVo
+        ? parentBody.getValue()
+        : String(parentBody ?? "");
+    if (
+      bodyStr.includes(PROJECT_SYNCED_MARKER) ||
+      /<!--\s*ai-sync-child:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+\s*-->/i.test(
+        bodyStr,
+      )
+    )
+      return true;
+    if (bodyStr.includes(PROJECT_DECOMPOSED_MARKER)) return false;
+    const cur = this.kanbanLogic.resolveLatestStatus(
+      parentLabels,
+      parentEvents,
+    );
+    if (cur?.isSync()) return true;
+    if (cur?.isGroup()) return false;
+    let kind: "sync" | "other" | null = null,
+      maxId = -1;
+    for (const ev of parentEvents) {
+      if (!ev.event.equals(IssueEventTypeVo.Labeled) || !ev.label) continue;
+      const l = ev.label.getValue().trim().toLowerCase(),
+        id = ev.id.getValue();
+      if (id < maxId) continue;
+      if (
+        l === "status:sync" ||
+        l === "status:projectgroup" ||
+        l === "status:taskgroup" ||
+        l === "status:backlog" ||
+        l === "status:ready"
+      ) {
+        maxId = id;
+        kind = l === "status:sync" ? "sync" : "other";
+      }
+    }
+    return kind === "sync";
+  }
+  evaluateSyncParentCompletion({
+    parentRepository,
+    parentState,
+    parentLabels,
+    parentEvents = [],
+    parentBody,
+    subIssues,
+  }: Parameters<
+    IProjectLogic["evaluateSyncParentCompletion"]
+  >[0]): ParentProjectCompletionDecisionDto {
+    if (
+      !this.isSyncParentIssue({
+        parentLabels,
+        parentEvents,
+        parentBody,
+      })
+    )
+      return { shouldComplete: false, reason: "Not a Sync parent issue." };
+    const parentStateStr = (
+      typeof parentState === "string"
+        ? parentState
+        : String(parentState?.getValue() ?? "")
+    )
+      .trim()
+      .toLowerCase();
+    if (parentStateStr === "closed")
+      return { shouldComplete: false, reason: "Parent issue is closed." };
+    const parentRepoLower = (
+        parentRepository instanceof RepositorySlug
+          ? parentRepository.getValue()
+          : String(parentRepository ?? "")
+      )
+        .trim()
+        .toLowerCase(),
+      bodyStr =
+        parentBody instanceof BodyVo
+          ? parentBody.getValue()
+          : String(parentBody ?? ""),
+      expectedMarkerKeys = new Set<string>();
+    for (const m of bodyStr.matchAll(SYNC_CHILD_MARKER_RE)) {
+      const repoSlug = (m[1] ?? "").trim().toLowerCase(),
+        num = Number(m[2] ?? 0);
+      if (repoSlug && num > 0) expectedMarkerKeys.add(`${repoSlug}#${num}`);
+    }
+    if (subIssues.length === 0 && expectedMarkerKeys.size === 0)
+      return { shouldComplete: false, reason: "No synced child issues." };
+    const stateOf = (st: unknown): string =>
+      (typeof st === "string"
+        ? st
+        : st &&
+            typeof (st as { getValue?: () => unknown }).getValue === "function"
+          ? String((st as { getValue: () => unknown }).getValue())
+          : ""
+      )
+        .trim()
+        .toLowerCase();
+    const subKeys = new Set<string>();
+    for (const sub of subIssues) {
+      const repoKey = (sub.repository ?? parentRepoLower).trim().toLowerCase();
+      if (repoKey) subKeys.add(`${repoKey}#${sub.issueNumber.getValue()}`);
+    }
+    const missingMarkers = [...expectedMarkerKeys].filter(
+      (k) => !subKeys.has(k),
+    );
+    if (missingMarkers.length > 0)
+      return {
+        shouldComplete: false,
+        reason: `Unresolved synced child issue(s): ${missingMarkers.join(", ")}.`,
+      };
+    const openChildren = subIssues.filter((c) => stateOf(c.state) !== "closed");
+    if (openChildren.length > 0)
+      return {
+        shouldComplete: false,
+        reason: `Open synced child issue(s): ${openChildren
+          .map(
+            (c) =>
+              `${c.repository ? c.repository : ""}#${c.issueNumber.getValue()}`,
+          )
+          .join(", ")}.`,
+      };
+    return {
+      shouldComplete: true,
+      reason: `All ${subIssues.length} synced child issue(s) are closed.`,
+    };
   }
   evaluateProjectIntegrationAction({
     projectBranchExists,

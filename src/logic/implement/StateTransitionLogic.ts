@@ -43,6 +43,7 @@ const buildDiagramNodes = (
   roleVo: RepositoryHierarchyRoleVo,
 ): readonly (readonly [string, string, string])[] => [
   [roleVo.groupStatus.getValue(), "PRJ", `"${roleVo.parentTerm}"`],
+  ...(roleVo.isParent ? ([["sync", "SYN", '"Sync"']] as const) : []),
   ["backlog", "B", '"Backlog"'],
   ["ready", "RD", '"Ready"'],
   ["inprogress", "IP", '"InProgress"'],
@@ -308,7 +309,8 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       inactiveGroup = roleVo.isParent
         ? KanbanStatus.TaskGroup
         : KanbanStatus.ProjectGroup,
-      isShown = (s: KanbanStatus): boolean => !s.equals(inactiveGroup);
+      isShown = (s: KanbanStatus): boolean =>
+        !s.equals(inactiveGroup) && nodeIndex(diagramNodes, s) >= 0;
     const human = new Map<string, Set<string>>();
     const solid = new Map<string, Set<string>>();
     const dotted = new Map<string, Set<string>>();
@@ -329,7 +331,10 @@ export class StateTransitionLogic implements IStateTransitionLogic {
       const wfLabel = DIAGRAM_STAGE_META[stage]?.label ?? `🤖 ${stage}`;
       const canWait = r.canEscalateToWait.getValue();
       for (const f of r.from) {
-        if (!isShown(f) || (stage === "advance-parent" && !f.isGroup()))
+        if (
+          !isShown(f) ||
+          (stage === "advance-parent" && !f.isGroup() && !f.isSync())
+        )
           continue;
         if (stage === "kanban-sync") {
           if (r.on.getValue() === "issues.labeled") {

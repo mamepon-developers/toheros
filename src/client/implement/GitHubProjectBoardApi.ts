@@ -8,6 +8,8 @@ import {
 import type {
   ClientAddBoardItemResultDto,
   ClientBoardDto,
+  ClientBoardFieldOptionDto,
+  ClientEnsureSingleSelectOptionInputDto,
   ClientResolveBoardInputDto,
   ClientUpdateSingleSelectFieldInputDto,
 } from "../../../core/entities/dto/index.ts";
@@ -34,12 +36,14 @@ type ProjectV2Node = {
     nodes: Array<{
       id?: string;
       name?: string;
-      options?: Array<{ id?: string; name?: string }>;
+      options?: Array<{ id?: string; name?: string; color?: string }>;
     } | null>;
   };
 };
 
-const BOARD_FRAGMENT = `id number closed fields(first: ${PROJECT_V2_FIELDS_QUERY_LIMIT}) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }`;
+const normKey = (s: string): string => s.toLowerCase().replace(/[\s_-]+/g, "");
+
+const BOARD_FRAGMENT = `id number closed fields(first: ${PROJECT_V2_FIELDS_QUERY_LIMIT}) { nodes { ... on ProjectV2SingleSelectField { id name options { id name color } } } }`;
 
 const toBoardDto = (node: ProjectV2Node): ClientBoardDto => ({
   id: new TextVo(node.id),
@@ -52,12 +56,13 @@ const toBoardDto = (node: ProjectV2Node): ClientBoardDto => ({
       id: new TextVo(f.id),
       name: new TitleVo(f.name),
       options: (f.options ?? [])
-        .filter((o): o is { id: string; name: string } =>
+        .filter((o): o is { id: string; name: string; color?: string } =>
           Boolean(o?.id && o?.name),
         )
         .map((o) => ({
           id: new TextVo(o.id),
           name: new TitleVo(o.name),
+          ...(o.color ? { color: new TextVo(o.color) } : {}),
         })),
     })),
 });
@@ -201,5 +206,100 @@ export class GitHubProjectBoardApi implements IClientBoardApi {
         optionId: optionId.getValue(),
       },
     );
+  }
+
+  async ensureSingleSelectOption({
+    fieldId,
+    optionName,
+    color,
+    description,
+  }: ClientEnsureSingleSelectOptionInputDto): Promise<ClientBoardFieldOptionDto | null> {
+    const fieldIdStr = fieldId.getValue(),
+      targetName = optionName.getValue(),
+      targetKey = normKey(targetName),
+      targetColor = color.getValue().trim().toUpperCase(),
+      targetDesc = description?.getValue() ?? "";
+    const current = await this.http.graphql<{
+      node?: {
+        id?: string;
+        options?: Array<{
+          id?: string;
+          name?: string;
+          color?: string;
+          description?: string;
+        }>;
+      } | null;
+    }>(
+      `query($id: ID!) { node(id: $id) { ... on ProjectV2SingleSelectField { id options { id name color description } } } }`,
+      { id: fieldIdStr },
+    );
+    const existing = (current?.node?.options ?? []).filter(
+      (
+        o,
+      ): o is {
+        id: string;
+        name: string;
+        color?: string;
+        description?: string;
+      } => Boolean(o?.id && o?.name),
+    );
+    const matched = existing.find((o) => normKey(o.name) === targetKey);
+    if (matched && String(matched.color ?? "").toUpperCase() === targetColor) {
+      return {
+        id: new TextVo(matched.id),
+        name: new TitleVo(matched.name),
+        color: new TextVo(targetColor),
+      };
+    }
+    const nextOptions = matched
+      ? existing.map((o) =>
+          normKey(o.name) === targetKey
+            ? {
+                id: o.id,
+                name: o.name,
+                color: targetColor,
+                description: targetDesc || o.description || "",
+              }
+            : {
+                id: o.id,
+                name: o.name,
+                color: o.color || "GRAY",
+                description: o.description || "",
+              },
+        )
+      : [
+          ...existing.map((o) => ({
+            id: o.id,
+            name: o.name,
+            color: o.color || "GRAY",
+            description: o.description || "",
+          })),
+          {
+            name: targetName,
+            color: targetColor,
+            description: targetDesc,
+          },
+        ];
+    const updated = await this.http.graphql<{
+      updateProjectV2Field?: {
+        projectV2Field?: {
+          options?: Array<{ id?: string; name?: string; color?: string }>;
+        } | null;
+      } | null;
+    }>(
+      `mutation($fieldId: ID!, $options: [ProjectV2SingleSelectFieldOptionInput!]) { updateProjectV2Field(input: { fieldId: $fieldId, singleSelectOptions: $options }) { projectV2Field { ... on ProjectV2SingleSelectField { id options { id name color } } } } }`,
+      { fieldId: fieldIdStr, options: nextOptions },
+    );
+    const resolved = (
+      updated?.updateProjectV2Field?.projectV2Field?.options ?? []
+    ).find(
+      (o) => Boolean(o?.id && o?.name) && normKey(o.name ?? "") === targetKey,
+    );
+    if (!resolved?.id || !resolved?.name) return null;
+    return {
+      id: new TextVo(resolved.id),
+      name: new TitleVo(resolved.name),
+      ...(resolved.color ? { color: new TextVo(resolved.color) } : {}),
+    };
   }
 }

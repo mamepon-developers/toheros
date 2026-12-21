@@ -89,6 +89,8 @@ export type ImplementationBaseBranchDecisionDto = {
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
   readonly labels: readonly (LabelName | string)[];
+  /** 子 Issue の open / closed 状態（`status:sync` 親のクローズ連動判定に使用）。 */
+  readonly state?: ItemStateVo | string;
   /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
   readonly repository?: string;
 };
@@ -220,6 +222,19 @@ export interface IProjectLogic {
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentStatusAggregationDto;
   evaluateParentProjectCompletion(input: {
+    readonly parentState: ItemStateVo | string;
+    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
+    readonly subIssues: readonly SubIssueSummaryInputDto[];
+  }): ParentProjectCompletionDecisionDto;
+  isSyncParentIssue(input: {
+    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentEvents?: readonly ClientIssueEventDto[];
+    readonly parentBody?: BodyVo | string | null;
+  }): boolean;
+  evaluateSyncParentCompletion(input: {
+    readonly parentRepository?: RepositorySlug | string;
     readonly parentState: ItemStateVo | string;
     readonly parentLabels: readonly (LabelName | string)[];
     readonly parentEvents?: readonly ClientIssueEventDto[];

@@ -39,6 +39,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 const VALID_STATUSES: Readonly<Record<KanbanStatusValue, string>> = {
   projectgroup: "ProjectGroup",
   taskgroup: "TaskGroup",
+  sync: "Sync",
   backlog: "Backlog",
   ready: "Ready",
   inprogress: "InProgress",

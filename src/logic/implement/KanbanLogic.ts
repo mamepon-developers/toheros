@@ -277,6 +277,7 @@ export class KanbanLogic implements IKanbanLogic {
         isProj =
           (!hasParent || parentInDifferentRepository) &&
           (prev?.isGroup() ||
+            prev?.isSync() ||
             prev?.equals(KanbanStatus.Done) ||
             subIssueCount > 0);
       return {
