@@ -9,6 +9,8 @@ import {
   extractChangelogSection,
   parseTag,
 } from "../scripts/release/changelog.ts";
+// cli.ts を実行せずに `pnpm typecheck` の対象へ含める（tsconfig の include は scripts/ を含まない）
+import type {} from "../scripts/release/cli.ts";
 
 const CHANGELOG = [
   "# Changelog",
