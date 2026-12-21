@@ -1417,6 +1417,7 @@ echo "repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:*"
 | `ANTHROPIC_SERVICE_ACCOUNT_ID` | ✅ | Step 5 の Service Account ID（`svac_...`） |
 | `ANTHROPIC_WORKSPACE_ID` | ✅ | Step 5 の Workspace ID（`wrkspc_...`） |
 | `DEPLOY_ENVIRONMENT` | 任意 | デプロイジョブを実行する GitHub Environment 名。Environment 側で **Required reviewers** やブランチ制限を設定すると、デプロイ前に人間の承認を必須にできます |
+| `LOG_LEVEL` | 任意 | エンジンログの出力最小レベル（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、既定 `INFO`。詳細は[ログ出力（`LOG_LEVEL`）](#ログ出力log_level)を参照） |
 
 #### Secrets（`Secrets` タブ）
 
@@ -1479,7 +1480,7 @@ gh secret list   --repo "$TARGET_REPO"
 
 ## 8. 設定リファレンス
 
-`.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます。
+`.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます（GitHub Actions Variables で指定するログ出力レベルについては[ログ出力（`LOG_LEVEL`）](#ログ出力log_level)を参照してください）。
 
 > [!NOTE]
 > 実際の設定ファイル `.github/toheros.json`（旧名 `.github/toheros.config.json` も後方互換で読み込まれます。さらに旧名の `.github/ai-loop.config.json` にもフォールバックします）は標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は子・単体用の [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) または親用の [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) を参照してください。
@@ -1639,11 +1640,12 @@ gh secret list   --repo "$TARGET_REPO"
     ],
     // string[] (default: []) — gate1〜gate3 およびパッチ適用前検証の変更規模判定（maxChangedFiles / maxChangedLines）から除外するテストディレクトリ（プレフィックスまたは glob。例: ["tests", "src/**/__tests__"]）。protectedGlobs（保護パス検査）と forbidTestDeletion（テスト削除検査）は除外されない
     "testDirs": [],
-    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (エンジン既定: [] / スターター設定: src/auth/**, migrations/** を High × Medium に設定) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
+    // { globs: string[], impact?: "Low"|"Medium"|"High", severity?: "Low"|"Medium"|"High" }[] (エンジン既定: [] / スターター設定: src/payment/**, infra/** を High × Medium に設定) — 変更パスが globs に一致したとき、その PR の Impact / Severity に最低値（下限）を課す。省略した軸は Low（下限なし）。globs が空のエントリは無視される。値は大文字小文字・前後空白を無視して解釈し、解釈できない値（綴り誤り・非文字列）は安全側の High 扱いとなり警告ログが出力される。
+    // protectedGlobs が該当パスの変更自体を止めて Wait へ移すのに対し、riskFloors は変更を止めずに危険度（Impact / Severity）を高めに見るための設定であり、protectedGlobs と重ならないパスを指定する。
     // 複数のエントリに一致した場合は各軸の最大値を採用。Gate 1 には適用されず、Gate 2 は max(AI 判定, 既存下限, パス下限)、Gate 3 は max(ラベル, パス下限) でリスク表を判定する。
     // 一致判定は testDirs の影響を受けない（testDirs 配下のファイルも対象）。Gate 3 で変更パスを取得できない場合は安全側に倒し risk_not_allowed（自動マージ不可）。既定の空配列では挙動は変わらない
     "riskFloors": [
-      { "globs": ["src/auth/**", "migrations/**"], "impact": "High", "severity": "Medium" }
+      { "globs": ["src/payment/**", "infra/**"], "impact": "High", "severity": "Medium" }
     ],
     // boolean (default: true) — 既存テストの削除（テストファイル削除・it() / test() 数の減少）を禁止するか
     "forbidTestDeletion": true,
@@ -1767,7 +1769,7 @@ gh secret list   --repo "$TARGET_REPO"
 
 ### ログ出力（`LOG_LEVEL`）
 
-エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。GitHub Actions 上では、導入先（または本リポジトリ）の Repository / Organization Variable に `LOG_LEVEL` を設定すると、呼び出し側ワークフローを編集せずに全 `reusable-*.yml` ステージへ反映されます。
+エンジンのログは 1 行 1 JSON の JSON Lines 形式で標準出力へ書き出されます。環境変数 `LOG_LEVEL`（`FATAL` / `ERROR` / `WARN` / `INFO` / `DEBUG` / `TRACE`、大文字小文字は区別しない）で出力する最小レベルを指定できます。未設定または不正な値のときは `INFO` になります。`LOG_LEVEL` は Composition Root（`src/di.config.ts`）のみが読み取り、パース済みのレベルを Logger に渡します。GitHub Actions 上では、導入先（または本リポジトリ）の Repository / Organization Variable に `LOG_LEVEL` を設定すると、呼び出し側ワークフローを編集せずに全 `reusable-*.yml` ステージへ反映されます。なお、Claude の課金テレメトリ（`[claude-usage]` 行）は `cost-dashboard.sh` がジョブログから機械抽出するため、`LOG_LEVEL` に関係なくそのまま出力されます。
 
 ### ランタイムでのセットアップ（`commands.setup`）
 

@@ -85,7 +85,7 @@
     "testDirs": [],
     "riskFloors": [
       {
-        "globs": ["src/auth/**", "migrations/**"],
+        "globs": ["src/payment/**", "infra/**"],
         "impact": "High",
         "severity": "Medium"
       }
