@@ -75,7 +75,7 @@ describe("parseSpecWriterOutput decision_items", () => {
     assert.equal(r.needsHumanDecision.getValue(), true);
     assert.equal(r.decisionReason?.getValue(), "理由");
     assert.deepEqual(
-      r.decisionItems.map((i) => i.category),
+      r.decisionItems.map((i) => i.category.getValue()),
       ["spec_ambiguity", "design_choice", "design_choice"],
     );
     assert.deepEqual(

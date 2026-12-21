@@ -92,6 +92,11 @@ export {
   TemplatePathVo,
   UsdBudgetVo,
 } from "./ConfigVo.ts";
+export type { DecisionItemCategoryValue } from "./DecisionItemVo.ts";
+export {
+  DECISION_ITEM_CATEGORY_VALUES,
+  DecisionItemCategoryVo,
+} from "./DecisionItemVo.ts";
 export { EngineRef } from "./EngineOriginVo.ts";
 export type { EvaluateGateVerdict } from "./EvaluateGateVerdictVo.ts";
 export {

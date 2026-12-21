@@ -5,17 +5,15 @@ import {
   type LogicResult,
   ok,
 } from "../errors/index.ts";
-import { CountVo, FlagVo, RepositorySlug, TextVo } from "../vo/index.ts";
+import {
+  CountVo,
+  DECISION_ITEM_CATEGORY_VALUES,
+  DecisionItemCategoryVo,
+  FlagVo,
+  RepositorySlug,
+  TextVo,
+} from "../vo/index.ts";
 import type { RevisionReplyDto } from "./PrMergeDto.ts";
-
-/** 判断項目のカテゴリ（言語非依存の識別子）。 */
-export const DECISION_ITEM_CATEGORIES = [
-  "spec_ambiguity",
-  "design_choice",
-  "risk",
-  "scope",
-] as const;
-export type DecisionItemCategory = (typeof DECISION_ITEM_CATEGORIES)[number];
 
 /** 判断項目の選択肢（追加で実装してもよい内容）。 */
 export interface DecisionOptionDto {
@@ -25,7 +23,7 @@ export interface DecisionOptionDto {
 
 /** 仕様策定が提示する判断項目 1 件。 */
 export interface DecisionItemDto {
-  readonly category: DecisionItemCategory;
+  readonly category: DecisionItemCategoryVo;
   readonly question: TextVo;
   readonly options: readonly DecisionOptionDto[];
   /** 推奨する選択肢の 0 始まり index。推奨なし・範囲外は null。 */
@@ -165,23 +163,26 @@ const SPEC_TEXT_KEYS = [
   "risk_rationale",
 ] as const;
 
-const DECISION_CATEGORY_LABELS: Readonly<Record<string, DecisionItemCategory>> =
-  {
-    仕様の曖昧さ: "spec_ambiguity",
-    設計の選択: "design_choice",
-    考えうるリスク: "risk",
-    対象となるスコープ: "scope",
-  };
+const DECISION_CATEGORY_LABELS: Readonly<
+  Record<string, DecisionItemCategoryVo>
+> = {
+  仕様の曖昧さ: DecisionItemCategoryVo.SpecAmbiguity,
+  設計の選択: DecisionItemCategoryVo.DesignChoice,
+  考えうるリスク: DecisionItemCategoryVo.Risk,
+  対象となるスコープ: DecisionItemCategoryVo.Scope,
+};
 
 function nonEmptyText(v: unknown): TextVo | null {
   return typeof v === "string" && v.trim() ? new TextVo(v.trim()) : null;
 }
 
-function parseDecisionCategory(v: unknown): DecisionItemCategory | null {
+function parseDecisionCategory(v: unknown): DecisionItemCategoryVo | null {
   if (typeof v !== "string") return null;
   const key = v.trim();
-  const byId = DECISION_ITEM_CATEGORIES.find((c) => c === key);
-  return byId ?? DECISION_CATEGORY_LABELS[key] ?? null;
+  const byId = DECISION_ITEM_CATEGORY_VALUES.find((c) => c === key);
+  return byId
+    ? new DecisionItemCategoryVo(byId)
+    : (DECISION_CATEGORY_LABELS[key] ?? null);
 }
 
 function parseDecisionItem(raw: unknown): DecisionItemDto | null {
