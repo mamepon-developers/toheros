@@ -932,7 +932,7 @@ toheros/
 │       ├── reusable-auto-merge-gate3.yml  # eligible PR を Gate 3 条件下で自動マージ（オプトイン）
 │       ├── reusable-deploy-and-loop.yml   # Release: スモークテスト・完了クローズ・次の Issue起票
 │       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
-│       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（develop への push 時）
+│       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（feature/tag-* への push 時）
 │       ├── check-develop-base.yml         # develop 宛て PR の head ブランチ制約（feature/tag-x.y.z のみ許可）
 │       └── {lint,typecheck,test}.yml      # CI（3本）
 │
@@ -1961,7 +1961,7 @@ pnpm build:cost-dashboard                                           # TypeScript
 
 ### README の自動翻訳
 
-`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、`develop` への push で `README.md` が変更されたときに自動翻訳して更新します。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
+`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、リリース候補ブランチ（`feature/tag-*`）への push で `README.md` が変更されたときに自動翻訳して同ブランチへコミット更新します（`develop` への直接 push は行わず、リリースタグ `vX.Y.Z` 時点ですでに最新の `README.en.md` が含まれます）。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
 
 ---
 
