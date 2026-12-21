@@ -800,7 +800,7 @@ flowchart LR
 | **1. GitHub Projects v2（カンバン）標準 Workflows でやるべき機能** | 設定ファイルやドメインルールに依存せず、GitHub 標準イベントだけで即時完結するカンバン登録と初期配置 | GitHub 標準機能（Actions ランナー起動ゼロ） | `Release` / `Done` / `Wait` などのドメイン固有ステータス遷移には関与させない（競合する標準項目は OFF） |
 | **2. GitHub Actions の決定論的コードでやるべき機能（LLM は使わない）** | 入力に対して結果が一意に決まるルール判定・ガードレール・状態遷移・Git / GitHub API 操作・コマンド実行 | GitHub Actions 上の TypeScript（LLM 呼び出し・CLI セットアップゼロ） | 決定論的にスキップ・`Wait` 退避・合格が確定する経路では LLM を起動しない |
 | **3. ディシジョンモデルでやるべき機能（判断のみ）** | 埋め込み済みの入力（差分・仕様・ガードレール結果など）から「進めてよいか／合否／要人間判断か」を構造化 JSON で返すだけの意味判定 | 軽量モデル（既定 `haiku`）・ツール無し・1 ターンの Claude Code CLI（隔離した Decide コンテナ） | ファイル生成・編集・ツール実行は一切させない。出力は決定論的コードで検証し、ラベル・カンバン・PR は操作させない |
-| **4. Claude（生成・編集）でやるべき機能** | コード読解・設計／分割・コード生成／編集・仕様書や要約の起草など、ツールを使う推論と編集 | Claude Code CLI（`Think` 段階でのみ遅延起動。既定 `sonnet`、Decide の `task_category`・実質リスク・リトライ状況に応じて `--effort`（`low` / 標準 / `high`）と `--max-turns`（`15` / `50`）を動的ルーティング） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
+| **4. Claude（生成・編集）でやるべき機能** | コード読解・設計／分割・コード生成／編集・仕様書や要約の起草など、ツールを使う推論と編集 | Claude Code CLI（`Think` 段階でのみ遅延起動。既定 `sonnet`、Decide の `task_category`・実質リスク・リトライ状況に応じて `--effort`（`low` / `middle` / `high`）と `--max-turns`（`15` / `50`）を動的ルーティング） | 直接ラベルやカンバン・PR を操作させず、出力の検証と状態遷移は必ず決定論的コード側で行う |
 
 ### 3 と 4 の境界ルール・再分類マトリクス
 
@@ -829,7 +829,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | :--- | :--- | :--- |
 | `Prepare` | 2 | 適格性判定・ブランチ準備・入力の収集（決定論的コード） |
 | `Decide` | 3 | `Prepare` と `Think` の間で実行するディシジョンモデル判定（ツール無し・1 ターン・書き込み権限を持たない `buildDecideContainer`・呼び出し元リポジトリ未チェックアウト）。進行可否・保護パス接触・実質リスクに加え、タスク種別 `task_category`（`docs` / `test-only` / `refactor` / `feature`）を含む `decision-result.json` と `outcome`（`proceed` / `wait`、`revise-pr-decide` の外部レビュー起動時は `skipped_untrusted`）を出力します。`guardrails.decision.enabled` が `false` の場合は LLM を呼ばず（`bypassed: true`）、決定論的なリスク表・事前判定のみで `proceed`（不適格時は `wait`）を返して従来フローと同様に進行します |
-| `Think` | 4 | Claude による生成・編集（`Decide` が `outcome=proceed` を返した場合のみ起動。`decision-result.json` の `task_category`・実質リスク・リトライ状況から `ExecutionProfileLogic` が決定論的に実行プロファイルを導出し、軽微な `docs` / 低リスク `test-only` / 初回軽微指摘修正は `sonnet` + `--effort low` + `maxTurns: 15`、通常実装は `sonnet` + 標準 effort + `maxTurns: 50`、`Medium×Medium` 以上の複雑変更およびリトライ時は `sonnet` + `--effort high` + `maxTurns: 50` で実行します） |
+| `Think` | 4 | Claude による生成・編集（`Decide` が `outcome=proceed` を返した場合のみ起動。`decision-result.json` の `task_category`・実質リスク・リトライ状況から `ExecutionProfileLogic` が決定論的に実行プロファイルを導出し、軽微な `docs` / 低リスク `test-only` / 初回軽微指摘修正は `sonnet` + `--effort low` + `maxTurns: 15`、通常実装は `sonnet` + `middle` effort + `maxTurns: 50`、`Medium×Medium` 以上の複雑変更およびリトライ時は `sonnet` + `--effort high` + `maxTurns: 50` で実行します） |
 | `Apply` | 2 | 出力の検証・Push・PR 作成・ラベル／カンバン更新、または `Prepare` / `Decide` が退避判定した場合の `Wait` 退避（決定論的コード） |
 
 - **安全側優先と `wait` 時の退避**: 判断が曖昧・不整合な場合や保護パス接触・リスク上限超過を検出した場合は `outcome=wait` へ倒します。`outcome=wait` のとき `Think` は起動せず、`Apply` が `decision-result.json` を読み取ってコード変更・Push を行わずに理由コメント投稿と `status:wait` 退避（`AI` ラベル除去）を実行します。
@@ -1971,7 +1971,7 @@ pnpm build:cost-dashboard                                           # TypeScript
 
 ### README の自動翻訳
 
-`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、リリース候補ブランチ（`feature/tag-*`）への push で `README.md` が変更されたときに自動翻訳して同ブランチへコミット更新します（通常の差分翻訳は軽量プロファイル `sonnet` + `--effort low` + `maxTurns: 15`、初回全文翻訳のみ標準プロファイルで実行します。`develop` への直接 push は行わず、リリースタグ `vX.Y.Z` 時点ですでに最新の `README.en.md` が含まれます）。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
+`README.en.md` は [`.github/workflows/translate-readme.yml`](./.github/workflows/translate-readme.yml)（`TranslateReadmeHandler` / `prompts/translate-readme.md`）が、リリース候補ブランチ（`feature/tag-*`）への push で `README.md` が変更されたときに自動翻訳して同ブランチへコミット更新します（通常の差分翻訳は軽量プロファイル `sonnet` + `--effort low` + `maxTurns: 15`、初回全文翻訳のみ `middle` プロファイルで実行します。`develop` への直接 push は行わず、リリースタグ `vX.Y.Z` 時点ですでに最新の `README.en.md` が含まれます）。**`README.en.md` は手動で編集せず、`README.md`（日本語版）だけを更新してください。**
 
 ---
 

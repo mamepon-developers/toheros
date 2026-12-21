@@ -178,7 +178,7 @@ export const CLAUDE_MAX_TURNS_LIGHT_AGENT = 15;
 
 export const CLAUDE_EFFORT_LEVELS = {
   LOW: "low",
-  STANDARD: "",
+  MIDDLE: "",
   HIGH: "high",
 } as const;
 

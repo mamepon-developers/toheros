@@ -10,7 +10,7 @@ export type TaskCategoryValue = (typeof TASK_CATEGORY_VALUES)[number];
 
 export const EXECUTION_PROFILE_TIER_VALUES = [
   "light",
-  "standard",
+  "middle",
   "high",
 ] as const;
 export type ExecutionProfileTierValue =
@@ -52,10 +52,10 @@ export class TaskCategoryVo extends ValueObject<TaskCategoryValue> {
   }
 }
 
-/** Think / README 翻訳エージェントの動的実行プロファイル区分 VO（`light` / `standard` / `high`）。 */
+/** Think / README 翻訳エージェントの動的実行プロファイル区分 VO（`light` / `middle` / `high`）。 */
 export class ExecutionProfileTierVo extends ValueObject<ExecutionProfileTierValue> {
   static readonly Light = new ExecutionProfileTierVo("light");
-  static readonly Standard = new ExecutionProfileTierVo("standard");
+  static readonly Middle = new ExecutionProfileTierVo("middle");
   static readonly High = new ExecutionProfileTierVo("high");
 
   static parse(raw: unknown): ExecutionProfileTierVo | null {
@@ -64,8 +64,8 @@ export class ExecutionProfileTierVo extends ValueObject<ExecutionProfileTierValu
     switch (normalized) {
       case "light":
         return ExecutionProfileTierVo.Light;
-      case "standard":
-        return ExecutionProfileTierVo.Standard;
+      case "middle":
+        return ExecutionProfileTierVo.Middle;
       case "high":
         return ExecutionProfileTierVo.High;
       default:

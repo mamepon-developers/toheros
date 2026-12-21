@@ -99,7 +99,7 @@ describe("TaskCategoryVo & ExecutionProfileTierVo (#981)", () => {
 
     assert.deepEqual(EXECUTION_PROFILE_TIER_VALUES, [
       "light",
-      "standard",
+      "middle",
       "high",
     ]);
     assert.equal(
@@ -109,8 +109,8 @@ describe("TaskCategoryVo & ExecutionProfileTierVo (#981)", () => {
       true,
     );
     assert.equal(
-      ExecutionProfileTierVo.parse("standard")?.equals(
-        ExecutionProfileTierVo.Standard,
+      ExecutionProfileTierVo.parse("middle")?.equals(
+        ExecutionProfileTierVo.Middle,
       ),
       true,
     );
@@ -153,7 +153,7 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
     assert.equal(testOnlyLight.effort.getValue(), "low");
     assert.equal(testOnlyLight.maxTurns.getValue(), 15);
 
-    // ファイル数 > 3 または Medium リスクの test-only は standard（maxTurns: 50）へ維持
+    // ファイル数 > 3 または Medium リスクの test-only は middle（maxTurns: 50）へ維持
     const testOnlyManyFiles = logic.resolveImplementProfile({
       taskCategory: TaskCategoryVo.TestOnly,
       candidatePaths: paths(
@@ -166,7 +166,7 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
       severity: RiskSeverity.Low,
     });
     assert.equal(
-      testOnlyManyFiles.tier.equals(ExecutionProfileTierVo.Standard),
+      testOnlyManyFiles.tier.equals(ExecutionProfileTierVo.Middle),
       true,
     );
     assert.equal(testOnlyManyFiles.effort.getValue(), "");
@@ -179,26 +179,26 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
       severity: RiskSeverity.Medium,
     });
     assert.equal(
-      testOnlyMedium.tier.equals(ExecutionProfileTierVo.Standard),
+      testOnlyMedium.tier.equals(ExecutionProfileTierVo.Middle),
       true,
     );
   });
 
-  it("resolveImplementProfile: 通常 feature / refactor は standard、複雑変更（Medium×Medium / High）またはリトライ時は high（effort:high）へ振り分ける", () => {
+  it("resolveImplementProfile: 通常 feature / refactor は middle、複雑変更（Medium×Medium / High）またはリトライ時は high（effort:high）へ振り分ける", () => {
     for (const [cat, imp, sev] of [
       [TaskCategoryVo.Feature, RiskImpact.Low, RiskSeverity.Low],
       [TaskCategoryVo.Feature, RiskImpact.Medium, RiskSeverity.Low],
       [TaskCategoryVo.Refactor, RiskImpact.Low, RiskSeverity.Medium],
     ] as const) {
-      const std = logic.resolveImplementProfile({
+      const mid = logic.resolveImplementProfile({
         taskCategory: cat,
         impact: imp,
         severity: sev,
       });
-      assert.equal(std.tier.equals(ExecutionProfileTierVo.Standard), true);
-      assert.equal(std.model.getValue(), "sonnet");
-      assert.equal(std.effort.getValue(), "");
-      assert.equal(std.maxTurns.getValue(), 50);
+      assert.equal(mid.tier.equals(ExecutionProfileTierVo.Middle), true);
+      assert.equal(mid.model.getValue(), "sonnet");
+      assert.equal(mid.effort.getValue(), "");
+      assert.equal(mid.maxTurns.getValue(), 50);
     }
 
     const complexFeature = logic.resolveImplementProfile({
@@ -253,7 +253,7 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
       iteration: new CountVo(1),
     });
     assert.equal(
-      multiFileRefactor.tier.equals(ExecutionProfileTierVo.Standard),
+      multiFileRefactor.tier.equals(ExecutionProfileTierVo.Middle),
       true,
     );
     assert.equal(multiFileRefactor.effort.getValue(), "");
@@ -267,7 +267,7 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
       iteration: new CountVo(1),
     });
     assert.equal(
-      round1Feature.tier.equals(ExecutionProfileTierVo.Standard),
+      round1Feature.tier.equals(ExecutionProfileTierVo.Middle),
       true,
     );
 
@@ -295,7 +295,7 @@ describe("ExecutionProfileLogic deterministic routing (#981)", () => {
     const fullTr = logic.resolveTranslateReadmeProfile({
       fullTranslation: new FlagVo(true),
     });
-    assert.equal(fullTr.tier.equals(ExecutionProfileTierVo.Standard), true);
+    assert.equal(fullTr.tier.equals(ExecutionProfileTierVo.Middle), true);
     assert.equal(fullTr.model.getValue(), "sonnet");
     assert.equal(fullTr.effort.getValue(), "");
     assert.equal(fullTr.maxTurns.getValue(), 50);
@@ -695,7 +695,7 @@ describe("Decide -> BundleLoader -> Think / TranslateReadme E2E routing (#981)",
     }
   });
 
-  it("TranslateReadmeHandler: DI コンテナ解決時に差分翻訳は light（sonnet + effort:low + maxTurns:15）、初回全文翻訳は standard（maxTurns:50）で実行される", async () => {
+  it("TranslateReadmeHandler: DI コンテナ解決時に差分翻訳は light（sonnet + effort:low + maxTurns:15）、初回全文翻訳は middle（maxTurns:50）で実行される", async () => {
     const dir = mkdtempSync(join(tmpdir(), "route-tr-"));
     try {
       const jaPath = join(dir, "README.md");
@@ -733,7 +733,7 @@ describe("Decide -> BundleLoader -> Think / TranslateReadme E2E routing (#981)",
         DI_TYPES.TranslateReadmeHandler,
       );
 
-      // 1. README.en.md 未存在 -> 初回全文翻訳 -> standard (effort: "", maxTurns: 50)
+      // 1. README.en.md 未存在 -> 初回全文翻訳 -> middle (effort: "", maxTurns: 50)
       const rFull = await handler.handle({
         config,
         beforeSha: CommitSha.of(SHA),

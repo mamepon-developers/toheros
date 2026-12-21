@@ -138,7 +138,7 @@ export class TranslateReadmeHandler implements ITranslateReadmeHandler {
           config.anthropic?.efforts?.implementer?.getValue().trim() ?? "",
         fallbackEffort =
           explicitEffort ||
-          (isFull ? CLAUDE_EFFORT_LEVELS.STANDARD : CLAUDE_EFFORT_LEVELS.LOW),
+          (isFull ? CLAUDE_EFFORT_LEVELS.MIDDLE : CLAUDE_EFFORT_LEVELS.LOW),
         resolvedMaxTurns = profile
           ? profile.maxTurns
           : new PositiveIntVo(

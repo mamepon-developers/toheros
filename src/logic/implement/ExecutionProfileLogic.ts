@@ -47,7 +47,7 @@ function isLowOnlyRisk(
 function buildProfile(params: {
   readonly tier: ExecutionProfileTierVo;
   readonly role: ClaudeRoleKey;
-  readonly standardMaxTurns: number;
+  readonly middleMaxTurns: number;
   readonly configuredModel?: Nullable<TitleVo>;
   readonly configuredEffort?: Nullable<TextVo>;
 }): ExecutionProfileDto {
@@ -59,10 +59,10 @@ function buildProfile(params: {
     ? CLAUDE_EFFORT_LEVELS.LOW
     : params.tier.equals(ExecutionProfileTierVo.High)
       ? CLAUDE_EFFORT_LEVELS.HIGH
-      : CLAUDE_EFFORT_LEVELS.STANDARD;
+      : CLAUDE_EFFORT_LEVELS.MIDDLE;
   const maxTurns = params.tier.equals(ExecutionProfileTierVo.Light)
     ? CLAUDE_MAX_TURNS_LIGHT_AGENT
-    : params.standardMaxTurns;
+    : params.middleMaxTurns;
 
   return {
     tier: params.tier,
@@ -78,7 +78,7 @@ export class ExecutionProfileLogic implements IExecutionProfileLogic {
     input: ImplementProfileInputDto,
   ): ExecutionProfileDto {
     const routingEnabled = input.routingEnabled?.getValue() ?? true;
-    let tier = ExecutionProfileTierVo.Standard;
+    let tier = ExecutionProfileTierVo.Middle;
 
     if (routingEnabled) {
       const cat = input.taskCategory?.getValue() ?? null;
@@ -105,7 +105,7 @@ export class ExecutionProfileLogic implements IExecutionProfileLogic {
     return buildProfile({
       tier,
       role: "implementer",
-      standardMaxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
+      middleMaxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
       configuredModel: input.configuredModel,
       configuredEffort: input.configuredEffort,
     });
@@ -113,7 +113,7 @@ export class ExecutionProfileLogic implements IExecutionProfileLogic {
 
   resolveReviseProfile(input: ReviseProfileInputDto): ExecutionProfileDto {
     const routingEnabled = input.routingEnabled?.getValue() ?? true;
-    let tier = ExecutionProfileTierVo.Standard;
+    let tier = ExecutionProfileTierVo.Middle;
 
     if (routingEnabled) {
       const cat = input.taskCategory?.getValue() ?? null;
@@ -146,7 +146,7 @@ export class ExecutionProfileLogic implements IExecutionProfileLogic {
     return buildProfile({
       tier,
       role: "prReviser",
-      standardMaxTurns: CLAUDE_MAX_TURNS.PR_REVISER,
+      middleMaxTurns: CLAUDE_MAX_TURNS.PR_REVISER,
       configuredModel: input.configuredModel,
       configuredEffort: input.configuredEffort,
     });
@@ -156,13 +156,13 @@ export class ExecutionProfileLogic implements IExecutionProfileLogic {
     input: TranslateReadmeProfileInputDto,
   ): ExecutionProfileDto {
     const tier = input.fullTranslation.getValue()
-      ? ExecutionProfileTierVo.Standard
+      ? ExecutionProfileTierVo.Middle
       : ExecutionProfileTierVo.Light;
 
     return buildProfile({
       tier,
       role: "implementer",
-      standardMaxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
+      middleMaxTurns: CLAUDE_MAX_TURNS.IMPLEMENTER,
       configuredModel: input.configuredModel,
       configuredEffort: input.configuredEffort,
     });

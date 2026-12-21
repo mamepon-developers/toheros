@@ -15,7 +15,7 @@ import type {
 export interface ExecutionProfileDto {
   readonly tier: ExecutionProfileTierVo;
   readonly model: TitleVo;
-  /** `--effort` に渡す値。空文字 `""` は標準 effort（CLI 既定）。 */
+  /** `--effort` に渡す値。空文字 `""` は middle effort（CLI 既定）。 */
   readonly effort: TextVo;
   readonly maxTurns: PositiveIntVo;
 }
