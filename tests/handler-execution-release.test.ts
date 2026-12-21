@@ -49,6 +49,7 @@ import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
+import { ExecutionProfileLogic } from "../src/logic/implement/ExecutionProfileLogic.ts";
 import { FileBundleLogic } from "../src/logic/implement/FileBundleLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
@@ -202,6 +203,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.BranchLogic, BranchLogic],
       [DI_TYPES.ConfigLogic, ConfigLogic],
       [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
+      [DI_TYPES.ExecutionProfileLogic, ExecutionProfileLogic],
       [DI_TYPES.FileBundleLogic, FileBundleLogic],
       [DI_TYPES.WorkspaceFileReader, WorkspaceFileReader],
       [DI_TYPES.KanbanLogic, KanbanLogic],

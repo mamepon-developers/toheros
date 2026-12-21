@@ -27,6 +27,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
@@ -80,6 +81,8 @@ export class ImplementHandler implements IImplementHandler {
     private readonly fileBundleLogic: IFileBundleLogic,
     @inject(DI_TYPES.WorkspaceFileReader)
     private readonly fileReader: IWorkspaceFileReader,
+    @inject(DI_TYPES.ExecutionProfileLogic)
+    private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
   private collectFileBundle(
@@ -312,6 +315,7 @@ export class ImplementHandler implements IImplementHandler {
         this.issuePresenter,
         this.shell,
         this.git,
+        this.executionProfileLogic,
       );
     return delegate.think(ctx, prepared);
   }

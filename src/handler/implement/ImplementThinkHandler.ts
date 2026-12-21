@@ -49,6 +49,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -74,6 +75,8 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
+    @inject(DI_TYPES.ExecutionProfileLogic)
+    private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
   async think(
@@ -152,6 +155,36 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             )
           : "";
       let agentErr: unknown = null;
+      const decisionEnabled =
+          config.guardrails?.decision?.enabled?.getValue() ?? true,
+        hasDecideSignal = Boolean(
+          prepared.decidedFromGate?.getValue() || prepared.decidedTaskCategory,
+        ),
+        profile =
+          this.executionProfileLogic && decisionEnabled && hasDecideSignal
+            ? this.executionProfileLogic.resolveImplementProfile({
+                taskCategory: prepared.decidedTaskCategory ?? null,
+                candidatePaths: prepared.decidedCandidatePaths,
+                impact: prepared.decidedImpact ?? issue.impact ?? null,
+                severity: prepared.decidedSeverity ?? issue.severity ?? null,
+                isRetry: new FlagVo(prepared.resume !== null),
+                routingEnabled: new FlagVo(true),
+                configuredModel: anth?.models?.implementer ?? null,
+                configuredEffort: anth?.efforts?.implementer ?? null,
+              })
+            : null,
+        resolvedMaxTurns = profile
+          ? profile.maxTurns
+          : new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
+        resolvedModel = profile
+          ? new TextVo(profile.model.getValue())
+          : new TextVo(
+              anth?.models?.implementer?.getValue() ??
+                CLAUDE_DEFAULT_MODELS.implementer,
+            ),
+        resolvedEffort = profile?.effort.getValue()
+          ? profile.effort
+          : anth?.efforts?.implementer;
       try {
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("implementer.md"),
@@ -163,12 +196,9 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               prepared.resume?.pullRequestNumber ?? prepared.pullRequestNumber,
           }),
           allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
-          maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.IMPLEMENTER),
-          model: new TextVo(
-            anth?.models?.implementer?.getValue() ??
-              CLAUDE_DEFAULT_MODELS.implementer,
-          ),
-          effort: anth?.efforts?.implementer,
+          maxTurns: resolvedMaxTurns,
+          model: resolvedModel,
+          effort: resolvedEffort,
           maxBudgetUsd: anth?.maxBudgetUsd?.implementer,
           oidcConfig: anth?.oidc,
           cwd: cwd !== undefined ? new TextVo(cwd) : undefined,

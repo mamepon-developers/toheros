@@ -28,6 +28,7 @@ export {
   parseEvaluateGateThinkResult,
   serializeEvaluateGateThinkResult,
 } from "./EvaluateGateThinkResultDto.ts";
+export type * from "./ExecutionProfileDto.ts";
 export type * from "./HandlerDto.ts";
 export type * from "./PatchArtifactDto.ts";
 export { serializePatchArtifact } from "./PatchArtifactDto.ts";

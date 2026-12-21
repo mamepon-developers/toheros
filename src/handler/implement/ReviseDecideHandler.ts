@@ -27,6 +27,7 @@ import {
   RiskImpact,
   type RiskLevelValue,
   RiskSeverity,
+  TaskCategoryVo,
   TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -55,9 +56,19 @@ type ParsedReviseDeciderJson = {
   readonly touchesProtectedPaths: boolean;
   readonly estimatedImpact: RiskLevelValue | null;
   readonly estimatedSeverity: RiskLevelValue | null;
+  readonly taskCategory: TaskCategoryVo | null;
   readonly candidatePaths: readonly string[];
   readonly reason: string;
 };
+
+function parseOptionalTaskCategory(raw: unknown): TaskCategoryVo | null {
+  if (raw === undefined || raw === null) return null;
+  const parsed = TaskCategoryVo.parse(raw);
+  if (!parsed) {
+    throw new Error("revise-decider output has invalid task_category.");
+  }
+  return parsed;
+}
 
 const parseOptionalRiskLevel = (v: unknown): RiskLevelValue | null => {
   if (v === undefined || v === null) return null;
@@ -100,6 +111,7 @@ function parseReviseDeciderJson(raw: unknown): ParsedReviseDeciderJson {
     touchesProtectedPaths: obj.touches_protected_paths,
     estimatedImpact: parseOptionalRiskLevel(rawImpact),
     estimatedSeverity: parseOptionalRiskLevel(rawSeverity),
+    taskCategory: parseOptionalTaskCategory(obj.task_category),
     candidatePaths: obj.candidate_paths.map((p) => p.trim()).filter(Boolean),
     reason: obj.reason.trim(),
   };
@@ -275,6 +287,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
           mergedImpact,
           mergedSeverity,
           parsed.reason,
+          parsed.taskCategory,
         );
       }
       const reason =
@@ -299,6 +312,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         hasDeciderRisk ? mergedImpact : null,
         hasDeciderRisk ? mergedSeverity : null,
         parsed.reason,
+        parsed.taskCategory,
       );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err),
@@ -320,6 +334,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     estimatedImpact: RiskLevelValue | null = null,
     estimatedSeverity: RiskLevelValue | null = null,
     deciderReason = "",
+    taskCategory: TaskCategoryVo | null = null,
   ): LogicResult<ReviseDecideOutput> {
     const proceed = evaluation.action === "think",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
@@ -339,6 +354,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         waitReason: evaluation.waitReason,
         estimatedImpact,
         estimatedSeverity,
+        ...(taskCategory ? { taskCategory: taskCategory.getValue() } : {}),
         ...(deciderReason ? { deciderReason } : {}),
         candidatePaths,
         protectedCandidatePaths,
@@ -360,6 +376,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
       outcome,
       decision,
       evaluation,
+      taskCategory,
       candidatePaths: candidatePaths.map((p) => new TextVo(p)),
       protectedCandidatePaths: protectedCandidatePaths.map(
         (p) => new TextVo(p),

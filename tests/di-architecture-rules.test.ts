@@ -62,6 +62,7 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.CacheLogic,
       DI_TYPES.TokenScopeLogic,
       DI_TYPES.DiffGuardrailLogic,
+      DI_TYPES.ExecutionProfileLogic,
       DI_TYPES.FileBundleLogic,
       DI_TYPES.WorkspaceFileReader,
       DI_TYPES.RiskLogic,
