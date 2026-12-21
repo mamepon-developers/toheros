@@ -5,7 +5,7 @@ import {
 } from "../vo/index.ts";
 import type { SupportedLocale } from "./Locale.ts";
 
-interface DecisionItemsText {
+export interface DecisionItemsText {
   readonly heading: string;
   readonly options: string;
   readonly recommended: string;
@@ -39,9 +39,114 @@ const EN: DecisionItemsText = {
   },
 };
 
-/** ja / en のみ用意し、それ以外のロケールは en へフォールバックする。 */
+const ZH_CN: DecisionItemsText = {
+  heading: "需要确认的事项",
+  options: "选项",
+  recommended: "✅ 推荐",
+  recommendationReason: "推荐理由",
+  categories: {
+    spec_ambiguity: "规格的模糊之处",
+    design_choice: "设计选择",
+    risk: "潜在风险",
+    scope: "目标范围",
+  },
+};
+
+const ZH_TW: DecisionItemsText = {
+  heading: "需要確認的事項",
+  options: "選項",
+  recommended: "✅ 推薦",
+  recommendationReason: "推薦理由",
+  categories: {
+    spec_ambiguity: "規格的模糊之處",
+    design_choice: "設計選擇",
+    risk: "潛在風險",
+    scope: "目標範圍",
+  },
+};
+
+const ES: DecisionItemsText = {
+  heading: "Puntos que requieren confirmación",
+  options: "Opciones",
+  recommended: "✅ Recomendado",
+  recommendationReason: "Motivo de la recomendación",
+  categories: {
+    spec_ambiguity: "Ambigüedad de la especificación",
+    design_choice: "Decisión de diseño",
+    risk: "Riesgos potenciales",
+    scope: "Alcance objetivo",
+  },
+};
+
+const FR: DecisionItemsText = {
+  heading: "Points nécessitant une confirmation",
+  options: "Options",
+  recommended: "✅ Recommandé",
+  recommendationReason: "Raison de la recommandation",
+  categories: {
+    spec_ambiguity: "Ambiguïté de la spécification",
+    design_choice: "Choix de conception",
+    risk: "Risques potentiels",
+    scope: "Périmètre ciblé",
+  },
+};
+
+const DE: DecisionItemsText = {
+  heading: "Zu bestätigende Punkte",
+  options: "Optionen",
+  recommended: "✅ Empfohlen",
+  recommendationReason: "Begründung der Empfehlung",
+  categories: {
+    spec_ambiguity: "Unklarheit in der Spezifikation",
+    design_choice: "Designentscheidung",
+    risk: "Mögliche Risiken",
+    scope: "Betroffener Umfang",
+  },
+};
+
+const KO: DecisionItemsText = {
+  heading: "확인이 필요한 사항",
+  options: "선택지",
+  recommended: "✅ 권장",
+  recommendationReason: "권장 이유",
+  categories: {
+    spec_ambiguity: "사양의 모호함",
+    design_choice: "설계 선택",
+    risk: "발생 가능한 위험",
+    scope: "대상 범위",
+  },
+};
+
+const PT: DecisionItemsText = {
+  heading: "Itens que exigem confirmação",
+  options: "Opções",
+  recommended: "✅ Recomendado",
+  recommendationReason: "Motivo da recomendação",
+  categories: {
+    spec_ambiguity: "Ambiguidade da especificação",
+    design_choice: "Decisão de design",
+    risk: "Riscos potenciais",
+    scope: "Escopo alvo",
+  },
+};
+
+/** 全ロケールの判断コメント定型文言。未知のロケール値は en へフォールバックする。 */
+export const DECISION_ITEMS_TEXT: Readonly<
+  Record<SupportedLocale, DecisionItemsText>
+> = {
+  ja: JA,
+  en: EN,
+  "zh-CN": ZH_CN,
+  "zh-TW": ZH_TW,
+  es: ES,
+  fr: FR,
+  de: DE,
+  ko: KO,
+  pt: PT,
+};
+
 function textFor(locale: SupportedLocale): DecisionItemsText {
-  return locale === "ja" ? JA : EN;
+  return DECISION_ITEMS_TEXT[locale] ?? EN;
 }
 
 /**
