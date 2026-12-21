@@ -5,6 +5,7 @@ export type * from "./CacheDto.ts";
 export type * from "./ClaudeInvocationDto.ts";
 export type * from "./ClaudeResponseDto.ts";
 export {
+  DECISION_ITEM_CATEGORIES,
   emptyRevisionSummary,
   filterRevisionReplies,
   isExternalIssueRef,
