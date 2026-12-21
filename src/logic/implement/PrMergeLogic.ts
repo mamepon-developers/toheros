@@ -562,13 +562,22 @@ export class PrMergeLogic implements IPrMergeLogic {
     linkedIssueLabels = [],
     aiLabel = DEFAULT_AI_LABEL,
     headCiState,
+    headBranch,
+    tagPattern,
+    isProjectIntegrationPr = false,
     locale = DEFAULT_LOCALE,
   }: Parameters<
     IPrMergeLogic["evaluateReleasePromotion"]
   >[0]): ReleasePromotionDecisionDto {
+    const isProjectIntegration =
+      isProjectIntegrationPr instanceof FlagVo
+        ? isProjectIntegrationPr.getValue()
+        : Boolean(isProjectIntegrationPr);
     if (
       String(prState ?? "").toLowerCase() !== "open" ||
-      (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
+      this.isReleaseCandidatePr({ headBranch, tagPattern }) ||
+      (!isProjectIntegration &&
+        !this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
     )
       return {
@@ -613,7 +622,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     return {
       issueNumber,
       shouldPromote: new FlagVo(false),
-      escalateToWait: new FlagVo(true),
+      escalateToWait: new FlagVo(!isProjectIntegration),
       reason: new TextVo(
         ciState === "failed" || ciState === "pending"
           ? `${baseReason} (${msg.gate3ReasonCiNotSuccess})`
@@ -621,8 +630,11 @@ export class PrMergeLogic implements IPrMergeLogic {
       ),
     };
   }
-  private isReleaseCandidatePr(input: Gate3AutoMergeInputDto): boolean {
-    const head = String(input.headBranch ?? "").trim();
+  private isReleaseCandidatePr(input: {
+    readonly headBranch?: BranchName | string | null;
+    readonly tagPattern?: TagBranchPatternVo | string | null;
+  }): boolean {
+    const head = branchStr(input.headBranch ?? "");
     if (!head) return false;
     const pattern =
       input.tagPattern instanceof TagBranchPatternVo

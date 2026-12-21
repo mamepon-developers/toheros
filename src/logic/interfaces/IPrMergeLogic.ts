@@ -183,6 +183,12 @@ export interface IPrMergeLogic {
     readonly aiLabel?: LabelName | string;
     /** 信頼済み APPROVED トリガー時に検証した PR head の純粋 CI 状態（Toheros 自前 WF 除外済み）。 */
     readonly headCiState?: HeadCiStateVo | HeadCiStateValue | null;
+    /** PR の head ブランチ（リリース候補 PR `feature/tag-*` の自動マージ拒否に使用）。 */
+    readonly headBranch?: BranchName | string;
+    /** リリース候補ブランチパターン（既定 `feature/tag-{{VERSION}}`）。 */
+    readonly tagPattern?: TagBranchPatternVo | string;
+    /** 親 TaskGroup / ProjectGroup 統合 PR（`branches.projectBase`）か。 */
+    readonly isProjectIntegrationPr?: FlagVo | boolean;
     readonly locale?: SupportedLocale;
   }): ReleasePromotionDecisionDto;
   evaluateMergeConflictAction(

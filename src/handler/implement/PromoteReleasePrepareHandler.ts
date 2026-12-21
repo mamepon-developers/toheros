@@ -123,16 +123,19 @@ export class PromoteReleasePrepareHandler
         },
       );
     if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
-      const linkedBody =
+      const isProjectIntegration =
+          this.support.isProjectIntegrationPr?.(ctx) ?? false,
+        linkedBody =
           typeof linkedIssue?.body?.getValue === "function"
             ? linkedIssue.body.getValue()
             : typeof (linkedIssue as { body?: unknown } | null)?.body ===
                 "string"
               ? String((linkedIssue as { body?: unknown }).body)
               : "",
-        unsatisfied = linkedBody
-          ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
-          : [];
+        unsatisfied =
+          !isProjectIntegration && linkedBody
+            ? extractUnsatisfiedAcceptanceCriteria(linkedBody)
+            : [];
       if (unsatisfied.length > 0) {
         const unmetReason = formatUnmetAcceptanceComment(
           unsatisfied.map((i) => i.index.getValue()),
@@ -340,6 +343,10 @@ export class PromoteReleasePrepareHandler
       linkedIssueLabels: linkedIssue?.labels,
       aiLabel: config.aiLabel,
       headCiState: ctx.headCiState ?? null,
+      headBranch: pr.headBranch,
+      tagPattern: config.branches?.tag,
+      isProjectIntegrationPr:
+        this.support.isProjectIntegrationPr?.(ctx) ?? false,
       locale,
     });
     if (!promo.shouldPromote.getValue()) {

@@ -15,6 +15,7 @@ import {
   FlagVo,
   GitAuthorVo,
   ItemStateVo,
+  type KanbanStatus,
   PromoteReleaseOutcomeVo,
   PromoteReleasePrepareOutcomeVo,
   TextVo,
@@ -43,13 +44,15 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
     private readonly branchLogic: IBranchLogic,
   ) {}
 
-  targetStatus(): ReturnType<IStateTransitionLogic["resolveTargetStatus"]> {
+  targetStatus(
+    from?: KanbanStatus | null,
+  ): ReturnType<IStateTransitionLogic["resolveTargetStatus"]> {
     if (!this.stateTransition) {
       throw new Error("IStateTransitionLogic is required.");
     }
     return this.stateTransition.resolveTargetStatus(
       "approve-release",
-      undefined,
+      from?.isGroup() ? from : undefined,
       new TransitionEventVo("pull_request_review.submitted"),
     );
   }
@@ -61,6 +64,21 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
     return this.stateTransition.resolveFailureStatus("approve-release");
   }
 
+  /** 親 Project 統合 PR（`branches.projectBase` -> ベースブランチ）か判定する。 */
+  isProjectIntegrationPr(ctx: AnyPromoteContext): boolean {
+    const { pullRequest: pr, config } = ctx,
+      tagPattern = config.branches?.tag,
+      head = pr.headBranch.getValue();
+    if (tagPattern?.extractVersion(head) !== null && tagPattern !== undefined)
+      return false;
+    const projectPattern = config.branches?.projectBase?.getValue();
+    if (!projectPattern) return false;
+    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(
+      `^${projectPattern.split("{{ISSUE_NUMBER}}").map(esc).join("\\d+")}$`,
+    ).test(head);
+  }
+
   /**
    * 既に人間が手動マージした親 Project 統合 PR（feature/base-issue-* -> feature/tag-<x.y.z>）か判定する。
    */
@@ -70,19 +88,9 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
   ): boolean {
     const { pullRequest: pr, config } = ctx,
       tagPattern = config.branches?.tag,
-      base = pr.baseBranch.getValue(),
-      head = pr.headBranch.getValue();
-    if (
-      !tagPattern?.extractVersion(base) ||
-      tagPattern.extractVersion(head) !== null
-    )
+      base = pr.baseBranch.getValue();
+    if (!tagPattern?.extractVersion(base) || !this.isProjectIntegrationPr(ctx))
       return false;
-    const projectPattern = config.branches.projectBase.getValue(),
-      esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-      isProjectHead = new RegExp(
-        `^${projectPattern.split("{{ISSUE_NUMBER}}").map(esc).join("\\d+")}$`,
-      ).test(head);
-    if (!isProjectHead) return false;
     const state = latest?.prState ?? ctx.prState,
       rawMerged =
         latest?.prMerged !== undefined

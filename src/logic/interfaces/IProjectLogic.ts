@@ -65,6 +65,7 @@ export interface IProjectLogic {
   isProjectIssue(input: {
     readonly currentLabels: readonly (LabelName | string)[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly issueBody?: BodyVo | string | null;
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
@@ -72,6 +73,7 @@ export interface IProjectLogic {
   resolveTerminalStatus(input: {
     readonly currentLabels: readonly (LabelName | string)[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
+    readonly issueBody?: BodyVo | string | null;
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
