@@ -1,13 +1,11 @@
 # リリース手順・遡及手順
 
-> この手順書はドラフトです。実行前に人間がレビューしてください。
-
 本リポジトリ（`mamepon-developers/toheros`）のリリースと、既存タグへの GitHub Release 遡及作成の手順です。ブランチ運用を含む全体の流れは [README.md の「このリポジトリの開発」](../README.md#9-このリポジトリの開発) を参照してください。
 
 コマンドはすべてリポジトリのルートで実行します（スクリプトはカレントディレクトリの `CHANGELOG.md` と `package.json` を参照します）。例の `X.Y.Z` はリリースする版数に置き換えてください。
 
 > [!NOTE]
-> タグ push で GitHub Release を自動作成するワークフローは、人間が追加します。本書の `.github/workflows/release.yml` は **仮置きの名前** です。ワークフローのファイル名が確定したら、人間がその名前に合わせて本書を更新してください。ワークフローが未追加の間は、タグを push しても Release は自動作成されません。
+> タグ `v*.*.*` の push を契機に、`.github/workflows/release.yml` が `scripts/release/cli.ts check` で版数整合と `CHANGELOG.md` の節を検証したうえで、`scripts/release/cli.ts notes` の出力を本文として GitHub Release を自動作成します。
 
 ## 1. AI が実行してはならない操作
 
@@ -86,7 +84,7 @@ git push origin vX.Y.Z
 ### 2-5. ワークフローの結果を確認する
 
 ```bash
-gh run list --workflow=release.yml --limit 5   # release.yml は仮置きの名前
+gh run list --workflow=release.yml --limit 5
 gh release view vX.Y.Z
 ```
 
