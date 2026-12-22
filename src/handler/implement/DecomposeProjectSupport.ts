@@ -4,11 +4,15 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
+  DecomposeProjectResultDto,
   ProjectChildTaskDto,
   ProjectDecomposerOutputDto,
 } from "../../../core/entities/dto/index.ts";
+import type { LogicResult } from "../../../core/entities/errors/index.ts";
+import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  DecomposeProjectOutcomeVo,
   IssueNumber,
   KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
@@ -23,6 +27,17 @@ import type {
   ResolvedTargetRepositoryDto,
 } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
+
+/** 統合ブランチを作成しない終了経路の結果を組み立てる。 */
+export const decomposeResult = (
+  outcome: DecomposeProjectOutcomeVo,
+  createdChildNumbers: readonly IssueNumber[] = [],
+): LogicResult<DecomposeProjectResultDto> =>
+  ok(ErrorCode.Success, {
+    outcome,
+    createdChildNumbers,
+    integrationBranch: null,
+  });
 
 export type DecomposerRawTask = RawChildTaskInputDto & {
   readonly version_bump?: string;

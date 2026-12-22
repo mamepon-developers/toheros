@@ -30,4 +30,8 @@ export interface IDecomposeProjectHandler {
   handle(
     context: DecomposeProjectContextDto,
   ): Promise<LogicResult<DecomposeProjectResultDto>>;
+  /** 親 Issue 本文のまとまりごとに、Backlog の子 Issue を作成してリンクする。 */
+  splitParent(
+    context: DecomposeProjectContextDto,
+  ): Promise<LogicResult<DecomposeProjectResultDto>>;
 }
