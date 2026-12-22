@@ -53,6 +53,7 @@ import {
   toDecomposerRawTasks,
 } from "./DecomposeProjectSupport.ts";
 import { executeProjectSync } from "./DecomposeProjectSyncSupport.ts";
+import { executeParentProjectSplit } from "./ParentProjectSplitSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
@@ -488,5 +489,19 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         err instanceof Error ? err.message : String(err),
       );
     }
+  }
+  splitParent(
+    ctx: DecomposeProjectContextDto,
+  ): Promise<LogicResult<DecomposeProjectResultDto>> {
+    return executeParentProjectSplit(
+      {
+        projectLogic: this.projectLogic,
+        issuePresenter: this.issuePresenter,
+        kanbanPresenter: this.kanbanPresenter,
+        stateTransition: this.stateTransition,
+        logger: this.logger,
+      },
+      ctx,
+    );
   }
 }
