@@ -8,13 +8,21 @@
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-22
+
+破壊的変更: なし
+
 ### Added
 
 - タグと `package.json` の版数の整合チェック、CHANGELOG の節を抽出するスクリプト（`scripts/release/`） (#1300)
-- Keep a Changelog 形式の `CHANGELOG.md` (#1294)
+- Keep a Changelog 形式の `CHANGELOG.md` と構造検証テスト (#1301, #1302, #1303)
+- 既存タグへの GitHub Release 遡及作成スクリプト（既定 dry-run） (#1304)
+- リリース手順・遡及手順書（`docs/release.md`） (#1305, #1306)
+- タグ `v*.*.*` の push で整合検証後に GitHub Release を自動作成するワークフロー（`.github/workflows/release.yml`） (#1306)
 
 ### Changed
 
+- `package.json` の `version` をリリースタグと整合 (#1306)
 - 解説スライドに v4.0.0 までの変更を反映 (1918747)
 
 ## [4.0.0] - 2026-12-21
@@ -581,7 +589,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/mamepon-developers/toheros/compare/v3.3.0...v4.0.0
 [3.3.0]: https://github.com/mamepon-developers/toheros/compare/v3.2.1...v3.3.0
 [3.2.1]: https://github.com/mamepon-developers/toheros/compare/v3.2.0...v3.2.1
