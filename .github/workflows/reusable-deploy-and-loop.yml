@@ -23,32 +23,26 @@ on:
         type: string
         default: "write"
       anthropic-federation-rule-id:
-        description: "Anthropic OIDC Workload Identity Federation Rule ID (fdrl_...)"
         required: false
         type: string
         default: ""
       anthropic-organization-id:
-        description: "Anthropic Organization UUID for OIDC Workload Identity"
         required: false
         type: string
         default: ""
       anthropic-service-account-id:
-        description: "Anthropic Service Account ID (svac_...)"
         required: false
         type: string
         default: ""
       anthropic-workspace-id:
-        description: "Anthropic Workspace ID (wrkspc_...)"
         required: false
         type: string
         default: ""
       anthropic-oidc-audience:
-        description: "OIDC audience requested from GitHub Actions"
         required: false
         type: string
         default: "https://api.anthropic.com"
       deploy-environment:
-        description: "GitHub Environment name for the deploy job (enables required reviewers / branch restrictions). Empty = no environment"
         required: false
         type: string
         default: ""
@@ -169,6 +163,11 @@ jobs:
           config-path: ${{ inputs.config-path }}
           cache-mode: read-write
           cache-pm: ${{ !inputs.discover-only }}
+      - name: Checkout Merged Base Branch
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref != '' }}
+        env:
+          MERGED_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: git -C caller checkout -- "${MERGED_BASE_REF}"
       - name: Run Deploy Verification & Autonomous Loop UseCase
         id: run-deploy-loop
         uses: ./.toheros/.github/actions/run-stage

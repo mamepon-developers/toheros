@@ -8,6 +8,8 @@ import type { ImplementPrepareDto } from "../../../core/entities/dto/index.ts";
 import { formatQualityGateFailure } from "../../../core/entities/utility/index.ts";
 import {
   ItemStateVo,
+  type PullRequestNumber,
+  type TrackerScopeVo,
   TransitionEventVo,
   TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
@@ -145,7 +147,7 @@ export class ImplementApplySupport implements IImplementApplySupport {
   async releaseAutoGate(
     ctx: ImplementContextDto,
     prepared: ImplementPrepareDto,
-    comment?: string,
+    _comment?: string,
   ): Promise<void> {
     const repo = ctx.issue.repository;
     const prNum =
@@ -154,8 +156,56 @@ export class ImplementApplySupport implements IImplementApplySupport {
     await this.prPresenter
       .setAutoReleaseGateLabel(repo, prNum, false)
       .catch(() => {});
-    if (comment !== undefined)
-      await this.prPresenter.postComment(repo, prNum, comment).catch(() => {});
+  }
+
+  async recordPullRequestLinks(input: {
+    readonly ctx: ImplementContextDto;
+    readonly workingBody: string;
+    readonly currentIssueBodyStr: string;
+    readonly prUrl: string;
+    readonly prTitle: string;
+    readonly prNumber: PullRequestNumber;
+    readonly isProjectBranch: boolean;
+    readonly ticketScope: TrackerScopeVo;
+  }): Promise<void> {
+    const {
+        ctx,
+        workingBody,
+        currentIssueBodyStr,
+        prUrl,
+        prTitle,
+        prNumber,
+        isProjectBranch,
+        ticketScope,
+      } = input,
+      repo = ctx.issue.repository,
+      num = ctx.issue.issueNumber,
+      locale = ctx.config.locale.getValue(),
+      nextBody = this.issuePresenter.upsertPullRequestSection(
+        workingBody,
+        prUrl,
+        prTitle,
+        prNumber.getValue(),
+      );
+    if (nextBody !== currentIssueBodyStr) {
+      await this.issuePresenter
+        .updateIssueBody(repo, num, nextBody, ticketScope)
+        .catch(() => {});
+    }
+    if (isProjectBranch && ctx.parentIssueNumber) {
+      await this.issuePresenter
+        .linkChildPullRequestToParent(
+          repo,
+          ctx.parentIssueNumber,
+          num,
+          prUrl,
+          prTitle,
+          prNumber.getValue(),
+          ticketScope,
+          locale,
+        )
+        .catch(() => {});
+    }
   }
 
   async postRevisionFeedback(input: ApplyRevisionFeedbackInput): Promise<void> {

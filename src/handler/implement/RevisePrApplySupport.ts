@@ -222,6 +222,14 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
         config.locale.getValue(),
         waitReason,
         config.aiLabel,
+        undefined,
+        {
+          pullRequestNumber: prNum.getValue(),
+          ...(prepared.escalationDecisionItems &&
+          prepared.escalationDecisionItems.length > 0
+            ? { decisionItems: prepared.escalationDecisionItems }
+            : {}),
+        },
       );
     }
     return ok(ErrorCode.Success, {
@@ -298,9 +306,6 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
           detail.truncated,
           config.locale,
         );
-      await this.prPresenter
-        .postComment(pr.repository, pr.pullRequestNumber, notice)
-        .catch(() => {});
       return {
         error: new Error(agentFailedMsg),
         qualityGateDetail: null,
@@ -309,15 +314,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
     }
     if (gateFailed) {
       const errText = gateFailedMsg ?? "Quality gates failed in Think stage.",
-        detail = formatQualityGateFailure(errText),
-        m = getMessages(config.locale.getValue());
-      await this.prPresenter
-        .postComment(
-          pr.repository,
-          pr.pullRequestNumber,
-          m.qualityGateFailureDetail(detail.block, detail.truncated),
-        )
-        .catch(() => {});
+        detail = formatQualityGateFailure(errText);
       return {
         error: new Error(errText),
         qualityGateDetail: detail,
@@ -343,9 +340,6 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
           unmetItems,
           config.locale,
         );
-      await this.prPresenter
-        .postComment(pr.repository, pr.pullRequestNumber, unmetNotice)
-        .catch(() => {});
       return {
         error: new Error(
           `Unmet required acceptance criteria indices: [${unmet.join(", ")}]`,

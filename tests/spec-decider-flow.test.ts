@@ -111,8 +111,8 @@ describe("spec-decider フロー (#634)", () => {
     assert.equal(h.bodies.length, 0);
     assert.ok(h.labels.includes("human-decision-required"));
     assert.deepEqual(h.order, [
-      "addLabels:human-decision-required",
       "syncIssueLabels",
+      "addLabels:human-decision-required",
     ]);
     const rendered = renderPrompt("spec-decider.md", r.variables?.toPlain());
     assert.equal(rendered.includes("{{"), false);
@@ -288,9 +288,9 @@ describe("spec-decider blank decision 時の AI ラベル自動除去 (#1188)", 
       assert.equal(h.currentLabels.includes("AI"), false);
       assert.equal(h.currentLabels.includes("human-decision-required"), true);
       assert.deepEqual(h.order, [
+        "syncIssueLabels",
         "addLabels:human-decision-required",
         "removeLabel:AI",
-        "syncIssueLabels",
         "postComment",
       ]);
     }
@@ -361,7 +361,7 @@ describe("spec-decider blank decision 時の AI ラベル自動除去 (#1188)", 
     assert.equal(h.bodies.length, 1);
   });
 
-  it("仕様書き込み後にバナーだけを出す経路（human-decision-required 非付与）では AI ラベルを外さない", async () => {
+  it("spec-writer で needs_human_decision: true の場合も統一ルールに従い human-decision-required 付与・AI ラベル剥奪・統一コメント投稿を行う", async () => {
     const h = buildWithLabelRemoval({
       "spec-decider.md": {
         impact: "Low",
@@ -379,9 +379,11 @@ describe("spec-decider blank decision 時の AI ラベル自動除去 (#1188)", 
     });
     const res = await h.run(h.cfg.normalizeConfig({}));
     assert.equal(res.success && res.data?.outcome.getValue(), "written");
-    assert.deepEqual(h.addedLabels, []);
-    assert.deepEqual(h.removedLabels, []);
-    assert.equal(h.currentLabels.includes("AI"), true);
+    assert.deepEqual(h.addedLabels, ["human-decision-required"]);
+    assert.deepEqual(h.removedLabels, ["AI"]);
+    assert.equal(h.currentLabels.includes("AI"), false);
     assert.equal(h.bodies.length, 1);
+    assert.equal(h.comments.length, 1);
+    assert.match(h.comments[0] ?? "", /詳細方針の確認推奨/);
   });
 });

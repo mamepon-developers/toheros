@@ -8,6 +8,7 @@ import {
   GATE2_CHECK_RUN_NAME,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
   type EvaluateGateContextDto,
   type EvaluateGateResultDto,
@@ -50,7 +51,10 @@ import type {
   IEvaluateGateHandler,
 } from "../interfaces/IEvaluateGateHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
-import { buildEvaluateGateAuditComment } from "./EvaluateGateApplySupport.ts";
+import {
+  buildEvaluateGateAuditComment,
+  postEvaluateGateWaitComment,
+} from "./EvaluateGateApplySupport.ts";
 
 @injectable()
 export class EvaluateGateHandler implements IEvaluateGateHandler {
@@ -272,6 +276,9 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         aiReason: new TextVo(aiReason),
         keepRiskLabels: new FlagVo(keepRiskLabels),
         versionBump,
+        ...(aiJudge && aiJudge.decisionItems.length > 0
+          ? { decisionItems: aiJudge.decisionItems }
+          : {}),
       },
     });
   }
@@ -312,21 +319,16 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           ...configuredBoardOption(config.board),
           status: this.failureStatus(),
         });
-        await Promise.resolve(
-          this.issuePresenter.removeAiLabel?.(
-            repo,
-            linkedIssue.issueNumber,
-            config.aiLabel,
-          ),
-        ).catch(() => {});
-        await this.issuePresenter.postComment(
-          repo,
-          linkedIssue.issueNumber,
-          `${m.gate2CiFailedWaitComment(prNum.getValue())}\n\n${m.qualityGateFailureDetail(
+        await postEvaluateGateWaitComment({
+          ctx,
+          issuePresenter: this.issuePresenter,
+          m,
+          reason: `${m.gate2CiFailedWaitComment(prNum.getValue())}\n\n${m.qualityGateFailureDetail(
             detailText,
             false,
           )}`,
-        );
+          category: WaitReasonCategory.ExecutionError,
+        });
       }
       await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
       return fail(ErrorCode.ExternalServiceError, detailText);
@@ -372,35 +374,36 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           : {}),
       });
       if (!approved) {
-        await Promise.resolve(
-          this.issuePresenter.removeAiLabel?.(
+        await postEvaluateGateWaitComment({
+          ctx,
+          issuePresenter: this.issuePresenter,
+          m,
+          reason: auditComment ?? "",
+          category: WaitReasonCategory.GateRejected,
+          decisionItems: audit?.decisionItems,
+        });
+      } else {
+        if (!this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
+          await Promise.resolve(
+            this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+              config.aiLabel,
+            ]),
+          ).catch(() => {});
+        }
+        if (config.guardrails.gate2.enabled.getValue() === false) {
+          await this.issuePresenter.postComment(
             repo,
             linkedIssue.issueNumber,
-            config.aiLabel,
-          ),
-        ).catch(() => {});
-      } else if (!this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
-        await Promise.resolve(
-          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-            config.aiLabel,
-          ]),
-        ).catch(() => {});
+            m.gate2DisabledEligibleComment(prNum.getValue()),
+          );
+        } else if (auditComment) {
+          await this.issuePresenter.postComment(
+            repo,
+            linkedIssue.issueNumber,
+            auditComment,
+          );
+        }
       }
-      if (approved && config.guardrails.gate2.enabled.getValue() === false) {
-        await this.issuePresenter.postComment(
-          repo,
-          linkedIssue.issueNumber,
-          m.gate2DisabledEligibleComment(prNum.getValue()),
-        );
-      } else if (auditComment) {
-        await this.issuePresenter.postComment(
-          repo,
-          linkedIssue.issueNumber,
-          auditComment,
-        );
-      }
-    } else if (!approved && auditComment) {
-      await this.prPresenter.postComment?.(repo, prNum, auditComment);
     }
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
     return ok(ErrorCode.Success, {

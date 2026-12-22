@@ -27,8 +27,14 @@
 6. **同一リポジトリ内 Task サブ Issue 分割の原則（他リポジトリへの分割禁止）**
    - `status:taskgroup` と `status:projectgroup` は同一の分割仕様であり、**すべての子タスクを本リポジトリ（対象リポジトリ自身）内の Task サブ Issue として分割**してください。上記設定 JSON（`toheros.config.json`）に `repositories.children` が設定されていても、子 Project や他リポジトリの TaskGroup / Issue へ分割してはなりません（他リポジトリへの展開はこの分解ステージの対象外です）。
    - 同一分割バッチ内の子タスク間依存では、分割時点ではまだ Issue 番号が未採番のため、**`depends_on` には必ず `tasks` 配列内の 1 始まりのタスク配列番号（例: `[1, 2]`、自分より前の番号のみ）を指定**し、未採番の Issue 番号を推測・捏造しないでください。`owner/repo#N` 形式（例: `"acme/shared#123"`）は、既に採番済みの**既存の外部 Issue への依存参照専用**です。
-7. **要件の重大な曖昧さがある場合の判断**
-   - 親 Project Issue 自体の要件に重大な曖昧さや複数のアーキテクチャ選択肢があり、人間の意思決定なしには安全にタスク分割できない場合は `needs_human_decision: true` とし、`decision_reason` に確認したい論点を記載してください（**{{OUTPUT_LANGUAGE}}** で記述。`tasks` は空配列 `[]`）。明確に分割できる場合は `needs_human_decision: false` としてください。
+7. **要件の重大な曖昧さがある場合の判断と構造化質問（`decision_items`）**
+   - 親 Project Issue 自体の要件に重大な曖昧さや複数のアーキテクチャ選択肢があり、人間の意思決定なしには安全にタスク分割できない場合は `needs_human_decision: true` とし、`decision_reason` に確認したい論点の要約を記載したうえで、`decision_items` に構造化された確認項目を出力してください（**{{OUTPUT_LANGUAGE}}** で記述。`tasks` は空配列 `[]`）。明確に分割できる場合は `needs_human_decision: false`、`decision_items: []` としてください。
+   - `decision_items` の各要素は以下のスキーマで出力すること：
+     - `category`: `"spec_ambiguity"` | `"design_choice"` | `"risk"` | `"scope"` のいずれか 1 つ（識別子は原文のまま）
+     - `question`: 人間に判断してほしい具体的な質問文（`{{OUTPUT_LANGUAGE}}`）
+     - `options`: 2 件以上の選択肢配列（各要素 `{ "label": "案の名称", "description": "案の具体的な内容" }`、`{{OUTPUT_LANGUAGE}}`）
+     - `recommendation`: 推奨する案の **0 始まりインデックス整数**（`0`, `1`, ...）
+     - `recommendation_reason`: その選択肢を推奨する理由（`{{OUTPUT_LANGUAGE}}`）
 
 ## 各子 Issue フィールドの記述ガイドライン（`## 1.` 等の大見出しは含めず本文のみ記載）
 - `title`: 子 Issue の具体的で分かりやすいタイトル（例: `feat(module): ...`）
@@ -65,6 +71,7 @@
 {
   "needs_human_decision": false,
   "decision_reason": "",
+  "decision_items": [],
   "decomposition_summary": "分割方針と推奨着手順序の要約",
   "version_bump": "patch | minor | major",
   "tasks": [

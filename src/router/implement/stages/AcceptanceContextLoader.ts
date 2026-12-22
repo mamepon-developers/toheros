@@ -63,15 +63,11 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
   ) {
     this.env = env;
   }
-  /** `branches.*` の各パターンに一致するブランチから Issue 番号を取り出す。 */
-  private extractIssueFromBranch(
-    config: AiLoopConfigDto,
-    branch: string,
-  ): IssueNumber | null {
-    return this.branchLogic.extractIssueNumberFromBranch(branch, [
-      config.branches.issue.getValue(),
-      config.branches.childIssue.getValue(),
-      config.branches.projectBase.getValue(),
+  private extractIssueFromBranch(cfg: AiLoopConfigDto, b: string) {
+    return this.branchLogic.extractIssueNumberFromBranch(b, [
+      cfg.branches.issue.getValue(),
+      cfg.branches.childIssue.getValue(),
+      cfg.branches.projectBase.getValue(),
     ]);
   }
   async resolveAcceptance(input: {
@@ -80,18 +76,16 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
   }): Promise<WorkflowAcceptanceDto> {
     const repo = this.configSource.repo(),
       ev = this.configSource.readEventPayload(),
-      isWorkflowRunCompleted =
-        input.event.getValue() === "workflow_run.completed",
+      evVal = input.event.getValue(),
+      isWfCompleted = evVal === "workflow_run.completed",
       triggerLabel =
         this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    if (isWorkflowRunCompleted && input.stage === "auto-merge-gate3") {
-      const rejected = await this.trustPolicy.rejectUntrustedLabelTrigger(
-        repo,
-        ev,
-        this.prApi,
-      );
-      if (rejected) return skip("skipped_untrusted");
-    }
+    if (
+      isWfCompleted &&
+      input.stage === "auto-merge-gate3" &&
+      (await this.trustPolicy.rejectUntrustedLabelTrigger(repo, ev, this.prApi))
+    )
+      return skip("skipped_untrusted");
     let prNumRaw = Number(
       this.env.STAGE_PR_NUMBER ||
         ev?.pullRequest?.pullRequestNumber.getValue() ||
@@ -111,10 +105,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
       );
       prNumRaw = found?.pullRequestNumber.getValue() ?? 0;
     }
-    if (
-      isWorkflowRunCompleted &&
-      (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0)
-    )
+    if (isWfCompleted && (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0))
       return skip("skipped_unmatched");
     let issueNum: IssueNumber | null = null,
       prNum: number | null = null,
@@ -128,7 +119,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
           config.issueKeyPrefix,
           { includeLinkedComments: false },
         );
-      if (isWorkflowRunCompleted && input.stage === "auto-merge-gate3") {
+      if (isWfCompleted && input.stage === "auto-merge-gate3") {
         const hasEligible = b.pr.labels.some(
             (l) => l.getValue() === LABEL_AUTO_RELEASE_ELIGIBLE,
           ),
@@ -158,41 +149,45 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
           : (await this.issueResolver.fetchIssue(repo, issueNum)).dto.labels;
     }
     const lockKey = this.stateTransitionLogic.resolveLockKey({
-      stage: input.stage,
-      repository: repo,
-      issueNumber: issueNum,
-      pullRequestNumber: prNum,
-    });
-    const internal =
-      input.event.getValue() === "workflow_dispatch" ||
-      input.event.getValue() === "push" ||
-      input.event.getValue().startsWith("internal.");
-    const actorTrusted = isWorkflowRunCompleted
-      ? (await this.trustPolicy.rejectUntrustedLabelTrigger(
-          repo,
-          ev,
-          this.prApi,
-        )) === null
-      : ev?.sender
-        ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
-        : internal;
-    const resolvedStatus = this.kanbanLogic.resolveLatestStatus(
-      labels,
-      [],
-      triggerLabel,
-    );
+        stage: input.stage,
+        repository: repo,
+        issueNumber: issueNum,
+        pullRequestNumber: prNum,
+      }),
+      internal =
+        evVal === "workflow_dispatch" ||
+        evVal === "push" ||
+        evVal.startsWith("internal."),
+      actorTrusted = isWfCompleted
+        ? (await this.trustPolicy.rejectUntrustedLabelTrigger(
+            repo,
+            ev,
+            this.prApi,
+          )) === null
+        : ev?.sender
+          ? await this.trustPolicy.isTrustedActor(repo, ev.sender)
+          : internal,
+      resolvedStatus = this.kanbanLogic.resolveLatestStatus(
+        labels,
+        [],
+        triggerLabel,
+      );
     if (
       (input.stage === "review-gate" || input.stage === "revise-pr") &&
       resolvedStatus?.equals(KanbanStatus.Wait) &&
       hasLabelCI(labels, LABEL_HUMAN_DECISION_REQUIRED)
     )
       return skip("skipped_unmatched", lockKey);
+    const fallback =
+      input.stage === "spec-writer"
+        ? KanbanStatus.Backlog
+        : input.stage === "approve-release" && evVal === "pull_request.closed"
+          ? KanbanStatus.InReview
+          : null;
     const result = this.stateTransitionLogic.evaluateTransition({
       stage: input.stage,
       event: input.event,
-      currentStatus:
-        resolvedStatus ??
-        (input.stage === "spec-writer" ? KanbanStatus.Backlog : null),
+      currentStatus: resolvedStatus ?? fallback,
       actorTrusted,
     });
     return { lockKey, outcome: result.outcome };

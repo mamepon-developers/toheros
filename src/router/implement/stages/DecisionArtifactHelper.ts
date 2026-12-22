@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { getMessages } from "../../../../core/entities/constants/index.ts";
-import type * as dto from "../../../../core/entities/dto/index.ts";
+import * as dto from "../../../../core/entities/dto/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
 
 export { serializeImplementBundle } from "./ImplementBundleSerializer.ts";
@@ -38,6 +38,7 @@ type GateCheck =
       readonly kind: "wait";
       readonly reason: string;
       readonly w: vo.TextVo | null;
+      readonly items: readonly dto.DecisionItemDto[];
     }
   | { readonly kind: "failed"; readonly reason: string };
 
@@ -69,6 +70,7 @@ function inspectDecisionArtifact(
       kind: "wait",
       reason: str(dec.reason) || "Escalated to Wait by decision stage.",
       w: w ? new vo.TextVo(w) : null,
+      items: dto.parseDecisionItems(raw.decisionItems),
     };
   }
   if (outcome !== "proceed")
@@ -144,6 +146,7 @@ export function resolveImplementApplyDecision(
     escalationReason: new vo.TextVo(res.reason),
     escalationStatus: vo.KanbanStatus.Wait,
     escalationWaitReason: res.w,
+    ...(res.items.length > 0 ? { escalationDecisionItems: res.items } : {}),
   };
   return {
     earlyExit: { context, prepared: escalated, thought: null },
@@ -176,6 +179,7 @@ export function resolveRevisePrApplyDecision(
     outcome: vo.RevisePrPrepareOutcomeVo.EscalatedWait,
     escalationReason: new vo.TextVo(msg),
     escalationWaitReason: res.w,
+    ...(res.items.length > 0 ? { escalationDecisionItems: res.items } : {}),
   };
   return {
     earlyExit: { context, prepared: escalated, patch: null },

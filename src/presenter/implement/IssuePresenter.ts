@@ -7,6 +7,8 @@ import {
   PR_SECTION_END_MARKER,
   PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
@@ -16,7 +18,10 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
+  getDecisionItemsText,
   getMessages,
+  renderUnifiedHumanDecisionComment,
+  SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "../../../core/entities/i18n/index.ts";
 import type {
@@ -42,13 +47,277 @@ import {
 import type { IClientIssueApi } from "../../client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../../client/interfaces/IClientLabelApi.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IIssuePresenter } from "../interfaces/IIssuePresenter.ts";
+import type {
+  HumanDecisionCommentOptions,
+  IIssuePresenter,
+  ProjectIntegrationPrRef,
+} from "../interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../interfaces/IKanbanPresenter.ts";
 
 const strOf = (l: LabelName | string): string =>
     l instanceof LabelName ? l.getValue() : String(l),
-  FENCE_RE = /^\s*(`{3,}|~{3,})/,
-  UNCHECKED_RE = /^(\s*[-*]\s+)\[ \](\s+.+)$/;
+  FENCE_RE = /^\s*(`{3,}|~{3,})/;
+
+const INTEGRATION_PREFIXES = SUPPORTED_LOCALES.map(
+  (loc) => `${getDecisionItemsText(loc).prSectionIntegrationPrefix}:`,
+);
+const CHILD_HEADINGS = new Set(
+  SUPPORTED_LOCALES.map(
+    (loc) => `${getDecisionItemsText(loc).prSectionChildHeading}:`,
+  ),
+);
+
+interface ParsedPrSectionState {
+  readonly restBody: string;
+  readonly selfPrLines: string[];
+  readonly integrationLine: string | null;
+  readonly childLines: Array<{ childNum: number; text: string }>;
+  readonly eol: string;
+}
+
+const parseChildEntryNum = (line: string): number | null => {
+  const m = /^\s*[-*]\s+(?:Refs\s+)?#(\d+)\s*:/i.exec(line);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+
+function stripPairBlock(
+  source: string,
+  startMarker: string,
+  endMarker: string,
+): { readonly stripped: string; readonly extractedLines: string[] } {
+  const eol = source.includes("\r\n") ? "\r\n" : "\n",
+    rawLines = source.split(/\r?\n/),
+    kept: string[] = [],
+    extractedLines: string[] = [];
+  let inFence = false,
+    dropNextBlank = false,
+    i = 0;
+  while (i < rawLines.length) {
+    const l = rawLines[i] ?? "";
+    if (FENCE_RE.test(l)) {
+      inFence = !inFence;
+      kept.push(l);
+      dropNextBlank = false;
+      i += 1;
+      continue;
+    }
+    if (!inFence && !/^\s*>/.test(l) && l.trim() === startMarker) {
+      let endIdx = i + 1,
+        blockFence = false;
+      while (endIdx < rawLines.length) {
+        const curLine = rawLines[endIdx] ?? "";
+        if (FENCE_RE.test(curLine)) blockFence = !blockFence;
+        if (
+          !blockFence &&
+          !/^\s*>/.test(curLine) &&
+          curLine.trim() === endMarker
+        )
+          break;
+        endIdx += 1;
+      }
+      if (endIdx < rawLines.length) {
+        for (let k = i + 1; k < endIdx; k += 1) {
+          const cleaned = rawLines[k] ?? "";
+          if (
+            cleaned.trim() !== "" &&
+            !/^##\s+(?:Child\s+)?Pull\s+Requests?\s*$/i.test(cleaned.trim())
+          ) {
+            extractedLines.push(cleaned);
+          }
+        }
+        const prev = kept[kept.length - 1];
+        dropNextBlank = prev === undefined || prev.trim() === "";
+        i = endIdx + 1;
+        continue;
+      }
+    }
+    if (dropNextBlank && l.trim() === "") {
+      dropNextBlank = false;
+      i += 1;
+      continue;
+    }
+    dropNextBlank = false;
+    kept.push(l);
+    i += 1;
+  }
+  return { stripped: kept.join(eol), extractedLines };
+}
+
+function stripLegacyIntegrationBlock(source: string): {
+  readonly stripped: string;
+  readonly integrationBullet: string | null;
+} {
+  const rawLines = source.split("\n"),
+    lineAt = (idx: number): string => (rawLines[idx] ?? "").replace(/\r$/, ""),
+    kept: string[] = [];
+  let inFence = false,
+    dropNextBlank = false,
+    integrationBullet: string | null = null,
+    i = 0;
+  while (i < rawLines.length) {
+    const raw = rawLines[i] ?? "",
+      l = raw.replace(/\r$/, "");
+    if (FENCE_RE.test(l)) {
+      inFence = !inFence;
+      kept.push(raw);
+      dropNextBlank = false;
+      i += 1;
+      continue;
+    }
+    if (!inFence && !/^\s*>/.test(l)) {
+      const trimmed = l.trim();
+      if (trimmed === PROJECT_INTEGRATION_PR_LINE_MARKER) {
+        let cursor = i + 1;
+        if (
+          cursor < rawLines.length &&
+          !FENCE_RE.test(lineAt(cursor)) &&
+          !/^\s*>/.test(lineAt(cursor)) &&
+          /^##\s+Pull\s+Request\s*$/i.test(lineAt(cursor).trim())
+        ) {
+          cursor += 1;
+          let afterBlanks = cursor;
+          while (
+            afterBlanks < rawLines.length &&
+            lineAt(afterBlanks).trim() === ""
+          ) {
+            afterBlanks += 1;
+          }
+          if (
+            afterBlanks < rawLines.length &&
+            !FENCE_RE.test(lineAt(afterBlanks)) &&
+            !/^\s*>/.test(lineAt(afterBlanks)) &&
+            /^\s*-\s+/.test(lineAt(afterBlanks))
+          ) {
+            integrationBullet = lineAt(afterBlanks).trim().replace(/^-\s+/, "");
+            cursor = afterBlanks + 1;
+            while (
+              cursor < rawLines.length &&
+              !FENCE_RE.test(lineAt(cursor)) &&
+              !/^\s*>/.test(lineAt(cursor)) &&
+              /^\s*-\s+/.test(lineAt(cursor))
+            ) {
+              cursor += 1;
+            }
+          }
+        }
+        const prev = kept[kept.length - 1];
+        dropNextBlank = prev === undefined || prev.trim() === "";
+        i = cursor;
+        continue;
+      }
+      if (l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER)) {
+        const inline = l
+          .replace(PROJECT_INTEGRATION_PR_LINE_MARKER, "")
+          .trim()
+          .replace(/^-\s+/, "");
+        if (inline) integrationBullet = inline;
+        const prev = kept[kept.length - 1];
+        dropNextBlank = prev === undefined || prev.trim() === "";
+        i += 1;
+        continue;
+      }
+    }
+    if (dropNextBlank && l.trim() === "") {
+      dropNextBlank = false;
+      i += 1;
+      continue;
+    }
+    dropNextBlank = false;
+    kept.push(raw);
+    i += 1;
+  }
+  return { stripped: kept.join("\n"), integrationBullet };
+}
+
+function extractUnifiedPrSectionState(
+  rawBody: string,
+  locale: SupportedLocale = DEFAULT_LOCALE,
+): ParsedPrSectionState {
+  const cur = String(rawBody ?? ""),
+    eol = cur.includes("\r\n") ? "\r\n" : "\n",
+    u = stripPairBlock(
+      cur,
+      UNIFIED_PR_SECTION_START_MARKER,
+      UNIFIED_PR_SECTION_END_MARKER,
+    ),
+    p = stripPairBlock(
+      u.stripped,
+      PR_SECTION_START_MARKER,
+      PR_SECTION_END_MARKER,
+    ),
+    c = stripPairBlock(
+      p.stripped,
+      CHILD_PR_LINKS_START_MARKER,
+      CHILD_PR_LINKS_END_MARKER,
+    ),
+    leg = stripLegacyIntegrationBlock(c.stripped);
+
+  const selfPrLines: string[] = [];
+  let integrationLine: string | null = null;
+  const childMap = new Map<number, string>();
+
+  const recordChild = (line: string) => {
+    const n = parseChildEntryNum(line);
+    if (n !== null) {
+      const normalized = line.trim().replace(/^[-*]\s+/, "");
+      childMap.set(n, normalized);
+    }
+  };
+
+  for (const line of u.extractedLines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const bulletContent = trimmed.replace(/^[-*]\s+/, "");
+    if (CHILD_HEADINGS.has(bulletContent)) continue;
+    if (/^\s{2,}[-*]\s+/.test(line) || parseChildEntryNum(line) !== null) {
+      recordChild(line);
+      continue;
+    }
+    if (INTEGRATION_PREFIXES.some((pfx) => bulletContent.startsWith(pfx))) {
+      integrationLine = `- ${bulletContent}`;
+      continue;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      selfPrLines.push(trimmed);
+    }
+  }
+  for (const line of p.extractedLines) {
+    const trimmed = line.trim();
+    if (/^[-*]\s+/.test(trimmed) && !selfPrLines.includes(trimmed)) {
+      selfPrLines.push(trimmed);
+    }
+  }
+  for (const line of c.extractedLines) {
+    recordChild(line);
+  }
+  if (!integrationLine && leg.integrationBullet) {
+    const t = getDecisionItemsText(locale);
+    const hasPrefix = INTEGRATION_PREFIXES.some((pfx) =>
+      leg.integrationBullet?.startsWith(pfx),
+    );
+    integrationLine = hasPrefix
+      ? `- ${leg.integrationBullet}`
+      : `- ${t.prSectionIntegrationPrefix}: ${leg.integrationBullet}`;
+  }
+
+  const childLines = [...childMap.entries()].map(([childNum, text]) => ({
+    childNum,
+    text,
+  }));
+  const restBody = leg.stripped.replace(/^\s+/, "").replace(/\s+$/, "");
+  return { restBody, selfPrLines, integrationLine, childLines, eol };
+}
+
+function buildUnifiedPrBlock(lines: readonly string[], eol: string): string {
+  return [
+    UNIFIED_PR_SECTION_START_MARKER,
+    "## Pull Request",
+    ...lines,
+    UNIFIED_PR_SECTION_END_MARKER,
+  ].join(eol);
+}
 
 const scopeOf = (
   repository: RepositorySlug,
@@ -136,19 +405,11 @@ export class IssuePresenter implements IIssuePresenter {
     prNumber?: number,
   ): string {
     const line = this.formatPullRequestLinkLine(prUrl, prTitle, prNumber),
-      block = `${PR_SECTION_START_MARKER}\n## Pull Request\n${line}\n${PR_SECTION_END_MARKER}`,
-      cur = String(issueBody ?? ""),
-      s = cur.indexOf(PR_SECTION_START_MARKER),
-      e = cur.indexOf(PR_SECTION_END_MARKER);
-    if (s !== -1 && e !== -1 && e > s) {
-      const before = cur.slice(0, s),
-        after = cur
-          .slice(e + PR_SECTION_END_MARKER.length)
-          .replace(/^\r?\n+/, "");
-      return after ? `${before}${block}\n\n${after}` : `${before}${block}`;
-    }
-    const rest = cur.replace(/^\r?\n+/, "");
-    return rest ? `${block}\n\n${rest}` : block;
+      state = extractUnifiedPrSectionState(issueBody),
+      block = buildUnifiedPrBlock([line], state.eol);
+    return state.restBody
+      ? `${block}${state.eol}${state.eol}${state.restBody}`
+      : block;
   }
   upsertChildPullRequestLink(
     parentBody: string,
@@ -156,9 +417,9 @@ export class IssuePresenter implements IIssuePresenter {
     prUrl: string,
     prTitle?: string,
     prNumber?: number,
+    locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
-    const cur = String(parentBody ?? ""),
-      trimmedUrl = String(prUrl ?? "").trim(),
+    const trimmedUrl = String(prUrl ?? "").trim(),
       cleanTitle = String(prTitle ?? "")
         .replace(/\s+/g, " ")
         .trim(),
@@ -167,7 +428,9 @@ export class IssuePresenter implements IIssuePresenter {
         Number.isSafeInteger(prNumber) &&
         prNumber > 0
           ? prNumber
-          : Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(trimmedUrl)?.[1] ?? 0),
+          : Number(
+              /\/(?:pull|pr)\/(\d+)(?:[/?#]|$)/.exec(trimmedUrl)?.[1] ?? 0,
+            ),
       prDisplay =
         resolvedPrNum > 0
           ? cleanTitle
@@ -176,32 +439,27 @@ export class IssuePresenter implements IIssuePresenter {
           : cleanTitle
             ? `${trimmedUrl} ${cleanTitle}`
             : trimmedUrl,
-      legacyPrefix = `- #${childIssueNumber}:`,
-      newPrefix = `- Refs #${childIssueNumber}:`,
-      line = `${newPrefix} ${prDisplay}`,
-      s = cur.indexOf(CHILD_PR_LINKS_START_MARKER),
-      e = cur.indexOf(CHILD_PR_LINKS_END_MARKER);
-    if (s !== -1 && e !== -1 && e > s) {
-      const inner = cur
-          .slice(s + CHILD_PR_LINKS_START_MARKER.length, e)
-          .split(/\r?\n/)
-          .filter(
-            (l) =>
-              l.trim() !== "" &&
-              l.trim() !== "## Child Pull Requests" &&
-              l.trim() !== "## Pull Request",
-          ),
-        idx = inner.findIndex((l) => {
-          const t = l.trim();
-          return t.startsWith(newPrefix) || t.startsWith(legacyPrefix);
-        });
-      if (idx === -1) inner.push(line);
-      else inner[idx] = line;
-      return `${cur.slice(0, s)}${CHILD_PR_LINKS_START_MARKER}\n## Pull Request\n${inner.join("\n")}\n${cur.slice(e)}`;
+      entryText = `Refs #${childIssueNumber}: ${prDisplay}`,
+      state = extractUnifiedPrSectionState(parentBody, locale),
+      t = getDecisionItemsText(locale),
+      updatedChildren = [...state.childLines];
+    const idx = updatedChildren.findIndex(
+      (c) => c.childNum === childIssueNumber,
+    );
+    if (idx === -1)
+      updatedChildren.push({ childNum: childIssueNumber, text: entryText });
+    else updatedChildren[idx] = { childNum: childIssueNumber, text: entryText };
+
+    const lines: string[] = [];
+    if (state.integrationLine) lines.push(state.integrationLine);
+    lines.push(`- ${t.prSectionChildHeading}:`);
+    for (const c of updatedChildren) {
+      lines.push(`  - ${c.text}`);
     }
-    const block = `${CHILD_PR_LINKS_START_MARKER}\n## Pull Request\n${line}\n${CHILD_PR_LINKS_END_MARKER}`,
-      trimmed = cur.replace(/\s+$/, "");
-    return trimmed ? `${trimmed}\n\n${block}` : block;
+    const block = buildUnifiedPrBlock(lines, state.eol);
+    return state.restBody
+      ? `${block}${state.eol}${state.eol}${state.restBody}`
+      : block;
   }
   async linkChildPullRequestToParent(
     repository: RepositorySlug,
@@ -211,6 +469,7 @@ export class IssuePresenter implements IIssuePresenter {
     prTitle?: string,
     prNumber?: number,
     trackerScope?: TrackerScopeVo,
+    locale: SupportedLocale = DEFAULT_LOCALE,
   ): Promise<void> {
     const scope = scopeOf(repository, trackerScope),
       parent = await this.issueApi.getIssue(scope, parentIssueNumber),
@@ -221,6 +480,7 @@ export class IssuePresenter implements IIssuePresenter {
         prUrl,
         prTitle,
         prNumber,
+        locale,
       );
     if (next !== current)
       await this.issueApi.updateBody(scope, parentIssueNumber, next);
@@ -234,18 +494,34 @@ export class IssuePresenter implements IIssuePresenter {
   ): string {
     return applyVerifiedChecklistItems(markdown, verifiedIndices);
   }
-  formatProjectIntegrationPrLine(
-    pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
+  private formatIntegrationBulletLine(
+    pr?: ProjectIntegrationPrRef | null,
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
-    const msg = getMessages(locale),
-      url = String(pr?.htmlUrl ?? "").trim();
-    return pr
-      ? msg.projectIntegrationPrCreatedLine(
-          url || `#${pr.number}`,
-          PROJECT_INTEGRATION_PR_LINE_MARKER,
-        )
-      : msg.projectIntegrationPrPendingLine(PROJECT_INTEGRATION_PR_LINE_MARKER);
+    const t = getDecisionItemsText(locale);
+    if (!pr) {
+      return `- ${t.prSectionIntegrationPrefix}: ${t.prSectionIntegrationPending}`;
+    }
+    const cleanTitle = String(pr.title ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      url = String(pr.htmlUrl ?? "").trim();
+    if (cleanTitle) {
+      return `- ${t.prSectionIntegrationPrefix}: Refs #${pr.number} ${cleanTitle}`;
+    }
+    if (url) {
+      return `- ${t.prSectionIntegrationPrefix}: ${url}`;
+    }
+    return `- ${t.prSectionIntegrationPrefix}: Refs #${pr.number}`;
+  }
+  formatProjectIntegrationPrLine(
+    pr?: ProjectIntegrationPrRef | null,
+    locale: SupportedLocale = DEFAULT_LOCALE,
+  ): string {
+    return buildUnifiedPrBlock(
+      [this.formatIntegrationBulletLine(pr, locale)],
+      "\n",
+    );
   }
   upsertSubIssueProgressLinks(
     body: string,
@@ -274,94 +550,23 @@ export class IssuePresenter implements IIssuePresenter {
   }
   upsertProjectIntegrationPrLine(
     body: string,
-    pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
+    pr?: ProjectIntegrationPrRef | null,
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
-    // 統合 PR ブロックは Issue を開いた直後に目に入るよう、常に本文の先頭へ配置する。
-    // 既存のマーカーブロックおよび旧 1 行形式（本文下部にあるものを含む）は除去してから先頭へ再挿入するため、
-    // 何度 upsert しても 1 ブロックだけになる（冪等）。フェンス内・引用内のマーカーは対象外。
-    const cur = String(body ?? ""),
-      eol = cur.includes("\r\n") ? "\r\n" : "\n",
-      block = this.formatProjectIntegrationPrLine(pr, locale).replace(
-        /\r?\n/g,
-        eol,
-      ),
-      rawLines = cur.split("\n"),
-      lineAt = (idx: number): string =>
-        (rawLines[idx] ?? "").replace(/\r$/, ""),
-      kept: string[] = [];
-    let inFence = false,
-      dropNextBlank = false,
-      i = 0;
-    while (i < rawLines.length) {
-      const raw = rawLines[i] ?? "",
-        l = raw.replace(/\r$/, "");
-      if (FENCE_RE.test(l)) {
-        inFence = !inFence;
-        kept.push(raw);
-        dropNextBlank = false;
-        i += 1;
-        continue;
+    const state = extractUnifiedPrSectionState(body, locale),
+      t = getDecisionItemsText(locale),
+      integrationLine = this.formatIntegrationBulletLine(pr, locale),
+      lines: string[] = [integrationLine];
+    if (state.childLines.length > 0) {
+      lines.push(`- ${t.prSectionChildHeading}:`);
+      for (const c of state.childLines) {
+        lines.push(`  - ${c.text}`);
       }
-      if (!inFence && !/^\s*>/.test(l)) {
-        const trimmed = l.trim();
-        if (trimmed === PROJECT_INTEGRATION_PR_LINE_MARKER) {
-          let cursor = i + 1;
-          if (
-            cursor < rawLines.length &&
-            !FENCE_RE.test(lineAt(cursor)) &&
-            !/^\s*>/.test(lineAt(cursor)) &&
-            /^##\s+Pull\s+Request\s*$/i.test(lineAt(cursor).trim())
-          ) {
-            cursor += 1;
-            let afterBlanks = cursor;
-            while (
-              afterBlanks < rawLines.length &&
-              lineAt(afterBlanks).trim() === ""
-            ) {
-              afterBlanks += 1;
-            }
-            if (
-              afterBlanks < rawLines.length &&
-              !FENCE_RE.test(lineAt(afterBlanks)) &&
-              !/^\s*>/.test(lineAt(afterBlanks)) &&
-              /^\s*-\s+/.test(lineAt(afterBlanks))
-            ) {
-              cursor = afterBlanks;
-              while (
-                cursor < rawLines.length &&
-                !FENCE_RE.test(lineAt(cursor)) &&
-                !/^\s*>/.test(lineAt(cursor)) &&
-                /^\s*-\s+/.test(lineAt(cursor))
-              ) {
-                cursor += 1;
-              }
-            }
-          }
-          const prev = kept[kept.length - 1];
-          dropNextBlank = prev === undefined || prev.trim() === "";
-          i = cursor;
-          continue;
-        }
-        if (l.trimEnd().endsWith(PROJECT_INTEGRATION_PR_LINE_MARKER)) {
-          // 除去した旧 1 行形式の前後が空行なら空行が二重にならないよう後ろ側を詰める。
-          const prev = kept[kept.length - 1];
-          dropNextBlank = prev === undefined || prev.trim() === "";
-          i += 1;
-          continue;
-        }
-      }
-      if (dropNextBlank && l.trim() === "") {
-        dropNextBlank = false;
-        i += 1;
-        continue;
-      }
-      dropNextBlank = false;
-      kept.push(raw);
-      i += 1;
     }
-    const rest = kept.join("\n").replace(/^\s+/, "").replace(/\s+$/, "");
-    return rest ? `${block}${eol}${eol}${rest}${eol}` : `${block}${eol}`;
+    const block = buildUnifiedPrBlock(lines, state.eol);
+    return state.restBody
+      ? `${block}${state.eol}${state.eol}${state.restBody}${state.eol}`
+      : `${block}${state.eol}`;
   }
   async postComment(
     repository: RepositorySlug,
@@ -383,6 +588,7 @@ export class IssuePresenter implements IIssuePresenter {
     category?: WaitReasonCategory,
     aiLabel: LabelName | string = DEFAULT_AI_LABEL,
     trackerScope?: TrackerScopeVo,
+    options?: HumanDecisionCommentOptions,
   ): Promise<void> {
     await this.addLabels(
       repository,
@@ -391,16 +597,19 @@ export class IssuePresenter implements IIssuePresenter {
       trackerScope,
     );
     await this.removeAiLabel(repository, issueNumber, aiLabel, trackerScope);
-    const msgs = getMessages(locale);
-    const body = category
-      ? `${msgs.waitReasonLabels[category]}\n\n${reason}`
-      : reason;
-    await this.postComment(
-      repository,
-      issueNumber,
-      msgs.waitEscalationComment(body),
-      trackerScope,
-    );
+    const msgs = getMessages(locale),
+      commentBody = renderUnifiedHumanDecisionComment({
+        locale,
+        reason,
+        statusLabel: options?.statusLabel,
+        categoryLabel: category ? msgs.waitReasonLabels[category] : null,
+        pullRequestNumber: options?.pullRequestNumber ?? null,
+        decisionItems: options?.decisionItems,
+        humanDecisionLabel: LABEL_HUMAN_DECISION_REQUIRED,
+        aiLabel: strOf(aiLabel).trim() || DEFAULT_AI_LABEL,
+        resumeStatusLabel: options?.resumeStatusLabel,
+      });
+    await this.postComment(repository, issueNumber, commentBody, trackerScope);
   }
   async removeAiLabel(
     repository: RepositorySlug,

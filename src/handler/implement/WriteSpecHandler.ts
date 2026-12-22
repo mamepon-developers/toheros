@@ -8,7 +8,9 @@ import {
   getMessages,
   LABEL_HUMAN_DECISION_REQUIRED,
 } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
+  type DecisionItemDto,
   parseDecisionItems,
   parseSpecWriterOutput,
   unwrapParsed,
@@ -16,7 +18,7 @@ import {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
-import { renderDecisionItems } from "../../../core/entities/i18n/DecisionItemsRenderer.ts";
+import { renderUnifiedHumanDecisionComment } from "../../../core/entities/i18n/index.ts";
 import { buildClaudeUsageContext } from "../../../core/entities/utility/index.ts";
 import {
   PositiveIntVo,
@@ -66,6 +68,57 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
   ) {}
+
+  private async postUnifiedHumanDecision(
+    ctx: WriteSpecContextDto,
+    reason: string,
+    category: WaitReasonCategory,
+    options: {
+      readonly statusLabel: string;
+      readonly decisionItems?: readonly DecisionItemDto[];
+      readonly resumeStatusLabel: string;
+    },
+  ): Promise<void> {
+    const { issue, config } = ctx,
+      repo = issue.repository,
+      num = issue.issueNumber,
+      locale = config.locale.getValue();
+    if (typeof this.issuePresenter.postWaitComment === "function") {
+      await this.issuePresenter.postWaitComment(
+        repo,
+        num,
+        reason,
+        locale,
+        category,
+        config.aiLabel,
+        undefined,
+        options,
+      );
+      return;
+    }
+    await Promise.resolve(
+      this.issuePresenter.addLabels?.(repo, num, [
+        LABEL_HUMAN_DECISION_REQUIRED,
+      ]),
+    ).catch(() => {});
+    await Promise.resolve(
+      this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
+    ).catch(() => {});
+    await this.issuePresenter.postComment(
+      repo,
+      num,
+      renderUnifiedHumanDecisionComment({
+        locale,
+        reason,
+        statusLabel: options.statusLabel,
+        categoryLabel: getMessages(locale).waitReasonLabels[category],
+        decisionItems: options.decisionItems,
+        humanDecisionLabel: LABEL_HUMAN_DECISION_REQUIRED,
+        aiLabel: config.aiLabel.getValue(),
+        resumeStatusLabel: options.resumeStatusLabel,
+      }),
+    );
+  }
 
   async handle(
     ctx: WriteSpecContextDto,
@@ -162,26 +215,13 @@ export class WriteSpecHandler implements IWriteSpecHandler {
                 : null,
         });
         if (!evaluation.canDraft) {
-          // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了し、AI ラベルを外す。
+          // 本文は空のまま Backlog + 初期リスク + human-decision-required で終了し、AI ラベルを外して統一コメントを投稿する。
           const dec = evaluation.decision,
             summaryReason =
               dec.reason.getValue().trim() ||
               msg.specBlankDecisionDefaultReason,
-            deciderItemsBlock = renderDecisionItems(
-              parseDecisionItems(d.decision_items),
-              locale,
-            ),
-            reason = deciderItemsBlock
-              ? `${summaryReason}\n\n${deciderItemsBlock}`
-              : summaryReason;
-          const status =
-            this.stateTransition.resolveTargetStatus("spec-writer");
-          await this.issuePresenter.addLabels(repo, num, [
-            LABEL_HUMAN_DECISION_REQUIRED,
-          ]);
-          await Promise.resolve(
-            this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
-          ).catch(() => {});
+            decisionItems = parseDecisionItems(d.decision_items),
+            status = this.stateTransition.resolveTargetStatus("spec-writer");
           await this.kanbanPresenter.syncIssueLabels({
             repository: repo,
             issueNumber: num,
@@ -190,15 +230,15 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             impact: dec.impact,
             severity: dec.severity,
           });
-          await this.issuePresenter.postComment(
-            repo,
-            num,
-            msg.specBlankIssueDecisionComment(
-              LABEL_HUMAN_DECISION_REQUIRED,
-              reason,
-              dec.impact.getValue(),
-              dec.severity.getValue(),
-            ),
+          await this.postUnifiedHumanDecision(
+            ctx,
+            `${summaryReason}\n\n- Impact: \`${dec.impact.getValue()}\` / Severity: \`${dec.severity.getValue()}\``,
+            WaitReasonCategory.HumanDecisionRequired,
+            {
+              statusLabel: status.toDisplayName(),
+              decisionItems,
+              resumeStatusLabel: aiLabel,
+            },
           );
           return ok(ErrorCode.Success, {
             outcome: WriteSpecOutcomeVo.DeferredBlankHumanDecision,
@@ -313,20 +353,12 @@ export class WriteSpecHandler implements IWriteSpecHandler {
             status: recheck.effectiveStatus,
           });
       }
-      const decisionItemsBlock = needsDecision
-        ? renderDecisionItems(out.decisionItems, locale)
-        : "";
-      const banner = needsDecision
-        ? msg.specHumanDecisionBanner(
-            LABEL_HUMAN_DECISION_REQUIRED,
-            spec.decision_reason || msg.specBannerDefaultReason,
-          ) + (decisionItemsBlock ? `${decisionItemsBlock}\n\n` : "")
-        : "";
+      // Policy 7 & 8: Issue 本文への要確認バナー埋め込みを廃止し、要確認時は統一コメント＋ラベル制御で管理する。
       const specVars = {
         AUTHOR_NOTES_BLOCK: authorNotes
           ? msg.specAuthorNotesBlock(authorNotes)
           : "",
-        HUMAN_DECISION_BANNER: banner,
+        HUMAN_DECISION_BANNER: "",
         AI_LABEL: aiLabel,
         IMPACT: impact.getValue(),
         SEVERITY: severity.getValue(),
@@ -359,32 +391,42 @@ export class WriteSpecHandler implements IWriteSpecHandler {
         severity,
       });
       await this.kanbanPresenter.syncVersionLabel(repo, num, versionBump);
+      if (needsDecision) {
+        await this.postUnifiedHumanDecision(
+          ctx,
+          spec.decision_reason?.trim() || msg.specBannerDefaultReason,
+          WaitReasonCategory.HumanDecisionRequired,
+          {
+            statusLabel: targetStatus.toDisplayName(),
+            decisionItems: out.decisionItems,
+            resumeStatusLabel: "status:ready",
+          },
+        );
+      }
       return ok(ErrorCode.Success, {
         outcome: WriteSpecOutcomeVo.Written,
         status: targetStatus,
       });
     } catch (err) {
-      await this.issuePresenter
-        .postComment(
-          repo,
-          num,
-          msg.specInvestigationErrorComment(LABEL_HUMAN_DECISION_REQUIRED),
-        )
-        .catch(() => {});
-      await this.issuePresenter
-        .addLabels(repo, num, [LABEL_HUMAN_DECISION_REQUIRED])
-        .catch(() => {});
-      await Promise.resolve(
-        this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
-      ).catch(() => {});
+      const fallbackStatus =
+        this.stateTransition.resolveTargetStatus("spec-writer");
       await this.kanbanPresenter
         .syncIssueLabels({
           repository: repo,
           issueNumber: num,
           ...configuredBoardOption(config.board),
-          status: this.stateTransition.resolveTargetStatus("spec-writer"),
+          status: fallbackStatus,
         })
         .catch(() => {});
+      await this.postUnifiedHumanDecision(
+        ctx,
+        msg.specInvestigationErrorComment(LABEL_HUMAN_DECISION_REQUIRED),
+        WaitReasonCategory.ExecutionError,
+        {
+          statusLabel: fallbackStatus.toDisplayName(),
+          resumeStatusLabel: aiLabel,
+        },
+      ).catch(() => {});
       return fail(
         ErrorCode.ExternalServiceError,
         err instanceof Error ? err.message : String(err),

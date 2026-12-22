@@ -350,10 +350,15 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
       ),
     );
     assert.ok(h.removedIssueLabels.includes("AI"));
+    assert.equal(h.prComments.length, 0);
     assert.ok(
-      h.prComments.some((b) =>
+      h.issueComments.some((b) =>
         b.includes("統合が不足している経路があれば修正した"),
       ),
+    );
+    assert.match(
+      h.updatedBodies[0] ?? "",
+      /<!-- toheros:pr-section:start -->\n## Pull Request/,
     );
   });
 
@@ -1024,7 +1029,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         ],
       );
 
-      // 3. DeployAndDiscoverContextLoader でもマージ済み PR を持つ status:wait Issue が releaseTargets に含まれる
+      // 3. DeployAndDiscoverContextLoader は即時クローズ統一後 releaseTargets を空配列とし、クローズ責務を持たない
       const deployLoader = new DeployAndDiscoverContextLoader(
         {
           repo: () => REPO,
@@ -1054,7 +1059,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
       const deployCtx = await deployLoader.load();
       assert.deepEqual(
         deployCtx.releaseTargets.map((t) => t.issueNumber.getValue()),
-        [877],
+        [],
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -127,7 +127,7 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
       res.success && res.data?.action.getValue(),
       "completed_without_integration_pr",
     );
-    assert.deepEqual(h.calls, ["updateBody", "status:done"]);
+    assert.deepEqual(h.calls, ["updateBody", "status:done", "close"]);
     assert.match(h.bodies[0], /org\/child#3/);
     assert.doesNotMatch(h.bodies[0], /org\/parent#2/);
   });
@@ -193,7 +193,12 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
       res.success && res.data?.action.getValue(),
       "completed_without_integration_pr",
     );
-    assert.deepEqual(h.calls, ["createPr", "updateBody", "status:done"]);
+    assert.deepEqual(h.calls, [
+      "createPr",
+      "updateBody",
+      "status:done",
+      "close",
+    ]);
   });
 
   it("親が既に Done なら二重更新しない", async () => {
@@ -268,7 +273,7 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
       tRes.success && tRes.data?.action.getValue(),
       "completed_without_integration_pr",
     );
-    assert.equal(hT.calls.join(), "updateBody,status:release");
+    assert.equal(hT.calls.join(), "updateBody,status:release,close");
     const hP = harness(),
       ev = (id: number, l: string) => ({
         id: new vo.CountVo(id),

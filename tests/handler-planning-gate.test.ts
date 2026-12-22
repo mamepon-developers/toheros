@@ -471,7 +471,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         synced.length === syncedBeforeSpec,
       true,
     );
-    const labelsBeforeSpec = addedLabels.length;
+    const waitBeforeSpec = waitComments.length;
     const bodiesBeforeSpec = updatedBodies.length;
     nextJson = {
       impact: "Low",
@@ -490,9 +490,9 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         specNeedsDecisionWritten.data.status?.equals(KanbanStatus.Backlog),
       true,
     );
-    assert.equal(addedLabels.length, labelsBeforeSpec);
     assert.equal(updatedBodies.length, bodiesBeforeSpec + 1);
-    assert.match(updatedBodies.at(-1)?.body ?? "", /Need details/);
+    assert.equal(waitComments.length, waitBeforeSpec + 1);
+    assert.match(waitComments.at(-1) ?? "", /Need details/);
     nextJson = {
       impact: "Low",
       severity: "Low",
@@ -926,22 +926,17 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     assert.equal(resDecision.success, true);
     assert.equal(resDecision.data?.outcome.getValue(), "written");
     assert.equal(resDecision.data?.status?.equals(KanbanStatus.Backlog), true);
-    assert.equal(h.addedLabels.length, 0);
     assert.equal(h.postedComments.length, 0);
+    assert.equal(h.waitComments.length, 1);
     assert.equal(h.updatedBodies.length, 1);
-    assert.match(
-      String(h.specVarsCalls[0]?.HUMAN_DECISION_BANNER ?? ""),
-      /Clarify authentication strategy/,
-    );
-    assert.match(
-      h.updatedBodies[0]?.body ?? "",
-      /Clarify authentication strategy/,
-    );
+    assert.equal(h.specVarsCalls[0]?.HUMAN_DECISION_BANNER, "");
+    assert.match(h.waitComments[0] ?? "", /Clarify authentication strategy/);
     assert.equal(h.synced.at(-1)?.status?.equals(KanbanStatus.Backlog), true);
     assert.equal(h.synced.at(-1)?.impact?.equals(RiskImpact.High), true);
     assert.equal(h.synced.at(-1)?.severity?.equals(RiskSeverity.High), true);
 
-    // 2. needs_human_decision: false のときバナーは空文字
+    // 2. needs_human_decision: false のとき要確認コメントも増えない
+    const waitsAfterDecision = h.waitComments.length;
     h.state.nextJson = {
       impact: "Low",
       severity: "Low",
@@ -956,9 +951,9 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     assert.equal(resNoDecision.success, true);
     assert.equal(resNoDecision.data?.outcome.getValue(), "written");
     assert.equal(h.specVarsCalls[1]?.HUMAN_DECISION_BANNER, "");
-    assert.equal(h.addedLabels.length, 0);
+    assert.equal(h.waitComments.length, waitsAfterDecision);
 
-    // 3. 例外発生時はエラーコメント投稿・human-decision-required 付与・Backlog 戻し・ExternalServiceError
+    // 3. 例外発生時は統一要判断コメント投稿（postWaitComment）・Backlog 戻し・ExternalServiceError
     h.state.failClaude = true;
     const resErr = await h.writer.handle({
       issue: blankIssue,
@@ -967,13 +962,11 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
     assert.equal(resErr.success, false);
     assert.equal(resErr.code, ErrorCode.ExternalServiceError);
-    assert.equal(h.postedComments.length, 1);
-    assert.deepEqual(h.addedLabels, [
-      {
-        issueNumber: 601,
-        labels: [LABEL_HUMAN_DECISION_REQUIRED],
-      },
-    ]);
+    assert.equal(h.waitComments.length, 2);
+    assert.match(
+      h.waitComments[1] ?? "",
+      new RegExp(LABEL_HUMAN_DECISION_REQUIRED),
+    );
     assert.equal(h.synced.at(-1)?.status?.equals(KanbanStatus.Backlog), true);
   });
 

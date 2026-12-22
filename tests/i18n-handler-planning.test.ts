@@ -119,8 +119,8 @@ describe("Planning handlers i18n", () => {
       config: enCfg,
     });
     assert.equal(resB.success && resB.data?.outcome.getValue(), "written");
-    assert.equal(hB.comments.length, 0);
-    assert.match(hB.bodies[0], /Human review recommended/);
+    assert.equal(hB.comments.length, 1);
+    assert.match(hB.comments[0], /Human decision required/);
 
     const hD = buildHarness({
       decomposition_summary: "1 task",

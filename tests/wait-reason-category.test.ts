@@ -2,7 +2,11 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { WaitReasonCategory } from "../core/entities/constants/index.ts";
-import { getMessages, SUPPORTED_LOCALES } from "../core/entities/i18n/index.ts";
+import {
+  getMessages,
+  renderUnifiedHumanDecisionComment,
+  SUPPORTED_LOCALES,
+} from "../core/entities/i18n/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -51,10 +55,17 @@ describe("Wait reason category", () => {
       WaitReasonCategory.GateRejected,
     );
     const label = getMessages("ja").waitReasonLabels.gate_rejected;
-    assert.equal(comments[0], getMessages("ja").waitEscalationComment("R"));
+    assert.equal(
+      comments[0],
+      renderUnifiedHumanDecisionComment({ locale: "ja", reason: "R" }),
+    );
     assert.equal(
       comments[1],
-      getMessages("ja").waitEscalationComment(`${label}\n\nR`),
+      renderUnifiedHumanDecisionComment({
+        locale: "ja",
+        categoryLabel: label,
+        reason: "R",
+      }),
     );
     assert.equal(comments[1], comments[2]);
   });

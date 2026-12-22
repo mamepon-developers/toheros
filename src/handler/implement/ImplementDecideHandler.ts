@@ -8,10 +8,13 @@ import {
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type {
-  ImplementDecisionDto,
-  ImplementPrepareDto,
-  ImplementStageContextDto,
+import {
+  type DecisionItemDto,
+  type ImplementDecisionDto,
+  type ImplementPrepareDto,
+  type ImplementStageContextDto,
+  parseDecisionItems,
+  serializeDecisionItems,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -62,6 +65,7 @@ type ParsedImplementDeciderJson = {
   readonly taskCategory: TaskCategoryVo | null;
   readonly candidatePaths: readonly string[];
   readonly reason: string;
+  readonly decisionItems: readonly DecisionItemDto[];
 };
 
 const isRiskLevelString = (v: unknown): v is string =>
@@ -105,6 +109,7 @@ function parseImplementDeciderJson(raw: unknown): ParsedImplementDeciderJson {
     taskCategory: parseOptionalTaskCategory(obj.task_category),
     candidatePaths: obj.candidate_paths.map((p) => p.trim()).filter(Boolean),
     reason: obj.reason.trim(),
+    decisionItems: parseDecisionItems(obj.decision_items),
   };
 }
 
@@ -242,6 +247,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         false,
         parsed.reason,
         parsed.taskCategory,
+        parsed.decisionItems,
       );
     } catch (err) {
       const labelRisk = this.riskLogic.extractRiskFromLabels(issue.labels),
@@ -265,11 +271,16 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
     bypassed: boolean,
     deciderReason = "",
     taskCategory: TaskCategoryVo | null = null,
+    decisionItems: readonly DecisionItemDto[] = [],
   ): LogicResult<ImplementDecideOutput> {
     const proceed = evaluation.action === "proceed",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
       reason = proceed ? "" : evaluation.reason,
       artifactDir = optStr(ctx.artifactDir),
+      serializedItems =
+        !proceed && decisionItems.length > 0
+          ? serializeDecisionItems(decisionItems)
+          : undefined,
       decision: ImplementDecisionDto = {
         proceed: new FlagVo(proceed),
         needsHumanDecision: new FlagVo(!proceed),
@@ -290,6 +301,7 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
           null,
         ...(taskCategory ? { taskCategory: taskCategory.getValue() } : {}),
         ...(deciderReason ? { deciderReason } : {}),
+        ...(serializedItems ? { decisionItems: serializedItems } : {}),
         candidatePaths,
         protectedCandidatePaths,
         bypassed,

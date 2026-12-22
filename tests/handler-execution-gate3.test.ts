@@ -231,9 +231,9 @@ describe("AutoMergeGate3Handler", () => {
     assert.equal(r.data?.reasonCode.getValue(), "ci_not_success");
     assert.equal(t.merges.length, 0);
     assert.equal(t.closedIssues.length, 0);
-    assert.equal(t.prComments.length, 1);
+    assert.equal(t.prComments.length, 0);
   });
-  it("excludeProjectChildPr=true の子 PR は理由付きコメントで held になる", async () => {
+  it("excludeProjectChildPr=true の子 PR は PR コメントなしで held になる", async () => {
     const t = setup(true),
       r = await t.handler.handle(
         t.ctx({
@@ -249,7 +249,7 @@ describe("AutoMergeGate3Handler", () => {
     assert.equal(r.data?.outcome.getValue(), "held");
     assert.equal(r.data?.reasonCode.getValue(), "project_child_pr");
     assert.equal(t.merges.length, 0);
-    assert.equal(t.prComments.length, 1);
+    assert.equal(t.prComments.length, 0);
   });
   it("holds when risk labels are not allowed by the matrix", async () => {
     const t = setup(true),

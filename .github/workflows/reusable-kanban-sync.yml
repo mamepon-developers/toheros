@@ -3,40 +3,36 @@ on:
   workflow_call:
     inputs:
       issue-number:
-        description: "Issue number whose labels or state changed"
         required: true
         type: string
+      pr-number:
+        required: false
+        type: string
+        default: ""
       event-action:
-        description: "GitHub issues event action (labeled | closed)"
         required: false
         type: string
         default: "labeled"
       trigger-label:
-        description: "Label name added when event-action is labeled"
         required: false
         type: string
         default: ""
       config-path:
-        description: "Path to toheros.config.json in caller repo"
         required: false
         type: string
         default: ".github/toheros.config.json"
       gh-app-id:
-        description: "GitHub App ID for short-lived installation token generation (recommended)"
         required: false
         type: string
         default: ""
       gh-app-organization-projects-permission:
-        description: "Organization Projects permission requested for the App token (write / read). Empty = not requested (no Kanban board)"
         required: false
         type: string
         default: "write"
     secrets:
       GH_APP_PRIVATE_KEY:
-        description: "GitHub App Private Key (.pem) for short-lived installation token generation"
         required: false
       PROJECT_PAT:
-        description: "Optional Personal Access Token fallback when GitHub App is not configured"
         required: false
 env: { LOG_LEVEL: "${{ vars.LOG_LEVEL }}" }
 jobs:
@@ -131,7 +127,6 @@ jobs:
           app-id: ${{ inputs.gh-app-id }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
           fallback-pat: ${{ secrets.PROJECT_PAT }}
-          contents: read
           organization-projects: ${{ inputs.gh-app-organization-projects-permission }}
           sparse-checkout: .github
           configure-credential-helper: "false"
@@ -144,7 +139,8 @@ jobs:
           target-dir: caller
           github-token: ${{ steps.stage-env.outputs.github-token }}
           app-slug: ${{ steps.stage-env.outputs.app-slug }}
-          issue-number: ${{ inputs.issue-number }}
+          issue-number: ${{ inputs.pr-number == '' && inputs.issue-number || '' }}
+          pr-number: ${{ inputs.pr-number }}
           event-action: ${{ inputs.event-action }}
           trigger-label: ${{ inputs.trigger-label }}
           config-path: ${{ inputs.config-path }}

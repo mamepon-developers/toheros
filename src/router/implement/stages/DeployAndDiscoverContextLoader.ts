@@ -2,15 +2,12 @@ import { inject, injectable } from "inversify";
 import {
   AI_BACKLOG_ISSUES_QUERY_LIMIT,
   LABEL_STATUS_BACKLOG,
-  LABEL_STATUS_RELEASE,
   RECENT_ISSUES_DISCOVERY_LIMIT,
-  RELEASE_ISSUES_QUERY_LIMIT,
 } from "../../../../core/entities/constants/index.ts";
-import type { ReleaseTargetInputDto } from "../../../../core/entities/dto/index.ts";
 import type { IShellExecutor } from "../../../../core/entities/utility/index.ts";
 import {
+  BranchName,
   CountVo,
-  IssueNumber,
   IssueStateFilterVo,
   LabelName,
   TextVo,
@@ -20,14 +17,17 @@ import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { DeployAndDiscoverContextDto } from "../../../handler/interfaces/IDeployAndDiscoverHandler.ts";
+import type {
+  IPrMergeLogic,
+  LoopMergeTriggerKind,
+} from "../../../logic/interfaces/IPrMergeLogic.ts";
 import type { IRiskLogic } from "../../../logic/interfaces/IRiskLogic.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
-import { collectMergedLinkedReleaseIssueNumbers } from "./StaleWaitMergedLoader.ts";
 
-/** DeployAndDiscover ステージのコンテキストを組み立てる。 */
+/** DeployAndDiscover ステージのコンテキストを組み立てる（3 種の PR マージ + workflow_dispatch 対応）。 */
 @injectable()
 export class DeployAndDiscoverContextLoader
   implements IStageContextLoader<DeployAndDiscoverContextDto>
@@ -40,13 +40,15 @@ export class DeployAndDiscoverContextLoader
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
-    @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
-    @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
+    @inject(DI_TYPES.RiskLogic) _riskLogic: IRiskLogic,
+    @inject(DI_TYPES.ShellExecutor) _shell: IShellExecutor,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
     @inject(DI_TYPES.ClientPullRequestApi)
-    private readonly prApi?: IClientPullRequestApi,
+    _prApi?: IClientPullRequestApi,
+    @inject(DI_TYPES.PrMergeLogic)
+    private readonly prMergeLogic?: IPrMergeLogic,
   ) {
     this.env = env;
   }
@@ -55,58 +57,41 @@ export class DeployAndDiscoverContextLoader
       tracker = TrackerScopeVo.fromRepository(repo),
       config = this.configSource.loadConfig(),
       ev = this.configSource.readEventPayload(),
-      discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true",
-      releaseTargets: ReleaseTargetInputDto[] = [];
-    if (!discoverOnly) {
-      const relRaw = await this.issueApi.listByLabels(tracker, {
-        state: IssueStateFilterVo.Open,
-        labels: [new LabelName(LABEL_STATUS_RELEASE), config.aiLabel],
-        limit: new CountVo(RELEASE_ISSUES_QUERY_LIMIT),
-      });
-      let nums = relRaw.map((i) => i.issueNumber);
-      if (nums.length === 0) {
-        const prefix = config.issueKeyPrefix.getValue(),
-          commitMsg =
-            ev?.headCommitMessage?.getValue() ||
-            this.shell.capture("git log -1 --pretty=%B"),
-          m = commitMsg.match(
-            prefix ? new RegExp(`\\b${prefix}-(\\d+)\\b`, "i") : /#(\d+)/,
-          );
-        if (m) {
-          try {
-            const cand = await this.issueResolver.fetchIssue(
-              repo,
-              new IssueNumber(Number(m[1])),
-            );
-            if (
-              !cand.raw.isPullRequest?.getValue() &&
-              (this.riskLogic.hasLabel(cand.dto.labels, config.aiLabel) ||
-                cand.dto.status?.isGroup())
-            )
-              nums = [cand.dto.issueNumber];
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-      for (const issueNumber of nums) releaseTargets.push({ issueNumber });
-      const defBranch = this.configSource.resolveDefaultBranch
+      discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true";
+
+    let mergeTriggerMatched: boolean | undefined;
+    let mergeTriggerKind: LoopMergeTriggerKind | null | undefined;
+    let mergedPrSummary: string | undefined;
+    let skipDeployVerification = false;
+
+    if (ev?.pullRequest) {
+      const pr = ev.pullRequest,
+        defBranch = this.configSource.resolveDefaultBranch
           ? await this.configSource
               .resolveDefaultBranch(repo, ev)
               .catch(() => null)
           : null,
-        extra = await collectMergedLinkedReleaseIssueNumbers({
-          repo,
-          issueApi: this.issueApi,
-          prApi: this.prApi,
-          defaultBranch: defBranch,
+        isMerged = pr.merged?.getValue() === true;
+      if (isMerged && pr.headBranch && pr.baseBranch && this.prMergeLogic) {
+        mergeTriggerKind = this.prMergeLogic.classifyLoopMergeTrigger({
+          headBranch: pr.headBranch,
+          baseBranch: pr.baseBranch,
+          defaultBranch: defBranch ?? new BranchName("develop"),
+          projectBasePattern: config.branches.projectBase,
           tagPattern: config.branches.tag,
-          alreadySelected: new Set(
-            releaseTargets.map((t) => t.issueNumber.getValue()),
-          ),
         });
-      for (const issueNumber of extra) releaseTargets.push({ issueNumber });
+        mergeTriggerMatched = mergeTriggerKind !== null;
+        skipDeployVerification =
+          !mergeTriggerMatched || mergeTriggerKind === "child_to_project_base";
+        mergedPrSummary =
+          `#${pr.pullRequestNumber.getValue()} ${pr.title?.getValue() ?? ""} (${pr.headBranch.getValue()} -> ${pr.baseBranch.getValue()})`.trim();
+      } else {
+        mergeTriggerKind = null;
+        mergeTriggerMatched = false;
+        skipDeployVerification = true;
+      }
     }
+
     let sshDeploy: DeployAndDiscoverContextDto["sshDeploy"] = null;
     if (
       this.env.DEPLOY_SSH_HOST &&
@@ -137,11 +122,15 @@ export class DeployAndDiscoverContextLoader
       repository: repo,
       config,
       discoverOnly,
-      releaseTargets,
+      releaseTargets: [],
       openAiBacklogCount: backlog.length,
       recentIssueTitles: recent
         .map((i) => i.title?.getValue() ?? "")
         .filter(Boolean),
+      ...(mergeTriggerMatched !== undefined ? { mergeTriggerMatched } : {}),
+      ...(mergeTriggerKind !== undefined ? { mergeTriggerKind } : {}),
+      ...(mergedPrSummary !== undefined ? { mergedPrSummary } : {}),
+      ...(skipDeployVerification ? { skipDeployVerification: true } : {}),
       sshDeploy,
       runUrl: this.configSource.runUrl(repo),
       loadLatestIssue: async (n) =>

@@ -5,15 +5,21 @@ import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { SyncKanbanContextDto } from "../../../handler/interfaces/ISyncKanbanHandler.ts";
+import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
+import type { IPrBundleLoader } from "../../interfaces/shared/IPrBundleLoader.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import { parseSyncParentMarkerTarget } from "../shared/SyncHierarchyHelper.ts";
 import {
   fetchStaleWaitMergedIssues,
   hasMergedLinkedPullRequest,
 } from "./StaleWaitMergedLoader.ts";
+import {
+  buildSyncKanbanDispatchContext,
+  loadSyncKanbanPullRequestContext,
+} from "./SyncKanbanPrEventLoader.ts";
 
 /** sync-kanban ステージのコンテキストを組み立てる（Read-Only）。 */
 @injectable()
@@ -33,6 +39,10 @@ export class SyncKanbanContextLoader
     private readonly issueApi?: IClientIssueApi,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi?: IClientPullRequestApi,
+    @inject(DI_TYPES.PrBundleLoader)
+    private readonly prBundleLoader?: IPrBundleLoader,
+    @inject(DI_TYPES.BranchLogic)
+    private readonly branchLogic?: IBranchLogic,
   ) {
     this.env = env;
   }
@@ -46,35 +56,31 @@ export class SyncKanbanContextLoader
         (this.env.STAGE_EVENT_NAME ?? "").trim() === "workflow_dispatch" ||
         eventAction.trim().toLowerCase() === "workflow_dispatch";
     if (isDispatch) {
-      const rawNum =
-          ev?.dispatchParentIssueNumber?.getValue() ??
-          Number(this.env.STAGE_ISSUE_NUMBER),
-        parentIssueNumber = new IssueNumber(rawNum);
-      if (!parentIssueNumber.isValid())
-        throw new Error("parent_issue_number が不正です。");
-      const dispatchRepository = ev?.dispatchParentRepository;
-      // GitHub のリポジトリ名は大文字小文字を区別しないため正規化して比較する
-      if (
-        dispatchRepository &&
-        dispatchRepository.getValue().toLowerCase() !==
-          repo.getValue().toLowerCase()
-      )
-        throw new Error(
-          "parent_repository は自リポジトリ以外を指定できません。",
-        );
-      const parentRepository = dispatchRepository ?? repo;
-      return {
-        issue: this.issueResolver.toIssueDto(parentRepository, {
-          number: parentIssueNumber.getValue(),
-          labels: [],
-        }),
+      return buildSyncKanbanDispatchContext({
+        repo,
         config,
-        eventAction: "workflow_dispatch",
-        dispatchAdvanceParentTarget: {
-          parentRepository,
-          parentIssueNumber,
-        },
-      };
+        ev,
+        envIssueNumber: this.env.STAGE_ISSUE_NUMBER,
+        issueResolver: this.issueResolver,
+      });
+    }
+    if (
+      this.prBundleLoader &&
+      !this.env.STAGE_ISSUE_NUMBER &&
+      !ev?.issue &&
+      (Boolean(ev?.pullRequest) || Boolean(this.env.STAGE_PR_NUMBER))
+    ) {
+      return loadSyncKanbanPullRequestContext({
+        repo,
+        config,
+        ev,
+        eventAction,
+        configSource: this.configSource,
+        issueResolver: this.issueResolver,
+        parentLoader: this.parentLoader,
+        prBundleLoader: this.prBundleLoader,
+        branchLogic: this.branchLogic,
+      });
     }
     const num = new IssueNumber(
         Number(
@@ -128,6 +134,12 @@ export class SyncKanbanContextLoader
       issueEvents: events,
       hasParent: hasConfirmedParent,
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
+      ...(this.configSource.resolveDefaultBranch
+        ? {
+            loadDefaultBranch: () =>
+              this.configSource.resolveDefaultBranch(repo, ev),
+          }
+        : {}),
       ...(this.prApi?.get
         ? {
             checkLinkedPullRequestMerged: (target) =>

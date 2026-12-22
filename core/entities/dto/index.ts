@@ -10,11 +10,13 @@ export {
   isExternalIssueRef,
   parseAcceptanceCheckOutput,
   parseDecisionItems,
+  parseIssueDiscovererOutput,
   parseProjectDecomposerOutput,
   parseProjectSyncOutput,
   parseReviewJudgeOutput,
   parseRevisionSummary,
   parseSpecWriterOutput,
+  serializeDecisionItems,
   serializeRevisionSummary,
   unwrapParsed,
 } from "./ClaudeResponseDto.ts";
