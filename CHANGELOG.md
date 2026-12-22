@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-22
+
+破壊的変更: なし
+
+### Added
+
+- 親グループ化（`status:taskgroup` / `status:projectgroup`）時と `status:ready` 遷移時の `base` / `tag` ブランチ自動作成 (#1309, #1310)
+- 人間による手動 PR 作成・編集時（`kanban-sync`）および手動 PR マージ時（`approve-release`）の後処理・Issue 本文 `## Pull Request` 記載の対称化 (#1309, #1310)
+
+### Changed
+
+- 人間 Approve による Bot 自動マージ対象を `AI` ラベル付き PR に統一し、子・単体・親 Issue のマージ直後に即時クローズするよう変更 (#1309, #1310)
+- 人間判断（`Wait`）の通知先・書式・ラベル制御を全ステージ共通の Issue コメント形式（`decision_items`・再開手順付き）に統一 (#1309, #1310)
+- `deploy-and-loop` を非既定ブランチ向け PR マージ（統合・`tag` ブランチ）トリガーへ変更し、Haiku による起票要否判断（0 または 1 件）を導入 (#1309, #1310)
+
 ## [4.1.0] - 2026-12-22
 
 破壊的変更: なし
@@ -589,7 +604,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/mamepon-developers/toheros/compare/v3.3.0...v4.0.0
 [3.3.0]: https://github.com/mamepon-developers/toheros/compare/v3.2.1...v3.3.0
