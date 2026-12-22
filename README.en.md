@@ -1847,6 +1847,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
   2. **Create the `vX.Y.Z` tag**: Create the release tag `vX.Y.Z` on `C1` and push it.
   3. **Update engine references in `C2`**: On the same `feature/tag-X.Y.Z` branch, add and push a commit (`C2`) that updates the `uses:` of the 20 workflows in total (self-invocation and starters) to `@<40-digit SHA of C1> # vX.Y.Z`, and confirm the 4 required checks are Green (because `require_last_push_approval: false`, the maintainer can still approve the PR created by `toheros[bot]` after `C2` is pushed).
   4. **Approve → Create a merge commit**: Approve the release PR (use PR Bypass only when the PR was created by the maintainer) and merge it into `develop` with **Create a merge commit**.
+- **Release runbook**: For the steps from updating the CHANGELOG to creating a GitHub Release and retroactively creating releases for existing tags, see [`docs/release.md`](./docs/release.md).
 
 #### Available placeholders
 
