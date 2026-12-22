@@ -49,6 +49,9 @@ export const CHILD_PR_LINKS_END_MARKER = "<!-- ai-child-pr-links-end -->";
 export const UNIFIED_PR_SECTION_START_MARKER =
   "<!-- toheros:pr-section:start -->";
 export const UNIFIED_PR_SECTION_END_MARKER = "<!-- toheros:pr-section:end -->";
+/** 親本文に分割単位キーと子 Issue 番号の対応を記録する管理ブロック。 */
+export const PARENT_SPLIT_START_MARKER = "<!-- toheros:parent-split:start -->";
+export const PARENT_SPLIT_END_MARKER = "<!-- toheros:parent-split:end -->";
 export const HUMAN_DECISION_COMMENT_MARKER = "<!-- toheros:human-decision -->";
 /** 修正対応済みを示す Check Run 名（external_id = 対応したレビュー ID）。 */
 export const REVISION_CHECK_RUN_NAME = "toheros/revision";

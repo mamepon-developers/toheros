@@ -4,12 +4,15 @@ import {
   DEFAULT_ISSUE_BRANCH_PATTERN,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
   LABEL_PREFIX_STATUS,
+  LABEL_STATUS_SYNC,
   PROJECT_DECOMPOSED_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   PROJECT_SYNCED_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
   ClientIssueEventDto,
+  ParentSplitPlanDto,
+  ParentSplitRecordDto,
   ParentSplitUnitDto,
   ParentStatusAggregationDto,
   ProjectChildTaskDto,
@@ -54,6 +57,11 @@ import type {
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 import { parseParentSplitUnits } from "./ParentSplitParsing.ts";
+import {
+  planParentSplit,
+  readParentSplitRecords,
+  writeParentSplitRecords,
+} from "./ParentSplitPlanning.ts";
 
 const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>(
   KANBAN_STATUS_VALUES,
@@ -880,5 +888,65 @@ export class ProjectLogic implements IProjectLogic {
     body: BodyVo | string | null | undefined,
   ): readonly ParentSplitUnitDto[] {
     return parseParentSplitUnits(body);
+  }
+  evaluateParentSplitEligibility({
+    issueState,
+    currentLabels,
+    issueEvents = [],
+    triggerLabel = "",
+    aiLabel = DEFAULT_AI_LABEL,
+    hasParent = false,
+    parentInDifferentRepository = false,
+  }: Parameters<
+    IProjectLogic["evaluateParentSplitEligibility"]
+  >[0]): ProjectDecompositionEligibilityDto {
+    const reject = (reason: string): ProjectDecompositionEligibilityDto => ({
+      eligible: false,
+      skipWithoutEscalation: true,
+      reason,
+    });
+    if (
+      String(issueState ?? "")
+        .trim()
+        .toLowerCase() !== "open"
+    )
+      return reject("Issue is not open.");
+    if (!this.riskLogic.hasLabel(currentLabels, aiLabel))
+      return reject("Missing AI label.");
+    if (this.riskLogic.hasLabel(currentLabels, LABEL_STATUS_SYNC))
+      return reject("Sync parent issue cannot be split.");
+    const trig =
+      typeof triggerLabel === "string"
+        ? triggerLabel
+        : (triggerLabel?.getValue() ?? "");
+    if (
+      !this.kanbanLogic
+        .resolveLatestStatus(currentLabels, issueEvents, trig)
+        ?.equals(KanbanStatus.ProjectGroup)
+    )
+      return reject("Latest Kanban status is not ProjectGroup.");
+    if (hasParent && !parentInDifferentRepository)
+      return reject("Child sub-issue cannot be split as a parent Project.");
+    return {
+      eligible: true,
+      skipWithoutEscalation: false,
+      reason: "Eligible for parent split.",
+    };
+  }
+  planParentSplit(
+    input: Parameters<IProjectLogic["planParentSplit"]>[0],
+  ): ParentSplitPlanDto {
+    return planParentSplit(input);
+  }
+  readParentSplitRecords(
+    body: BodyVo | string | null | undefined,
+  ): readonly ParentSplitRecordDto[] {
+    return readParentSplitRecords(body);
+  }
+  writeParentSplitRecords(
+    body: BodyVo | string | null | undefined,
+    records: readonly ParentSplitRecordDto[],
+  ): BodyVo {
+    return writeParentSplitRecords(body, records);
   }
 }
