@@ -1,5 +1,6 @@
 import type {
   BodyVo,
+  IssueNumber,
   ProjectIntegrationActionVo,
   TextVo,
   TitleVo,
@@ -17,4 +18,24 @@ export interface ParentSplitUnitDto {
   readonly key: TextVo;
   readonly title: TitleVo;
   readonly body: BodyVo;
+}
+
+/** 親本文の管理ブロックに記録する、分割単位キーと子 Issue の対応。 */
+export interface ParentSplitRecordDto {
+  readonly key: TextVo;
+  readonly issueNumber: IssueNumber;
+}
+
+/** 子 Issue が判明している分割単位。 */
+export interface ParentSplitMatchDto {
+  readonly unit: ParentSplitUnitDto;
+  readonly issueNumber: IssueNumber;
+}
+
+/** 親分割の作成計画。 */
+export interface ParentSplitPlanDto {
+  readonly toCreate: readonly ParentSplitUnitDto[];
+  /** 記録はあるが Sub-issue として未リンクの単位 */
+  readonly toLink: readonly ParentSplitMatchDto[];
+  readonly skipped: readonly ParentSplitMatchDto[];
 }

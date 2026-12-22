@@ -1,6 +1,8 @@
 import {
   CHILD_PR_LINKS_END_MARKER,
   CHILD_PR_LINKS_START_MARKER,
+  PARENT_SPLIT_END_MARKER,
+  PARENT_SPLIT_START_MARKER,
   PR_SECTION_END_MARKER,
   PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
@@ -17,6 +19,7 @@ const MANAGED_BLOCKS: ReadonlyMap<string, string> = new Map([
   [UNIFIED_PR_SECTION_START_MARKER, UNIFIED_PR_SECTION_END_MARKER],
   [PR_SECTION_START_MARKER, PR_SECTION_END_MARKER],
   [CHILD_PR_LINKS_START_MARKER, CHILD_PR_LINKS_END_MARKER],
+  [PARENT_SPLIT_START_MARKER, PARENT_SPLIT_END_MARKER],
   // `IssuePresenter.upsertSubIssueProgressLinks` が書き込むマーカー
   [
     "<!-- toheros:sub-issue-progress:start -->",
@@ -47,6 +50,8 @@ function findBlockEnd(
     const line = lines[i] ?? "";
     if (/^\s*(`{3,}|~{3,})/.test(line)) inFence = !inFence;
     else if (!inFence && line.trim() === endMarker) return i;
+    // 対にならない開始マーカーから後続の分割記録ブロックまでを取り込まない
+    else if (!inFence && line.trim() === PARENT_SPLIT_START_MARKER) return -1;
   }
   return -1;
 }
@@ -111,10 +116,18 @@ function stripComments(
   return { text, inComment };
 }
 
-/** 管理ブロックと HTML コメントを除き、各行が構文解析の対象かを判定する。 */
-function parseLines(body: string): readonly ParsedLine[] {
+/**
+ * 管理ブロックと HTML コメントを除き、各行が構文解析の対象かを判定する。
+ * あわせて分割記録ブロックの行範囲と、本文末尾がフェンス・コメントの外かを返す。
+ */
+export function scanParentBody(body: string): {
+  readonly parsed: readonly ParsedLine[];
+  readonly splitBlocks: readonly (readonly [start: number, end: number])[];
+  readonly appendable: boolean;
+} {
   const lines = body.split(/\r?\n/),
-    parsed: ParsedLine[] = [];
+    parsed: ParsedLine[] = [],
+    splitBlocks: [number, number][] = [];
   let fence: string | null = null,
     inComment = false;
   for (let i = 0; i < lines.length; i++) {
@@ -130,6 +143,7 @@ function parseLines(body: string): readonly ParsedLine[] {
         endMarker = MANAGED_BLOCKS.get(trimmed),
         end = endMarker ? findBlockEnd(lines, i, endMarker) : -1;
       if (end !== -1) {
+        if (trimmed === PARENT_SPLIT_START_MARKER) splitBlocks.push([i, end]);
         i = end;
         continue;
       }
@@ -150,7 +164,7 @@ function parseLines(body: string): readonly ParsedLine[] {
     inComment = stripped.inComment;
     parsed.push({ text: stripped.text, structural });
   }
-  return parsed;
+  return { parsed, splitBlocks, appendable: fence === null && !inComment };
 }
 
 const joinBody = (lines: readonly ParsedLine[]): string =>
@@ -202,7 +216,7 @@ export function parseParentSplitUnits(
   body: BodyVo | string | null | undefined,
 ): readonly ParentSplitUnitDto[] {
   const source = body instanceof BodyVo ? body.getValue() : (body ?? ""),
-    lines = parseLines(source),
+    lines = scanParentBody(source).parsed,
     headingUnits = splitByHeadings(lines),
     units = headingUnits.length > 0 ? headingUnits : splitByChecklist(lines),
     occurrences = new Map<string, number>();
