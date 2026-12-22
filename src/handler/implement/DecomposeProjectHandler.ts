@@ -46,6 +46,7 @@ import type {
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   buildDecomposedParentSection,
+  decomposeResult,
   formatDecomposeDecisionWaitReason,
   localizeDecomposeHeading,
   type PreparedDecomposedChildTask,
@@ -138,11 +139,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       this.logger.info(
         `[decompose-project] Skipping #${num.getValue()}: ${eligibility.reason}`,
       );
-      return ok(ErrorCode.Success, {
-        outcome: DecomposeProjectOutcomeVo.Skipped,
-        createdChildNumbers: [],
-        integrationBranch: null,
-      });
+      return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
     }
     const configuredRole =
         this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
@@ -258,11 +255,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
             resumeStatusLabel: `status:${groupTarget.getValue()}`,
           },
         );
-        return ok(ErrorCode.Success, {
-          outcome: DecomposeProjectOutcomeVo.EscalatedWait,
-          createdChildNumbers: [],
-          integrationBranch: null,
-        });
+        return decomposeResult(DecomposeProjectOutcomeVo.EscalatedWait);
       }
       let parentNodeId = initialNodeId;
       if (ctx.reloadLatestState) {
@@ -293,11 +286,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           this.logger.info(
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${recheck.reason}`,
           );
-          return ok(ErrorCode.Success, {
-            outcome: DecomposeProjectOutcomeVo.SkippedStaleState,
-            createdChildNumbers: [],
-            integrationBranch: null,
-          });
+          return decomposeResult(DecomposeProjectOutcomeVo.SkippedStaleState);
         }
       }
       const parentSlug = repo.getValue().toLowerCase(),
@@ -490,6 +479,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       );
     }
   }
+
   splitParent(
     ctx: DecomposeProjectContextDto,
   ): Promise<LogicResult<DecomposeProjectResultDto>> {

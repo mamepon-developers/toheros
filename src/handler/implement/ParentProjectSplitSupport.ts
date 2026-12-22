@@ -8,17 +8,18 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import { getParentSplitMessages } from "../../../core/entities/i18n/index.ts";
 import type { ILogger } from "../../../core/entities/utility/index.ts";
-import type { IssueNumber } from "../../../core/entities/vo/index.ts";
-import {
-  DecomposeProjectOutcomeVo,
+import type {
+  IssueNumber,
   KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
+import { DecomposeProjectOutcomeVo } from "../../../core/entities/vo/index.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { DecomposeProjectContextDto } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
+import { decomposeResult } from "./DecomposeProjectSupport.ts";
 
 export type ParentProjectSplitDependencies = {
   readonly projectLogic: IProjectLogic;
@@ -27,16 +28,6 @@ export type ParentProjectSplitDependencies = {
   readonly stateTransition: IStateTransitionLogic;
   readonly logger: ILogger;
 };
-
-const result = (
-  outcome: DecomposeProjectOutcomeVo,
-  createdChildNumbers: readonly IssueNumber[] = [],
-): LogicResult<DecomposeProjectResultDto> =>
-  ok(ErrorCode.Success, {
-    outcome,
-    createdChildNumbers,
-    integrationBranch: null,
-  });
 
 /**
  * 親 Issue 本文の分割単位ごとに、同一リポジトリへ Backlog の子 Issue を作成してリンクする。
@@ -70,9 +61,13 @@ export async function executeParentProjectSplit(
     deps.logger.info(
       `[decompose-project] Skipping split #${num.getValue()}: ${eligibility.reason}`,
     );
-    return result(DecomposeProjectOutcomeVo.Skipped);
+    return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
   }
 
+  // 親は ProjectGroup、子は spec-writer の対象（Backlog）を遷移表から解決する
+  const groupStatus =
+      deps.stateTransition.resolveTargetStatus("project-decomposer"),
+    backlogStatus = deps.stateTransition.resolveTargetStatus("spec-writer");
   const syncParentStatus = (status: KanbanStatus): Promise<void> =>
       deps.kanbanPresenter.syncIssueLabels({
         repository: repo,
@@ -83,7 +78,7 @@ export async function executeParentProjectSplit(
     failureStatus = (): KanbanStatus =>
       deps.stateTransition.resolveFailureStatus(
         "project-decomposer",
-        KanbanStatus.ProjectGroup,
+        groupStatus,
       ),
     units = deps.projectLogic.parseParentSplitUnits(issue.body);
   if (units.length === 0) {
@@ -96,9 +91,9 @@ export async function executeParentProjectSplit(
       WaitReasonCategory.HumanDecisionRequired,
       config.aiLabel,
       undefined,
-      { resumeStatusLabel: `status:${KanbanStatus.ProjectGroup.getValue()}` },
+      { resumeStatusLabel: `status:${groupStatus.getValue()}` },
     );
-    return result(DecomposeProjectOutcomeVo.EscalatedWait);
+    return decomposeResult(DecomposeProjectOutcomeVo.EscalatedWait);
   }
 
   const parentSlug = repo.getValue().toLowerCase(),
@@ -112,7 +107,7 @@ export async function executeParentProjectSplit(
     deps.logger.info(
       `[decompose-project] Skipping split #${num.getValue()}: all split units already have child issues.`,
     );
-    return result(DecomposeProjectOutcomeVo.Skipped);
+    return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
   }
 
   const parentNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
@@ -129,7 +124,7 @@ export async function executeParentProjectSplit(
       repository: repo,
       issueNumber,
       ...configuredBoardOption(config.board),
-      status: KanbanStatus.Backlog,
+      status: backlogStatus,
     });
 
   try {
@@ -151,7 +146,7 @@ export async function executeParentProjectSplit(
           title: unit.title.getValue(),
           content: unit.body.getValue(),
         }),
-        labels: [`status:${KanbanStatus.Backlog.getValue()}`],
+        labels: [`status:${backlogStatus.getValue()}`],
       });
       createdChildNumbers.push(child.issueNumber);
       createdChildRefs.push(refOf(child.issueNumber));
@@ -180,7 +175,10 @@ export async function executeParentProjectSplit(
         lines.join("\n"),
       ),
     );
-    return result(DecomposeProjectOutcomeVo.Decomposed, createdChildNumbers);
+    return decomposeResult(
+      DecomposeProjectOutcomeVo.Decomposed,
+      createdChildNumbers,
+    );
   } catch (err) {
     const partial =
       createdChildRefs.length > 0
