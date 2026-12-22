@@ -27,7 +27,7 @@ jobs:
         github.actor != 'github-actions[bot]' &&
         !contains(github.event.head_commit.message || '', 'Translated-From:')
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@47894a8c71da5ce7318f426b6f4f0264e07f38ef # v4.0.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@7ac45575f367b1f631cdce3a07808873e4e588de # v4.1.0
     with:
       discover-only: ${{ inputs.discover_only || false }}
       gh-app-id: ${{ vars.GH_APP_ID }}
