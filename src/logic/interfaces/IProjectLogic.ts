@@ -1,6 +1,7 @@
 import type {
   BranchPatternsDto,
   ClientIssueEventDto,
+  ParentSplitUnitDto,
   ParentStatusAggregationDto,
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
@@ -246,4 +247,7 @@ export interface IProjectLogic {
     readonly existingIntegrationPrNumber?: PullRequestNumber | null;
     readonly completeWithoutIntegrationBranch?: boolean;
   }): ProjectIntegrationActionDto;
+  parseParentSplitUnits(
+    body: BodyVo | string | null | undefined,
+  ): readonly ParentSplitUnitDto[];
 }

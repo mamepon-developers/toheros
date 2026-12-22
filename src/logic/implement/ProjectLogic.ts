@@ -10,6 +10,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type {
   ClientIssueEventDto,
+  ParentSplitUnitDto,
   ParentStatusAggregationDto,
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
@@ -52,6 +53,7 @@ import type {
   SyncTargetPlan,
 } from "../interfaces/IProjectLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
+import { parseParentSplitUnits } from "./ParentSplitParsing.ts";
 
 const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>(
   KANBAN_STATUS_VALUES,
@@ -873,5 +875,10 @@ export class ProjectLogic implements IProjectLogic {
               action: ProjectIntegrationActionVo.OpenIntegrationPr,
               reason: new TextVo("Ready to open integration PR."),
             };
+  }
+  parseParentSplitUnits(
+    body: BodyVo | string | null | undefined,
+  ): readonly ParentSplitUnitDto[] {
+    return parseParentSplitUnits(body);
   }
 }
