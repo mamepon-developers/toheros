@@ -14,9 +14,9 @@
 2. **1Repo1Issue の原則（細かい実装分解の禁止）**
    - 影響のある 1 つの子リポジトリに対して必要な修正・要件が複数ある場合でも、**必ずその子リポジトリにつき 1 つの Issue（`targets` 配列の 1 要素）にまとめてください**。同一の `target_repository` を複数要素に分割してはなりません。
    - 細かい実装単位への仕様策定やタスク分解は、発行後に各子リポジトリ側の `write-spec` や `status:taskgroup` 分解に委ねます。子リポジトリ内の未確認のファイルパス・行番号・内部実装を推測・捏造せず、親リポジトリの統合ドキュメントに基づく要件・契約を `overview` に、要件レベルの受け入れ観点を `acceptance_criteria` に記載してください。
-3. **影響リポジトリが 0 件、または重大な曖昧さがある場合**
+3. **影響リポジトリが 0 件、または重大な曖昧さがある場合（`decision_items`）**
    - `repositories.children` のいずれの子リポジトリにも変更が不要（影響 Repo が 0 件）と判定した場合は、`needs_human_decision: false` のまま `targets` を空配列 `[]` とし、`sync_summary`（または `decision_reason`）に影響のある子リポジトリが存在しない理由を記載してください。
-   - 親 Issue の要件自体に重大な曖昧さがあり、人間の意思決定なしには影響のある子リポジトリを安全に判定できない場合は `needs_human_decision: true` とし、`decision_reason` に確認したい論点を記載してください（**{{OUTPUT_LANGUAGE}}** で記述。`targets` は空配列 `[]`）。
+   - 親 Issue の要件自体に重大な曖昧さがあり、人間の意思決定なしには影響のある子リポジトリを安全に判定できない場合は `needs_human_decision: true` とし、`decision_reason` に確認したい論点の要約を記載したうえで、`decision_items`（各要素 `{ "category": "spec_ambiguity | design_choice | risk | scope", "question": "...", "options": [{ "label": "...", "description": "..." }, ...], "recommendation": 0, "recommendation_reason": "..." }`、2 件以上の選択肢＋推奨案）を出力してください（**{{OUTPUT_LANGUAGE}}** で記述。`targets` は空配列 `[]`）。
 
 ## 各対象リポジトリ要素（`targets[]`）の記述ガイドライン
 - `target_repository`: 起票先の子リポジトリ（`"owner/repo"` 形式。上記 `repositories.children` に登録された `slug` のみ、1 リポジトリにつき最大 1 件）
@@ -48,6 +48,7 @@
 {
   "needs_human_decision": false,
   "decision_reason": "",
+  "decision_items": [],
   "sync_summary": "影響のある子リポジトリと発行方針の要約",
   "version_bump": "patch | minor | major",
   "targets": [

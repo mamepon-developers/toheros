@@ -43,6 +43,20 @@ function includes<V extends string>(
   );
 }
 
+const KANBAN_STATUS_DISPLAY_NAMES: Readonly<Record<KanbanStatusValue, string>> =
+  {
+    projectgroup: "ProjectGroup",
+    taskgroup: "TaskGroup",
+    sync: "Sync",
+    backlog: "Backlog",
+    ready: "Ready",
+    inprogress: "InProgress",
+    inreview: "InReview",
+    release: "Release",
+    wait: "Wait",
+    done: "Done",
+  };
+
 /** Kanban status (ProjectGroup / TaskGroup / Sync + 7 execution/lifecycle statuses). */
 export class KanbanStatus extends ValueObject<KanbanStatusValue> {
   static readonly ProjectGroup = new KanbanStatus("projectgroup");
@@ -74,6 +88,11 @@ export class KanbanStatus extends ValueObject<KanbanStatusValue> {
   /** `Sync`（親リポジトリから影響子リポジトリへ 1Repo1Issue 同期起票する親ステータス）か判定する。 */
   isSync(): boolean {
     return this.value === "sync";
+  }
+
+  /** カンバン表示名（例: `"Backlog"`, `"Wait"`, `"TaskGroup"`）を返す。 */
+  toDisplayName(): string {
+    return KANBAN_STATUS_DISPLAY_NAMES[this.value];
   }
 
   protected validator(value: KanbanStatusValue): boolean {

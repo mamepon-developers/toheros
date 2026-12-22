@@ -60,7 +60,7 @@ describe("PR / Issue リンク見出しの固定", () => {
     );
     assert.match(
       first,
-      /<!-- ai-child-pr-links-start -->\n## Pull Request\n- Refs #5: Refs #1 feat: child 5/,
+      /<!-- toheros:pr-section:start -->\n## Pull Request\n- 子 Issue PR:\n {2}- Refs #5: Refs #1 feat: child 5\n<!-- toheros:pr-section:end -->/,
     );
     assert.ok(!first.includes("Child Pull Requests"));
     const second = presenter.upsertChildPullRequestLink(
@@ -70,6 +70,6 @@ describe("PR / Issue リンク見出しの固定", () => {
       "feat: child 6",
     );
     assert.equal(second.match(/## Pull Request/g)?.length, 1);
-    assert.ok(second.includes("- Refs #6: Refs #2 feat: child 6"));
+    assert.ok(second.includes("  - Refs #6: Refs #2 feat: child 6"));
   });
 });

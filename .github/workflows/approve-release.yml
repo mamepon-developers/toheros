@@ -19,7 +19,8 @@ jobs:
   call-approve-release:
     # セキュリティ: Public リポジトリでの外部ノイズによる不要なランナー起動を抑止する一次フィルタとして
     # author_association（OWNER / MEMBER / COLLABORATOR）を検査する。
-    # 単体・子 Issue PR に加え、親 Project 統合 PR（feature/base-issue-* / ai/project-* → feature/tag-*）も人間の Approve で Bot が自動マージする
+    # 人間 Approve による Bot 自動マージは AI ラベル付き PR（単体・子・AI 親統合 PR）のみ対象とし、
+    # 人間が手動マージした非デフォルトブランチ向け PR（単体・子・親統合 PR）は AI ラベル有無を問わず同じマージ後処理を実行する
     # （develop 宛てのリリース候補 PR feature/tag-* は人間が最終判断してマージするため除外する）。
     # 最終的な信頼境界はエンジン側の Collaborator Permission API（write 以上: admin / maintain / write、および許可 Bot）で検証する。
     if: >-
@@ -30,10 +31,7 @@ jobs:
         !startsWith(github.event.pull_request.head.ref, 'feature/tag-') &&
         (
           contains(github.event.pull_request.labels.*.name, 'AI') ||
-          startsWith(github.event.pull_request.head.ref, 'ai/issue-') ||
-          startsWith(github.event.pull_request.head.ref, 'ai/project-') ||
-          startsWith(github.event.pull_request.head.ref, 'feature/base-issue-') ||
-          github.event.pull_request.base.ref != github.event.repository.default_branch
+          startsWith(github.event.pull_request.head.ref, 'ai/issue-')
         )
       ) ||
       (
@@ -41,10 +39,11 @@ jobs:
         github.event.action == 'closed' &&
         github.event.pull_request.merged == true &&
         github.event.pull_request.base.ref != github.event.repository.default_branch &&
-        !contains(github.event.pull_request.labels.*.name, 'AI') &&
-        !startsWith(github.event.pull_request.head.ref, 'ai/issue-')
+        !startsWith(github.event.pull_request.head.ref, 'feature/tag-') &&
+        !endsWith(github.event.sender.login, '[bot]') &&
+        github.event.sender.type != 'Bot'
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@7ac45575f367b1f631cdce3a07808873e4e588de # v4.1.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c # v4.2.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}

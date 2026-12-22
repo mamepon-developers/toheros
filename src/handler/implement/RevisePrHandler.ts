@@ -437,11 +437,6 @@ export class RevisePrHandler implements IRevisePrHandler {
     await this.prPresenter
       .setAutoReleaseGateLabel(repo, prNum, false)
       .catch(() => {});
-    if (protectedReason !== null) {
-      await this.prPresenter
-        .postComment(repo, prNum, protectedReason)
-        .catch(() => {});
-    }
     if (linkedIssue) {
       await this.kanbanPresenter
         .syncIssueLabels({
@@ -473,6 +468,8 @@ export class RevisePrHandler implements IRevisePrHandler {
           locale,
           WaitReasonCategory.ExecutionError,
           config.aiLabel,
+          undefined,
+          { pullRequestNumber: prNum.getValue() },
         )
         .catch(() => {});
     }

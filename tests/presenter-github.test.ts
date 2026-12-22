@@ -376,7 +376,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       "updateBody:201:spec",
       "ensure:human-decision-required",
       "addLabels:201:human-decision-required",
-      "comment:201:⚠️ **人間の判断が必要なため `Wait` へ移動しました**",
+      "comment:201:<!-- toheros:human-decision -->",
       "close:201",
     ]);
   });

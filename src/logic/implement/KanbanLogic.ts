@@ -1,6 +1,7 @@
 import { injectable } from "inversify";
 import {
   AUTOMATED_SYSTEM_COMMENT_PREFIXES,
+  HUMAN_DECISION_COMMENT_MARKER,
   LABEL_PREFIX_IMPACT,
   LABEL_PREFIX_SEVERITY,
   LABEL_PREFIX_STATUS,
@@ -45,7 +46,20 @@ const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
   toRiskCase = (s: string): RiskLevelValue =>
     s === "low" ? "Low" : s === "high" ? "High" : "Medium";
 
-const WAIT_COMMENT_PREFIX = "⏸️ **";
+const WAIT_COMMENT_PREFIXES = [
+  HUMAN_DECISION_COMMENT_MARKER,
+  "⏸️ **",
+  "⚠️ **",
+  "🛑 **",
+  "❌ **",
+] as const;
+
+const isWaitEscalationCommentBody = (rawBody?: string | null): boolean => {
+  const trimmed = String(rawBody ?? "").trim();
+  if (!trimmed) return false;
+  if (trimmed.includes(HUMAN_DECISION_COMMENT_MARKER)) return true;
+  return WAIT_COMMENT_PREFIXES.some((p) => trimmed.startsWith(p));
+};
 
 @injectable()
 export class KanbanLogic implements IKanbanLogic {
@@ -167,7 +181,7 @@ export class KanbanLogic implements IKanbanLogic {
     comments.forEach((c, i) => {
       if (
         this.isBotLogin(c.user?.login, c.user?.type) &&
-        (c.body?.getValue() ?? "").trim().startsWith(WAIT_COMMENT_PREFIX)
+        isWaitEscalationCommentBody(c.body?.getValue())
       )
         last = i;
     });

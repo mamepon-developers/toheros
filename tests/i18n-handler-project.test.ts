@@ -156,7 +156,10 @@ describe("Project handlers i18n (#311)", () => {
       runUrl: "https://e/run/1",
     });
     assert.equal(errRes.success, false);
-    assert.match(hErr.comments[0], /Moved to `Wait`[\s\S]*#501/);
+    assert.match(
+      hErr.comments[0],
+      /Human decision required \(Status: `Wait`\)[\s\S]*#501/,
+    );
   });
 
   it("localizes AdvanceParentProject in English while preserving compatibility with Japanese Sub-issues headings", async () => {
@@ -214,7 +217,10 @@ describe("Project handlers i18n (#311)", () => {
     assert.doesNotMatch(h.prs[0].body, /分割された子 Issue/);
     assert.doesNotMatch(h.prs[0].body, /## Pull Request/);
     assert.doesNotMatch(h.prs[0].body, /未作成/);
-    assert.match(h.bodies[0].body, /## Pull Request\n\n- https:\/\/e\/pr\/910/);
+    assert.match(
+      h.bodies[0].body,
+      /## Pull Request\n- Integration PR: https:\/\/e\/pr\/910/,
+    );
     assert.doesNotMatch(h.bodies[0].body, /未作成/);
     assert.match(h.comments[0], /all sub-issues reached `Release`/i);
   });

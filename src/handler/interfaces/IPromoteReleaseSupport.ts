@@ -27,10 +27,16 @@ export type PromoteEscalateWaitFn = (
 export interface IPromoteReleaseSupport {
   targetStatus(
     from?: KanbanStatus | null,
+    isProjectIntegration?: boolean,
   ): ReturnType<IStateTransitionLogic["resolveTargetStatus"]>;
   failureStatus(): ReturnType<IStateTransitionLogic["resolveFailureStatus"]>;
   /** 親 Project 統合 PR（`branches.projectBase` -> ベースブランチ）か判定する。 */
   isProjectIntegrationPr(ctx: AnyPromoteContext): boolean;
+  /** 既に人間が手動マージした非デフォルトブランチ向け PR（単体->tag / 子->projectBase / 親統合->tag）か判定する。 */
+  isMergedNonDefaultBranchPr?(
+    ctx: AnyPromoteContext,
+    latest?: PromoteReleaseLatestStateDto | null,
+  ): boolean;
   /** 既に人間が手動マージした親 Project 統合 PR（feature/base-issue-* -> feature/tag-<x.y.z>）か判定する。 */
   isMergedProjectIntegrationOnTag(
     ctx: AnyPromoteContext,

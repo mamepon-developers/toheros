@@ -391,8 +391,8 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       false,
     );
     assert.deepEqual(h.log.prGateLabels, [false]);
-    assert.equal(h.log.prComments.length, 1);
-    assert.match(h.log.prComments[0] ?? "", /Protected path modified/);
+    assert.equal(h.log.prComments.length, 0);
+    assert.match(h.log.waitReasons[0] ?? "", /Protected path modified/);
     assert.ok(h.log.githubWrites.includes("kanban:wait"));
   });
 
@@ -467,8 +467,8 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
       assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
       assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
       assert.ok(h.log.githubWrites.includes("kanban:wait"));
-      assert.equal(h.log.prComments.length, 1);
-      assert.match(h.log.prComments[0] ?? "", /Reached max turns \(50\)/);
+      assert.equal(h.log.prComments.length, 0);
+      assert.match(h.log.waitReasons[0] ?? "", /Reached max turns \(50\)/);
       assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -531,10 +531,12 @@ describe("ImplementHandler prepare / think / apply split (#471)", () => {
     assert.ok(h.log.githubWrites.includes("pr:addLabels"));
     assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
     assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
-    assert.deepEqual(h.log.updatedBodies, ["- [x] AC1\n- [ ] AC2"]);
-    assert.equal(h.log.prComments.length, 1);
-    assert.match(h.log.prComments[0] ?? "", /\[1\]/);
-    assert.match(h.log.prComments[0] ?? "", /- \[ \] AC2/);
+    assert.deepEqual(h.log.updatedBodies, [
+      "- [x] AC1\n- [ ] AC2\nPR: https://github.com/o/r/pull/700",
+    ]);
+    assert.equal(h.log.prComments.length, 0);
+    assert.match(h.log.waitReasons[0] ?? "", /\[1\]/);
+    assert.match(h.log.waitReasons[0] ?? "", /- \[ \] AC2/);
     assert.ok(h.log.githubWrites.includes("kanban:wait"));
     assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);
   });
@@ -731,9 +733,9 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
       assert.equal(h.log.githubWrites.includes("pr:reviewers"), false);
       assert.equal(h.log.githubWrites.includes("kanban:inreview"), false);
       assert.ok(h.log.githubWrites.includes("kanban:wait"));
-      assert.equal(h.log.prComments.length, 1);
+      assert.equal(h.log.prComments.length, 0);
       assert.match(
-        h.log.prComments[0] ?? "",
+        h.log.waitReasons[0] ?? "",
         /Reached maximum number of turns \(15\)/,
       );
       assert.match(h.log.waitReasons[0] ?? "", /PR: #700/);

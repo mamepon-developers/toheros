@@ -1,10 +1,16 @@
-import type { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  type getMessages,
+  LABEL_HUMAN_DECISION_REQUIRED,
+} from "../../../core/entities/constants/index.ts";
+import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  DecisionItemDto,
   EvaluateGateAuditSummaryDto,
   EvaluateGateContextDto,
   ReviewGateCommentInputDto,
   ReviewGateVerdictDto,
 } from "../../../core/entities/dto/index.ts";
+import { renderUnifiedHumanDecisionComment } from "../../../core/entities/i18n/index.ts";
 import {
   FlagVo,
   type KanbanStatus,
@@ -12,6 +18,63 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
+
+export async function postEvaluateGateWaitComment(input: {
+  readonly ctx: EvaluateGateContextDto;
+  readonly issuePresenter: IIssuePresenter;
+  readonly m: ReturnType<typeof getMessages>;
+  readonly reason: string;
+  readonly category: WaitReasonCategory;
+  readonly decisionItems?: readonly DecisionItemDto[];
+}): Promise<void> {
+  const { ctx, issuePresenter, m, reason, category, decisionItems } = input,
+    { pullRequest: pr, linkedIssue, config } = ctx;
+  if (!linkedIssue) return;
+  const repo = pr.repository,
+    prNum = pr.pullRequestNumber,
+    locale = config.locale.getValue();
+  if (typeof issuePresenter.postWaitComment === "function") {
+    await issuePresenter.postWaitComment(
+      repo,
+      linkedIssue.issueNumber,
+      reason,
+      locale,
+      category,
+      config.aiLabel,
+      undefined,
+      {
+        pullRequestNumber: prNum.getValue(),
+        ...(decisionItems && decisionItems.length > 0 ? { decisionItems } : {}),
+      },
+    );
+    return;
+  }
+  await Promise.resolve(
+    issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
+      LABEL_HUMAN_DECISION_REQUIRED,
+    ]),
+  ).catch(() => {});
+  await Promise.resolve(
+    issuePresenter.removeAiLabel?.(
+      repo,
+      linkedIssue.issueNumber,
+      config.aiLabel,
+    ),
+  ).catch(() => {});
+  await issuePresenter.postComment(
+    repo,
+    linkedIssue.issueNumber,
+    renderUnifiedHumanDecisionComment({
+      locale,
+      reason,
+      categoryLabel: m.waitReasonLabels[category],
+      pullRequestNumber: prNum.getValue(),
+      decisionItems,
+      humanDecisionLabel: LABEL_HUMAN_DECISION_REQUIRED,
+      aiLabel: config.aiLabel.getValue(),
+    }),
+  );
+}
 
 export function buildEvaluateGateAuditComment(input: {
   readonly ctx: EvaluateGateContextDto;

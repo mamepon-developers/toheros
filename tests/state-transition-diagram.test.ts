@@ -138,7 +138,12 @@ describe("状態遷移表の実態整合", () => {
     assert.ok(diagram.includes('PRJ ==>|"👤 Close → status:done"| DN'));
     assert.ok(
       diagram.includes(
-        'PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ',
+        'PRJ -->|"🤖 1. project-decomposer<br/>🤖 6/7/9. advance-parent"| PRJ',
+      ),
+    );
+    assert.ok(
+      diagram.includes(
+        'PRJ -->|"🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| DN',
       ),
     );
     assert.ok(

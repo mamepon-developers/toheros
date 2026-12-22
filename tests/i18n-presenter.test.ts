@@ -2,10 +2,15 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  HUMAN_DECISION_COMMENT_MARKER,
   LABEL_HUMAN_DECISION_REQUIRED,
-  PROJECT_INTEGRATION_PR_LINE_MARKER,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../core/entities/constants/index.ts";
-import { SUPPORTED_LOCALES } from "../core/entities/i18n/index.ts";
+import {
+  getDecisionItemsText,
+  SUPPORTED_LOCALES,
+} from "../core/entities/i18n/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -73,8 +78,10 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
     await iss.postWaitComment(repo, new vo.IssueNumber(299), "R-JA");
     await iss.postWaitComment(repo, new vo.IssueNumber(299), "R-EN", "en");
     assert.equal(added[0][0], LABEL_HUMAN_DECISION_REQUIRED);
-    assert.match(comments[0], /^⚠️ \*\*人間の判断が必要なため/);
-    assert.match(comments[1], /^⚠️ \*\*Moved to `Wait`/);
+    assert.ok(comments[0].startsWith(HUMAN_DECISION_COMMENT_MARKER));
+    assert.match(comments[0], /⏸️ \*\*人間の判断が必要です/);
+    assert.ok(comments[1].startsWith(HUMAN_DECISION_COMMENT_MARKER));
+    assert.match(comments[1], /⏸️ \*\*Human decision required/);
   });
 
   it("renders Issue/Project PRs, extracts ja/en overview, and replaces integration PR lines", () => {
@@ -143,18 +150,17 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
         { number: 350 },
         "en",
       );
-    assert.ok(enBody.includes(PROJECT_INTEGRATION_PR_LINE_MARKER));
+    assert.ok(enBody.includes(UNIFIED_PR_SECTION_START_MARKER));
     assert.match(
       enBody,
-      /^<!-- toheros:project-integration-pr -->\n## Pull Request\n\n- #350\n\nTop\n$/,
+      /^<!-- toheros:pr-section:start -->\n## Pull Request\n- Integration PR: Refs #350\n<!-- toheros:pr-section:end -->\n\nTop\n$/,
     );
-    assert.equal(enBody.includes("統合 PR:"), false);
     assert.equal(enBody.includes("未作成"), false);
     assert.ok(
       iss
         .upsertProjectIntegrationPrLine("Top\n", { number: 351 }, "ja")
         .startsWith(
-          `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- #351\n\nTop`,
+          `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- 統合 PR: Refs #351\n${UNIFIED_PR_SECTION_END_MARKER}\n\nTop`,
         ),
     );
 
@@ -164,15 +170,16 @@ describe("IssuePresenter and PullRequestPresenter i18n (ja / en)", () => {
     };
     for (const loc of SUPPORTED_LOCALES) {
       const pending = iss.formatProjectIntegrationPrLine(null, loc),
-        created = iss.formatProjectIntegrationPrLine(urlPr, loc);
+        created = iss.formatProjectIntegrationPrLine(urlPr, loc),
+        label = getDecisionItemsText(loc).prSectionIntegrationPrefix;
       assert.match(
         pending,
-        /^<!-- toheros:project-integration-pr -->\n## Pull Request\n\n- .+$/,
+        /^<!-- toheros:pr-section:start -->\n## Pull Request\n- .+\n<!-- toheros:pr-section:end -->$/,
         `pending format for ${loc}`,
       );
       assert.equal(
         created,
-        `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/mamepon-developers/toheros/pull/1151`,
+        `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- ${label}: https://github.com/mamepon-developers/toheros/pull/1151\n${UNIFIED_PR_SECTION_END_MARKER}`,
         `created format for ${loc}`,
       );
     }

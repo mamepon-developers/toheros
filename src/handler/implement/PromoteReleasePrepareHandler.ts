@@ -317,7 +317,10 @@ export class PromoteReleasePrepareHandler
   async prepare(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    if (this.support.isMergedProjectIntegrationOnTag(ctx)) {
+    const isManualMerged = this.support.isMergedNonDefaultBranchPr
+      ? this.support.isMergedNonDefaultBranchPr(ctx)
+      : this.support.isMergedProjectIntegrationOnTag(ctx);
+    if (isManualMerged) {
       return this.support.terminal(
         {
           outcome: PromoteReleaseOutcomeVo.Merged,

@@ -168,7 +168,7 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     assert.equal(bodies.length, 0);
     assert.equal(comments.length, 1);
     const commentJa = comments[0] ?? "";
-    assert.ok(commentJa.includes("⚠️ **人間の判断が必要です"));
+    assert.ok(commentJa.includes("⏸️ **人間の判断が必要です"));
     assert.ok(
       commentJa.includes(
         "通知チャネルの設計方式と再送処理の対象スコープについて人間の判断が必要です。",
@@ -189,16 +189,17 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
       "deferred_blank_human_decision",
     );
     const commentEn = comments[1] ?? "";
-    assert.ok(commentEn.includes("⚠️ **Human decision required"));
+    assert.ok(commentEn.includes("⏸️ **Human decision required"));
     assert.ok(commentEn.includes("#### Design choice"));
     assert.ok(commentEn.includes("#### Target scope"));
     assert.equal(commentEn.match(/✅ Recommended/g)?.length, 2);
   });
 
-  it("WriteSpecHandler の spec-writer 経路でも出力例 JSON から本文バナーに decision_reason と decision_items の両方が描画される", async () => {
+  it("WriteSpecHandler の spec-writer 経路でも出力例 JSON から本文バナーではなく Issue コメントに decision_reason と decision_items の両方が描画される", async () => {
     const writerExample = extractExampleJson(readPrompt("spec-writer.md"));
     const c = createContainer({});
     const bodies: string[] = [];
+    const comments: string[] = [];
     c.rebind(DI_TYPES.KanbanPresenter).toConstantValue({
       ensureLabel: async () => {},
       syncVersionLabel: async () => {},
@@ -211,7 +212,8 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     c.rebind(DI_TYPES.ClientIssueApi).toConstantValue({
       updateBody: async (_r: unknown, _i: unknown, b: string) =>
         void bodies.push(b),
-      createComment: async () => {},
+      createComment: async (_r: unknown, _i: unknown, b: string) =>
+        void comments.push(b),
     });
     c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(s: string) => JSON.parse(s) as T,
@@ -253,13 +255,22 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     assert.equal(res.success && res.data?.outcome.getValue(), "written");
     assert.equal(bodies.length, 1);
     const body = bodies[0] ?? "";
-    assert.ok(
+    assert.equal(
       body.includes(
         "セッション有効期限の仕様と管理画面への適用スコープについて人間の判断が必要です。",
       ),
+      false,
     );
-    assert.ok(body.includes("#### 仕様の曖昧さ"));
-    assert.ok(body.includes("#### 対象となるスコープ"));
-    assert.equal(body.match(/✅ 推奨/g)?.length, 2);
+    assert.equal(comments.length, 1);
+    const comment = comments[0] ?? "";
+    assert.ok(comment.includes("⏸️ **人間の判断が必要です"));
+    assert.ok(
+      comment.includes(
+        "セッション有効期限の仕様と管理画面への適用スコープについて人間の判断が必要です。",
+      ),
+    );
+    assert.ok(comment.includes("#### 仕様の曖昧さ"));
+    assert.ok(comment.includes("#### 対象となるスコープ"));
+    assert.equal(comment.match(/✅ 推奨/g)?.length, 2);
   });
 });

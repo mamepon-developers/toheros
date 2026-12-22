@@ -8,10 +8,13 @@ import {
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type {
-  ReviseDecisionDto,
-  RevisePrContextDto,
-  RevisePrPrepareDto,
+import {
+  type DecisionItemDto,
+  parseDecisionItems,
+  type ReviseDecisionDto,
+  type RevisePrContextDto,
+  type RevisePrPrepareDto,
+  serializeDecisionItems,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -59,6 +62,7 @@ type ParsedReviseDeciderJson = {
   readonly taskCategory: TaskCategoryVo | null;
   readonly candidatePaths: readonly string[];
   readonly reason: string;
+  readonly decisionItems: readonly DecisionItemDto[];
 };
 
 function parseOptionalTaskCategory(raw: unknown): TaskCategoryVo | null {
@@ -114,6 +118,7 @@ function parseReviseDeciderJson(raw: unknown): ParsedReviseDeciderJson {
     taskCategory: parseOptionalTaskCategory(obj.task_category),
     candidatePaths: obj.candidate_paths.map((p) => p.trim()).filter(Boolean),
     reason: obj.reason.trim(),
+    decisionItems: parseDecisionItems(obj.decision_items),
   };
 }
 
@@ -288,6 +293,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
           mergedSeverity,
           parsed.reason,
           parsed.taskCategory,
+          parsed.decisionItems,
         );
       }
       const reason =
@@ -313,6 +319,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         hasDeciderRisk ? mergedSeverity : null,
         parsed.reason,
         parsed.taskCategory,
+        parsed.decisionItems,
       );
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err),
@@ -335,10 +342,15 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
     estimatedSeverity: RiskLevelValue | null = null,
     deciderReason = "",
     taskCategory: TaskCategoryVo | null = null,
+    decisionItems: readonly DecisionItemDto[] = [],
   ): LogicResult<ReviseDecideOutput> {
     const proceed = evaluation.action === "think",
       outcome: DecideOutcome = proceed ? "proceed" : "wait",
       reason = proceed ? "" : evaluation.reason,
+      serializedItems =
+        !proceed && decisionItems.length > 0
+          ? serializeDecisionItems(decisionItems)
+          : undefined,
       decision: ReviseDecisionDto = {
         proceed: new FlagVo(proceed),
         needsHumanDecision: new FlagVo(!proceed),
@@ -356,6 +368,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         estimatedSeverity,
         ...(taskCategory ? { taskCategory: taskCategory.getValue() } : {}),
         ...(deciderReason ? { deciderReason } : {}),
+        ...(serializedItems ? { decisionItems: serializedItems } : {}),
         candidatePaths,
         protectedCandidatePaths,
         bypassed,

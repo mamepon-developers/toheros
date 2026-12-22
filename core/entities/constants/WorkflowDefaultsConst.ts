@@ -46,6 +46,10 @@ export const PR_SECTION_START_MARKER = "<!-- ai-pr-link-start -->";
 export const PR_SECTION_END_MARKER = "<!-- ai-pr-link-end -->";
 export const CHILD_PR_LINKS_START_MARKER = "<!-- ai-child-pr-links-start -->";
 export const CHILD_PR_LINKS_END_MARKER = "<!-- ai-child-pr-links-end -->";
+export const UNIFIED_PR_SECTION_START_MARKER =
+  "<!-- toheros:pr-section:start -->";
+export const UNIFIED_PR_SECTION_END_MARKER = "<!-- toheros:pr-section:end -->";
+export const HUMAN_DECISION_COMMENT_MARKER = "<!-- toheros:human-decision -->";
 /** 修正対応済みを示す Check Run 名（external_id = 対応したレビュー ID）。 */
 export const REVISION_CHECK_RUN_NAME = "toheros/revision";
 /** Gate 2 判定結果の Check Run 名。 */

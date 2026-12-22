@@ -751,34 +751,51 @@ export const formatProjectIntegrationPrLine = (
     number: number;
     html_url?: string | null;
     htmlUrl?: string | null;
+    title?: string | null;
   } | null,
 ): string =>
   issuePresenter.formatProjectIntegrationPrLine(
-    pr ? { number: pr.number, htmlUrl: pr.htmlUrl ?? pr.html_url } : null,
+    pr
+      ? {
+          number: pr.number,
+          htmlUrl: pr.htmlUrl ?? pr.html_url,
+          title: pr.title,
+        }
+      : null,
   );
 export function upsertProjectIntegrationPrLine(
   body: string | null | undefined,
   line: string,
 ): string {
-  const linkMatch = line.match(/\[#(\d+)\]\(([^)]+)\)/),
-    bulletUrlMatch = !linkMatch
-      ? line.match(/(?:^|\r?\n)-\s+(https?:\/\/\S+)/)
-      : null,
+  const refsMatch = line.match(/Refs\s+#(\d+)(?:[ \t]+([^\r\n]+))?/),
+    linkMatch = !refsMatch ? line.match(/\[#(\d+)\]\(([^)]+)\)/) : null,
+    bulletUrlMatch =
+      !refsMatch && !linkMatch
+        ? line.match(/(?:^|\r?\n)-\s+(?:[^:\r\n]+:\s+)?(https?:\/\/\S+)/)
+        : null,
     numMatch =
-      !linkMatch && !bulletUrlMatch ? line.match(/(?:^|\s|-)#(\d+)\b/) : null,
-    pr = linkMatch
-      ? { number: Number(linkMatch[1]), htmlUrl: linkMatch[2] }
-      : bulletUrlMatch
-        ? {
-            number: Number(
-              /\/(?:pull|pr)\/(\d+)(?:[/?#]|$)/.exec(bulletUrlMatch[1])?.[1] ??
-                1,
-            ),
-            htmlUrl: bulletUrlMatch[1],
-          }
-        : numMatch
-          ? { number: Number(numMatch[1]), htmlUrl: null }
-          : null;
+      !refsMatch && !linkMatch && !bulletUrlMatch
+        ? line.match(/(?:^|\s|-|:)#(\d+)\b/)
+        : null,
+    pr = refsMatch
+      ? {
+          number: Number(refsMatch[1]),
+          ...(refsMatch[2]?.trim() ? { title: refsMatch[2].trim() } : {}),
+        }
+      : linkMatch
+        ? { number: Number(linkMatch[1]), htmlUrl: linkMatch[2] }
+        : bulletUrlMatch
+          ? {
+              number: Number(
+                /\/(?:pull|pr)\/(\d+)(?:[/?#]|$)/.exec(
+                  bulletUrlMatch[1],
+                )?.[1] ?? 1,
+              ),
+              htmlUrl: bulletUrlMatch[1],
+            }
+          : numMatch
+            ? { number: Number(numMatch[1]), htmlUrl: null }
+            : null;
   return issuePresenter.upsertProjectIntegrationPrLine(String(body ?? ""), pr);
 }
 export function isProjectIntegrationPrLinePending(
@@ -800,6 +817,29 @@ export function isProjectIntegrationPrLinePending(
       continue;
     }
     if (!inFence && !/^\s*>/.test(l)) {
+      if (l.trim() === "<!-- toheros:pr-section:start -->") {
+        let end = i + 1;
+        while (
+          end < lines.length &&
+          (lines[end] ?? "").trim() !== "<!-- toheros:pr-section:end -->"
+        )
+          end += 1;
+        if (end < lines.length) {
+          found = true;
+          const chunk = lines
+            .slice(i, end + 1)
+            .join("\n")
+            .trimEnd();
+          if (
+            chunk === placeholder ||
+            chunk.includes("未作成") ||
+            /\bpending\b/i.test(chunk)
+          )
+            pending = true;
+          i = end + 1;
+          continue;
+        }
+      }
       if (l.trim() === "<!-- toheros:project-integration-pr -->") {
         found = true;
         let end = i + 1;
@@ -814,7 +854,12 @@ export function isProjectIntegrationPrLinePending(
             end += 1;
         }
         const chunk = lines.slice(i, end).join("\n").trimEnd();
-        if (chunk === placeholder) pending = true;
+        if (
+          chunk === placeholder ||
+          chunk.includes("未作成") ||
+          /\bpending\b/i.test(chunk)
+        )
+          pending = true;
         i = end;
         continue;
       }

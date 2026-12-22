@@ -439,11 +439,7 @@ describe("Gate 3 CI 完了時再評価 (#937)", () => {
       "ci_not_success",
     );
     assert.deepEqual(failedRun.mergedPrs, []);
-    assert.equal(failedRun.prComments.length, 1);
-    assert.ok(
-      failedRun.prComments[0]?.includes("CI が成功していません"),
-      `unexpected comment: ${failedRun.prComments[0]}`,
-    );
+    assert.equal(failedRun.prComments.length, 0);
   });
 
   it("auto-release:eligible 未付与の PR で先行完了した workflow_run は skipped_unmatched となり不要な見送りコメントを投稿しない", async () => {

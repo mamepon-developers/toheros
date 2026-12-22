@@ -73,6 +73,7 @@ export interface DecomposedTaskDto {
 export interface ProjectDecomposerOutputDto {
   readonly needsHumanDecision: FlagVo;
   readonly decisionReason: TextVo | null;
+  readonly decisionItems: readonly DecisionItemDto[];
   readonly decompositionSummary: TextVo | null;
   readonly versionBump: TextVo | null;
   readonly tasks: readonly DecomposedTaskDto[];
@@ -93,6 +94,7 @@ export interface SyncTargetIssueDto {
 export interface ProjectSyncOutputDto {
   readonly needsHumanDecision: FlagVo;
   readonly decisionReason: TextVo | null;
+  readonly decisionItems: readonly DecisionItemDto[];
   readonly syncSummary: TextVo | null;
   readonly versionBump: TextVo | null;
   readonly targets: readonly SyncTargetIssueDto[];
@@ -117,6 +119,14 @@ export interface ReviewJudgeOutputDto {
   readonly versionBump: TextVo | null;
   readonly specAligned: FlagVo | null;
   readonly reason: TextVo | null;
+  readonly decisionItems: readonly DecisionItemDto[];
+}
+
+/** issue-discoverer（Haiku 0/1 件起票判断）の応答。 */
+export interface IssueDiscovererOutputDto {
+  readonly shouldCreate: FlagVo;
+  readonly reason: TextVo | null;
+  readonly title: TextVo | null;
 }
 
 /** パース結果を取り出す。失敗時は AppError を投げる（ワークフローを停止させたい境界用）。 */
@@ -240,6 +250,26 @@ export function parseDecisionItems(raw: unknown): DecisionItemDto[] {
   return raw.flatMap((r) => parseDecisionItem(r) ?? []);
 }
 
+/** `parseDecisionItems` がそのまま復元できるプレーン JSON 配列へ変換する。 */
+export function serializeDecisionItems(
+  items: readonly DecisionItemDto[],
+): unknown[] {
+  return items.map((item) => ({
+    category: item.category.getValue(),
+    question: item.question.getValue(),
+    options: item.options.map((o) => ({
+      label: o.label.getValue(),
+      ...(o.description ? { description: o.description.getValue() } : {}),
+    })),
+    ...(item.recommendedIndex !== null
+      ? { recommendation: item.recommendedIndex.getValue() }
+      : {}),
+    ...(item.recommendationReason
+      ? { recommendation_reason: item.recommendationReason.getValue() }
+      : {}),
+  }));
+}
+
 export function parseSpecWriterOutput(
   input: unknown,
 ): LogicResult<SpecWriterOutputDto> {
@@ -345,6 +375,7 @@ export function parseProjectDecomposerOutput(
   return ok(ErrorCode.Success, {
     needsHumanDecision: new FlagVo(input.needs_human_decision === true),
     decisionReason: optText(input, "decision_reason") ?? null,
+    decisionItems: parseDecisionItems(input.decision_items),
     decompositionSummary: optText(input, "decomposition_summary") ?? null,
     versionBump: optText(input, "version_bump") ?? null,
     tasks,
@@ -398,6 +429,7 @@ export function parseProjectSyncOutput(
   return ok(ErrorCode.Success, {
     needsHumanDecision: new FlagVo(input.needs_human_decision === true),
     decisionReason: optText(input, "decision_reason") ?? null,
+    decisionItems: parseDecisionItems(input.decision_items),
     syncSummary: optText(input, "sync_summary") ?? null,
     versionBump: optText(input, "version_bump") ?? null,
     targets,
@@ -500,5 +532,32 @@ export function parseReviewJudgeOutput(
     versionBump: optText(input, "version_bump") ?? null,
     specAligned: optFlag(input, "spec_aligned") ?? null,
     reason: optText(input, "reason") ?? null,
+    decisionItems: parseDecisionItems(input.decision_items),
+  });
+}
+
+/**
+ * issue-discoverer の応答をパースする。
+ * `should_create` が明示 `false` の場合は起票しない（0 件）。省略時は後方互換として非空 `title` の有無に従う。
+ */
+export function parseIssueDiscovererOutput(
+  input: unknown,
+): LogicResult<IssueDiscovererOutputDto> {
+  const label = "IssueDiscovererOutput";
+  if (!isRecord(input)) return bad(label, "object expected");
+  const badText = firstInvalid(input, ["title", "reason"], "text");
+  if (badText) return bad(label, `invalid ${badText}`);
+  const shouldCreateOpt = optFlag(input, "should_create");
+  if (shouldCreateOpt === undefined) return bad(label, "invalid should_create");
+  const rawTitle = typeof input.title === "string" ? input.title.trim() : "";
+  const title = rawTitle ? new TextVo(rawTitle) : null;
+  const shouldCreate =
+    shouldCreateOpt !== null
+      ? shouldCreateOpt.getValue() && title !== null
+      : title !== null;
+  return ok(ErrorCode.Success, {
+    shouldCreate: new FlagVo(shouldCreate),
+    reason: nonEmptyText(input.reason),
+    title: shouldCreate ? title : null,
   });
 }

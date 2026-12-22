@@ -186,9 +186,9 @@ describe("reusable workflow のエンジン取得認証", () => {
       "id-token": "write",
     });
 
-    for (const [file, jobId] of [
-      ["reusable-spec-writer.yml", "write-spec"],
-      ["reusable-kanban-sync.yml", "sync-kanban"],
+    for (const [file, jobId, expectedContents] of [
+      ["reusable-spec-writer.yml", "write-spec", "read"],
+      ["reusable-kanban-sync.yml", "sync-kanban", "write"],
     ] as const) {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
@@ -203,7 +203,10 @@ describe("reusable workflow のエンジン取得認証", () => {
           (s.uses ?? "").startsWith("actions/create-github-app-token@"),
       );
       assert.ok(appTokenStep, `${file} must mint scoped caller app token`);
-      assert.equal(appTokenStep.with?.["permission-contents"], "read");
+      assert.equal(
+        appTokenStep.with?.["permission-contents"],
+        expectedContents,
+      );
     }
   });
 

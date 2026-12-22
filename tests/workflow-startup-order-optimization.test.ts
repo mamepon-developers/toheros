@@ -194,7 +194,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     ]);
   });
 
-  it("案 A: shouldExplicitlyCloseLinkedIssueAfterMerge は親統合ブランチで true、feature/tag-* と defaultBranch で false を返す", () => {
+  it("統一仕様: shouldExplicitlyCloseLinkedIssueAfterMerge は親統合ブランチおよび feature/tag-* で true、defaultBranch で false を返す", () => {
     const prMerge = new PrMergeLogic(
       new RiskLogic(kanbanLogic),
       kanbanLogic,
@@ -212,7 +212,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         baseBranch: "feature/tag-2.3.0",
         defaultBranch: "develop",
       }),
-      false,
+      true,
     );
     assert.equal(
       prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
@@ -220,11 +220,18 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         defaultBranch: "develop",
         tagPattern: "release/v{{VERSION}}",
       }),
+      true,
+    );
+    assert.equal(
+      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        baseBranch: "develop",
+        defaultBranch: "develop",
+      }),
       false,
     );
   });
 
-  it("案 A: 人間がマージ済みの親 Project 統合 PR (feature/base-issue-* -> feature/tag-*) でリリース候補 PR を自動作成・累積更新し Closes #<親> を付与する", async () => {
+  it("統一仕様: 人間がマージ済みの親 Project 統合 PR (feature/base-issue-* -> feature/tag-*) で親 Issue を即 Close し、リリース候補 PR を自動作成・累積更新する", async () => {
     const rcCalls: Array<{
       head: string;
       base: string;
@@ -313,7 +320,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     assert.equal(rcCalls.length, 1);
     assert.equal(rcCalls[0]?.head, "feature/tag-2.3.0");
     assert.equal(rcCalls[0]?.base, "develop");
-    assert.deepEqual(rcCalls[0]?.closes, [459]);
+    assert.equal(rcCalls[0]?.closes, undefined);
 
     // PullRequestPresenter が既存 RC PR の収録 PR と Closes 行を累積保持することも検証
     let updatedBody = "";

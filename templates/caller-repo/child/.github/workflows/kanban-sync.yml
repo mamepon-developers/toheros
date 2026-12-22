@@ -3,6 +3,8 @@ name: "Kanban Label Sync (Label / Close -> Board)"
 on:
   issues:
     types: [labeled, closed]
+  pull_request:
+    types: [opened, edited]
   workflow_dispatch:
     inputs:
       parent_issue_number:
@@ -30,7 +32,7 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-kanban-sync:
-    # Bot によるラベル更新・クローズは各 Handler 内で Projects v2 ボードまで直接同期するため再起動せず、人間の手動操作時のみ起動する。
+    # Bot によるラベル更新・クローズ・PR 作成は各 Handler 内で直接同期するため再起動せず、人間の手動操作時のみ起動する。
     # Cross-Repo 子リポジトリ完了時の workflow_dispatch（および人間の手動再実行）は親 Project の advance-parent 起動として受け付ける。
     if: >-
       (
@@ -52,10 +54,21 @@ jobs:
             )
           )
         )
+      ) ||
+      (
+        github.event_name == 'pull_request' &&
+        !endsWith(github.event.sender.login, '[bot]') &&
+        github.event.sender.type != 'Bot' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (
+          github.event.action == 'opened' ||
+          github.event.action == 'edited'
+        )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@7ac45575f367b1f631cdce3a07808873e4e588de # v4.1.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c # v4.2.0
     with:
-      issue-number: ${{ github.event.issue.number || inputs.parent_issue_number }}
+      issue-number: ${{ github.event.issue.number || inputs.parent_issue_number || format('pr-{0}', github.event.pull_request.number) }}
+      pr-number: ${{ github.event.pull_request.number || '' }}
       event-action: ${{ github.event.action || github.event_name }}
       trigger-label: ${{ github.event.label.name || '' }}
       gh-app-id: ${{ vars.GH_APP_ID }}

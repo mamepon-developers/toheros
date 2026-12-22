@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PROJECT_INTEGRATION_PR_LINE_MARKER } from "../core/entities/constants/index.ts";
+import {
+  PROJECT_INTEGRATION_PR_LINE_MARKER,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
+} from "../core/entities/constants/index.ts";
 import {
   buildProjectIntegrationPrVariables,
   ensureLinkedIssueReference,
@@ -273,18 +277,18 @@ describe("project integration PR line", () => {
     const line = formatProjectIntegrationPrLine();
     assert.equal(
       line,
-      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます）`,
+      `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- 統合 PR: 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます）\n${UNIFIED_PR_SECTION_END_MARKER}`,
     );
   });
 
   it("formats the PR number and URL, falling back to the number only", () => {
     assert.equal(
       formatProjectIntegrationPrLine(PR),
-      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/org/repo/pull/900`,
+      `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- 統合 PR: https://github.com/org/repo/pull/900\n${UNIFIED_PR_SECTION_END_MARKER}`,
     );
     assert.equal(
       formatProjectIntegrationPrLine({ number: 7 }),
-      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- #7`,
+      `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- 統合 PR: Refs #7\n${UNIFIED_PR_SECTION_END_MARKER}`,
     );
   });
 
@@ -330,7 +334,7 @@ describe("project integration PR line", () => {
     const result = upsertProjectIntegrationPrLine(top, line);
     assert.equal(result, `${line}\n\nbody\n`);
     assert.equal(
-      result.split(PROJECT_INTEGRATION_PR_LINE_MARKER).length - 1,
+      result.split(UNIFIED_PR_SECTION_START_MARKER).length - 1,
       1,
       "the line is not duplicated",
     );
@@ -353,7 +357,7 @@ describe("project integration PR line", () => {
     const result = upsertProjectIntegrationPrLine(legacy, line);
     assert.ok(result.startsWith(`${line}\n\n## 1. 概要・目的\n`));
     assert.equal(
-      result.split(PROJECT_INTEGRATION_PR_LINE_MARKER).length - 1,
+      result.split(UNIFIED_PR_SECTION_START_MARKER).length - 1,
       1,
       "only one integration PR line remains",
     );
@@ -415,7 +419,7 @@ describe("project integration PR line", () => {
     });
     assert.equal(
       line,
-      `${PROJECT_INTEGRATION_PR_LINE_MARKER}\n## Pull Request\n\n- https://github.com/mamepon-developers/toheros/pull/1151`,
+      `${UNIFIED_PR_SECTION_START_MARKER}\n## Pull Request\n- 統合 PR: https://github.com/mamepon-developers/toheros/pull/1151\n${UNIFIED_PR_SECTION_END_MARKER}`,
     );
     const legacyBody = [
       `統合 PR: 未作成（全子 Issue が \`Release\` に到達した時点で自動作成されます） ${PROJECT_INTEGRATION_PR_LINE_MARKER}`,

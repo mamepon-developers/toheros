@@ -2,6 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import {
   getMessages,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
   AdvanceParentProjectContextDto,
@@ -9,7 +10,10 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
-import { SUPPORTED_LOCALES } from "../../../core/entities/i18n/index.ts";
+import {
+  getDecisionItemsText,
+  SUPPORTED_LOCALES,
+} from "../../../core/entities/i18n/index.ts";
 import {
   AdvanceParentProjectActionVo,
   ProjectIntegrationActionVo,
@@ -63,12 +67,20 @@ export class AdvanceParentProjectHandler
       m = getMessages(locale),
       isPendingBody = (body: string): boolean => {
         const norm = body.replace(/\r\n/g, "\n");
-        if (!norm.includes(PROJECT_INTEGRATION_PR_LINE_MARKER)) return true;
+        if (
+          !norm.includes(UNIFIED_PR_SECTION_START_MARKER) &&
+          !norm.includes(PROJECT_INTEGRATION_PR_LINE_MARKER)
+        )
+          return true;
         return SUPPORTED_LOCALES.some((loc) => {
           const pendingBlock = this.issuePresenter
-            .formatProjectIntegrationPrLine(null, loc)
-            .replace(/\r\n/g, "\n");
-          return pendingBlock.length > 0 && norm.includes(pendingBlock);
+              .formatProjectIntegrationPrLine(null, loc)
+              .replace(/\r\n/g, "\n"),
+            pendingText = getDecisionItemsText(loc).prSectionIntegrationPending;
+          return (
+            (pendingBlock.length > 0 && norm.includes(pendingBlock)) ||
+            (pendingText.length > 0 && norm.includes(pendingText))
+          );
         });
       };
     const parentRepository = ctx.parentRepository ?? ctx.repository,
@@ -142,6 +154,15 @@ export class AdvanceParentProjectHandler
               subIssueCount: subIssues.length,
             }),
         });
+        if (parent.state.getValue().trim().toLowerCase() !== "closed") {
+          await this.issuePresenter
+            .closeIssue(
+              parentRepository,
+              parent.issueNumber,
+              TrackerScopeVo.fromRepository(parentRepository),
+            )
+            .catch(() => {});
+        }
         return ok(ErrorCode.Success, {
           action: AdvanceParentProjectActionVo.CompletedWithoutIntegrationPr,
           integrationPrNumber: null,
@@ -359,6 +380,15 @@ export class AdvanceParentProjectHandler
         integrationPrNumber: pr.pullRequestNumber,
       });
     }
+    const parentHasAiLabel = parent.labels.some(
+      (l) =>
+        l.getValue().trim().toLowerCase() ===
+        ctx.config.aiLabel.getValue().trim().toLowerCase(),
+    );
+    if (parentHasAiLabel)
+      await this.prPresenter
+        .addLabels(ctx.repository, pr.pullRequestNumber, [ctx.config.aiLabel])
+        .catch(() => {});
     if (tag)
       await this.prPresenter
         .syncVersionLabel(ctx.repository, pr.pullRequestNumber, tag.bump)
@@ -376,7 +406,10 @@ export class AdvanceParentProjectHandler
       // 同じ PR ブロックが既に記録済みなら、本文を書き換えない（不要な PATCH を避ける）。
       normParentBody = parent.body.getValue().replace(/\r\n/g, "\n"),
       alreadyRecorded = (() => {
-        if (!normParentBody.includes(PROJECT_INTEGRATION_PR_LINE_MARKER))
+        if (
+          !normParentBody.includes(UNIFIED_PR_SECTION_START_MARKER) &&
+          !normParentBody.includes(PROJECT_INTEGRATION_PR_LINE_MARKER)
+        )
           return false;
         const formatted = this.issuePresenter
           .formatProjectIntegrationPrLine(createdPr, locale)

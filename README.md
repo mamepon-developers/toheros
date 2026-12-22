@@ -234,14 +234,14 @@ block-beta
 
 | ステータス | ラベル | 動かす人 | きっかけ | 役割と起動するワークフロー |
 | :--- | :--- | :---: | :--- | :--- |
-| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。`AI` 併用でガードレール内の複数子Issue（Sub-issues）と統合ブランチ `ai/project-<N>` を自動作成し（`project-decomposer.yml`）、全子Issue が `Release` に到達すると統合 PR を作成します。 |
-| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。起草前の判定（`spec-decider`）で人間の判断が必要な場合は、本文を変更せず `Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、確認事項（`decision_items` によるカテゴリ別・質問リスト・選択肢・推奨案・推奨理由）をコメントします（仕様を書き込めた上での要確認事項は `human-decision-required` を付与せず本文のバナーで構造化表示して注意喚起します）。 |
-| **`Ready`** | `status:ready` | 👤 | `AI` + `status:ready` を付与 | `AI` 付き Issue のみ実装を開始します（`implementer.yml`）。開始前に `human-decision-required` の残存とリスク表を検査し、不適格なら `Wait` へ退避します（`AI` がなければカンバン同期のみ）。 |
+| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。`AI` ラベルの有無に関わらず親統合ブランチ `ai/project-<N>`（`branches.projectBase`）を未作成なら自動作成し、`AI` 併用時はガードレール内の複数子Issue（Sub-issues）へ自動分解します（`project-decomposer.yml` / `kanban-sync.yml`）。全子Issue が `Release` に到達すると統合 PR を作成します。 |
+| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。`spec-decider` または `spec-writer` で人間の判断が必要な場合は、`Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、統一フォーマット（`decision_items` によるカテゴリ別・質問リスト・選択肢・推奨案・推奨理由・再開手順）で Issue コメント欄に投稿します（本文バナーは使用しません）。 |
+| **`Ready`** | `status:ready` | 👤 | `status:ready`（＋ `AI`）を付与 | `AI` ラベルの有無に関わらず対応する `feature/tag-<x.y.z>`（および子 Issue の場合は未作成の親統合ブランチ）を自動作成します。`AI` 付き Issue は実装を開始し（`implementer.yml`）、開始前に `human-decision-required` の残存とリスク表を検査して不適格なら `Wait` へ退避します。 |
 | **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`implementer.yml` / `revise-pr.yml`）。 |
-| **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成、レビュアー指定、受け入れ条件更新、差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
-| **`Release`** | `status:release` | 🤖👤 | PR を Approve / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。Squash Merge（`approve-release.yml`）後、スモークテスト通過で完了クローズと次 Issue 起票を行います（`deploy-and-loop.yml`）。 |
-| **`Wait`** | `status:wait` | 🤖👤 | 問題発生 / `status:wait` を付与 | **人間の判断待ち状態**です。AI は作業を止めて Issue から `AI` ラベルを自動で外し、理由をコメントします。人が対応・回答して `human-decision-required` を外し、`AI` と `status:ready` を付け直すと再開します。 |
-| **`Done`** | `status:done` | 🤖👤 | 統合 PR を Approve（Bot マージ） / Project の Close | **Project（親Issue）の完了状態**です。全子Issue の `Release` 到達後に作られる統合 PR を人がレビューして Approve し（`approve-release.yml` で Bot が自動マージ）、スモークテスト通過で完了クローズされるか、親Issue を Close すると遷移します。 |
+| **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成直後に自 Issue（および親 Issue）の `## Pull Request` セクションへ PR リンクを即時反映し、レビュアー指定・受け入れ条件更新・差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
+| **`Release`** | `status:release` | 🤖👤 | PR マージ（Bot / 人間手動） / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。`AI` ラベルの有無や Bot／人間手動マージを問わず、子 Issue は統合ブランチマージ直後、単体 Issue は `tag` ブランチマージ直後に即 Close され、`tag` マージ時はリリース候補 PR の作成・更新と `deploy-and-loop.yml` によるスモーク検証・Haiku 次 Issue 起票要否判定を行います。 |
+| **`Wait`** | `status:wait` | 🤖👤 | 問題発生 / `status:wait` を付与 | **人間の判断待ち状態**です。AI は全ステージ共通で `human-decision-required` を付与して `AI` ラベルを外し、Issue コメント欄のみに統一フォーマット（選択肢・推奨案・再開手順付き）で投稿します（PR 側はコメントせずラベル・Check Run で管理）。人が回答して `human-decision-required` を外し、`AI` と再開ラベルを付け直すと再開します。 |
+| **`Done`** | `status:done` | 🤖👤 | 統合 PR マージ（Bot / 人間手動） / Project の Close | **Project（親Issue）の完了状態**です。全子Issue の `Release` 到達後に作られる統合 PR が `tag` ブランチへマージされた直後（`AI` 付き親の Approve による Bot マージ・人間手動マージ共通）、または親Issue を Close すると即 Close されて `Done` へ遷移します。 |
 
 `Wait` に遷移する主なケース（`Backlog` の Issue は `Wait` へ移さず、`Ready` 以降でのみ遷移します）:
 
@@ -279,14 +279,17 @@ flowchart LR
     B ==>|"👤 status:ready"| RD
     W ==>|"👤 status:taskgroup"| PRJ
     W ==>|"👤 status:ready"| RD
-    PRJ -->|"🤖 1. project-decomposer<br/>🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| PRJ
+    PRJ -->|"🤖 1. project-decomposer<br/>🤖 6/7/9. advance-parent"| PRJ
     PRJ -->|"🤖 6/7/9. advance-parent"| IP
     PRJ -->|"🤖 6/7/9. advance-parent"| IR
     PRJ -->|"🤖 6/7/9. advance-parent"| W
-    PRJ -->|"🤖 6/7/9. advance-parent"| DN
+    PRJ -->|"🤖 6. approve-release<br/>🤖 6/7/9. advance-parent"| DN
     B -->|"🤖 2. spec-writer"| B
+    B -->|"🤖 6. approve-release"| REL
     RD -->|"🤖 3. implementer"| IP
+    RD -->|"🤖 6. approve-release"| REL
     IP -->|"🤖 3. implementer<br/>🤖 5. revise-pr"| IR
+    IP -->|"🤖 6. approve-release"| REL
     IR -->|"🤖 5. revise-pr"| IP
     IR -->|"🤖 4. review-gate"| IR
     IR -->|"🤖 6. approve-release<br/>🤖 7. auto-merge-gate3"| REL
@@ -337,10 +340,10 @@ flowchart LR
 | 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>（`status:ready` + `AI`） | `Ready` → `InProgress` → `InReview`<br/>（不適格・失敗時は `Wait`） | チェック①（Gate 1）とディシジョン判定を通過後、作業ブランチでコード実装・品質ゲート・受け入れ条件検収を行い、PR 作成・`AI` ラベル付与・レビュアー指定を行います（`Wait` 再開時は既存 PR ブランチを引き継ぎます）。 |
 | 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>（違反・失敗時は `Wait`） | PR 差分に対して品質ゲートとチェック②（Gate 2: 保護パス・変更規模上限・テスト削除禁止・リスク再評価・仕様整合）を実行し、合格なら PR に `auto-release:eligible`、不合格なら `auto-release:blocked` を付与します。 |
 | 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]`（`Request changes`）<br/>`workflow_run: [completed]`（CI 失敗） | `InReview` / `Wait` → `InProgress` → `InReview`<br/>（上限超過・失敗時は `Wait`） | 人間の `Request changes` 指摘または失敗した CI Check Run 要約をもとに自動修正して Push し、修正サマリーとインライン返信を投稿して再レビューを依頼します（最大 `guardrails.maxReviewIterations` 回、既定 3 回）。 |
-| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]`（`Approve`）<br/>`pull_request: [closed]`（タグブランチへの統合 PR 手動マージ互換） | `InReview` / `Wait` → `Release`<br/>`TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（競合解消不可・失敗時は `Wait`） | 人間が Approve した単体・子 Issue PR および親統合 PR を Squash Merge します（リリース候補 PR `feature/tag-*` は対象外。ベース更新時は自動リベース・AI 競合解消を実施）。子 Issue 完了時は後続ジョブ `advance-parent` を起動し、タグブランチへのマージ時はリリース候補 PR を作成・更新します。 |
-| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]`（`auto-release:eligible`）<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>（条件不一致は `InReview` 維持、マージ失敗時のみ `Wait`） | `guardrails.gate3.enabled: true`（オプトイン）のとき、リスク表・変更規模・保護パス・CI 成功・競合なし・未解決コメントなしをすべて満たす PR を人間の Approve なしで Squash Merge し、必要に応じて `advance-parent` を起動します。 |
-| 8 | 🤖 **`deploy-and-loop.yml`** | `push`（`feature/tag-*`）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>`TaskGroup` / `ProjectGroup` → `Done`<br/>（失敗時は `Wait`） | `feature/tag-*` へのマージ後にスモークテスト（および任意の SSH デプロイ）を実行し、通過した `Release` Issue およびマージ済み親統合 PR を持つ親 Issue を完了クローズします（自動翻訳コミットでは再起動しません）。さらに `loop.enabled: true` かつ起票枠内なら次の改善案 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。 |
-| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期を行います（状態遷移図上では `👤 status:*` / `👤 Close → status:done` に相当）。子 Issue Close 時は `advance-parent` も起動します。 |
+| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]`（`AI` 付き PR の `Approve`）<br/>`pull_request: [closed]`（非デフォルトブランチ向け PR の人間手動マージ） | `Backlog` / `Ready` / `InProgress` / `InReview` / `Wait` → `Release`<br/>`TaskGroup` / `ProjectGroup` → `Done`<br/>（競合解消不可・失敗時は `Wait`） | 人間が Approve した `AI` ラベル付き PR（単体・子・`AI` 付き親統合 PR）を Squash Merge します（`AI` ラベル無し PR は人間 Approve で自動マージせず、人間が手動マージした際に Bot マージと同じ後処理を実行）。マージ直後に子 Issue・単体 Issue（`Release`）および親 Issue（`Done`）を即 Close し、子 Issue 完了時は `advance-parent` 起動、`tag` ブランチへのマージ時はリリース候補 PR を作成・更新します。 |
+| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]`（`auto-release:eligible`）<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>（条件不一致は PR コメントなしで `InReview` 維持、マージ失敗時のみ `Wait`） | `guardrails.gate3.enabled: true`（オプトイン）のとき、リスク表・変更規模・保護パス・CI 成功・競合なし・未解決コメントなしをすべて満たす PR を人間の Approve なしで Squash Merge し、マージ直後に対象 Issue を即 Close して必要に応じて `advance-parent` を起動します。 |
+| 8 | 🤖 **`deploy-and-loop.yml`** | `pull_request: [closed]`（①子 PR→統合ブランチ、②単体 PR→`tag`、③親統合 PR→`tag` のマージ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | `tag` ブランチマージ時はスモークテスト（および任意の SSH デプロイ）を実行したうえで、3 種の PR マージをトリガーとして `loop.enabled: true` かつ起票枠内なら Haiku（`issue-discoverer`）で新規 Issue 起票の必要有無を判定し、必要な場合のみ 1 件（不要なら 0 件）の改善 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。 |
+| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>`pull_request: [opened, edited]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期に加え、親グループ化時の統合ブランチ自動作成・`status:ready` 着手時の `tag`（および未作成の親統合）ブランチ自動作成・手動 PR 作成時の Issue 本文 `## Pull Request` 記載を行います。子 Issue Close 時は `advance-parent` も起動します。 |
 
 - **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
 - **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、`6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml`（および Cross-Repo の子からの `workflow_dispatch`）の後続ジョブとして起動する共通ステージです。子 Issue 群の状態を集約して親 Issue のステータスを更新し（1 つでも `Wait` → `Wait`、全子がレビュー以降 → `InReview`、1 つでも着手済み → `InProgress`、全子完了時は統合ブランチがあれば統合 PR を作成し、統合ブランチがなければ親が `TaskGroup` / `ProjectGroup` なら `Done`・`Task` なら `Release`）、親統合を進行します。

@@ -267,7 +267,7 @@ describe("Execution handlers i18n", () => {
     assert.equal(failRes.success, false);
     assert.match(
       hFail.comments[0],
-      /Moved to `Wait`[\s\S]*https:\/\/e\/run\/312/,
+      /Human decision required \(Status: `Wait`\)[\s\S]*https:\/\/e\/run\/312/,
     );
 
     const hResume = buildHarness();
