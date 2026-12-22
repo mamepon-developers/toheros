@@ -8,6 +8,18 @@ import type {
   SyncKanbanResultDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
+import type {
+  BranchName,
+  PullRequestNumber,
+} from "../../../core/entities/vo/index.ts";
+
+export interface SyncKanbanPullRequestLink {
+  readonly pullRequestNumber: PullRequestNumber;
+  readonly htmlUrl: string;
+  readonly title: string;
+  readonly headBranch: BranchName;
+  readonly isProjectIntegrationPr?: boolean;
+}
 
 export interface SyncKanbanContextDto {
   readonly issue: IssueContextDto;
@@ -18,6 +30,9 @@ export interface SyncKanbanContextDto {
   readonly hasParent?: boolean;
   readonly subIssueCount?: number;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
+  readonly defaultBranch?: BranchName;
+  readonly loadDefaultBranch?: () => Promise<BranchName>;
+  readonly pullRequestLink?: SyncKanbanPullRequestLink | null;
   /** 対象 Issue に紐づく PR が既にマージ済みかどうか（省略時は checkLinkedPullRequestMerged で遅延判定）。 */
   readonly linkedPullRequestMerged?: boolean;
   /** Wait 状態の対象 Issue について、紐づく PR がマージ済みかを判定する。 */

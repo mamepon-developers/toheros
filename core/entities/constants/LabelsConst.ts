@@ -106,6 +106,7 @@ export const LABEL_DESCRIPTIONS: Readonly<Record<string, string>> = {
 
 /** Comment prefixes posted by the workflow itself (excluded from human instruction context). */
 export const AUTOMATED_SYSTEM_COMMENT_PREFIXES: readonly string[] = [
+  "<!-- toheros:human-decision -->",
   "⏸️ **",
   "⚠️ **",
   "❌ **",

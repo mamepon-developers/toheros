@@ -1,5 +1,7 @@
 import { inject, injectable, optional } from "inversify";
 import {
+  CHILD_PR_LINKS_END_MARKER,
+  CHILD_PR_LINKS_START_MARKER,
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
   DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
@@ -8,8 +10,12 @@ import {
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_PREFIX_AUTO_RELEASE,
+  PR_SECTION_END_MARKER,
+  PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   REVISION_CHECK_RUN_NAME,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
   ClientCreateCheckRunInputDto,
@@ -101,8 +107,38 @@ const SUB_ISSUES_HEADING_RE = new RegExp(
 
 const FENCE_RE = /^\s*(`{3,}|~{3,})/;
 
+function stripMarkerRange(
+  source: string,
+  startMarker: string,
+  endMarker: string,
+): string {
+  let cur = source;
+  while (true) {
+    const s = cur.indexOf(startMarker),
+      e = cur.indexOf(endMarker);
+    if (s === -1 || e === -1 || e <= s) break;
+    cur = `${cur.slice(0, s)}${cur.slice(e + endMarker.length)}`;
+  }
+  return cur;
+}
+
 function stripProjectIntegrationPrEntries(source: string): string {
-  const rawLines = source.split("\n"),
+  let withoutPairs = stripMarkerRange(
+    source,
+    UNIFIED_PR_SECTION_START_MARKER,
+    UNIFIED_PR_SECTION_END_MARKER,
+  );
+  withoutPairs = stripMarkerRange(
+    withoutPairs,
+    PR_SECTION_START_MARKER,
+    PR_SECTION_END_MARKER,
+  );
+  withoutPairs = stripMarkerRange(
+    withoutPairs,
+    CHILD_PR_LINKS_START_MARKER,
+    CHILD_PR_LINKS_END_MARKER,
+  );
+  const rawLines = withoutPairs.split("\n"),
     lineAt = (idx: number): string => rawLines[idx] ?? "",
     kept: string[] = [];
   let inFence = false,

@@ -189,23 +189,59 @@ export class ImplementHandler implements IImplementHandler {
     // 親が別リポジトリなら統合ブランチ・childIssue パターンは使わず、通常 PR とする。
     const crossRepoParent =
       ctx.issue.parentInDifferentRepository?.getValue() ?? false;
-    const baseDec = this.projectLogic.resolveImplementationBaseBranch({
-        defaultBranch: ctx.defaultBranch,
-        parentIssueNumber: ctx.parentIssueNumber,
-        parentLabels: ctx.parentLabels,
-        parentEvents: ctx.parentEvents,
-        projectBranchExists: ctx.projectBranchExists,
-        projectBranchPattern: config.branches.projectBase,
-        parentInDifferentRepository: crossRepoParent,
-      }),
-      workingBranch = this.projectLogic.buildIssueWorkingBranch({
+    let baseDec = this.projectLogic.resolveImplementationBaseBranch({
+      defaultBranch: ctx.defaultBranch,
+      parentIssueNumber: ctx.parentIssueNumber,
+      parentLabels: ctx.parentLabels,
+      parentEvents: ctx.parentEvents,
+      projectBranchExists: ctx.projectBranchExists,
+      projectBranchPattern: config.branches.projectBase,
+      parentInDifferentRepository: crossRepoParent,
+    });
+    try {
+      // Policy 1: 同一リポジトリの親グループが存在するのに統合ブランチが未作成なら自動作成する。
+      if (
+        !baseDec.isProjectBranch &&
+        !crossRepoParent &&
+        ctx.projectBranchExists !== true &&
+        typeof this.prPresenter.createRemoteBranchFromBase === "function"
+      ) {
+        const potentialProjectDec =
+          this.projectLogic.resolveImplementationBaseBranch({
+            defaultBranch: ctx.defaultBranch,
+            parentIssueNumber: ctx.parentIssueNumber,
+            parentLabels: ctx.parentLabels,
+            parentEvents: ctx.parentEvents,
+            projectBranchExists: true,
+            projectBranchPattern: config.branches.projectBase,
+            parentInDifferentRepository: false,
+          });
+        if (potentialProjectDec.isProjectBranch) {
+          await this.prPresenter.createRemoteBranchFromBase(
+            repo,
+            potentialProjectDec.baseBranch,
+            ctx.defaultBranch,
+          );
+          baseDec = potentialProjectDec;
+        }
+      }
+      // Policy 2: 子 Issue 着手時も対応する tag ブランチが未作成なら作成しておく。
+      if (baseDec.isProjectBranch) {
+        await resolveTagBaseBranch({
+          versionLogic: this.versionLogic,
+          prPresenter: this.prPresenter,
+          repository: repo,
+          labels: [...(ctx.parentLabels ?? []), ...issue.labels],
+          defaultBranch: ctx.defaultBranch,
+          tagPattern: config.branches.tag,
+        }).catch(() => {});
+      }
+      const workingBranch = this.projectLogic.buildIssueWorkingBranch({
         issueNumber: num,
         hasParentProject: baseDec.isProjectBranch && !crossRepoParent,
         branches: config.branches,
       });
-    let baseBranch = baseDec.baseBranch;
-    try {
-      baseBranch = await this.resolveStandaloneBase(ctx, baseDec);
+      const baseBranch = await this.resolveStandaloneBase(ctx, baseDec);
       const baseVal = baseBranch.getValue(),
         workVal = workingBranch.getValue(),
         resume = ctx.detectReviewResume

@@ -12,6 +12,8 @@ import type {
   IssueNumber,
   RepositorySlug,
 } from "../../../core/entities/vo/index.ts";
+import type { LoopMergeTriggerKind } from "../../logic/interfaces/IPrMergeLogic.ts";
+
 export type DeployAndDiscoverContextDto = {
   readonly repository: RepositorySlug;
   readonly config: AiLoopConfigDto;
@@ -19,6 +21,10 @@ export type DeployAndDiscoverContextDto = {
   readonly releaseTargets: readonly ReleaseTargetInputDto[];
   readonly openAiBacklogCount: number;
   readonly recentIssueTitles: readonly string[];
+  readonly mergeTriggerMatched?: boolean;
+  readonly mergeTriggerKind?: LoopMergeTriggerKind | null;
+  readonly mergedPrSummary?: string;
+  readonly skipDeployVerification?: boolean;
   readonly sshDeploy?: SshDeployConfigDto | null;
   readonly loadParentAdvanceContext?: (
     issueNumber: IssueNumber,

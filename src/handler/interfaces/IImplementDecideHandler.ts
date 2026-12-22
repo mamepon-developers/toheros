@@ -3,6 +3,7 @@ import type {
   ImplementDecisionDto,
   ImplementPrepareDto,
   ImplementStageContextDto,
+  serializeDecisionItems,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
@@ -28,6 +29,7 @@ export interface ImplementDecisionResultPayload {
   readonly estimatedSeverity: RiskLevelValue | null;
   readonly taskCategory?: TaskCategoryValue | null;
   readonly deciderReason?: string;
+  readonly decisionItems?: ReturnType<typeof serializeDecisionItems>;
   readonly candidatePaths: readonly string[];
   readonly protectedCandidatePaths: readonly string[];
   readonly bypassed: boolean;

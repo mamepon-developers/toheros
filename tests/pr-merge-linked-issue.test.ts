@@ -232,7 +232,7 @@ describe("issueKeyPrefix（外部チケットキー）", () => {
     );
   });
 
-  it("loadDeployAndDiscoverContext のコミットメッセージ抽出が prefix に従う", async () => {
+  it("loadDeployAndDiscoverContext は即時クローズ統一後コミットメッセージからの Issue 再取得を行わず releaseTargets を空にする", async () => {
     const dir = mkdtempSync(join(tmpdir(), "toheros-prefix-"));
     const run = async (prefix: string, message: string) => {
       const eventPath = join(dir, "event.json"),
@@ -266,15 +266,16 @@ describe("issueKeyPrefix（外部チケットキー）", () => {
             return {} as T;
           },
         });
-      await container
+      const ctx = await container
         .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
         .loadDeployAndDiscoverContext();
+      assert.deepEqual(ctx.releaseTargets, []);
       return fetched;
     };
     try {
       assert.deepEqual(await run("PROJ", "feat: task (#45)"), []);
-      assert.deepEqual(await run("PROJ", "feat: PROJ-12 task (#45)"), ["12"]);
-      assert.deepEqual(await run("", "feat: task (#45)"), ["45"]);
+      assert.deepEqual(await run("PROJ", "feat: PROJ-12 task (#45)"), []);
+      assert.deepEqual(await run("", "feat: task (#45)"), []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

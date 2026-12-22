@@ -95,7 +95,7 @@ const PROMPT_SPECS: Record<string, PromptStaticPrefixSpec> = {
   },
   "issue-discoverer.md": {
     staticPlaceholders: ["FOCUS_AREAS", "REPO_CONFIG_JSON", "OUTPUT_LANGUAGE"],
-    dynamicPlaceholders: ["RECENT_ISSUES_LIST"],
+    dynamicPlaceholders: ["RECENT_ISSUES_LIST", "MERGED_PR_CONTEXT"],
     staticAnchors: [
       "## 重点探索ディレクトリ",
       "## 出力フォーマット（厳守）",
@@ -293,6 +293,9 @@ function buildDynamicVars(variant: "A" | "B"): Record<string, string | number> {
     BASE_BRANCH: isA ? "feature/tag-2.8.1" : "feature/base-issue-500",
     CONFLICTED_FILES_LIST: isA ? "- `src/a.ts`" : "- `src/b.ts`",
     RECENT_ISSUES_LIST: isA ? "- Issue A" : "- Issue B",
+    MERGED_PR_CONTEXT: isA
+      ? "#10 feat: A (feature/issue-10 -> feature/tag-1.0.0)"
+      : "#20 fix: B (feature/issue-20 -> feature/base-issue-5)",
     FULL_TRANSLATION: isA ? "false" : "true",
     CHANGED_RANGES: isA ? "10-20" : "1-500",
     README_DIFF_PATH: isA ? "/tmp/a/README.diff" : "/tmp/b/README.diff",

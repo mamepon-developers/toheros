@@ -146,7 +146,7 @@ describe("template-engine & claude JSON parser", () => {
 
     assert.ok(
       first.startsWith(
-        "<!-- ai-pr-link-start -->\n## Pull Request\n- Refs #44 feat: first PR (#10)\n<!-- ai-pr-link-end -->\n\n<!-- ai-spec-generated -->",
+        "<!-- toheros:pr-section:start -->\n## Pull Request\n- Refs #44 feat: first PR (#10)\n<!-- toheros:pr-section:end -->\n\n<!-- ai-spec-generated -->",
       ),
     );
     assert.equal(hasSpecMarker(first), true);
@@ -173,13 +173,16 @@ describe("template-engine & claude JSON parser", () => {
     );
     const body = "<!-- ai-spec-generated -->\n本文",
       a = upsertChildPullRequestLink(body, 10, u1, "PR 1");
-    assert.ok(a.startsWith(body));
+    assert.ok(
+      a.startsWith("<!-- toheros:pr-section:start -->\n## Pull Request\n"),
+    );
+    assert.ok(a.endsWith(body));
     const b = upsertChildPullRequestLink(a, 11, u2, "PR 2"),
       c = upsertChildPullRequestLink(b, 10, u1b, "PR 3");
-    assert.ok(c.includes("- Refs #11: Refs #2 PR 2"));
-    assert.ok(c.includes("- Refs #10: Refs #3 PR 3"));
+    assert.ok(c.includes("  - Refs #11: Refs #2 PR 2"));
+    assert.ok(c.includes("  - Refs #10: Refs #3 PR 3"));
     assert.equal(c.includes("Refs #1 PR 1"), false);
-    assert.equal((c.match(/- Refs #10:/g) ?? []).length, 1);
+    assert.equal((c.match(/Refs #10:/g) ?? []).length, 1);
     assert.equal(upsertChildPullRequestLink(c, 10, u1b, "PR 3"), c);
     assert.ok(c.includes("<!-- ai-spec-generated -->"));
   });

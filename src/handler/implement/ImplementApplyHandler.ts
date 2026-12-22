@@ -127,6 +127,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     ctx: ImplementContextDto | ImplementStageContextDto,
     ticketScope: TrackerScopeVo,
     extra = "",
+    pullRequestNumber: number | null = null,
   ): Promise<void> {
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
@@ -149,6 +150,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         WaitReasonCategory.ExecutionError,
         config.aiLabel,
         ticketScope,
+        pullRequestNumber !== null ? { pullRequestNumber } : undefined,
       )
       .catch(() => {});
   }
@@ -161,7 +163,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       locale = config.locale.getValue(),
       repo = issue.repository,
       num = issue.issueNumber,
-      ticketScope = TrackerScopeVo.fromRepository(repo);
+      ticketScope = TrackerScopeVo.fromRepository(repo),
+      prNumber =
+        prepared.pullRequestNumber?.getValue() ??
+        prepared.resume?.pullRequestNumber.getValue() ??
+        null;
     if ((await this.support.inspectLatestState(ctx, false)).stale)
       return this.staleResult();
     await this.support.releaseAutoGate(ctx, prepared);
@@ -183,6 +189,13 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       ),
       config.aiLabel,
       ticketScope,
+      {
+        ...(prNumber !== null ? { pullRequestNumber: prNumber } : {}),
+        ...(prepared.escalationDecisionItems &&
+        prepared.escalationDecisionItems.length > 0
+          ? { decisionItems: prepared.escalationDecisionItems }
+          : {}),
+      },
     );
     return ok(ErrorCode.Success, {
       outcome: ImplementOutcomeVo.EscalatedWait,
@@ -366,12 +379,18 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             this.versionLogic.resolveVersionBumpFromLabels(issue.labels),
           )
           .catch(() => {});
+      // Policy 6: 品質ゲート成否に関わらず PR 作成直後に自 Issue および親 Issue の ## Pull Request へ記載する。
+      await this.support.recordPullRequestLinks({
+        ctx,
+        workingBody,
+        currentIssueBodyStr,
+        prUrl,
+        prTitle: rendered.title.getValue(),
+        prNumber: pr.pullRequestNumber,
+        isProjectBranch,
+        ticketScope,
+      });
       if (hasFailure) {
-        if (workingBody !== currentIssueBodyStr) {
-          await this.issuePresenter
-            .updateIssueBody(repo, num, workingBody, ticketScope)
-            .catch(() => {});
-        }
         const failure = this.support.buildFailureNotice({
           agentFailedMsg,
           gateFailedMsg,
@@ -384,9 +403,13 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           locale: config.locale,
         });
         prFailureNotice = failure.notice;
-        await this.prPresenter
-          .postComment(repo, pr.pullRequestNumber, prFailureNotice)
-          .catch(() => {});
+        await Promise.resolve(
+          this.prPresenter.setAutoReleaseGateLabel?.(
+            repo,
+            pr.pullRequestNumber,
+            false,
+          ),
+        ).catch(() => {});
         throw new Error(failure.thrownMessage);
       }
       const resumeLogin = resume?.targetReview.user?.login?.getValue();
@@ -400,31 +423,6 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           pr.pullRequestNumber,
           reviewers,
         );
-      const nextBody = this.issuePresenter.upsertPullRequestSection(
-        workingBody,
-        prUrl,
-        rendered.title.getValue(),
-        pr.pullRequestNumber.getValue(),
-      );
-      if (nextBody !== currentIssueBodyStr)
-        await this.issuePresenter.updateIssueBody(
-          repo,
-          num,
-          nextBody,
-          ticketScope,
-        );
-      if (isProjectBranch && ctx.parentIssueNumber)
-        await this.issuePresenter
-          .linkChildPullRequestToParent(
-            repo,
-            ctx.parentIssueNumber,
-            num,
-            prUrl,
-            rendered.title.getValue(),
-            pr.pullRequestNumber.getValue(),
-            ticketScope,
-          )
-          .catch(() => {});
       const elevation = resolveUpwardRiskUpdate({
         riskLogic: this.riskLogic,
         currentLabels: latestCheck.latestLabels,
@@ -469,7 +467,15 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           : protectedReason !== null
             ? `\n\n${protectedReason}`
             : "";
-      await this.retreatExecutionWait(ctx, ticketScope, suffix);
+      await this.retreatExecutionWait(
+        ctx,
+        ticketScope,
+        suffix,
+        createdPrNumber ??
+          prepared.pullRequestNumber?.getValue() ??
+          prepared.resume?.pullRequestNumber.getValue() ??
+          null,
+      );
       return fail(
         ErrorCode.ExternalServiceError,
         err instanceof Error ? err.message : String(err),

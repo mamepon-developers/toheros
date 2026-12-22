@@ -1,8 +1,5 @@
 import { inject, injectable } from "inversify";
-import {
-  getMessages,
-  type MessageCatalog,
-} from "../../../core/entities/constants/index.ts";
+import { getMessages } from "../../../core/entities/constants/index.ts";
 import type { AutoMergeGate3ResultDto } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -12,7 +9,6 @@ import {
 import {
   AutoMergeGate3OutcomeVo,
   FlagVo,
-  type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
   ItemStateVo,
   PromoteReleaseOutcomeVo,
@@ -26,47 +22,6 @@ import type {
   IAutoMergeGate3Handler,
 } from "../interfaces/IAutoMergeGate3Handler.ts";
 import type { IPromoteReleaseHandler } from "../interfaces/IPromoteReleaseHandler.ts";
-
-const reasonText = (m: MessageCatalog, code: Gate3ReasonCodeValue): string => {
-  switch (code) {
-    case "ok":
-      return m.gate3ReasonOk;
-    case "disabled":
-      return m.gate3ReasonDisabled;
-    case "missing_ai_label":
-      return m.gate3ReasonMissingAiLabel;
-    case "missing_eligible_label":
-      return m.gate3ReasonMissingEligibleLabel;
-    case "blocked_label":
-      return m.gate3ReasonBlockedLabel;
-    case "wait_label":
-      return m.gate3ReasonWaitLabel;
-    case "missing_risk_labels":
-      return m.gate3ReasonMissingRiskLabels;
-    case "risk_not_allowed":
-      return m.gate3ReasonRiskNotAllowed;
-    case "too_many_files":
-      return m.gate3ReasonTooManyFiles;
-    case "too_many_lines":
-      return m.gate3ReasonTooManyLines;
-    case "protected_path_changed":
-      return m.gate3ReasonProtectedPathChanged;
-    case "ci_not_success":
-      return m.gate3ReasonCiNotSuccess;
-    case "not_mergeable":
-      return m.gate3ReasonNotMergeable;
-    case "dirty":
-      return m.gate3ReasonDirty;
-    case "unresolved_review_comments":
-      return m.gate3ReasonUnresolvedReviewComments;
-    case "release_candidate_pr":
-      return m.gate3ReasonReleaseCandidatePr;
-    case "parent_project_pr":
-      return m.gate3ReasonParentProjectPr;
-    case "project_child_pr":
-      return m.gate3ReasonProjectChildPr;
-  }
-};
 
 @injectable()
 export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
@@ -134,19 +89,7 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
           reasonCode: decision.reasonCode,
         });
       }
-      const suppressPendingCiComment =
-        ctx.ciPending === true &&
-        decision.reasonCode.equals(Gate3ReasonCodeVo.CiNotSuccess);
-      if (!suppressPendingCiComment) {
-        await this.prPresenter.postComment(
-          pr.repository,
-          prNum,
-          m.gate3NotAllowedComment(
-            prNum.getValue(),
-            reasonText(m, decision.reasonCode.getValue()),
-          ),
-        );
-      }
+      // Policy 7: Gate 3 条件外は正常な人間レビュー待ち（InReview）のため PR コメントは投稿せずラベルで管理する。
       return ok(ErrorCode.Success, {
         outcome: AutoMergeGate3OutcomeVo.Held,
         reasonCode: decision.reasonCode,

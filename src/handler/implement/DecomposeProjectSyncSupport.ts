@@ -6,6 +6,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
+  type DecisionItemDto,
   type DecomposeProjectLatestStateDto,
   type DecomposeProjectResultDto,
   type ProjectSyncOutputDto,
@@ -180,6 +181,7 @@ export async function executeProjectSync(
   }
   const escalateWait = async (
     reason: string,
+    decisionItems?: readonly DecisionItemDto[],
   ): Promise<LogicResult<DecomposeProjectResultDto>> => {
     await deps.kanbanPresenter.syncIssueLabels({
       repository: repo,
@@ -194,6 +196,11 @@ export async function executeProjectSync(
       locale,
       WaitReasonCategory.HumanDecisionRequired,
       config.aiLabel,
+      undefined,
+      {
+        decisionItems,
+        resumeStatusLabel: "status:sync",
+      },
     );
     return ok(ErrorCode.Success, {
       outcome: DecomposeProjectOutcomeVo.EscalatedWait,
@@ -267,6 +274,7 @@ export async function executeProjectSync(
     if (parsedOut.needsHumanDecision.getValue()) {
       return escalateWait(
         syncMsg.needsDecisionWaitReason(parsedOut.decisionReason?.getValue()),
+        parsedOut.decisionItems,
       );
     }
     let parentNodeId = initialNodeId,
@@ -331,6 +339,7 @@ export async function executeProjectSync(
       ].filter(Boolean);
       return escalateWait(
         syncMsg.noImpactedReposWaitReason(detailParts.join("\n\n")),
+        parsedOut.decisionItems,
       );
     }
     const parentRef = `${parentSlug}#${num.getValue()}`,

@@ -36,7 +36,10 @@ import type {
 } from "../vo/index.ts";
 import type { AiLoopConfigDto } from "./AiLoopConfigDto.ts";
 import type { CachePlanInputDto } from "./CacheDto.ts";
-import type { RevisionSummaryDto } from "./ClaudeResponseDto.ts";
+import type {
+  DecisionItemDto,
+  RevisionSummaryDto,
+} from "./ClaudeResponseDto.ts";
 import type {
   ClientFailedCheckRunDto,
   ClientIssueCommentDto,
@@ -299,6 +302,7 @@ export interface ImplementPrepareDto {
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationStatus?: Nullable<KanbanStatus>;
   readonly escalationWaitReason?: Nullable<TextVo>;
+  readonly escalationDecisionItems?: readonly DecisionItemDto[];
   /** Decide ステージ（proceed）で統合された実質リスク・タスク種別と根拠（上方向反映・動的ルーティング用）。 */
   readonly decidedFromGate?: FlagVo;
   readonly decidedTaskCategory?: Nullable<TaskCategoryVo>;
@@ -383,6 +387,7 @@ export interface RevisePrPrepareDto {
   /** outcome が escalated_wait のとき apply が投稿する Wait 理由。 */
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationWaitReason?: Nullable<TextVo>;
+  readonly escalationDecisionItems?: readonly DecisionItemDto[];
   /** Decide ステージ（proceed）で統合された実質リスク・タスク種別と根拠（上方向反映・動的ルーティング用）。 */
   readonly decidedFromGate?: FlagVo;
   readonly decidedTaskCategory?: Nullable<TaskCategoryVo>;

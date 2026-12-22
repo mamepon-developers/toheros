@@ -2,6 +2,7 @@ import type { WaitReasonCategory } from "../../../core/entities/constants/WaitRe
 import type {
   ChecklistItemDto,
   ClientCreatedIssueDto,
+  DecisionItemDto,
   ReviewGateCommentInputDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
@@ -14,6 +15,20 @@ import type {
   TextVo,
   TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
+
+export interface HumanDecisionCommentOptions {
+  readonly statusLabel?: string;
+  readonly pullRequestNumber?: number | null;
+  readonly decisionItems?: readonly DecisionItemDto[];
+  readonly resumeStatusLabel?: string;
+}
+
+export interface ProjectIntegrationPrRef {
+  readonly number: number;
+  readonly htmlUrl?: string | null;
+  readonly title?: string | null;
+}
+
 export interface IIssuePresenter {
   renderSpecBody(
     variables: TemplateVariables,
@@ -35,6 +50,7 @@ export interface IIssuePresenter {
     prUrl: string,
     prTitle?: string,
     prNumber?: number,
+    locale?: SupportedLocale,
   ): string;
   linkChildPullRequestToParent(
     repository: RepositorySlug,
@@ -44,6 +60,7 @@ export interface IIssuePresenter {
     prTitle?: string,
     prNumber?: number,
     trackerScope?: TrackerScopeVo,
+    locale?: SupportedLocale,
   ): Promise<void>;
   extractUncheckedChecklist(markdown: string): readonly ChecklistItemDto[];
   applyVerifiedChecklist(
@@ -51,12 +68,12 @@ export interface IIssuePresenter {
     verifiedIndices: readonly number[],
   ): string;
   formatProjectIntegrationPrLine(
-    pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
+    pr?: ProjectIntegrationPrRef | null,
     locale?: SupportedLocale,
   ): string;
   upsertProjectIntegrationPrLine(
     body: string,
-    pr?: { readonly number: number; readonly htmlUrl?: string | null } | null,
+    pr?: ProjectIntegrationPrRef | null,
     locale?: SupportedLocale,
   ): string;
   /** 子 Issue の進捗リンク節を本文へ冪等に upsert する（別リポジトリは `owner/repo#N`）。 */
@@ -82,6 +99,7 @@ export interface IIssuePresenter {
     category?: WaitReasonCategory,
     aiLabel?: LabelName | string,
     trackerScope?: TrackerScopeVo,
+    options?: HumanDecisionCommentOptions,
   ): Promise<void>;
   removeAiLabel?(
     repository: RepositorySlug,

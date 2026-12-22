@@ -1,8 +1,8 @@
 name: "Release Deploy, Verify & Autonomous Loop"
 
 on:
-  push:
-    branches: ["feature/tag-*"]
+  pull_request:
+    types: [closed]
   workflow_dispatch:
     inputs:
       discover_only:
@@ -19,13 +19,15 @@ permissions:
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
 jobs:
   call-deploy-and-loop:
-    # 自動翻訳コミット（Translated-From: トレーラー付き）や github-actions[bot] による push では再起動しない。
+    # 1) 親統合ブランチへの子 PR マージ、2) tag ブランチへの単体 PR マージ、3) 親統合ブランチの tag ブランチへのマージ、および手動起動で実行する。
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
-        github.event_name == 'push' &&
-        github.actor != 'github-actions[bot]' &&
-        !contains(github.event.head_commit.message || '', 'Translated-From:')
+        github.event_name == 'pull_request' &&
+        github.event.action == 'closed' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref != github.event.repository.default_branch &&
+        !startsWith(github.event.pull_request.head.ref, 'feature/tag-')
       )
     uses: mamepon-developers/toheros/.github/workflows/reusable-deploy-and-loop.yml@7ac45575f367b1f631cdce3a07808873e4e588de # v4.1.0
     with:

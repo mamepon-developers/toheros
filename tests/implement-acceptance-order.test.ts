@@ -382,11 +382,12 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
     assert.equal(count(calls, "addLabels"), 1);
     assert.equal(count(calls, "requestReviewers"), 0);
-    assert.deepEqual(bodies, ["- [x] A\n- [ ] B"]);
-    assert.equal(prComments.length, 1);
-    assert.equal(prComments[0]?.pr, 500);
-    assert.match(prComments[0]?.body ?? "", /\[1\]/);
-    assert.match(prComments[0]?.body ?? "", /- \[ \] B/);
+    assert.deepEqual(bodies, [
+      "- [x] A\n- [ ] B\nPR: https://github.com/o/r/pull/500",
+    ]);
+    assert.equal(prComments.length, 0);
+    assert.match(waitReasons[0] ?? "", /\[1\]/);
+    assert.match(waitReasons[0] ?? "", /- \[ \] B/);
     assert.match(waitReasons[0] ?? "", /PR: #500/);
     assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
     assert.equal(calls.at(-1), "postWaitComment");
@@ -409,7 +410,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
   });
 
   it("updates the PR with unmet comment without revision-summarizer on the resume path when required criteria are unmet (#680)", async () => {
-    const { res, calls, prComments } = await runImplement({
+    const { res, calls, prComments, waitReasons } = await runImplement({
       checklist: true,
       acceptance: { verified_indices: [], unmet_required_indices: [0] },
       resume: true,
@@ -420,9 +421,9 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(count(calls, "addLabels"), 1);
     assert.equal(count(calls, "runJson:revision-summarizer.md"), 0);
     assert.equal(count(calls, "requestReviewers"), 0);
-    assert.equal(count(calls, "postComment"), 1);
-    assert.match(prComments[0]?.body ?? "", /\[0\]/);
-    assert.equal(count(calls, "updateIssueBody"), 0);
+    assert.equal(prComments.length, 0);
+    assert.match(waitReasons[0] ?? "", /\[0\]/);
+    assert.equal(count(calls, "updateIssueBody"), 1);
     assert.equal(calls.at(-2), `sync:${KanbanStatus.Wait.getValue()}`);
     assert.equal(calls.at(-1), "postWaitComment");
   });
@@ -459,22 +460,21 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       gateMessage: "Command failed: pnpm test",
     });
     assert.equal(res.success, false);
-    assert.equal(prComments.length, 1);
-    assert.equal(prComments[0]?.pr, 500);
-    assert.ok(prComments[0]?.body.includes("Command failed: pnpm test"));
-    assert.ok(prComments[0]?.body.includes("```"));
+    assert.equal(prComments.length, 0);
     assert.ok(waitReasons[0]?.includes("#500"));
     assert.ok(waitReasons[0]?.includes("Command failed: pnpm test"));
+    assert.ok(waitReasons[0]?.includes("```"));
   });
 
   it("長大な品質ゲートエラーは末尾側を残して切り詰める", async () => {
-    const { prComments } = await runImplement({
+    const { prComments, waitReasons } = await runImplement({
       checklist: false,
       acceptance: { verified_indices: [], unmet_required_indices: [] },
       gateFail: true,
       gateMessage: `HEAD${"x".repeat(5000)}TAIL`,
     });
-    const body = prComments[0]?.body ?? "";
+    assert.equal(prComments.length, 0);
+    const body = waitReasons[0] ?? "";
     assert.ok(body.includes("TAIL"));
     assert.equal(body.includes("HEAD"), false);
     assert.ok(body.length < 3500);
@@ -493,13 +493,14 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
   });
 
   it("resume 経路でも品質ゲート失敗時に PR コメントを投稿する", async () => {
-    const { prComments } = await runImplement({
+    const { prComments, waitReasons } = await runImplement({
       checklist: false,
       acceptance: { verified_indices: [], unmet_required_indices: [] },
       gateFail: true,
       resume: true,
     });
-    assert.ok(prComments.some((c) => c.body.includes("quality gate failed")));
+    assert.equal(prComments.length, 0);
+    assert.ok(waitReasons.some((c) => c.includes("quality gate failed")));
   });
 
   it("品質ゲート失敗かつ変更なしの場合は PR を作成せず Wait + fail にする", async () => {
@@ -614,11 +615,9 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
       useRealShellRunForGates: true,
     });
     assert.equal(res.success, false);
-    const prBody = prComments[0]?.body ?? "";
+    assert.equal(prComments.length, 0);
     const waitBody = waitReasons[0] ?? "";
-    assert.match(prBody, /Command failed \(exit 1\):/);
-    assert.ok(prBody.includes("lint error: foo"));
-    assert.equal(prBody.split("lint error: foo").length - 1, 1);
+    assert.match(waitBody, /Command failed \(exit 1\):/);
     assert.ok(waitBody.includes("PR: #500"));
     assert.ok(waitBody.includes("lint error: foo"));
     assert.equal(waitBody.split("lint error: foo").length - 1, 1);
@@ -638,8 +637,7 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
     assert.equal(count(calls, "addLabels"), 1);
     assert.equal(count(calls, "requestReviewers"), 0);
-    assert.equal(prComments.length, 1);
-    assert.match(prComments[0]?.body ?? "", /Reached max turns \(50\)/);
+    assert.equal(prComments.length, 0);
     assert.match(waitReasons[0] ?? "", /PR: #500/);
     assert.match(waitReasons[0] ?? "", /Reached max turns \(50\)/);
     assert.equal(
@@ -710,9 +708,9 @@ describe("ImplementHandler acceptance-checker ordering (#243)", () => {
     assert.equal(count(calls, "createOrUpdatePullRequest"), 1);
     assert.equal(count(calls, "addLabels"), 1);
     assert.equal(count(calls, "requestReviewers"), 0);
-    assert.equal(prComments.length, 1);
+    assert.equal(prComments.length, 0);
     assert.match(
-      prComments[0]?.body ?? "",
+      waitReasons[0] ?? "",
       /Reached maximum number of turns \(15\)/,
     );
     assert.match(waitReasons[0] ?? "", /PR: #500/);

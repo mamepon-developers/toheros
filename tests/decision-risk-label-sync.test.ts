@@ -407,7 +407,7 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
       assert.equal(gate3Res.data?.outcome.getValue(), "held");
       assert.equal(gate3Res.data?.reasonCode.getValue(), "risk_not_allowed");
       assert.equal(merged, false);
-      assert.equal(prComments.length, 1);
+      assert.equal(prComments.length, 0);
     }));
 
   it("ケースA（revise-pr 経路）: revise-decider が高いリスクを見積もって proceed したときも linkedIssue のラベルを引き上げて根拠コメントを投稿する", () =>

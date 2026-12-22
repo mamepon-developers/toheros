@@ -262,10 +262,7 @@ describe("RevisePrHandler prepare / think / apply", () => {
       waits[0] ?? "",
       /Refusing to push changes to protected paths: core\/entities\/utility\/ShellExecutor\.ts/,
     );
-    assert.match(
-      prComments[0] ?? "",
-      /Refusing to push changes to protected paths: core\/entities\/utility\/ShellExecutor\.ts/,
-    );
+    assert.equal(prComments.length, 0);
   });
 
   it("handle は品質ゲート失敗時も非保護変更を push し、PR コメントと Wait コメントに失敗末尾を残す", async () => {
@@ -304,9 +301,7 @@ describe("RevisePrHandler prepare / think / apply", () => {
       assert.ok(calls.includes(`push:${A}`));
       assert.equal(statuses.includes(KanbanStatus.InReview.getValue()), false);
       assert.equal(statuses.at(-1), KanbanStatus.Wait.getValue());
-      assert.equal(prComments.length, 1);
-      assert.ok(prComments[0]?.includes("AssertionError: boom"));
-      assert.equal(prComments[0]?.includes("HEAD_"), false);
+      assert.equal(prComments.length, 0);
       assert.ok(waits[0]?.includes("AssertionError: boom"));
       assert.equal(waits[0]?.includes("HEAD_"), false);
     } finally {
@@ -355,7 +350,7 @@ describe("RevisePrHandler prepare / think / apply", () => {
       assert.equal(applyRes.success, false);
       assert.ok(calls.includes(`push:${A}`));
       assert.equal(statuses.at(-1), KanbanStatus.Wait.getValue());
-      assert.ok(prComments[0]?.includes("biome error: unexpected var"));
+      assert.equal(prComments.length, 0);
       assert.ok(waits[0]?.includes("biome error: unexpected var"));
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -14,6 +14,7 @@ import {
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
+import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
 import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type {
@@ -21,6 +22,7 @@ import type {
   PrBundle,
   PrBundleOptions,
 } from "../../interfaces/shared/IPrBundleLoader.ts";
+import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 
 @injectable()
 export class PrBundleLoader implements IPrBundleLoader {
@@ -32,6 +34,10 @@ export class PrBundleLoader implements IPrBundleLoader {
     @inject(DI_TYPES.IssueContextResolver)
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.BranchLogic)
+    private readonly branchLogic?: IBranchLogic,
+    @inject(DI_TYPES.RouterConfigSource)
+    private readonly configSource?: IRouterConfigSource,
   ) {
     this.env = env;
   }
@@ -87,10 +93,33 @@ export class PrBundleLoader implements IPrBundleLoader {
             merged: evPr.merged,
           }
         : await this.prApi.get(repo, prNum);
-    const linkedNum = this.prMergeLogic.extractLinkedIssueNumber(
+    const bodyLinkedNum = this.prMergeLogic.extractLinkedIssueNumber(
         raw.body.getValue(),
         issueKeyPrefix.getValue(),
       ),
+      linkedNum =
+        bodyLinkedNum ??
+        (() => {
+          if (!this.branchLogic) return null;
+          const cfg = this.configSource?.loadConfig?.();
+          const patterns = [
+            ...(cfg
+              ? [
+                  cfg.branches.issue.getValue(),
+                  cfg.branches.childIssue.getValue(),
+                  cfg.branches.projectBase.getValue(),
+                ]
+              : []),
+            "feature/issue-{{ISSUE_NUMBER}}",
+            "feature/base-issue-{{ISSUE_NUMBER}}",
+            "ai/issue-{{ISSUE_NUMBER}}",
+            "ai/project-{{ISSUE_NUMBER}}",
+          ];
+          return this.branchLogic.extractIssueNumberFromBranch(
+            raw.headBranch.getValue(),
+            patterns,
+          );
+        })(),
       pr: PullRequestContextDto = {
         repository: repo,
         pullRequestNumber: prNum,
@@ -111,6 +140,19 @@ export class PrBundleLoader implements IPrBundleLoader {
       };
     if (!linkedNum)
       return { ...base, linkedIssue: null, linkedIssueComments: [] };
+    if (!bodyLinkedNum) {
+      try {
+        const [iss, linkedIssueComments] = await Promise.all([
+          this.issueResolver.fetchIssue(repo, linkedNum),
+          opts.includeLinkedComments === false
+            ? Promise.resolve<ClientIssueCommentDto[]>([])
+            : this.issueResolver.fetchTrustedIssueComments(repo, linkedNum),
+        ]);
+        return { ...base, linkedIssue: iss.dto, linkedIssueComments };
+      } catch {
+        return { ...base, linkedIssue: null, linkedIssueComments: [] };
+      }
+    }
     const [iss, linkedIssueComments] = await Promise.all([
       this.issueResolver.fetchIssue(repo, linkedNum),
       opts.includeLinkedComments === false

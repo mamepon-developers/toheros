@@ -9,12 +9,20 @@ import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import { FlagVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
+import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
+import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
+import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type {
   ISyncKanbanHandler,
   SyncKanbanContextDto,
 } from "../interfaces/ISyncKanbanHandler.ts";
+import {
+  ensureKanbanAutoBranches,
+  syncPullRequestLinkOnIssue,
+} from "./SyncKanbanBranchSupport.ts";
 
 @injectable()
 export class SyncKanbanHandler implements ISyncKanbanHandler {
@@ -24,6 +32,14 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     private readonly kanbanPresenter: IKanbanPresenter,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
+    @inject(DI_TYPES.PullRequestPresenter)
+    private readonly prPresenter?: IPullRequestPresenter,
+    @inject(DI_TYPES.ProjectLogic)
+    private readonly projectLogic?: IProjectLogic,
+    @inject(DI_TYPES.VersionLogic)
+    private readonly versionLogic?: IVersionLogic,
+    @inject(DI_TYPES.IssuePresenter)
+    private readonly issuePresenter?: IIssuePresenter,
   ) {}
 
   async handle(
@@ -105,9 +121,22 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       linkedPullRequestMerged,
     });
     if (!intent.shouldSync) {
+      await syncPullRequestLinkOnIssue(
+        {
+          stateTransition: this.stateTransition,
+          prPresenter: this.prPresenter,
+          projectLogic: this.projectLogic,
+          versionLogic: this.versionLogic,
+          issuePresenter: this.issuePresenter,
+        },
+        ctx,
+        latest,
+      );
       const staleSynced = await syncStaleWaitMergedIssues(false);
       return ok(ErrorCode.Success, {
-        synced: new FlagVo(staleSynced.length > 0),
+        synced: new FlagVo(
+          staleSynced.length > 0 || Boolean(ctx.pullRequestLink),
+        ),
         status: null,
         advancedParent: new FlagVo(false),
         ...(staleSynced.length > 0
@@ -144,6 +173,24 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
       impact: intent.impact,
       severity: intent.severity,
     });
+    const supportDeps = {
+      stateTransition: this.stateTransition,
+      prPresenter: this.prPresenter,
+      projectLogic: this.projectLogic,
+      versionLogic: this.versionLogic,
+      issuePresenter: this.issuePresenter,
+    };
+    const branchParentCtx = await ensureKanbanAutoBranches(supportDeps, {
+      ctx,
+      latest,
+      targetStatus: intent.status,
+    });
+    const syncedParentCtx = await syncPullRequestLinkOnIssue(
+      supportDeps,
+      ctx,
+      latest,
+      branchParentCtx,
+    );
     const syncedWaitMerged: IssueNumber[] = [];
     if (linkedPullRequestMerged && latestStatus?.equals(waitStatus)) {
       syncedWaitMerged.push(ctx.issue.issueNumber);
@@ -154,6 +201,7 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     let parentIssueNumber: IssueNumber | null = null;
     if (intent.status?.equals(parentTriggerStatus)) {
       const parentCtx =
+        syncedParentCtx ??
         ctx.parentAdvanceContext ??
         (ctx.loadParentAdvanceContext
           ? await ctx.loadParentAdvanceContext()

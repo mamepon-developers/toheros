@@ -1,9 +1,11 @@
 import { inject, injectable } from "inversify";
 import {
+  BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER,
   DEFAULT_AI_LABEL,
   DEFAULT_AUTO_REBASE_ON_CONFLICT,
   DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
   DEFAULT_MAX_REVIEW_ITERATIONS,
+  DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_HUMAN_DECISION_REQUIRED,
@@ -59,6 +61,7 @@ import type {
   DiscoveryQuotaDecisionDto,
   Gate3AutoMergeInputDto,
   IPrMergeLogic,
+  LoopMergeTriggerKind,
   ReviewRevisionDecisionDto,
   RevisionDecisionEvaluationDto,
 } from "../interfaces/IPrMergeLogic.ts";
@@ -576,8 +579,7 @@ export class PrMergeLogic implements IPrMergeLogic {
     if (
       String(prState ?? "").toLowerCase() !== "open" ||
       this.isReleaseCandidatePr({ headBranch, tagPattern }) ||
-      (!isProjectIntegration &&
-        !this.riskLogic.hasLabel(prLabels, aiLabel) &&
+      (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
     )
       return {
@@ -839,27 +841,70 @@ export class PrMergeLogic implements IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge({
     baseBranch,
     defaultBranch,
-    tagPattern,
   }: Parameters<
     IPrMergeLogic["shouldExplicitlyCloseLinkedIssueAfterMerge"]
   >[0]): boolean {
     const b = branchStr(baseBranch),
       d = branchStr(defaultBranch);
-    if (!b || !d || b === d) return false;
-    const pat =
-      tagPattern instanceof TagBranchPatternVo
-        ? tagPattern
-        : new TagBranchPatternVo(tagPattern ?? DEFAULT_TAG_BRANCH_PATTERN);
-    const isTagBase = pat.isValid()
-      ? pat.extractVersion(b) !== null
-      : TagBranchPatternVo.default().extractVersion(b) !== null;
-    return !isTagBase;
+    return Boolean(b && d && b !== d);
+  }
+  private matchesProjectBasePattern(
+    branch: string,
+    rawPattern?: Parameters<
+      IPrMergeLogic["classifyLoopMergeTrigger"]
+    >[0]["projectBasePattern"],
+  ): boolean {
+    if (!branch) return false;
+    const pat = (
+      rawPattern && typeof rawPattern === "object" && "getValue" in rawPattern
+        ? rawPattern.getValue()
+        : String(rawPattern ?? "")
+    ).trim();
+    const effective = pat.includes(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
+      ? pat
+      : DEFAULT_PROJECT_BASE_BRANCH_PATTERN;
+    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(
+      `^${effective.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).map(esc).join("\\d+")}$`,
+    ).test(branch);
+  }
+  classifyLoopMergeTrigger({
+    headBranch,
+    baseBranch,
+    defaultBranch,
+    projectBasePattern,
+    tagPattern,
+  }: Parameters<
+    IPrMergeLogic["classifyLoopMergeTrigger"]
+  >[0]): LoopMergeTriggerKind | null {
+    const head = branchStr(headBranch ?? ""),
+      base = branchStr(baseBranch ?? ""),
+      def = branchStr(defaultBranch ?? "");
+    if (!head || !base || (def && base === def)) return null;
+    if (this.isReleaseCandidatePr({ headBranch: head, tagPattern }))
+      return null;
+    const isBaseProject = this.matchesProjectBasePattern(
+      base,
+      projectBasePattern,
+    );
+    const isHeadProject = this.matchesProjectBasePattern(
+      head,
+      projectBasePattern,
+    );
+    if (isBaseProject && !isHeadProject) return "child_to_project_base";
+    const isBaseTag = this.isReleaseCandidatePr({
+      headBranch: base,
+      tagPattern,
+    });
+    if (!isBaseTag) return null;
+    return isHeadProject ? "project_to_tag" : "single_to_tag";
   }
   evaluateDiscoveryQuota({
     loopConfig = {},
     openAiBacklogCount = 0,
     discoverOnly,
     releasedCount,
+    mergeTriggerMatched,
   }: Parameters<
     IPrMergeLogic["evaluateDiscoveryQuota"]
   >[0]): DiscoveryQuotaDecisionDto {
@@ -878,15 +923,23 @@ export class PrMergeLogic implements IPrMergeLogic {
         shouldDiscover: false,
         reason: "Discovery on push disabled (loop.discoverOnPush: false).",
       };
+    if (mergeTriggerMatched === false && discoverOnly !== true)
+      return {
+        shouldDiscover: false,
+        reason: "Merged PR is outside the 3 loop discovery triggers.",
+      };
     if (
-      (discoverOnly !== undefined || releasedCount !== undefined) &&
+      (discoverOnly !== undefined ||
+        releasedCount !== undefined ||
+        mergeTriggerMatched !== undefined) &&
       discoverOnly !== true &&
+      mergeTriggerMatched !== true &&
       !(typeof releasedCount === "number" && releasedCount > 0)
     )
       return {
         shouldDiscover: false,
         reason:
-          "No discovery trigger (not discoverOnly and no released AI issues).",
+          "No discovery trigger (not discoverOnly and no eligible merge trigger).",
       };
     const raw: unknown =
       loopConfig.maxOpenAiBacklogIssues instanceof CountVo

@@ -14,6 +14,8 @@
 - 判断に迷う場合、または省略・不正値の場合は `minor`（`version:minor`）として扱われます。
 - 現在のラベルより実差分の影響度が低い場合でも、降格は行われません（現在ラベル以上の値を無理に返す必要はなく、実コード差分自体の影響度を厳密に判定してください）。
 
+- 仕様逸脱（`spec_aligned: false`）または高リスク等により人間の確認・判断が必要な場合は、`decision_items` に構造化された確認項目（各要素 `{ "category": "spec_ambiguity | design_choice | risk | scope", "question": "...", "options": [{ "label": "...", "description": "..." }, ...], "recommendation": 0, "recommendation_reason": "..." }`、2 件以上の選択肢＋0 始まりの推奨インデックス＋推奨理由、`{{OUTPUT_LANGUAGE}}`）を出力してください（問題なく合格する場合は `decision_items: []`）。
+
 ## 出力フォーマット（厳守）
 以下の JSON オブジェクト「のみ」を出力してください（前後の説明文や Markdown コードブロックは付けないでください）：
 {
@@ -21,7 +23,8 @@
   "severity": "Low | Medium | High",
   "spec_aligned": true,
   "version_bump": "patch | minor | major",
-  "reason": "判定理由（{{OUTPUT_LANGUAGE}}・2〜3文で簡潔に）"
+  "reason": "判定理由（{{OUTPUT_LANGUAGE}}・2〜3文で簡潔に）",
+  "decision_items": []
 }
 
 ## 現在の PR / Issue の version ラベル

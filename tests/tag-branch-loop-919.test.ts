@@ -62,7 +62,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
   const stateTransition = new StateTransitionLogic();
   const versionLogic = new VersionLogic();
 
-  it("deploy-and-loop.yml（self / starter）は push トリガーを feature/tag-* のみに限定し、自動翻訳コミットと github-actions[bot] を除外する", () => {
+  it("deploy-and-loop.yml（self / starter）は非デフォルトブランチへの PR マージ（3 トリガー）と workflow_dispatch で起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
       ".github/workflows/deploy-and-loop.yml",
       "templates/caller-repo/child/.github/workflows/deploy-and-loop.yml",
@@ -70,20 +70,22 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       const body = stripComments(
         readFileSync(join(REPO_ROOT, relPath), "utf8"),
       );
-      assert.match(body, /on:\s+push:\s+branches:\s*\["feature\/tag-\*"\]/);
-      assert.doesNotMatch(body, /branches:.*develop/);
+      assert.match(body, /on:\s+pull_request:\s+types:\s*\[closed\]/);
       assert.match(body, /workflow_dispatch:/);
       assert.match(body, /github\.event_name == 'workflow_dispatch'/);
-      assert.match(body, /github\.actor != 'github-actions\[bot\]'/);
+      assert.match(body, /github\.event\.pull_request\.merged == true/);
       assert.match(
         body,
-        /!contains\(github\.event\.head_commit\.message \|\| '', 'Translated-From:'\)/,
+        /github\.event\.pull_request\.base\.ref != github\.event\.repository\.default_branch/,
       );
-      assert.doesNotMatch(body, /github\.actor != 'toheros\[bot\]'/);
+      assert.match(
+        body,
+        /!startsWith\(github\.event\.pull_request\.head\.ref,\s*'feature\/tag-'\)/,
+      );
     }
   });
 
-  it("approve-release.yml（self / starter）は親統合 PR の Approve で起動し、feature/tag-* リリース候補 PR を除外する", () => {
+  it("approve-release.yml（self / starter）は AI ラベル付き PR の Approve と非デフォルトブランチ手動マージで起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
       ".github/workflows/approve-release.yml",
       "templates/caller-repo/child/.github/workflows/approve-release.yml",
@@ -97,16 +99,16 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       );
       assert.match(
         body,
-        /startsWith\(github\.event\.pull_request\.head\.ref,\s*'feature\/base-issue-'\)/,
+        /contains\(github\.event\.pull_request\.labels\.\*\.name,\s*'AI'\)/,
       );
-      assert.match(
+      assert.doesNotMatch(
         body,
-        /startsWith\(github\.event\.pull_request\.head\.ref,\s*'ai\/project-'\)/,
+        /startsWith\(github\.event\.pull_request\.head\.ref,\s*'feature\/base-issue-'\)/,
       );
     }
   });
 
-  it("PrMergeLogic.evaluateReleasePromotion はリリース候補 PR (feature/tag-*) を拒否し、親統合 PR は CI 成功で昇格・CI 失敗でも親を Wait 退避しない", () => {
+  it("PrMergeLogic.evaluateReleasePromotion はリリース候補 PR (feature/tag-*) と AI ラベル無し PR を拒否し、AI 付き親統合 PR は CI 成功で昇格・CI 失敗でも親を Wait 退避しない", () => {
     const rcDecision = prMergeLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(999),
       prState: ItemStateVo.Open,
@@ -118,11 +120,27 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     assert.equal(rcDecision.shouldPromote.getValue(), false);
     assert.equal(rcDecision.escalateToWait.getValue(), false);
 
-    const parentOk = prMergeLogic.evaluateReleasePromotion({
+    const parentNoAi = prMergeLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1250),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("version:patch")],
       linkedIssueLabels: [new LabelName("status:taskgroup")],
+      headCiState: HeadCiStateVo.Succeeded,
+      headBranch: "feature/base-issue-1250",
+      tagPattern: "feature/tag-{{VERSION}}",
+      isProjectIntegrationPr: true,
+    });
+    assert.equal(parentNoAi.shouldPromote.getValue(), false);
+    assert.equal(parentNoAi.escalateToWait.getValue(), false);
+
+    const parentOk = prMergeLogic.evaluateReleasePromotion({
+      issueNumber: new IssueNumber(1250),
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI"), new LabelName("version:patch")],
+      linkedIssueLabels: [
+        new LabelName("AI"),
+        new LabelName("status:taskgroup"),
+      ],
       headCiState: HeadCiStateVo.Succeeded,
       headBranch: "feature/base-issue-1250",
       tagPattern: "feature/tag-{{VERSION}}",
@@ -134,8 +152,11 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     const parentCiFail = prMergeLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1250),
       prState: ItemStateVo.Open,
-      prLabels: [new LabelName("version:patch")],
-      linkedIssueLabels: [new LabelName("status:taskgroup")],
+      prLabels: [new LabelName("AI"), new LabelName("version:patch")],
+      linkedIssueLabels: [
+        new LabelName("AI"),
+        new LabelName("status:taskgroup"),
+      ],
       headCiState: HeadCiStateVo.Failed,
       headBranch: "feature/base-issue-1250",
       tagPattern: "feature/tag-{{VERSION}}",
@@ -227,6 +248,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         `## 3. 受け入れ条件 (Acceptance Criteria)\n- [ ] 分割前の未チェック項目\n\n${PROJECT_DECOMPOSED_MARKER}`,
       ),
       labels: [
+        new LabelName("AI"),
         new LabelName("status:taskgroup"),
         new LabelName("version:patch"),
       ],
@@ -244,7 +266,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         baseBranch: new BranchName("feature/tag-3.2.2"),
         title: new TextVo("TaskGroup #1250 integration"),
         body: new BodyVo("Closes #1250"),
-        labels: [new LabelName("version:patch")],
+        labels: [new LabelName("AI"), new LabelName("version:patch")],
       },
       prState: ItemStateVo.Open,
       linkedIssue,
@@ -258,7 +280,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         headSha: SHA,
         approvedCommitId: SHA,
         linkedIssue,
-        prLabels: [new LabelName("version:patch")],
+        prLabels: [new LabelName("AI"), new LabelName("version:patch")],
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Succeeded,
       }),
@@ -278,10 +300,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     assert.equal(rcCalls.length, 1);
     assert.equal(rcCalls[0]?.head, "feature/tag-3.2.2");
     assert.equal(rcCalls[0]?.base, "develop");
-    assert.deepEqual(rcCalls[0]?.closes, [1250]);
-    assert.deepEqual(syncedStatuses, [{ issue: 1250, status: "taskgroup" }]);
-    // クローズは feature/tag-3.2.2 上の deploy-and-loop（スモーク検証通過後）に委ねる
-    assert.equal(closedCount, 0);
+    assert.equal(rcCalls[0]?.closes, undefined);
+    assert.deepEqual(syncedStatuses, [{ issue: 1250, status: "done" }]);
+    // tag マージ直後に親 Issue も即 Close する（Policy 5）
+    assert.equal(closedCount, 1);
     assert.equal(waitCount, 0);
   });
 
@@ -382,7 +404,21 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       {
         repo: () => REPO,
         loadConfig: () => config,
-        readEventPayload: () => null,
+        readEventPayload: () => ({
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(1268),
+            state: ItemStateVo.Closed,
+            title: new TextVo("TaskGroup #1250 integration"),
+            body: new BodyVo("Closes #1250"),
+            headBranch: new BranchName("feature/base-issue-1250"),
+            headSha: SHA,
+            baseBranch: new BranchName("feature/tag-3.2.2"),
+            labels: [],
+            mergeable: null,
+            mergeableState: null,
+            merged: new FlagVo(true),
+          },
+        }),
         resolveDefaultBranch: async () => DEV,
         runUrl: () => new TextVo("https://github.com/o/r/actions/runs/1"),
       } as never,
@@ -415,13 +451,15 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       mockIssueApi,
       {},
       mockPrApi,
+      prMergeLogic,
     );
 
     const ctx = await loader.load();
-    // feature/tag-3.2.2 が存在していても 981・1250・877 が対象になり、未マージ統合ブランチ上の 900 は除外される
+    assert.equal(ctx.mergeTriggerMatched, true);
+    assert.equal(ctx.mergeTriggerKind, "project_to_tag");
     assert.deepEqual(
       ctx.releaseTargets.map((t) => t.issueNumber.getValue()),
-      [981, 1250, 877],
+      [],
     );
 
     const synced: Array<{ issue: number; status: string }> = [];
@@ -434,7 +472,11 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       {
         extractJson: <T>(s: string) => JSON.parse(s) as T,
         runJson: async <T>() =>
-          ({ title: "refactor: next backlog improvement on tag branch" }) as T,
+          ({
+            should_create: true,
+            reason: "improvement needed",
+            title: "refactor: next backlog improvement on tag branch",
+          }) as T,
         runAgent: async () => {},
       } as never,
       {
@@ -483,14 +525,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     assert.ok(res.success && res.data);
     assert.deepEqual(
       res.data.releasedIssueNumbers.map((n) => n.getValue()),
-      [981, 1250, 877],
+      [],
     );
-    assert.deepEqual(synced, [
-      { issue: 981, status: "release" },
-      { issue: 1250, status: "done" },
-      { issue: 877, status: "release" },
-    ]);
-    assert.deepEqual(closed, [981, 1250, 877]);
+    assert.deepEqual(synced, []);
+    assert.deepEqual(closed, []);
     assert.equal(res.data.discoveredIssueNumber?.getValue(), 1400);
     assert.deepEqual(createdIssues, [
       {

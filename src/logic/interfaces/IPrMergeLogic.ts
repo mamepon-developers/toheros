@@ -17,6 +17,7 @@ import type {
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
   BranchName,
+  BranchPatternVo,
   CommitSha,
   CountVo,
   FlagVo,
@@ -44,6 +45,11 @@ export type RevisionDecisionEvaluationDto = {
   readonly waitReason: WaitReasonCategory | null;
   readonly reason: string;
 };
+export type LoopMergeTriggerKind =
+  | "child_to_project_base"
+  | "single_to_tag"
+  | "project_to_tag";
+
 export type DiscoveryQuotaDecisionDto = {
   readonly shouldDiscover: boolean;
   readonly reason: string;
@@ -221,9 +227,18 @@ export interface IPrMergeLogic {
   shouldExplicitlyCloseLinkedIssueAfterMerge(input: {
     readonly baseBranch: BranchName | string;
     readonly defaultBranch: BranchName | string;
-    /** 4 階層運用のリリース候補ブランチ（feature/tag-*）。一致時は develop マージまで Open を維持する。 */
     readonly tagPattern?: TagBranchPatternVo | string;
   }): boolean;
+  /**
+   * マージされた PR が `deploy-and-loop` 起票トリガー 3 種（①統合ブランチへの子 PR、②tag ブランチへの単体 PR、③tag ブランチへの統合 PR）のいずれかに該当するか分類する。
+   */
+  classifyLoopMergeTrigger(input: {
+    readonly headBranch?: BranchName | string | null;
+    readonly baseBranch?: BranchName | string | null;
+    readonly defaultBranch?: BranchName | string | null;
+    readonly projectBasePattern?: BranchPatternVo | TextVo | string | null;
+    readonly tagPattern?: TagBranchPatternVo | string | null;
+  }): LoopMergeTriggerKind | null;
   evaluateDiscoveryQuota(input: {
     readonly loopConfig?:
       | Partial<LoopConfigDto>
@@ -242,5 +257,7 @@ export interface IPrMergeLogic {
     readonly discoverOnly?: boolean;
     /** 今回の実行でリリース完了した AI Issue 数。 */
     readonly releasedCount?: number;
+    /** 3 種の PR マージトリガーに合致した実行か。 */
+    readonly mergeTriggerMatched?: boolean;
   }): DiscoveryQuotaDecisionDto;
 }

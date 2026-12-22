@@ -143,7 +143,6 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         integrationBranch: null,
       });
     }
-    // リポジトリの役割に応じて親 Issue 呼称（親リポジトリ: ProjectGroup、子／単一リポジトリ: TaskGroup）を解決する
     const configuredRole =
         this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
         this.configLogic.resolveRepositoryRole(config.repositories),
@@ -154,24 +153,24 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       term = (text: string): string =>
         this.hierarchyTerm
           ? this.hierarchyTerm.localizeParentTerm(text, role)
-          : role.localizeTerms(text);
-    const fromStatus = this.kanbanLogic.resolveLatestStatus(
-      issue.labels,
-      latest?.issueEvents ?? ctx.issueEvents,
-      ctx.triggerLabel,
-    );
+          : role.localizeTerms(text),
+      fromStatus = this.kanbanLogic.resolveLatestStatus(
+        issue.labels,
+        latest?.issueEvents ?? ctx.issueEvents,
+        ctx.triggerLabel,
+      ),
+      groupTarget = this.stateTransition.resolveTargetStatus(
+        "project-decomposer",
+        fromStatus,
+      );
     await this.kanbanPresenter.syncIssueLabels({
       repository: repo,
       issueNumber: num,
       ...configuredBoardOption(config.board),
-      status: this.stateTransition.resolveTargetStatus(
-        "project-decomposer",
-        fromStatus,
-      ),
+      status: groupTarget,
     });
-    const createdChildNumbers: IssueNumber[] = [];
-    // 部分失敗時の Wait 通知用（他リポジトリは owner/repo#N 形式）
-    const createdChildRefs: string[] = [];
+    const createdChildNumbers: IssueNumber[] = [],
+      createdChildRefs: string[] = [];
     try {
       const outRaw = await this.claudeRepo.runJson<unknown>({
         promptFileName: new TextVo("project-decomposer.md"),
@@ -252,6 +251,11 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           locale,
           WaitReasonCategory.HumanDecisionRequired,
           config.aiLabel,
+          undefined,
+          {
+            decisionItems: parsedOut.decisionItems,
+            resumeStatusLabel: `status:${groupTarget.getValue()}`,
+          },
         );
         return ok(ErrorCode.Success, {
           outcome: DecomposeProjectOutcomeVo.EscalatedWait,
@@ -264,30 +268,26 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         const preWrite = await ctx.reloadLatestState(),
           preSubCount = preWrite.existingSubIssueCount.getValue();
         parentNodeId = preWrite.issueNodeId?.getValue() ?? parentNodeId;
-        if (preSubCount > 0) {
-          this.logger.info(
-            `[decompose-project] Aborting child creation for #${num.getValue()}: ${preSubCount} sub-issue(s) already exist before write.`,
-          );
-          return ok(ErrorCode.Success, {
-            outcome: DecomposeProjectOutcomeVo.SkippedStaleState,
-            createdChildNumbers: [],
-            integrationBranch: null,
-          });
-        }
-        const recheck = this.projectLogic.evaluateDecompositionEligibility({
-          issueState: preWrite.issue.state,
-          issueBody: preWrite.issue.body.getValue(),
-          currentLabels: preWrite.issue.labels,
-          issueEvents: preWrite.issueEvents,
-          triggerLabel: ctx.triggerLabel,
-          aiLabel: config.aiLabel,
-          hasParent: preWrite.hasParent.getValue(),
-          existingSubIssueCount: preSubCount,
-          parentInDifferentRepository: diffRepo(
-            preWrite.parentInDifferentRepository ??
-              preWrite.issue.parentInDifferentRepository,
-          ),
-        });
+        const recheck =
+          preSubCount > 0
+            ? {
+                eligible: false,
+                reason: `${preSubCount} sub-issue(s) already exist before write.`,
+              }
+            : this.projectLogic.evaluateDecompositionEligibility({
+                issueState: preWrite.issue.state,
+                issueBody: preWrite.issue.body.getValue(),
+                currentLabels: preWrite.issue.labels,
+                issueEvents: preWrite.issueEvents,
+                triggerLabel: ctx.triggerLabel,
+                aiLabel: config.aiLabel,
+                hasParent: preWrite.hasParent.getValue(),
+                existingSubIssueCount: preSubCount,
+                parentInDifferentRepository: diffRepo(
+                  preWrite.parentInDifferentRepository ??
+                    preWrite.issue.parentInDifferentRepository,
+                ),
+              });
         if (!recheck.eligible) {
           this.logger.info(
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${recheck.reason}`,

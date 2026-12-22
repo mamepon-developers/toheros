@@ -102,13 +102,13 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const isProjectIntegration =
       this.support.isProjectIntegrationPr?.(ctx) ?? false;
-    if (!isProjectIntegration) {
-      await this.prPresenter.setAutoReleaseGateLabel(
+    await this.prPresenter
+      .setAutoReleaseGateLabel(
         ctx.pullRequest.repository,
         ctx.pullRequest.pullRequestNumber,
         false,
-      );
-    }
+      )
+      .catch(() => {});
     const locale = ctx.config.locale.getValue(),
       m = getMessages(locale),
       holdBody = m.promoteHoldWaitReason(
@@ -116,13 +116,15 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         reason,
         m.runLogSuffix(optStr(ctx.runUrl)),
       );
-    if (ctx.linkedIssue && !isProjectIntegration) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: ctx.pullRequest.repository,
-        issueNumber: ctx.linkedIssue.issueNumber,
-        ...configuredBoardOption(ctx.config.board),
-        status: this.support.failureStatus(),
-      });
+    if (ctx.linkedIssue) {
+      if (!isProjectIntegration) {
+        await this.kanbanPresenter.syncIssueLabels({
+          repository: ctx.pullRequest.repository,
+          issueNumber: ctx.linkedIssue.issueNumber,
+          ...configuredBoardOption(ctx.config.board),
+          status: this.support.failureStatus(),
+        });
+      }
       await this.issuePresenter.postWaitComment(
         ctx.pullRequest.repository,
         ctx.linkedIssue.issueNumber,
@@ -130,18 +132,13 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         locale,
         WaitReasonCategory.ReleaseHold,
         ctx.config.aiLabel,
-      );
-    } else if (ctx.linkedIssue) {
-      await this.issuePresenter.postComment(
-        ctx.pullRequest.repository,
-        ctx.linkedIssue.issueNumber,
-        holdBody,
-      );
-    } else {
-      await this.prPresenter.postComment?.(
-        ctx.pullRequest.repository,
-        ctx.pullRequest.pullRequestNumber,
-        holdBody,
+        undefined,
+        {
+          pullRequestNumber: ctx.pullRequest.pullRequestNumber.getValue(),
+          ...(isProjectIntegration && ctx.linkedIssue.status
+            ? { statusLabel: ctx.linkedIssue.status.toDisplayName() }
+            : {}),
+        },
       );
     }
     return ok(ErrorCode.Success, {
@@ -174,16 +171,17 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         true,
       );
     }
-    await this.upsertReleaseCandidatePr(
-      ctx,
-      isProjectIntegration ? { closesLinkedIssue: true } : undefined,
-    );
+    // Policy 5: 親 Issue も tag ブランチマージ直後に即 Close するため、RC PR には Closes を付与しない。
+    await this.upsertReleaseCandidatePr(ctx);
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
         issueNumber: linkedIssue.issueNumber,
         ...configuredBoardOption(ctx.config.board),
-        status: this.support.targetStatus(linkedIssue.status),
+        status: this.support.targetStatus(
+          linkedIssue.status,
+          isProjectIntegration,
+        ),
       });
       if (
         this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
@@ -191,7 +189,8 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
           defaultBranch: ctx.defaultBranch,
           tagPattern: ctx.config.branches?.tag,
         }) &&
-        linkedIssue.state.equals(ItemStateVo.Open)
+        linkedIssue.state.equals(ItemStateVo.Open) &&
+        typeof this.issuePresenter.closeIssue === "function"
       ) {
         await this.issuePresenter.closeIssue(repo, linkedIssue.issueNumber);
         explicitlyClosedIssue = true;
@@ -202,7 +201,9 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
       rebased: new FlagVo(rebased),
       explicitlyClosedIssue: new FlagVo(explicitlyClosedIssue),
       advancedParent: new FlagVo(false),
-      parentIssueNumber: linkedIssue?.issueNumber ?? null,
+      parentIssueNumber: isProjectIntegration
+        ? null
+        : (linkedIssue?.issueNumber ?? null),
     });
   }
 }

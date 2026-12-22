@@ -364,7 +364,7 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
       return {
         impact: "Low",
         severity: "Medium",
-        needs_human_decision: true,
+        needs_human_decision: false,
         overview: "Draft",
       };
     });

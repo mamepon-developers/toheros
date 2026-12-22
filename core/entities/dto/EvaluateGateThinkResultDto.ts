@@ -17,6 +17,12 @@ import {
   VersionBumpVo,
 } from "../vo/index.ts";
 
+import {
+  type DecisionItemDto,
+  parseDecisionItems,
+  serializeDecisionItems,
+} from "./ClaudeResponseDto.ts";
+
 export const EVALUATE_GATE_THINK_RESULT_SCHEMA_VERSION = 1;
 
 /** Think が報告する品質ゲート結果（失敗時は failureDetail に内容を保持）。 */
@@ -38,6 +44,7 @@ export interface EvaluateGateAuditSummaryDto {
   readonly aiReason: TextVo;
   readonly keepRiskLabels: FlagVo;
   readonly versionBump?: Nullable<VersionBumpVo>;
+  readonly decisionItems?: readonly DecisionItemDto[];
 }
 
 /** review-gate Think から Apply へ渡す結果 artifact。 */
@@ -91,6 +98,13 @@ export function serializeEvaluateGateThinkResult(
             versionBump: dto.audit.versionBump
               ? dto.audit.versionBump.getValue()
               : null,
+            ...(dto.audit.decisionItems && dto.audit.decisionItems.length > 0
+              ? {
+                  decisionItems: serializeDecisionItems(
+                    dto.audit.decisionItems,
+                  ),
+                }
+              : {}),
           },
         }
       : {}),
@@ -172,6 +186,7 @@ export function parseEvaluateGateThinkResult(
         "aiReason",
         "keepRiskLabels",
         "versionBump",
+        "decisionItems",
       ])
     )
       return invalid("invalid audit");
@@ -204,6 +219,13 @@ export function parseEvaluateGateThinkResult(
         return invalid("invalid audit.versionBump");
       versionBump = VersionBumpVo.fromValue(a.versionBump);
     }
+    if (
+      a.decisionItems !== undefined &&
+      a.decisionItems !== null &&
+      !Array.isArray(a.decisionItems)
+    )
+      return invalid("invalid audit.decisionItems");
+    const decisionItems = parseDecisionItems(a.decisionItems);
     audit = {
       impact: new RiskImpact(a.impact),
       severity: new RiskSeverity(a.severity),
@@ -216,6 +238,7 @@ export function parseEvaluateGateThinkResult(
       aiReason: new TextVo(a.aiReason),
       keepRiskLabels: new FlagVo(a.keepRiskLabels),
       versionBump,
+      ...(decisionItems.length > 0 ? { decisionItems } : {}),
     };
   }
   return ok(ErrorCode.Success, {

@@ -7,9 +7,10 @@ import {
   LABEL_AI_DISCOVERED,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
-import type {
-  CrossRepoParentTargetDto,
-  DeployAndDiscoverResultDto,
+import {
+  type CrossRepoParentTargetDto,
+  type DeployAndDiscoverResultDto,
+  parseIssueDiscovererOutput,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -76,7 +77,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     const crossRepoParentTargets: CrossRepoParentTargetDto[] = [];
     const seenCrossParents = new Set<string>();
     const advancedParentCount = 0;
-    if (!ctx.discoverOnly) {
+    if (!ctx.discoverOnly && !ctx.skipDeployVerification) {
       try {
         // smoke test / build は AI がマージしたコードを実行するため、トークン・デプロイ鍵を除去した環境で実行する。
         if (config.commands.smokeTest.getValue().trim())
@@ -191,6 +192,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         openAiBacklogCount: ctx.openAiBacklogCount,
         discoverOnly: Boolean(ctx.discoverOnly),
         releasedCount: releasedIssueNumbers.length,
+        ...(ctx.mergeTriggerMatched !== undefined
+          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+          : {}),
       }).shouldDiscover
     )
       return ok(ErrorCode.Success, {
@@ -202,7 +206,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           : {}),
         discoveredIssueNumber: null,
       });
-    const discovery = await this.claudeRepo.runJson<{ title?: string }>({
+    const discoveryRaw = await this.claudeRepo.runJson<unknown>({
       promptFileName: new TextVo("issue-discoverer.md"),
       tools: new TextVo(CLAUDE_TOOLS_READONLY),
       allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
@@ -222,11 +226,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
         RECENT_ISSUES_LIST:
           ctx.recentIssueTitles.map((t) => `- ${t}`).join("\n") || msg.none,
+        MERGED_PR_CONTEXT: ctx.mergedPrSummary?.trim() || msg.none,
         OUTPUT_LANGUAGE: config.language.getValue(),
       }),
     });
-    const newTitle = String(discovery.title ?? "").trim();
-    if (!newTitle)
+    const parsedDiscovery = parseIssueDiscovererOutput(discoveryRaw),
+      discData = parsedDiscovery.success ? parsedDiscovery.data : undefined,
+      shouldCreate = discData ? discData.shouldCreate.getValue() : false,
+      newTitle = discData?.title?.getValue().trim() ?? "";
+    if (!shouldCreate || !newTitle)
       return ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),

@@ -125,9 +125,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
         .branchExists(parentRepo, intBranch)
         .catch(() => false);
     const existingPr = exists
-      ? await this.prApi
-          .findOpenByHead(parentRepo, intBranch, defBranch)
-          .catch(() => null)
+      ? await this.prApi.findOpenByHead(parentRepo, intBranch).catch(() => null)
       : null;
     const parentLabels = parent.labels.map((l) => l.getValue()),
       needHistory =

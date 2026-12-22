@@ -3,6 +3,7 @@ import {
   formatUnmetAcceptanceComment,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   PatchArtifactDto,
   PromoteReleasePrepareDto,
@@ -88,18 +89,18 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, config } = ctx,
       m = getMessages(config.locale.getValue()),
-      latest = await this.thinkHandler.reloadLatest(ctx);
-    if (this.support.isMergedProjectIntegrationOnTag(ctx, latest)) {
-      await this.effects.upsertReleaseCandidatePr(ctx, {
-        closesLinkedIssue: true,
-      });
-      return ok(ErrorCode.Success, {
-        outcome: PromoteReleaseOutcomeVo.Merged,
-        rebased: new FlagVo(false),
-        explicitlyClosedIssue: new FlagVo(false),
-        advancedParent: new FlagVo(false),
-        parentIssueNumber: null,
-      });
+      latest = await this.thinkHandler.reloadLatest(ctx),
+      isManualMerged = this.support.isMergedNonDefaultBranchPr
+        ? this.support.isMergedNonDefaultBranchPr(ctx, latest)
+        : this.support.isMergedProjectIntegrationOnTag(ctx, latest);
+    if (isManualMerged) {
+      return this.effects.finalizeMerged(
+        {
+          ...ctx,
+          linkedIssue: latest?.linkedIssue ?? ctx.linkedIssue,
+        },
+        false,
+      );
     }
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
@@ -249,12 +250,6 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           await this.issuePresenter.postComment(
             ctx.pullRequest.repository,
             linked.issueNumber,
-            holdBody,
-          );
-        } else {
-          await this.prPresenter.postComment?.(
-            ctx.pullRequest.repository,
-            ctx.pullRequest.pullRequestNumber,
             holdBody,
           );
         }

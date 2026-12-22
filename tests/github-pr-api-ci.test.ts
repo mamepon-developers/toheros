@@ -352,8 +352,8 @@ describe("Low×Low PR の Gate 3 自動マージ統合検証 (#755)", () => {
     assert.equal(res.data?.outcome.getValue(), "merged");
     assert.equal(res.data?.reasonCode.getValue(), "ok");
     assert.deepEqual(mergedPrs, [754]);
-    // 4 階層運用（base = feature/tag-*）では develop マージ後の deploy-and-loop まで Issue を Open に保つ。
-    assert.deepEqual(closedIssues, []);
+    // tag ブランチマージ直後に対象単体 Issue を即 Close する（Policy 5）。
+    assert.deepEqual(closedIssues, [753]);
     assert.equal(
       prComments.some((c) => c.includes("CI が成功していません")),
       false,
@@ -379,9 +379,6 @@ describe("Low×Low PR の Gate 3 自動マージ統合検証 (#755)", () => {
     assert.equal(res.data?.outcome.getValue(), "held");
     assert.equal(res.data?.reasonCode.getValue(), "ci_not_success");
     assert.deepEqual(mergedPrs, []);
-    assert.equal(
-      prComments.some((c) => c.includes("CI が成功していません")),
-      true,
-    );
+    assert.equal(prComments.length, 0);
   });
 });
