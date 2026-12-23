@@ -222,3 +222,20 @@ export class RiskPairVo extends StructVo<RiskPairMembers> {
     return this.value.severity;
   }
 }
+
+export const CHILD_DISCOVERY_REJECTION_VALUES = [
+  "unregistered",
+  "unreadable",
+] as const;
+export type ChildDiscoveryRejectionValue =
+  (typeof CHILD_DISCOVERY_REJECTION_VALUES)[number];
+
+/** 子リポジトリからの起票を拒否する理由 VO。 */
+export class ChildDiscoveryRejectionVo extends WorkflowEnumVo<ChildDiscoveryRejectionValue> {
+  static readonly Unregistered = new ChildDiscoveryRejectionVo("unregistered");
+  static readonly Unreadable = new ChildDiscoveryRejectionVo("unreadable");
+
+  protected allowedValues(): readonly string[] {
+    return CHILD_DISCOVERY_REJECTION_VALUES;
+  }
+}

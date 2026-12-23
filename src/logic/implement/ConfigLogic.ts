@@ -23,6 +23,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
+  DiscoveredFromChildrenConfigDto,
   GuardrailsConfigDto,
   RepositoryHierarchyConfigDto,
   RepositoryLinkDto,
@@ -487,6 +488,23 @@ export class ConfigLogic implements IConfigLogic {
     return out;
   }
 
+  private normalizeDiscoveredFromChildren(
+    raw: unknown,
+  ): DiscoveredFromChildrenConfigDto | undefined {
+    if (raw === undefined) return undefined;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new Error("Invalid loop.discoveredFromChildren: must be an object");
+    }
+    const { aiLabel } = raw as { readonly aiLabel?: unknown };
+    if (aiLabel === undefined) return undefined;
+    if (typeof aiLabel !== "boolean") {
+      throw new Error(
+        "Invalid loop.discoveredFromChildren.aiLabel: must be a boolean",
+      );
+    }
+    return { aiLabel: new FlagVo(aiLabel) };
+  }
+
   normalizeRepositoryHierarchy(
     raw: unknown,
     options?: NormalizeConfigOptions,
@@ -532,6 +550,9 @@ export class ConfigLogic implements IConfigLogic {
       l = rec(s.loop),
       mb = l.maxOpenAiBacklogIssues,
       projectNumber = positiveIntOrNull(b.projectNumber),
+      discoveredFromChildren = this.normalizeDiscoveredFromChildren(
+        l.discoveredFromChildren,
+      ),
       repositories = this.normalizeRepositoryHierarchy(s.repositories, options),
       role = this.resolveRepositoryRole(repositories);
     return {
@@ -602,6 +623,7 @@ export class ConfigLogic implements IConfigLogic {
             : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
         ),
         discoverOnPush: new FlagVo(bool(l.discoverOnPush, true)),
+        ...(discoveredFromChildren ? { discoveredFromChildren } : {}),
         focusAreas: strArr(l.focusAreas, []).map((area) => new TextVo(area)),
       },
       branches: this.normalizeBranches(rec(s.branches)),
