@@ -128,6 +128,14 @@ export interface MessageCatalog {
     child: string,
     errorCode: string,
   ) => string;
+  readonly discoveryParentChildUnregistered: (
+    parent: string,
+    child: string,
+  ) => string;
+  readonly discoveryParentConfigUnreadable: (
+    parent: string,
+    child: string,
+  ) => string;
   readonly noFeedbackBody: string;
   readonly noDiff: string;
   readonly noLinkedIssue: string;
