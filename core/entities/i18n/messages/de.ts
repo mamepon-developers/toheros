@@ -151,6 +151,10 @@ export const deMessages: MessageCatalog = {
     `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da ${child} nicht in \`repositories.children\` des übergeordneten Repositorys ${parent} registriert ist.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da die Konfiguration des übergeordneten Repositorys ${parent} nicht gelesen werden konnte.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: Limit ${limit} / aktuell ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da das Limit für erkannte Issues im übergeordneten Repository ${parent} erreicht wurde (${reachedLimitsSummary}).`,
   noFeedbackBody: "(kein Feedback-Inhalt)",
   noDiff: "(kein Diff)",
   noLinkedIssue: "(kein verknüpftes Issue)",

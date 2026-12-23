@@ -141,6 +141,10 @@ export const zhCNMessages: MessageCatalog = {
     `由于 ${child} 未在父仓库 ${parent} 的 \`repositories.children\` 中注册，已跳过创建改进 Issue。`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `无法读取父仓库 ${parent} 的配置，已跳过由 ${child} 创建改进 Issue。`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: 上限 ${limit} / 当前 ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `已达到父仓库 ${parent} 的发现 Issue 上限（${reachedLimitsSummary}），已跳过由 ${child} 创建改进 Issue。`,
   noFeedbackBody: "（无反馈正文）",
   noDiff: "（无差异）",
   noLinkedIssue: "（无关联 Issue）",

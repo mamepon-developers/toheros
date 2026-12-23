@@ -152,6 +152,10 @@ export const frMessages: MessageCatalog = {
     `La création d'une Issue d'amélioration depuis ${child} a été ignorée, car ${child} n'est pas enregistré dans \`repositories.children\` du dépôt parent ${parent}.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `La création d'une Issue d'amélioration depuis ${child} a été ignorée, car la configuration du dépôt parent ${parent} n'a pas pu être lue.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\` : limite ${limit} / actuel ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `La création d'une Issue d'amélioration depuis ${child} a été ignorée, car la limite d'Issues découvertes pour le dépôt parent ${parent} est atteinte (${reachedLimitsSummary}).`,
   noFeedbackBody: "(aucun contenu de retour)",
   noDiff: "(aucun diff)",
   noLinkedIssue: "(aucune Issue liée)",

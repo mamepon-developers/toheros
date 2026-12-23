@@ -188,6 +188,8 @@ export interface ReleaseTargetInputDto {
 export interface ParentDiscoveryStateDto {
   /** 自リポジトリから起票した親の open な `ai-discovered` Issue 件数。 */
   readonly openDiscoveredCount: CountVo;
+  /** すべての子から起票され、親で open な `Discovered-From` 付き Issue の合計件数。 */
+  readonly openTotalDiscoveredCount: CountVo;
   /** 親の全 open Issue のタイトル（新しい順）。 */
   readonly openIssueTitles: readonly TextVo[];
 }

@@ -149,6 +149,10 @@ export const enMessages: MessageCatalog = {
     `Skipped filing an improvement issue from ${child} because ${child} is not registered in \`repositories.children\` of the parent repository ${parent}.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `Skipped filing an improvement issue from ${child} because the configuration of the parent repository ${parent} could not be read.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: limit ${limit} / current ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `Skipped filing an improvement issue from ${child} because the discovery issue limit for the parent repository ${parent} has been reached (${reachedLimitsSummary}).`,
   noFeedbackBody: "(no feedback body)",
   noDiff: "(no diff)",
   noLinkedIssue: "(no linked Issue)",

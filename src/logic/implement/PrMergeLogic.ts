@@ -25,6 +25,8 @@ import type {
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
   MergeConflictActionDto,
+  ParentDiscoveryQuotaDecisionDto,
+  ReachedDiscoveryLimitDto,
   ReleasePromotionDecisionDto,
   RepositoryHierarchyConfigDto,
   RevisionReplyDto,
@@ -48,6 +50,7 @@ import {
   CountVo,
   DEFAULT_GATE3_RISK_MATRIX_DTO,
   DEFAULT_TAG_BRANCH_PATTERN,
+  DiscoveryLimitKeyVo,
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
@@ -935,6 +938,12 @@ export class PrMergeLogic implements IPrMergeLogic {
         this.extractDiscoveredFrom(body)?.getValue().toLowerCase() === target,
     ).length;
   }
+  countDiscoveredIssues(
+    bodies: readonly (BodyVo | string | null | undefined)[],
+  ): number {
+    return bodies.filter((body) => this.extractDiscoveredFrom(body) !== null)
+      .length;
+  }
   isDuplicateIssueTitle(
     title: TitleVo | TextVo | string,
     existingTitles: readonly (TitleVo | TextVo | string)[],
@@ -1023,12 +1032,75 @@ export class PrMergeLogic implements IPrMergeLogic {
         ? loopConfig.maxOpenAiBacklogIssues.getValue()
         : loopConfig.maxOpenAiBacklogIssues;
     const max =
-      typeof raw === "number" && Number.isInteger(raw) && raw >= 0
+      typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
         ? raw
         : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
     return {
       shouldDiscover: openAiBacklogCount < max,
       reason: `${openAiBacklogCount}/${max}`,
+    };
+  }
+  evaluateParentDiscoveryQuota({
+    childMaxOpenIssues,
+    parentDiscoveredFromChildren,
+    openPerChildCount,
+    openTotalCount,
+  }: Parameters<
+    IPrMergeLogic["evaluateParentDiscoveryQuota"]
+  >[0]): ParentDiscoveryQuotaDecisionDto {
+    const unwrapNonNegInt = (v: unknown): number | null => {
+      const raw = v instanceof CountVo ? v.getValue() : v;
+      return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
+        ? raw
+        : null;
+    };
+    const childMax =
+      unwrapNonNegInt(childMaxOpenIssues) ?? DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
+    const parentPerChildMax = unwrapNonNegInt(
+      parentDiscoveredFromChildren?.maxOpenPerChild,
+    );
+    const parentTotalMax = unwrapNonNegInt(
+      parentDiscoveredFromChildren?.maxOpenTotal,
+    );
+    const perChild = unwrapNonNegInt(openPerChildCount) ?? 0;
+    const total = unwrapNonNegInt(openTotalCount) ?? 0;
+
+    const reachedLimits: ReachedDiscoveryLimitDto[] = [];
+    let remaining = Math.max(0, childMax - perChild);
+    if (perChild >= childMax) {
+      reachedLimits.push({
+        name: DiscoveryLimitKeyVo.ChildMaxOpenAiBacklogIssues,
+        limit: new CountVo(childMax),
+        currentCount: new CountVo(perChild),
+      });
+    }
+    if (parentPerChildMax !== null) {
+      remaining = Math.min(
+        remaining,
+        Math.max(0, parentPerChildMax - perChild),
+      );
+      if (perChild >= parentPerChildMax) {
+        reachedLimits.push({
+          name: DiscoveryLimitKeyVo.ParentMaxOpenPerChild,
+          limit: new CountVo(parentPerChildMax),
+          currentCount: new CountVo(perChild),
+        });
+      }
+    }
+    if (parentTotalMax !== null) {
+      remaining = Math.min(remaining, Math.max(0, parentTotalMax - total));
+      if (total >= parentTotalMax) {
+        reachedLimits.push({
+          name: DiscoveryLimitKeyVo.ParentMaxOpenTotal,
+          limit: new CountVo(parentTotalMax),
+          currentCount: new CountVo(total),
+        });
+      }
+    }
+    return {
+      canCreate: new FlagVo(reachedLimits.length === 0),
+      remainingCount: new CountVo(remaining),
+      reachedLimits,
     };
   }
 }

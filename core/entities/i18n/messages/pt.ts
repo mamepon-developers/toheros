@@ -153,6 +153,10 @@ export const ptMessages: MessageCatalog = {
     `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque ${child} não está registrado em \`repositories.children\` do repositório pai ${parent}.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque não foi possível ler a configuração do repositório pai ${parent}.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: limite ${limit} / atual ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque o limite de Issues descobertas para o repositório pai ${parent} foi atingido (${reachedLimitsSummary}).`,
   noFeedbackBody: "(sem corpo de feedback)",
   noDiff: "(sem diff)",
   noLinkedIssue: "(sem Issue vinculada)",
