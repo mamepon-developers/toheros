@@ -141,6 +141,8 @@ export const jaMessages: MessageCatalog = {
   releaseDeployErrorWaitReason: (log): string =>
     `Release デプロイまたは疎通検証で問題が発生しました${log}。`,
   discoveryDefaultFocusAreas: "リポジトリ全体（保護パスを除く）",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `親リポジトリ ${parent} の Issue を操作する権限がないため（${code}）、${child} からの改善 Issue の起票をスキップしました。GitHub App が親リポジトリにインストールされ、\`Issues: Read and write\` 権限があることを確認してください。`,
   noFeedbackBody: "(指摘本文なし)",
   noDiff: "(差分なし)",
   noLinkedIssue: "(関連Issueなし)",

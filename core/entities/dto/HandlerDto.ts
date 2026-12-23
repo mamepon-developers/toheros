@@ -184,6 +184,14 @@ export interface ReleaseTargetInputDto {
   readonly parentAdvanceContext?: Nullable<AdvanceParentProjectContextDto>;
 }
 
+/** DeployAndDiscover の起票先となる親リポジトリの open な Issue の状態。 */
+export interface ParentDiscoveryStateDto {
+  /** 自リポジトリから起票した親の open な `ai-discovered` Issue 件数。 */
+  readonly openDiscoveredCount: CountVo;
+  /** 親の全 open Issue のタイトル（新しい順）。 */
+  readonly openIssueTitles: readonly TextVo[];
+}
+
 /** DeployAndDiscoverHandler の実行結果。 */
 export interface DeployAndDiscoverResultDto {
   readonly releasedIssueNumbers: readonly IssueNumber[];

@@ -215,6 +215,11 @@ var AI_PROJECT_BRANCH_PREFIX = "ai/project-";
 var BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER = "{{ISSUE_NUMBER}}";
 var DEFAULT_PROJECT_BASE_BRANCH_PATTERN = `${AI_PROJECT_BRANCH_PREFIX}${BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER}`;
 var DEFAULT_ISSUE_BRANCH_PATTERN = `${AI_ISSUE_BRANCH_PREFIX}${BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER}`;
+var DISCOVERED_FROM_KEY = "Discovered-From";
+var DISCOVERED_FROM_LINE_PATTERN = new RegExp(
+  `^[ \\t]*(?:(?:>|#{1,6})[ \\t]*)*(?:\\*\\*[^*\\n]+\\*\\*[ \\t]*[:\uFF1A][ \\t]*)?${DISCOVERED_FROM_KEY}:[ \\t]*([\\w.-]+/[\\w.-]+)[ \\t\\r]*$`,
+  "gm"
+);
 var CLAUDE_DEFAULT_MODELS = {
   specWriter: "sonnet",
   projectDecomposer: "sonnet",

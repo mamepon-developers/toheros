@@ -123,6 +123,11 @@ export interface MessageCatalog {
   readonly releaseDeploySuccessComment: string;
   readonly releaseDeployErrorWaitReason: (logSuffix: string) => string;
   readonly discoveryDefaultFocusAreas: string;
+  readonly discoveryParentAccessDenied: (
+    parent: string,
+    child: string,
+    errorCode: string,
+  ) => string;
   readonly noFeedbackBody: string;
   readonly noDiff: string;
   readonly noLinkedIssue: string;

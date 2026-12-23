@@ -14,7 +14,11 @@ import type {
   ClientLinkSubIssueInputDto,
   ClientListIssuesOptionsDto,
 } from "../../../core/entities/dto/index.ts";
-import type { IGitHubHttpClient } from "../../../core/entities/utility/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
+import {
+  GitHubHttpError,
+  type IGitHubHttpClient,
+} from "../../../core/entities/utility/index.ts";
 import {
   AuthorAssociationVo,
   BodyVo,
@@ -164,6 +168,29 @@ export const toClientIssueCommentDto = (
 const resolveRepository = (scope: TrackerScopeVo): RepositorySlug =>
   scope.toRepositorySlug();
 
+const RATE_LIMIT_MESSAGE_RE = /rate limit|abuse detection/i;
+
+/**
+ * 401 / 403 / 404 をトラッカー非依存の `AppError` へ変換する。レート制限の 403 と
+ * それ以外の失敗は元のエラーを返す。応答本文はメッセージに含めない。
+ */
+const toIssueApiError = (
+  e: unknown,
+  operation: string,
+  repository: RepositorySlug,
+): unknown => {
+  if (!(e instanceof GitHubHttpError)) return e;
+  const unauthorized =
+    e.status === 401 ||
+    (e.status === 403 && !RATE_LIMIT_MESSAGE_RE.test(e.message));
+  if (!unauthorized && e.status !== 404) return e;
+  return new AppError(
+    unauthorized ? ErrorCode.Unauthorized : ErrorCode.NotFound,
+    `GitHub Issue ${operation} failed (${e.status}): ${repository.getValue()}`,
+    { cause: e },
+  );
+};
+
 @injectable()
 export class GitHubIssueApi implements IClientIssueApi {
   constructor(
@@ -264,6 +291,7 @@ export class GitHubIssueApi implements IClientIssueApi {
       state = IssueStateFilterVo.Open,
       labels = [],
       limit,
+      allPages,
     }: ClientListIssuesOptionsDto = {},
   ): Promise<ClientIssueDto[]> {
     const repository = resolveRepository(scope);
@@ -271,13 +299,25 @@ export class GitHubIssueApi implements IClientIssueApi {
       parts = [`state=${encodeURIComponent(state.getValue())}`];
     if (names.length > 0)
       parts.push(`labels=${encodeURIComponent(names.join(","))}`);
-    if (limit) parts.push(`per_page=${limit.getValue()}`);
-    const rows = await this.http.rest<RawGitHubIssue[]>(
-      `/repos/${repository.getValue()}/issues?${parts.join("&")}`,
-    );
-    return (Array.isArray(rows) ? rows : [])
-      .filter((i) => !i.pull_request)
-      .map((i) => toClientIssueDto(i));
+    const fetchAll = allPages?.getValue() === true,
+      perPage = fetchAll ? GITHUB_MAX_PER_PAGE : limit?.getValue();
+    if (perPage) parts.push(`per_page=${perPage}`);
+    const path = `/repos/${repository.getValue()}/issues?${parts.join("&")}`,
+      rows: RawGitHubIssue[] = [];
+    try {
+      for (let page = 1; ; page++) {
+        const res = await this.http.rest<RawGitHubIssue[]>(
+          fetchAll ? `${path}&page=${page}` : path,
+        );
+        const batch = Array.isArray(res) ? res : [];
+        rows.push(...batch);
+        // 残ページの有無は PR を除外する前の件数で判定する。
+        if (!fetchAll || batch.length < GITHUB_MAX_PER_PAGE) break;
+      }
+    } catch (e) {
+      throw toIssueApiError(e, "list", repository);
+    }
+    return rows.filter((i) => !i.pull_request).map((i) => toClientIssueDto(i));
   }
 
   async createComment(
@@ -318,19 +358,23 @@ export class GitHubIssueApi implements IClientIssueApi {
   ): Promise<ClientCreatedIssueDto> {
     const repository = resolveRepository(scope);
     const names = labels.map((l) => l.getValue().trim()).filter(Boolean);
-    const created = await this.http.rest<{
-      id: number;
-      node_id: string;
-      number: number;
-      html_url: string;
-    }>(`/repos/${repository.getValue()}/issues`, {
-      method: "POST",
-      body: JSON.stringify({
-        title: title.getValue(),
-        body: body?.getValue() ?? "",
-        labels: names,
-      }),
-    });
+    const created = await this.http
+      .rest<{
+        id: number;
+        node_id: string;
+        number: number;
+        html_url: string;
+      }>(`/repos/${repository.getValue()}/issues`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: title.getValue(),
+          body: body?.getValue() ?? "",
+          labels: names,
+        }),
+      })
+      .catch((e: unknown) => {
+        throw toIssueApiError(e, "create", repository);
+      });
     return {
       id: new CountVo(created.id),
       nodeId: new TextVo(created.node_id),

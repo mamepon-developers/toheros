@@ -6,6 +6,8 @@ import {
   DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
   DEFAULT_MAX_REVIEW_ITERATIONS,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+  DISCOVERED_FROM_KEY,
+  DISCOVERED_FROM_LINE_PATTERN,
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_HUMAN_DECISION_REQUIRED,
@@ -22,6 +24,7 @@ import type {
   Gate3AutoMergeDecisionDto,
   MergeConflictActionDto,
   ReleasePromotionDecisionDto,
+  RepositoryHierarchyConfigDto,
   RevisionReplyDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
@@ -36,6 +39,7 @@ import {
   wrapCiFailureCodeFence,
 } from "../../../core/entities/utility/index.ts";
 import {
+  type BodyVo,
   BranchName,
   type CommitSha,
   CountVo,
@@ -50,9 +54,11 @@ import {
   MergeConflictActionVo,
   PositiveIntVo,
   PullRequestReviewStateVo,
+  RepositorySlug,
   RiskMatrixVo,
   TagBranchPatternVo,
   TextVo,
+  type TitleVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../interfaces/IDiffGuardrailLogic.ts";
@@ -898,6 +904,51 @@ export class PrMergeLogic implements IPrMergeLogic {
     });
     if (!isBaseTag) return null;
     return isHeadProject ? "project_to_tag" : "single_to_tag";
+  }
+  buildDiscoveredIssueBody(
+    body: BodyVo | string,
+    source: RepositorySlug,
+  ): string {
+    const text = typeof body === "string" ? body : body.getValue();
+    return `${DISCOVERED_FROM_KEY}: ${source.getValue()}\n\n${text}`.trimEnd();
+  }
+  extractDiscoveredFrom(body?: BodyVo | string | null): RepositorySlug | null {
+    const text = (
+      typeof body === "string" ? body : (body?.getValue() ?? "")
+    ).replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+    for (const [, slug] of text.matchAll(DISCOVERED_FROM_LINE_PATTERN)) {
+      const repository = new RepositorySlug(slug ?? "");
+      if (repository.isValid()) return repository;
+    }
+    return null;
+  }
+  countIssuesDiscoveredFrom(
+    bodies: readonly (BodyVo | string | null | undefined)[],
+    source: RepositorySlug,
+  ): number {
+    const target = source.getValue().toLowerCase();
+    return bodies.filter(
+      (body) =>
+        this.extractDiscoveredFrom(body)?.getValue().toLowerCase() === target,
+    ).length;
+  }
+  isDuplicateIssueTitle(
+    title: TitleVo | TextVo | string,
+    existingTitles: readonly (TitleVo | TextVo | string)[],
+  ): boolean {
+    const normalize = (value: TitleVo | TextVo | string): string =>
+      (typeof value === "string" ? value : value.getValue())
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+    const target = normalize(title);
+    return existingTitles.some((existing) => normalize(existing) === target);
+  }
+  resolveDiscoveryTargetRepository(
+    repositories: Pick<RepositoryHierarchyConfigDto, "parents"> | undefined,
+    self: RepositorySlug,
+  ): RepositorySlug {
+    return repositories?.parents[0]?.slug ?? self;
   }
   evaluateDiscoveryQuota({
     loopConfig = {},
