@@ -15,6 +15,19 @@ import {
   type SupportedLocale,
 } from "./Locale.ts";
 import type { MessageCatalog } from "./MessageCatalog.ts";
+import {
+  buildMetaPathWaitMarker,
+  formatBlockedExecutionPathsWaitReason,
+  formatDecideStoppedWaitReason,
+  formatEmptyThinkDiffWaitReason,
+  formatMetaPathDraftWaitReason,
+  formatMetaPathNoticeBlock,
+  formatMetaPathPushFailedWaitReason,
+  formatSecretDetectedWaitReason,
+  hasActiveDuplicateWaitMarker,
+  type MetaPathViolationSource,
+  upsertMetaPathNoticeInBody,
+} from "./MetaPathMessages.ts";
 import { deMessages } from "./messages/de.ts";
 import { enMessages } from "./messages/en.ts";
 import { esMessages } from "./messages/es.ts";
@@ -41,6 +54,7 @@ import {
 } from "./SyncMessages.ts";
 
 export {
+  buildMetaPathWaitMarker,
   buildSyncChildMarker,
   buildSyncedParentSection,
   buildSyncParentMarker,
@@ -49,15 +63,24 @@ export {
   deMessages,
   enMessages,
   esMessages,
+  formatBlockedExecutionPathsWaitReason,
+  formatDecideStoppedWaitReason,
+  formatEmptyThinkDiffWaitReason,
+  formatMetaPathDraftWaitReason,
+  formatMetaPathNoticeBlock,
+  formatMetaPathPushFailedWaitReason,
+  formatSecretDetectedWaitReason,
   frMessages,
   getDecisionItemsText,
   getParentSplitMessages,
   getSyncMessages,
+  hasActiveDuplicateWaitMarker,
   isSupportedLocale,
   jaMessages,
   koMessages,
   localeToLanguageName,
   type MessageCatalog,
+  type MetaPathViolationSource,
   type ParentSplitLocaleMessages,
   parseLocaleAlias,
   ptMessages,
@@ -73,6 +96,7 @@ export {
   type SupportedLocale,
   type SyncLocaleMessages,
   stripProjectSyncedSection,
+  upsertMetaPathNoticeInBody,
   zhCNMessages,
   zhTWMessages,
 };

@@ -45,6 +45,7 @@ export interface EvaluateGateAuditSummaryDto {
   readonly keepRiskLabels: FlagVo;
   readonly versionBump?: Nullable<VersionBumpVo>;
   readonly decisionItems?: readonly DecisionItemDto[];
+  readonly metaPathViolations?: readonly TextVo[];
 }
 
 /** review-gate Think から Apply へ渡す結果 artifact。 */
@@ -102,6 +103,14 @@ export function serializeEvaluateGateThinkResult(
               ? {
                   decisionItems: serializeDecisionItems(
                     dto.audit.decisionItems,
+                  ),
+                }
+              : {}),
+            ...(dto.audit.metaPathViolations &&
+            dto.audit.metaPathViolations.length > 0
+              ? {
+                  metaPathViolations: dto.audit.metaPathViolations.map((v) =>
+                    v.getValue(),
                   ),
                 }
               : {}),
@@ -187,6 +196,7 @@ export function parseEvaluateGateThinkResult(
         "keepRiskLabels",
         "versionBump",
         "decisionItems",
+        "metaPathViolations",
       ])
     )
       return invalid("invalid audit");
@@ -225,7 +235,16 @@ export function parseEvaluateGateThinkResult(
       !Array.isArray(a.decisionItems)
     )
       return invalid("invalid audit.decisionItems");
-    const decisionItems = parseDecisionItems(a.decisionItems);
+    if (
+      a.metaPathViolations !== undefined &&
+      a.metaPathViolations !== null &&
+      !isStrArr(a.metaPathViolations)
+    )
+      return invalid("invalid audit.metaPathViolations");
+    const decisionItems = parseDecisionItems(a.decisionItems),
+      metaPathViolations = Array.isArray(a.metaPathViolations)
+        ? a.metaPathViolations.map((v) => new TextVo(v))
+        : [];
     audit = {
       impact: new RiskImpact(a.impact),
       severity: new RiskSeverity(a.severity),
@@ -239,6 +258,7 @@ export function parseEvaluateGateThinkResult(
       keepRiskLabels: new FlagVo(a.keepRiskLabels),
       versionBump,
       ...(decisionItems.length > 0 ? { decisionItems } : {}),
+      ...(metaPathViolations.length > 0 ? { metaPathViolations } : {}),
     };
   }
   return ok(ErrorCode.Success, {
