@@ -1,6 +1,7 @@
 import { inject, injectable, optional } from "inversify";
 import {
   DEFAULT_AI_LABEL,
+  DISCOVERED_FROM_LINE_PATTERN,
   LABEL_HUMAN_DECISION_REQUIRED,
   LABEL_PREFIX_STATUS,
   SPEC_GENERATED_MARKER,
@@ -282,6 +283,7 @@ export class RiskLogic implements IRiskLogic {
       String(body ?? "")
         .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/<!--[\s\S]*$/, "")
+        .replace(DISCOVERED_FROM_LINE_PATTERN, "")
         .trim() === ""
     );
   }
