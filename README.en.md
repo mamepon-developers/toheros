@@ -721,7 +721,7 @@ Measures to keep Claude usage (model unit price, number of turns, input volume, 
 | **Limiting output with read-only tools + structured JSON** | Judgment and summarization roles are limited to read-only tools and structured JSON output, and the agents that edit the workspace are separated into the implementation, revision, and conflict-resolution roles. |
 | **Early stopping via Gate 1 / Gate 2 / revision-count limit** | Gate 1 at the spec stage, Gate 2 on the actual diff, and `maxReviewIterations` (default 3) stop wasteful runs early for oversized changes, risk violations, and revisions that do not converge. |
 | **Ensuring accuracy via acceptance-criteria checking and quality gates** | Using the spec, `CLAUDE.md`, and human comments as input, the acceptance-criteria check by `acceptance-checker` and a self-correction loop that uses the failure logs of the quality gates (lint / typecheck / test, etc.) reduce rework. Diffs in files the AI did not edit are also reverted. |
-| **Cap on autonomous Issue filing** | `loop.maxOpenAiBacklogIssues` (default 2) limits the number of unstarted AI-filed Issues, preventing usage from growing through a chain of filing and implementing. When `repositories.parents` is set, it limits the number of open `ai-discovered` Issues in the parent repository that originate from this repository. |
+| **Cap on autonomous Issue filing** | `loop.maxOpenAiBacklogIssues` (default 2) limits the number of unstarted AI-filed Issues, preventing usage from growing through a chain of filing and implementing. When `repositories.parents` is set, in addition to the child's cap on the number of open `ai-discovered` Issues in the parent repository that originate from this repository, the parent can also limit it with `loop.discoveredFromChildren.maxOpenPerChild` (per child) and `maxOpenTotal` (the total across all children). |
 
 #### Using the Cost Dashboard (`cost-dashboard.sh`)
 
@@ -1677,7 +1677,9 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "discoverOnPush": true,       // boolean (default: true) — whether to explore on every normal deploy (push) (when false, explores only on discover_only runs)
     "focusAreas": ["src"],        // string[] (default: []) — directories to explore with priority for improvement ideas (if empty, everything except protected paths)
     "discoveredFromChildren": {   // object (optional, set in the parent repository) — settings for accepting autonomous filing from child repositories
-      "aiLabel": true             // boolean (default: true) — whether to add the child's aiLabel to Issues filed by a child (if false, only ai-discovered is added; a non-boolean value is a configuration error)
+      "aiLabel": true,            // boolean (default: true) — whether to add the child's aiLabel to Issues filed by a child (if false, only ai-discovered is added; a non-boolean value is a configuration error)
+      "maxOpenPerChild": 2,       // number (optional, no limit if unset / 0 means no filing) — the cap, per child, on the number of filed Issues open in the parent
+      "maxOpenTotal": 6           // number (optional, no limit if unset / 0 means no filing) — the cap on the total number of Issues filed by all children and open in the parent
     }
   },
 
@@ -1744,7 +1746,7 @@ In a repository that has `repositories.parents` set, the autonomous filing by `d
 | **Acceptance condition (registration check)** | Before filing, the configuration is read from the parent's default branch in the standard candidate path order (`.github/toheros.json` → `.github/toheros.config.json` → `.github/ai-loop.config.json`) (a custom `config-path` specified on the child side is not applied to the parent), and it is confirmed that this repository (`owner/repo`, case-insensitive exact match) is registered as a `slug` in the parent's `repositories.children`. If it is not registered, or if the parent's configuration cannot be read (no file, broken JSON, configuration error, or API error), no Issue is filed in either the parent or the child; only the repository name and the type of reason (not registered / configuration cannot be read) are written to a warning log and the Job Summary, and the run is treated as successful. |
 | **Body and labels** | The body contains the origin line (`Discovered-From: <child owner>/<child repo>`). If the parent's `loop.discoveredFromChildren.aiLabel` (boolean, default `true`; a non-boolean value is a configuration error) is `true` or unspecified, the child's `aiLabel` and the `ai-discovered` label are added; if it is `false`, only `ai-discovered` is added (a human can review the Issue and then add the `AI` label to send it to spec drafting). |
 | **Duplicate check** | No Issue is filed if its title is the same as that of any open Issue in the parent (leading, trailing, and consecutive whitespace and letter case are ignored). The existing titles passed to the exploration prompt are at most the 25 newest open Issues of the parent. |
-| **Cap check** | Among the parent's open `ai-discovered` Issues, those originating from this repository are counted, and no Issue is filed once the count reaches the child's `loop.maxOpenAiBacklogIssues` (Issues that do not get the `AI` label because of `aiLabel: false` are also included in the count; those of other children are not counted, and status does not matter). |
+| **Cap check** | Using the configuration read from the parent's default branch, ① the child's `loop.maxOpenAiBacklogIssues` (the number of open `ai-discovered` Issues in the parent filed by that child), ② the parent's `loop.discoveredFromChildren.maxOpenPerChild` (same count), and ③ the parent's `loop.discoveredFromChildren.maxOpenTotal` (the total across all pages of open `ai-discovered` Issues in the parent that have `Discovered-From`, counted once per Issue) are each compared with the corresponding count, and no Issue is filed if any one of the caps has been reached (Issues that do not get the `AI` label because of `aiLabel: false` are also included in the count, and status does not matter. A cap not set by the parent means no limit, `0` means no filing, and invalid values such as negative numbers or non-integers are treated as unset). When filing is skipped because a cap was reached, the name, cap value, and current count of every cap reached are written to a warning log and the Job Summary (when multiple children file at the same time, `maxOpenTotal` may be temporarily exceeded due to a race). |
 | **Permission errors** | If reading from or filing in the parent fails with a permission error (401 / 403 / 404), no Issue is filed in the child repository either; the reason is written to a warning log and the Job Summary, and the run is treated as successful. Other errors, such as rate limits, result in failure. |
 
 **Required permissions**: The child-repository App must have **`Contents: Read`** (to read the configuration file on the parent's default branch) and **`Issues: Read and write`**, and must also be installed on the parent repository.
@@ -1777,7 +1779,9 @@ In a repository that has `repositories.parents` set, the autonomous filing by `d
 {
   "loop": {
     "discoveredFromChildren": {
-      "aiLabel": true
+      "aiLabel": true,
+      "maxOpenPerChild": 2,
+      "maxOpenTotal": 6
     }
   },
   "repositories": {
