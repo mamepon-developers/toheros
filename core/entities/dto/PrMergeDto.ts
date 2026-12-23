@@ -1,4 +1,5 @@
 import type {
+  ChildDiscoveryRejectionVo,
   CountVo,
   FlagVo,
   Gate3ReasonCodeVo,
@@ -22,4 +23,12 @@ export interface MergeConflictActionDto {
 export interface Gate3AutoMergeDecisionDto {
   readonly shouldMerge: FlagVo;
   readonly reasonCode: Gate3ReasonCodeVo;
+}
+
+/** 子リポジトリからの起票の受け入れ判定結果。 */
+export interface ChildDiscoveryAcceptanceDto {
+  /** 拒否理由。許可する場合は `null`。 */
+  readonly rejection: ChildDiscoveryRejectionVo | null;
+  /** `AI` ラベルを付けるか。拒否する場合は常に `false`。 */
+  readonly applyAiLabel: FlagVo;
 }
