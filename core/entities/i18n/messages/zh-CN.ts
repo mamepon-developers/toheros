@@ -135,6 +135,8 @@ export const zhCNMessages: MessageCatalog = {
   releaseDeployErrorWaitReason: (log): string =>
     `发布部署或冒烟验证过程中发生问题${log}。`,
   discoveryDefaultFocusAreas: "整个仓库（不含受保护路径）",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `无法访问父仓库 ${parent} 的 Issue（${code}），已跳过由 ${child} 创建改进 Issue。请确认 GitHub App 已安装到父仓库，并拥有 \`Issues: Read and write\` 权限。`,
   noFeedbackBody: "（无反馈正文）",
   noDiff: "（无差异）",
   noLinkedIssue: "（无关联 Issue）",

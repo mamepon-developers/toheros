@@ -143,6 +143,8 @@ export const enMessages: MessageCatalog = {
   releaseDeployErrorWaitReason: (log): string =>
     `An issue occurred during Release deployment or smoke verification${log}.`,
   discoveryDefaultFocusAreas: "Entire repository (excluding protected paths)",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `Skipped filing an improvement issue from ${child} because Issues in the parent repository ${parent} could not be accessed (${code}). Check that the GitHub App is installed on the parent repository with the \`Issues: Read and write\` permission.`,
   noFeedbackBody: "(no feedback body)",
   noDiff: "(no diff)",
   noLinkedIssue: "(no linked Issue)",

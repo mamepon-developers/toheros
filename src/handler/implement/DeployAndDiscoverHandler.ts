@@ -1,18 +1,21 @@
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
   CLAUDE_TOOLS_READONLY,
   getMessages,
   LABEL_AI_DISCOVERED,
+  RECENT_ISSUES_DISCOVERY_LIMIT,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
   type CrossRepoParentTargetDto,
   type DeployAndDiscoverResultDto,
+  type ParentDiscoveryStateDto,
   parseIssueDiscovererOutput,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -30,6 +33,7 @@ import {
   type IssueNumber,
   ItemStateVo,
   PositiveIntVo,
+  type RepositorySlug,
   TemplateVariablesVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -38,6 +42,7 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -65,6 +70,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     private readonly projectLogic: IProjectLogic,
     @inject(DI_TYPES.Logger)
     private readonly logger: ILogger = new Logger(),
+    @inject(DI_TYPES.ActionOutputPresenter)
+    @optional()
+    private readonly actionOutputs?: IActionOutputPresenter,
   ) {}
   async handle(
     ctx: DeployAndDiscoverContextDto,
@@ -186,26 +194,60 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         );
       }
     }
-    if (
-      !this.prMergeLogic.evaluateDiscoveryQuota({
-        loopConfig: config.loop,
-        openAiBacklogCount: ctx.openAiBacklogCount,
-        discoverOnly: Boolean(ctx.discoverOnly),
-        releasedCount: releasedIssueNumbers.length,
-        ...(ctx.mergeTriggerMatched !== undefined
-          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
-          : {}),
-      }).shouldDiscover
-    )
-      return ok(ErrorCode.Success, {
+    const finish = (
+      discoveredIssueNumber: IssueNumber | null,
+    ): LogicResult<DeployAndDiscoverResultDto> =>
+      ok(ErrorCode.Success, {
         releasedIssueNumbers,
         advancedParentCount: new CountVo(advancedParentCount),
         skippedStaleIssueNumbers,
         ...(crossRepoParentTargets.length > 0
           ? { crossRepoParentTargets }
           : {}),
-        discoveredIssueNumber: null,
+        discoveredIssueNumber,
       });
+    const hasDiscoveryQuota = (openAiBacklogCount: number): boolean =>
+      this.prMergeLogic.evaluateDiscoveryQuota({
+        loopConfig: config.loop,
+        openAiBacklogCount,
+        discoverOnly: Boolean(ctx.discoverOnly),
+        releasedCount: releasedIssueNumbers.length,
+        ...(ctx.mergeTriggerMatched !== undefined
+          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+          : {}),
+      }).shouldDiscover;
+    const target = this.prMergeLogic.resolveDiscoveryTargetRepository(
+        config.repositories,
+        repo,
+      ),
+      toParent = !target.equals(repo),
+      skipOnAccessError = (err: unknown) => {
+        this.reportParentAccessError(err, target, ctx);
+        return finish(null);
+      };
+    // 親が起票先の場合は、まず件数 0 で起動条件だけを確認し、満たさなければ親を読まない。
+    if (!hasDiscoveryQuota(toParent ? 0 : ctx.openAiBacklogCount))
+      return finish(null);
+    let parentState: ParentDiscoveryStateDto | undefined;
+    if (toParent) {
+      if (!ctx.loadParentDiscoveryState)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "loadParentDiscoveryState is not provided.",
+        );
+      try {
+        parentState = await ctx.loadParentDiscoveryState();
+      } catch (err) {
+        return skipOnAccessError(err);
+      }
+      if (!hasDiscoveryQuota(parentState.openDiscoveredCount.getValue()))
+        return finish(null);
+    }
+    const existingTitles = parentState
+      ? parentState.openIssueTitles
+          .slice(0, RECENT_ISSUES_DISCOVERY_LIMIT)
+          .map((t) => t.getValue())
+      : ctx.recentIssueTitles;
     const discoveryRaw = await this.claudeRepo.runJson<unknown>({
       promptFileName: new TextVo("issue-discoverer.md"),
       tools: new TextVo(CLAUDE_TOOLS_READONLY),
@@ -225,7 +267,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           msg.discoveryDefaultFocusAreas,
         REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
         RECENT_ISSUES_LIST:
-          ctx.recentIssueTitles.map((t) => `- ${t}`).join("\n") || msg.none,
+          existingTitles.map((t) => `- ${t}`).join("\n") || msg.none,
         MERGED_PR_CONTEXT: ctx.mergedPrSummary?.trim() || msg.none,
         OUTPUT_LANGUAGE: config.language.getValue(),
       }),
@@ -234,27 +276,56 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       discData = parsedDiscovery.success ? parsedDiscovery.data : undefined,
       shouldCreate = discData ? discData.shouldCreate.getValue() : false,
       newTitle = discData?.title?.getValue().trim() ?? "";
-    if (!shouldCreate || !newTitle)
-      return ok(ErrorCode.Success, {
-        releasedIssueNumbers,
-        advancedParentCount: new CountVo(advancedParentCount),
-        skippedStaleIssueNumbers,
-        ...(crossRepoParentTargets.length > 0
-          ? { crossRepoParentTargets }
-          : {}),
-        discoveredIssueNumber: null,
+    if (
+      !shouldCreate ||
+      !newTitle ||
+      (parentState &&
+        this.prMergeLogic.isDuplicateIssueTitle(
+          newTitle,
+          parentState.openIssueTitles,
+        ))
+    )
+      return finish(null);
+    try {
+      const created = await this.issuePresenter.createIssue(target, {
+        title: newTitle,
+        body: toParent
+          ? this.prMergeLogic.buildDiscoveredIssueBody("", repo)
+          : "",
+        labels: [config.aiLabel, LABEL_AI_DISCOVERED],
       });
-    const created = await this.issuePresenter.createIssue(repo, {
-      title: newTitle,
-      body: "",
-      labels: [config.aiLabel, LABEL_AI_DISCOVERED],
-    });
-    return ok(ErrorCode.Success, {
-      releasedIssueNumbers,
-      advancedParentCount: new CountVo(advancedParentCount),
-      skippedStaleIssueNumbers,
-      ...(crossRepoParentTargets.length > 0 ? { crossRepoParentTargets } : {}),
-      discoveredIssueNumber: created.issueNumber,
-    });
+      return finish(created.issueNumber);
+    } catch (err) {
+      if (!toParent) throw err;
+      return skipOnAccessError(err);
+    }
+  }
+
+  /**
+   * 親の読み取り・起票の権限エラーを警告と Job Summary に出力する。それ以外のエラーは再送出する。
+   * API の応答本文を含めないよう、出力するのは slug とエラー種別だけにする。
+   */
+  private reportParentAccessError(
+    err: unknown,
+    parent: RepositorySlug,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
+    if (
+      !(err instanceof AppError) ||
+      (err.code !== ErrorCode.Unauthorized && err.code !== ErrorCode.NotFound)
+    )
+      throw err;
+    const message = getMessages(
+      ctx.config.locale.getValue(),
+    ).discoveryParentAccessDenied(
+      parent.getValue(),
+      ctx.repository.getValue(),
+      err.code,
+    );
+    this.logger.warn(message);
+    this.actionOutputs?.writeStepSummary?.(
+      `${message}\n`,
+      ctx.stepSummaryFilePath,
+    );
   }
 }
