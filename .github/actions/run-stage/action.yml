@@ -137,10 +137,10 @@ outputs:
 runs:
   using: "composite"
   steps:
-    # 1. 決定論的ステージ（*-prepare / *-apply / sync-kanban / resolve-lock / advance-parent）: Anthropic / Claude 環境変数を一切渡さない。
+    # 1. 決定論的ステージ（*-prepare / *-apply / sync-kanban / resolve-lock / advance-parent / split-parent-project）: Anthropic / Claude 環境変数を一切渡さない。
     - name: Run Deterministic Workflow Stage
       id: run-deterministic
-      if: ${{ endsWith(inputs.stage, '-prepare') || endsWith(inputs.stage, '-apply') || inputs.stage == 'sync-kanban' || inputs.stage == 'resolve-lock' || inputs.stage == 'advance-parent' }}
+      if: ${{ endsWith(inputs.stage, '-prepare') || endsWith(inputs.stage, '-apply') || inputs.stage == 'sync-kanban' || inputs.stage == 'resolve-lock' || inputs.stage == 'advance-parent' || inputs.stage == 'split-parent-project' }}
       working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:
@@ -219,7 +219,7 @@ runs:
     #    ANTHROPIC_API_KEY や DEPLOY_SSH_* は既定値に含めず、呼び出し側ステップの env: からのみ渡す。
     - name: Run Single-Job Workflow Stage
       id: run-hybrid
-      if: ${{ !endsWith(inputs.stage, '-prepare') && !endsWith(inputs.stage, '-apply') && !endsWith(inputs.stage, '-think') && !endsWith(inputs.stage, '-decide') && inputs.stage != 'sync-kanban' && inputs.stage != 'resolve-lock' && inputs.stage != 'advance-parent' }}
+      if: ${{ !endsWith(inputs.stage, '-prepare') && !endsWith(inputs.stage, '-apply') && !endsWith(inputs.stage, '-think') && !endsWith(inputs.stage, '-decide') && inputs.stage != 'sync-kanban' && inputs.stage != 'resolve-lock' && inputs.stage != 'advance-parent' && inputs.stage != 'split-parent-project' }}
       working-directory: ${{ inputs.target-dir }}
       shell: bash
       env:

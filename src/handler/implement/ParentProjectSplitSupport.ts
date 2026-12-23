@@ -48,8 +48,14 @@ export async function executeParentProjectSplit(
     msg = getMessages(locale),
     splitMsg = getParentSplitMessages(locale),
     repo = ctx.issue.repository,
-    num = ctx.issue.issueNumber,
-    latest = ctx.reloadLatestState ? await ctx.reloadLatestState() : null,
+    num = ctx.issue.issueNumber;
+  if (ctx.triggerActorTrusted === false) {
+    deps.logger.warn(
+      `[split-parent-project] Skipping split #${num.getValue()}: untrusted label actor.`,
+    );
+    return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
+  }
+  const latest = ctx.reloadLatestState ? await ctx.reloadLatestState() : null,
     issue = latest?.issue ?? ctx.issue,
     issueEvents = latest?.issueEvents ?? ctx.issueEvents,
     eligibility = deps.projectLogic.evaluateParentSplitEligibility({

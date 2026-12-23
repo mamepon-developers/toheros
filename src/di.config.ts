@@ -411,6 +411,7 @@ const BASE_ROUTER_STAGES: readonly WorkflowStageName[] = [
   "resolve-lock",
   "advance-parent",
   "decompose-project",
+  "split-parent-project",
   "write-spec",
   "deploy-and-discover",
 ];

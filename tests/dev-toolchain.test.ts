@@ -149,12 +149,12 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
     assert.equal(config.commands?.lint, "pnpm lint:check");
   });
 
-  it("references pnpm-lock.yaml in engine dependency install of all 9 reusable-*.yml", () => {
+  it("references pnpm-lock.yaml in engine dependency install of all 10 reusable-*.yml", () => {
     const workflowsDir = join(REPO_ROOT, ".github", "workflows");
     const reusableFiles = readdirSync(workflowsDir)
       .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
       .sort();
-    assert.equal(reusableFiles.length, 9);
+    assert.equal(reusableFiles.length, 10);
 
     for (const file of reusableFiles) {
       const content = readFileSync(join(workflowsDir, file), "utf8");
@@ -333,6 +333,7 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
     for (const file of [
       "reusable-spec-writer.yml",
       "reusable-project-decomposer.yml",
+      "reusable-parent-project-decomposer.yml",
       "reusable-deploy-and-loop.yml",
       "reusable-kanban-sync.yml",
       "reusable-auto-merge-gate3.yml",

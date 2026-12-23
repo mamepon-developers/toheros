@@ -2380,7 +2380,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     }
   });
 
-  it("確定した 4 composite action 構成・旧 3 action 参照ゼロ・全 9 reusable 先頭のみ fetch・合計 2,503 行以下（30% 以上削減）を満たす (#998)", () => {
+  it("確定した 4 composite action 構成・旧 3 action 参照ゼロ・全 10 reusable 先頭のみ fetch・合計 2,660 行以下を満たす (#998)", () => {
     assert.deepEqual(
       readdirSync(join(REPO_ROOT, ".github", "actions")).sort(),
       [
@@ -2395,7 +2395,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     const reusableFiles = readdirSync(wfDir)
       .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
       .sort();
-    assert.equal(reusableFiles.length, 9);
+    assert.equal(reusableFiles.length, 10);
 
     let totalLines = 0;
     const legacyActionPath =
@@ -2433,8 +2433,8 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       }
     }
     assert.ok(
-      totalLines <= 2503,
-      `expected 9 reusable-*.yml total <= 2503 lines (30%+ reduction from 3577), got ${totalLines}`,
+      totalLines <= 2660,
+      `expected 10 reusable-*.yml total <= 2660 lines, got ${totalLines}`,
     );
 
     const readme = readFileSync(join(REPO_ROOT, "README.md"), "utf8");

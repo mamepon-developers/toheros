@@ -29,8 +29,8 @@ function stepsByName(source: string, name: string): string[] {
 }
 
 describe("reusable workflow のエンジン取得認証", () => {
-  it("reusable-*.yml が 9 本存在する", () => {
-    assert.equal(workflowFiles.length, 9, workflowFiles.join(", "));
+  it("reusable-*.yml が 10 本存在する", () => {
+    assert.equal(workflowFiles.length, 10, workflowFiles.join(", "));
   });
 
   for (const file of workflowFiles) {

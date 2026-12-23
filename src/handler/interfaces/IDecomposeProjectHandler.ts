@@ -15,6 +15,7 @@ export type DecomposeProjectContextDto = {
   readonly config: AiLoopConfigDto;
   readonly defaultBranch: BranchName;
   readonly triggerLabel?: string;
+  readonly triggerActorTrusted?: boolean;
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly issueComments?: readonly ClientIssueCommentDto[];
   readonly hasParent?: boolean;
