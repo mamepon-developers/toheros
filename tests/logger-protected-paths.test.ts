@@ -227,7 +227,7 @@ describe("保護パス console.* 置換・機密非出力・CLAUDE.md / ワー�
     const reusableFiles = readdirSync(wfDir).filter(
       (f) => f.startsWith("reusable-") && f.endsWith(".yml"),
     );
-    assert.equal(reusableFiles.length, 9);
+    assert.equal(reusableFiles.length, 10);
     for (const f of reusableFiles) {
       const yml = readFileSync(join(wfDir, f), "utf8");
       assert.match(yml, /LOG_LEVEL:\s*"?\$\{\{\s*vars\.LOG_LEVEL\s*\}\}"?/, f);

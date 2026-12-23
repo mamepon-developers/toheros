@@ -21,6 +21,7 @@ export const TOHEROS_WORKFLOW_NAMES: readonly string[] = [
   "Release Deploy, Verify & Autonomous Loop",
   "AI Implementer (Ready -> InProgress -> InReview)",
   "Kanban Label Sync (Label / Close -> Board)",
+  "AI Parent Project Decomposer (ProjectGroup + AI -> Sub-issues)",
   "AI Project Decomposer (Project + AI -> Sub-issues)",
   "AI Review Gate (InReview / Wait)",
   "AI PR Reviser (Request Changes -> InProgress -> InReview)",
@@ -29,7 +30,7 @@ export const TOHEROS_WORKFLOW_NAMES: readonly string[] = [
 ];
 
 const TOHEROS_WORKFLOW_SLUG_GROUP =
-  "(?:approve-release|auto-merge-gate3|deploy-and-loop|implementer|kanban-sync|project-decomposer|review-gate|revise-pr|spec-writer|translate-readme)";
+  "(?:approve-release|auto-merge-gate3|deploy-and-loop|implementer|kanban-sync|parent-project-decomposer|project-decomposer|review-gate|revise-pr|spec-writer|translate-readme)";
 
 const TOHEROS_PATH_RE = new RegExp(
   `^(?:[^/]+/[^/]+/)?\\.github/workflows/(?:reusable-)?${TOHEROS_WORKFLOW_SLUG_GROUP}\\.yml(?:@.*)?$`,
@@ -47,7 +48,7 @@ const TOHEROS_CALLER_JOB_RE = new RegExp(
 );
 
 const TOHEROS_NAME_PREFIX_RE =
-  /^(?:Reusable\s*-\s*|toheros\/|AI Review Gate\b|AI PR Reviser\b|Gate 3 Auto Merge\b|Human Approve to Release\b|AI Implementer\b|AI Spec Writer\b|AI Project Decomposer\b|Kanban Label Sync\b|Release Deploy, Verify & Autonomous Loop\b|Translate README\b)/i;
+  /^(?:Reusable\s*-\s*|toheros\/|AI Review Gate\b|AI PR Reviser\b|Gate 3 Auto Merge\b|Human Approve to Release\b|AI Implementer\b|AI Spec Writer\b|AI Parent Project Decomposer\b|AI Project Decomposer\b|Kanban Label Sync\b|Release Deploy, Verify & Autonomous Loop\b|Translate README\b)/i;
 
 const TOHEROS_EXACT_NAMES_LOWER = new Set(
   TOHEROS_WORKFLOW_NAMES.map((n) => n.toLowerCase()),

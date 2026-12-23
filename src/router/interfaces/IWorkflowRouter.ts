@@ -9,6 +9,7 @@ export const WORKFLOW_STAGES = [
   "resolve-lock",
   "advance-parent",
   "decompose-project",
+  "split-parent-project",
   "write-spec",
   "implement-prepare",
   "implement-decide",

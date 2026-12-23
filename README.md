@@ -234,7 +234,7 @@ block-beta
 
 | ステータス | ラベル | 動かす人 | きっかけ | 役割と起動するワークフロー |
 | :--- | :--- | :---: | :--- | :--- |
-| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。`AI` ラベルの有無に関わらず親統合ブランチ `ai/project-<N>`（`branches.projectBase`）を未作成なら自動作成し、`AI` 併用時はガードレール内の複数子Issue（Sub-issues）へ自動分解します（`project-decomposer.yml` / `kanban-sync.yml`）。全子Issue が `Release` に到達すると統合 PR を作成します。 |
+| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。子／単一リポジトリでは親統合ブランチ `ai/project-<N>`（`branches.projectBase`）を未作成なら自動作成し、`AI` 併用時はガードレール内の複数子Issue（Sub-issues）へ自動分解します（`project-decomposer.yml` / `kanban-sync.yml`）。親スターター導入リポジトリでは `status:projectgroup` + `AI`（`status:sync` 無し）で `parent-project-decomposer.yml` のみが起動し、本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内の `Backlog` 子Issue（`AI` ラベル無し）を作成します。 |
 | **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。`spec-decider` または `spec-writer` で人間の判断が必要な場合は、`Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、統一フォーマット（`decision_items` によるカテゴリ別・質問リスト・選択肢・推奨案・推奨理由・再開手順）で Issue コメント欄に投稿します（本文バナーは使用しません）。 |
 | **`Ready`** | `status:ready` | 👤 | `status:ready`（＋ `AI`）を付与 | `AI` ラベルの有無に関わらず対応する `feature/tag-<x.y.z>`（および子 Issue の場合は未作成の親統合ブランチ）を自動作成します。`AI` 付き Issue は実装を開始し（`implementer.yml`）、開始前に `human-decision-required` の残存とリスク表を検査して不適格なら `Wait` へ退避します。 |
 | **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`implementer.yml` / `revise-pr.yml`）。 |
@@ -258,7 +258,12 @@ block-beta
 カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
 
 - **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
-- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。`status:projectgroup` と `status:taskgroup` の分解仕様は同一であり、`AI` 併用時はいずれも**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します。一方、親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` の中から影響のある子リポジトリを AI が判定して各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Done`（`status:done`）へ同期されてクローズされます。
+- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。子／単一リポジトリでは `status:taskgroup`（または `status:projectgroup`）+ `AI` で `project-decomposer.yml` が起動し、**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します。一方、親スターター（`templates/caller-repo/parent/`）を導入した親リポジトリでは次の 2 経路に分かれます。
+  - **親 Repo 専用の分割（`parent-project-decomposer.yml` / `split-parent-project`）**:
+    - **起動条件**: 親 Issue に **`status:projectgroup` と `AI` が揃ったとき（付与順にかかわらず）**、この新ワークフローだけが起動します。`status:sync` を持つ Issue では起動せず、親スターターの既存 `project-decomposer.yml` は `status:projectgroup` では起動しません（`status:sync` と `status:taskgroup` + `AI` は従来どおり既存 `project-decomposer.yml` が起動します）。また、書き込み権限を持たない未信頼の操作者によるラベル付与では子 Issue を作成しません。
+    - **分割ルール（Claude 不使用・構文解析による機械的分割）**: ①親 Issue 本文に `##` 見出しが 1 件以上あれば `##` 見出しごとに子 Issue を 1 件作成、②`##` 見出しが無い場合のみ未完了チェックリスト（`- [ ]`）の項目ごとに 1 件作成、③どちらも 0 件なら子 Issue を作成せず `Wait`（`human-decision-required`）コメントを投稿して停止します（コードブロック・HTML コメント・エンジンの管理ブロック内の `##` と `- [ ]` は除外）。作成した各子 Issue には `status:backlog` を付与し（`AI` ラベルは付与しない）、親 Issue の Sub-issue としてリンクしたうえでボードの Status を `Backlog` に同期します（統合ブランチや子リポジトリへの Issue は作成せず、再実行時は不足分のみ作成する冪等動作です）。
+    - **運用上の注意（親 Issue の `##` 見出し）**: テンプレートの章（概要・テスト計画など）を除外する規則は含まないため、**親 Issue の `##` 見出しは「開発のまとまり」（分割したい機能・体験区分）だけに使う運用**としてください。
+  - **子リポジトリへの 1Repo1Issue 同期（`status:sync`）**: 親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` の中から影響のある子リポジトリを AI が判定して各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Done`（`status:done`）へ同期されてクローズされます（なお、同一リポジトリ内に親を持つ子 Issue は現行 `status:sync` の対象外です）。
 - **親Issue（`TaskGroup` / `ProjectGroup`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → `feature/tag-<x.y.z>`）が作成されます。**人がこの統合 PR をレビューして Approve し、Bot がマージしてスモークテストを通過した時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します（人が自分でマージ操作を行うのは `feature/tag-<x.y.z>` → `develop` のリリース PR のみです）。
 - **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します（親リポジトリでは `TaskGroup` / `status:taskgroup` が `ProjectGroup` / `status:projectgroup` に置き換わります）。
 
@@ -867,7 +872,8 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | :--- | :--- | :--- |
 | **`issues: [labeled]`**<br/>`status:*` / `impact:*` / `severity:*` ラベル付与時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・同種プレフィックスの排他ラベル整理（最新ラベル1つのみ保持）<br/>・Projects v2 GraphQL への書き込み一本化（アイテム検索 → アーカイブ解除・追加 → `Status` / `Impact` / `Severity` 反映）<br/>・全子Issue が `Release` 揃いになった場合、親 `Project` の統合 PR を自動作成 |
 | **`issues: [closed]`**<br/>Issue クローズ時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・完了ステータスの振り分けと同期（単体・子Issue → `status:release`、親 `TaskGroup` / `ProjectGroup` Issue → `status:done`）<br/>・子Issue Close により全子Issue が `Release` 到達となった場合、親 `Project` の統合 PR を自動作成 |
-| **`issues: [opened, labeled]`**<br/>`status:taskgroup` / `status:projectgroup` と `AI` ラベルが揃ったとき | **`project-decomposer.yml`**<br/>（`reusable-project-decomposer.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* `status:taskgroup` / `status:projectgroup` 共通仕様として同一リポジトリ内に Task サブ Issue（`<!-- ai-spec-generated -->` 付き仕様本文）を一括作成・Sub-issues API 親子紐付け・自リポジトリの Projects v2 ボードへ登録・親Issue 本文への分割一覧＆`## Pull Request`（未作成）セクション追記（`repositories.children` 設定時でも他リポジトリへの分割は行わず、未登録の `target_repository` が含まれていた場合は自リポジトリへフォールバックして警告。要判断時は `status:wait` + `human-decision-required` で退避） |
+| **`issues: [labeled]`**<br/>親 Repo で `status:projectgroup` と `AI` が揃ったとき（`status:sync` 無し・順不同） | **`parent-project-decomposer.yml`**<br/>（`reusable-parent-project-decomposer.yml` / `DecomposeProjectHandler.splitParent`） | ・信頼済み操作者・適格性チェック後、Claude を一切呼ばず親本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内に `status:backlog`（`AI` 無し）の子 Issue を冪等作成・親本文の管理ブロックへ記録・Sub-issue リンク・Projects v2 ボード `Backlog` 同期（分割単位 0 件時は `status:wait` + `human-decision-required` で停止） |
+| **`issues: [opened, labeled]`**<br/>`status:taskgroup` / `status:projectgroup` と `AI` ラベルが揃ったとき（親 Repo では `status:sync` または `status:taskgroup` + `AI`） | **`project-decomposer.yml`**<br/>（`reusable-project-decomposer.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* `status:taskgroup` / `status:projectgroup` 共通仕様として同一リポジトリ内に Task サブ Issue（`<!-- ai-spec-generated -->` 付き仕様本文）を一括作成・Sub-issues API 親子紐付け・自リポジトリの Projects v2 ボードへ登録・親Issue 本文への分割一覧＆`## Pull Request`（未作成）セクション追記（`repositories.children` 設定時でも他リポジトリへの分割は行わず、未登録の `target_repository` が含まれていた場合は自リポジトリへフォールバックして警告。要判断時は `status:wait` + `human-decision-required` で退避） |
 | **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`spec-writer.yml`**<br/>（`reusable-spec-writer.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(起草前 `spec-decider` 要判断時)* 本文を変更せず `Backlog` のまま `human-decision-required` 付与・`AI` ラベル削除・構造化確認事項（`decision_items`、無ければ `reason` 要約）のコメント投稿で保留<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（起草後の要確認事項はラベルを付与せず `Backlog` のまま本文バナーに `decision_reason` と `decision_items` を表示して注意喚起） |
 | **`issues: [labeled]`**<br/>`AI` と `status:ready` ラベルが揃ったとき | **`implementer.yml`**<br/>（`reusable-implementer.yml` / `ImplementHandler`・`ImplementDecideHandler`・`ImplementThinkHandler`・`ImplementApplyHandler`） | ・**チェック①（Gate 1 / `RiskLogic`）**: `human-decision-required` 残存・必須リスクラベル・リスク表照合（不可なら Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、作業ブランチ準備（既定: `ai/issue-<N>`。子Issue は統合ブランチ起点、`Wait` 再開時は既存 PR 引継ぎ）、既存フォーマッタ差分記録<br/>・**`implement-decide`（`Prepare` と `Think` の間）**: 隔離コンテナで進行可否と推定リスク（Issue ラベルと `mergeRiskLevels` で高い側を採用）・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `decision-result.json` から `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 実装・検収後)* 未編集ファイル差分巻き戻し、品質ゲート実行、変更があればパッチ検証後に Push・PR 作成（`AI` 付与。全達成時は `reviewers` 指定・`status:inreview` 更新、未完了・品質ゲート失敗・必須項目未達時は PR に理由をコメントし `Wait` 退避） |
 | **`pull_request: [opened, synchronize, labeled]`**<br/>`AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新・`AI` ラベル付与時 | **`review-gate.yml`**<br/>（`reusable-review-gate.yml` / `EvaluateGateHandler`） | ・**チェック② ハード制約検査（Gate 2 / `DiffGuardrailLogic`）**: `protectedGlobs`・`maxChangedFiles`・`maxChangedLines`・`forbidTestDeletion` を検査（ハード違反時や AI 意味監査無効時は Claude 未起動で短絡評価）<br/>・監査結果を Issue に投稿し、合格なら PR に `auto-release:eligible` 付与、不合格なら `auto-release:blocked` 付与＋`status:wait` 退避 |
@@ -912,8 +918,8 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 ## 5. ディレクトリ構成
 
 - **ビルド不要の直接実行**: TypeScript は `tsx`（InversifyJS デコレータ対応）で直接実行するため、事前トランスパイルは不要です。
-- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/`（全 22 本）で構成されています。
-- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/`（全 23 本）内で `reusable-*.yml`（9本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI（4本）が共存しています。
+- **Core とレイヤーの分離**: 独立した `core/`（VO・DTO・定数・エラー／結果型・多言語 `i18n`・共通ユーティリティ）と、`src/` 配下の 6 レイヤー（`router` / `handler` / `presenter` / `client` / `repository` / `logic`）＋ Git 作業領域層 `workspace/` ＋ 起動シム `stages/` で構成されています。
+- **ドッグフーディング構成**: このリポジトリ自身にも呼び出し用ワークフロー（9本）・`.github/toheros.config.json`・`CLAUDE.md` を配置しており、`.github/workflows/` 内で `reusable-*.yml`（10本）と呼び出し用 `*.yml`（9本）・`translate-readme.yml`（1本）・CI・リリース用ワークフローが共存しています。
 
 ### ディレクトリツリー
 
@@ -924,9 +930,10 @@ toheros/
 │   ├── dependabot.yml                 # GitHub Actions 依存関係の自動更新設定
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・コスト集計・スモークテスト
 │   ├── ISSUE_TEMPLATE/                # このリポジトリ自身の Issueテンプレート
-│   └── workflows/                     # 全 23 本: 再利用ワークフロー（9本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI（4本）
+│   └── workflows/                     # 再利用ワークフロー（10本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI / Release
 │       ├── reusable-kanban-sync.yml       # ラベル変更・Close → カンバンに反映
-│       ├── reusable-project-decomposer.yml # Project + AI: 複数子Issueへ自動分割
+│       ├── reusable-parent-project-decomposer.yml # 親 Repo 専用: ProjectGroup + AI を構文解析で Backlog 子Issueへ分割
+│       ├── reusable-project-decomposer.yml # Project + AI / status:sync: 複数子Issueへ自動分割・子Repo同期
 │       ├── reusable-spec-writer.yml       # Backlog: 仕様を書く
 │       ├── reusable-implementer.yml       # Ready → InProgress → InReview: 実装して PR作成
 │       ├── reusable-review-gate.yml       # InReview: 差分チェック
@@ -1011,7 +1018,7 @@ toheros/
 │       └── parent/                    # 親リポジトリ（Cross-Repo 統括）向けスターター一式
 │           ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
 │           ├── .github/toheros.config.json  # repositories.role: "parent" / children 設定例付き
-│           ├── .github/workflows/{spec-writer,project-decomposer,kanban-sync}.yml # 親用ワークフロー（3本）
+│           ├── .github/workflows/{spec-writer,parent-project-decomposer,project-decomposer,kanban-sync}.yml # 親用ワークフロー（4本）
 │           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # child と同一（--role 必須）
 │           └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
 ├── README.md                          # 日本語版（正本）
@@ -1132,21 +1139,22 @@ sequenceDiagram
 1. プロダクト側 Org の **Settings > Actions > General** を開き、**Allow all actions and reusable workflows** が選択されていることを確認します（別 Org のワークフローを呼び出すため）。
 2. 導入先リポジトリの役割に応じて、[`templates/caller-repo/child/`](./templates/caller-repo/child)（**子・単体リポジトリ用**）または [`templates/caller-repo/parent/`](./templates/caller-repo/parent)（**Cross-Repo の親リポジトリ用**）をコピーし、スクリプトに実行権限を付与します。
    - **子・単体リポジトリ用（`child/`）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
-   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、分割用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **3 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
+   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、親 Repo 専用分割（`status:projectgroup` + `AI`）用の `parent-project-decomposer.yml`、子 Repo 同期（`status:sync` / `status:taskgroup`）用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **4 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
 
 ```bash
 # 子・単体リポジトリへ導入する場合
 cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
 chmod +x /path/to/your-product-repo/.github/scripts/*.sh
 
-# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / project-decomposer.yml / kanban-sync.yml の 3 本）
+# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / parent-project-decomposer.yml / project-decomposer.yml / kanban-sync.yml の 4 本）
 cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
 chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 ```
 
 | コピーされるファイル | 対象セット | 動くタイミング |
 | :--- | :---: | :--- |
-| `.github/workflows/project-decomposer.yml` | **親・子共通** | `AI` + `status:taskgroup` / `status:projectgroup` を付けたとき |
+| `.github/workflows/parent-project-decomposer.yml` | **親のみ** | `status:sync` を持たない親 Issue に `status:projectgroup` と `AI` が揃ったとき（付与順不問・Claude 不使用の構文分割） |
+| `.github/workflows/project-decomposer.yml` | **親・子共通** | 子・単体では `AI` + `status:taskgroup` / `status:projectgroup`、親では `status:sync` または `AI` + `status:taskgroup` を付けたとき（親では `status:projectgroup` 経路を除外） |
 | `.github/workflows/spec-writer.yml` | **親・子共通** | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
 | `.github/workflows/kanban-sync.yml` | **親・子・単体** | ラベル変更・Issue Close・子リポジトリからの `workflow_dispatch`（`advance-parent` 起動） |
 | `.github/workflows/implementer.yml` | 子・単体 | `AI` + `status:ready` を付けたとき |
@@ -1164,6 +1172,7 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 
 > [!IMPORTANT]
 > スターターワークフローは、エンジンを **コミット SHA（40桁）で固定** して呼び出します。固定は各ワークフローの `uses: mamepon-developers/toheros/.github/workflows/reusable-*.yml@<40桁SHA> # vX.Y.Z` の **1 箇所のみ** で行います（末尾コメントに人間可読のタグを残します）。可変ブランチ（`develop`）やタグだけの参照は、エンジン側の変更が導入先のシークレット付きで即座に実行されうるため使わないでください。更新するときは `uses:` の SHA とコメントのタグを同時に書き換えます。
+> **親スターター配布時の SHA 更新に関する注意**: 新設された `reusable-parent-project-decomposer.yml` は過去リリースタグ（例: `v4.2.0`）のコミット SHA には存在しません。親スターター（`templates/caller-repo/parent/`）を親リポジトリへ配布・適用する際は、本変更を含むエンジンの新バージョンをリリースした後に `uses:` の固定 SHA と `# vX.Y.Z` コメントを更新してから配布してください。
 
 ### プライベート運用（`uses:` のリポジトリパス置換）
 
@@ -1186,9 +1195,9 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 
 **エンジン事前バンドル（後続ジョブの `pnpm install` / `tsx` 省略）**: 複数ジョブ構成の 4 つの reusable workflow（`implementer` / `review-gate` / `revise-pr` / `approve-release`）では、初段の Prepare / `resolve-lock` ジョブが OIDC で検証済みのエンジンを `scripts/bundle-engine.mjs`（`pnpm bundle:engine`、esbuild）で `dist/bundled/` に ESM バンドル化し、`dist/bundled`・`.github/actions`・`prompts`・`templates` のみを含む軽量な `toheros-engine.tar` を artifact として配布します。`node_modules` は同梱せず、後続ジョブは artifact を展開し、`ENGINE_SHA` の一致と `node_modules` の不在を検証したうえで、`pnpm install` や `tsx` を使わず `node dist/bundled/stages/<stage>.mjs` で実行します。OIDC による engine 参照の境界は変わりません。バンドルが存在しない場合は従来経路（`pnpm install` + `tsx`、`tsx` が無ければ `node --experimental-strip-types`）にフォールバックします。
 
-**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに `.github/workflows/` 配下のワークフロー（子・単体用は全 9 ファイル、親用は `spec-writer.yml` / `project-decomposer.yml` / `kanban-sync.yml` の 3 ファイル）の `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
+**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに `.github/workflows/` 配下のワークフロー（子・単体用は全 9 ファイル、親用は `spec-writer.yml` / `parent-project-decomposer.yml` / `project-decomposer.yml` / `kanban-sync.yml` の 4 ファイル）の `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
 
-- `spec-writer.yml` / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml`（いずれも `.github/workflows/` 配下）
+- `spec-writer.yml` / `parent-project-decomposer.yml`（親のみ） / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml`（いずれも `.github/workflows/` 配下）
 
 ```bash
 # 例: <your-org>/toheros-private に置換する
