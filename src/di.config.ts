@@ -41,6 +41,7 @@ import { GitHubLabelApi } from "./client/implement/GitHubLabelApi.ts";
 import { GitHubProjectBoardApi } from "./client/implement/GitHubProjectBoardApi.ts";
 import { GitHubPullRequestApi } from "./client/implement/GitHubPullRequestApi.ts";
 import { GitHubPullRequestLabelApi } from "./client/implement/GitHubPullRequestLabelApi.ts";
+import { GitHubRepositoryFileApi } from "./client/implement/GitHubRepositoryFileApi.ts";
 import { GitHubWorkflowDispatchApi } from "./client/implement/GitHubWorkflowDispatchApi.ts";
 import { DI_TYPES } from "./DITypes.ts";
 import { AdvanceParentProjectHandler } from "./handler/implement/AdvanceParentProjectHandler.ts";
@@ -303,6 +304,7 @@ export function buildBaseContainer(
     [DI_TYPES.ClientPullRequestApi, GitHubPullRequestApi],
     [DI_TYPES.ClientCheckRunApi, GitHubCheckRunApi],
     [DI_TYPES.ClientWorkflowDispatchApi, GitHubWorkflowDispatchApi],
+    [DI_TYPES.ClientRepositoryFileApi, GitHubRepositoryFileApi],
     [DI_TYPES.ClientRunContext, GitHubActionsRunContext],
     [DI_TYPES.KanbanPresenter, KanbanPresenter],
     [DI_TYPES.IssuePresenter, IssuePresenter],
