@@ -233,6 +233,13 @@ export interface IRiskLogic {
     },
     locale?: SupportedLocale,
   ): ReviewGateVerdictDto;
+  /**
+   * Gate 2 において、他の違反（ハード違反・仕様不整合・素のリスク違反）が併存せず、
+   * `riskFloors` によるリスク引き上げのみが原因で `gate2.riskMatrix` 違反となる場合に該当パス一覧を返す。
+   */
+  resolveGate2RiskFloorMetaPaths?(
+    input: Parameters<IRiskLogic["evaluateGate2"]>[0],
+  ): readonly TextVo[];
   evaluateSpecWriteEligibility(
     input: {
       readonly eventAction: string;
