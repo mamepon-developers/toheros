@@ -34,6 +34,7 @@ function buildSyncHarness(opts: {
   initialParentBody?: string;
   initialSubIssues?: IssueContextDto[];
   claudeResponses: readonly unknown[];
+  language?: string;
 }) {
   const c = createContainer({});
   const state = {
@@ -212,7 +213,7 @@ function buildSyncHarness(opts: {
   });
 
   const cfg = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
-    language: "ja",
+    language: opts.language ?? "ja",
     board: { owner: "mamepon-developers", projectNumber: 1 },
     ...(opts.children.length > 0
       ? {
@@ -586,6 +587,100 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
           "!contains(github.event.issue.labels.*.name, 'status:sync')",
         ),
       );
+    }
+  });
+});
+
+describe("Issue #1347: status:sync の子 Issue 本文に親のリスク評価とバージョン影響度を表示する", () => {
+  const response = {
+    needs_human_decision: false,
+    version_bump: "patch",
+    targets: [CHILD_A, CHILD_B].map((repo) => ({
+      target_repository: repo,
+      title: `feat: ${repo}`,
+      impact: "Low",
+      severity: "Medium",
+      version_bump: "patch",
+      overview: `${repo} の概要`,
+      acceptance_criteria: `- [ ] ${repo} の観点`,
+    })),
+  };
+  const count = (body: string, needle: string): number =>
+    body.split(needle).length - 1;
+  const assertAssessment = (
+    body: string,
+    impact: string,
+    severity: string,
+    version: string,
+  ): void => {
+    assert.equal(count(body, `| **${impact}** | **${severity}** |`), 1);
+    assert.equal(count(body, `(SemVer)**: \`${version}\``), 1);
+  };
+
+  for (const bump of ["patch", "minor", "major"]) {
+    it(`全子 Issue に親の値（version:${bump}）を表示し、子のラベルは AI 判定値のままにする`, async () => {
+      const h = buildSyncHarness({
+        children: [CHILD_A, CHILD_B],
+        parentLabels: [
+          LABEL_STATUS_SYNC,
+          "impact:high",
+          "severity:medium",
+          `version:${bump}`,
+        ],
+        claudeResponses: [response],
+      });
+      await h.run();
+
+      assert.equal(h.createdIssues.length, 2);
+      for (const { repo, body } of h.createdIssues) {
+        assertAssessment(body, "High", "Medium", `version:${bump}`);
+        assert.ok(body.includes("| 初期 Impact | 初期 Severity |"));
+        assert.ok(body.includes("`status:ready`"));
+        assert.ok(body.includes(`<!-- ai-sync-parent: ${PARENT_REPO}#17 -->`));
+        assert.ok(body.includes(`${repo} の概要`));
+        assert.ok(body.includes(`- [ ] ${repo} の観点`));
+        assert.equal(body.includes(SPEC_GENERATED_MARKER), false);
+      }
+      for (const label of h.syncedLabels.filter(
+        (l) => l.repo !== PARENT_REPO,
+      )) {
+        assert.equal(label.impact, "Low");
+        assert.equal(label.severity, "Medium");
+      }
+      assert.equal(h.state.claudeCalls, 1);
+    });
+  }
+
+  it("親本文の評価表を引き継ぎ、再実行しても子 Issue と表示は増えない", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B, CHILD_C],
+      initialParentBody:
+        "| 初期 Impact | 初期 Severity |\n| :---: | :---: |\n| **Medium** | **Low** |",
+      claudeResponses: [response],
+    });
+    await h.run();
+    await h.run();
+
+    assert.equal(h.createdIssues.length, 2);
+    for (const { body } of h.createdIssues) {
+      assertAssessment(body, "Medium", "Low", "-");
+    }
+  });
+
+  it("親に値がなければ - を表示し、language が en なら英語で表示する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B],
+      language: "en",
+      claudeResponses: [response],
+    });
+    const res = await h.run();
+
+    assert.ok(res.success);
+    assert.equal(h.createdIssues.length, 2);
+    for (const { body } of h.createdIssues) {
+      assertAssessment(body, "-", "-", "-");
+      assert.ok(body.includes("| Initial Impact | Initial Severity |"));
+      assert.ok(body.includes("Review and edit the specification"));
     }
   });
 });
