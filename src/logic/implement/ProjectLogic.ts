@@ -4,6 +4,7 @@ import {
   DEFAULT_ISSUE_BRANCH_PATTERN,
   DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
   LABEL_PREFIX_STATUS,
+  LABEL_PREFIX_VERSION,
   LABEL_STATUS_SYNC,
   PROJECT_DECOMPOSED_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
@@ -18,6 +19,7 @@ import type {
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
   RiskMatrixDto,
+  SyncParentAssessmentDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
   BranchName,
@@ -35,8 +37,11 @@ import {
   KanbanStatus,
   ProjectIntegrationActionVo,
   RepositorySlug,
+  RiskImpact,
+  RiskSeverity,
   TextVo,
   TitleVo,
+  VERSION_BUMP_VALUES,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -62,6 +67,7 @@ import {
   readParentSplitRecords,
   writeParentSplitRecords,
 } from "./ParentSplitPlanning.ts";
+import { parseRiskTable } from "./SyncParentAssessmentParsing.ts";
 
 const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>(
   KANBAN_STATUS_VALUES,
@@ -948,5 +954,33 @@ export class ProjectLogic implements IProjectLogic {
     records: readonly ParentSplitRecordDto[],
   ): BodyVo {
     return writeParentSplitRecords(body, records);
+  }
+  resolveSyncParentAssessment({
+    parentBody,
+    parentLabels = [],
+  }: Parameters<
+    IProjectLogic["resolveSyncParentAssessment"]
+  >[0]): SyncParentAssessmentDto {
+    const table = parseRiskTable(
+        parentBody instanceof BodyVo
+          ? parentBody.getValue()
+          : (parentBody ?? ""),
+      ),
+      fromLabels = this.riskLogic.extractRiskFromLabels(parentLabels),
+      labels = new Set(
+        parentLabels.map((l) =>
+          (typeof l === "string" ? l : l.getValue()).trim().toLowerCase(),
+        ),
+      ),
+      bump = VERSION_BUMP_VALUES.findLast((v) =>
+        labels.has(`${LABEL_PREFIX_VERSION}${v}`),
+      );
+    return {
+      impact: table.impact ? new RiskImpact(table.impact) : fromLabels.impact,
+      severity: table.severity
+        ? new RiskSeverity(table.severity)
+        : fromLabels.severity,
+      versionBump: bump ? new VersionBumpVo(bump) : null,
+    };
   }
 }

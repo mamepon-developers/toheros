@@ -43,6 +43,7 @@ export type * from "./ProjectDto.ts";
 export type * from "./ReadmeDto.ts";
 export type * from "./RebaseResultDto.ts";
 export type * from "./StateTransitionRuleDto.ts";
+export type * from "./SyncParentAssessmentDto.ts";
 export type * from "./ThinkResultDto.ts";
 export {
   parseThinkResult,
