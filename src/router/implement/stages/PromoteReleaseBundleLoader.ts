@@ -21,6 +21,10 @@ import {
   serializePromoteReleaseBundle,
 } from "./PromoteReleaseBundleSerializer.ts";
 
+type ParentExt = {
+  readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
+  readonly loadCrossRepoParentTarget?: () => Promise<dto.CrossRepoParentTargetDto | null>;
+};
 type Ctx = PromoteReleaseContextDto & PromoteReleaseReloadableContext;
 type Rec = Record<string, unknown>;
 type RawLinked = {
@@ -30,11 +34,12 @@ type RawLinked = {
   body?: string;
   labels?: string[];
 } | null;
-const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb);
-const flag = (v: unknown): vo.FlagVo | null =>
-  typeof v === "boolean" ? new vo.FlagVo(v) : null;
+const str = (v: unknown, fb = ""): string => (typeof v === "string" ? v : fb),
+  flag = (v: unknown): vo.FlagVo | null =>
+    typeof v === "boolean" ? new vo.FlagVo(v) : null,
+  strArr = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
-/** promote-release の Think / Apply 入力の読み込みと直行 Apply バンドルの永続化。 */
 @injectable()
 export class PromoteReleaseBundleLoader
   implements
@@ -69,15 +74,15 @@ export class PromoteReleaseBundleLoader
   }
   private readBundle(
     artifactDir: string,
-    attachParentLoader: boolean,
+    withParent: boolean,
   ): dto.PromoteReleaseThinkStageInputDto {
     const paths = resolvePromoteReleaseArtifactPaths(artifactDir);
     if (!existsSync(paths.contextPath))
       throw new Error(
         `Missing promote-release context artifact: ${paths.contextPath}`,
       );
-    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Rec;
-    const repo = new vo.RepositorySlug(
+    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Rec,
+      repo = new vo.RepositorySlug(
         String(raw.repository || this.cfg.repo().getValue()),
       ),
       prNum = new vo.PullRequestNumber(Number(raw.prNumber)),
@@ -92,7 +97,7 @@ export class PromoteReleaseBundleLoader
               title: rl.title ?? "",
               body: rl.body ?? "",
               state: rl.state ?? "open",
-              labels: Array.isArray(rl.labels) ? rl.labels : [],
+              labels: strArr(rl.labels),
             })
           : null,
       linkedNum =
@@ -100,12 +105,11 @@ export class PromoteReleaseBundleLoader
         this.pm.extractLinkedIssueNumber(
           prBody,
           config.issueKeyPrefix.getValue(),
-        );
+        ),
+      issNum = linkedIssue?.issueNumber;
     const context: dto.PromoteReleaseStageContextDto &
-      PromoteReleaseReloadableContext & {
-        readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
-        readonly loadCrossRepoParentTarget?: () => Promise<dto.CrossRepoParentTargetDto | null>;
-      } = {
+      PromoteReleaseReloadableContext &
+      ParentExt = {
       pullRequest: {
         repository: repo,
         pullRequestNumber: prNum,
@@ -114,11 +118,8 @@ export class PromoteReleaseBundleLoader
         baseBranch: new vo.BranchName(String(raw.baseRef ?? "main")),
         title: new vo.TextVo(str(raw.prTitle)),
         body: new vo.BodyVo(prBody),
-        labels: Array.isArray(raw.prLabels)
-          ? raw.prLabels
-              .filter((l): l is string => typeof l === "string")
-              .map((l) => new vo.LabelName(l))
-          : [],
+        labels: strArr(raw.prLabels).map((l) => new vo.LabelName(l)),
+        ...(raw.prDraft === true ? { draft: new vo.FlagVo(true) } : {}),
       },
       prState: vo.ItemStateVo.from(str(raw.prState, "open")),
       linkedIssue,
@@ -131,26 +132,21 @@ export class PromoteReleaseBundleLoader
       prMerged: flag(raw.prMerged),
       headCiState: vo.HeadCiStateVo.fromNullable(str(raw.headCiState) || null),
       commitAuthor:
-        vo.GitAuthorVo.fromPlain(
-          raw.commitAuthor as { name?: unknown; email?: unknown } | null,
-        ) ?? undefined,
+        vo.GitAuthorVo.fromPlain(raw.commitAuthor as never) ?? undefined,
       runUrl: new vo.TextVo(str(raw.runUrl) || this.cfg.runUrl(repo)),
       artifactDir: new vo.TextVo(artifactDir),
       reloadLatestState: this.ctx.createReloader(repo, prNum, linkedNum),
-      ...(attachParentLoader && linkedIssue
+      ...(withParent && issNum
         ? {
             loadParentAdvanceContext: () =>
               this.parent.buildParentAdvanceContext(
                 repo,
                 config,
-                linkedIssue.issueNumber,
+                issNum,
                 defaultBranch,
               ),
             loadCrossRepoParentTarget: async () =>
-              this.parent.resolveCrossRepoParentTarget?.(
-                repo,
-                linkedIssue.issueNumber,
-              ) ?? null,
+              this.parent.resolveCrossRepoParentTarget?.(repo, issNum) ?? null,
           }
         : {}),
     };
@@ -168,11 +164,11 @@ export class PromoteReleaseBundleLoader
     )
       return { context, prepared, patch: null };
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
-      fail = (reason: string) => ({
+      fail = (r: string): dto.PromoteReleaseApplyStageInputDto => ({
         context,
         prepared,
         patch: null,
-        thinkFailedReason: new vo.TextVo(reason),
+        thinkFailedReason: new vo.TextVo(r),
       });
     if (job && job !== "success")
       return fail(`Think job completed with status "${job}".`);

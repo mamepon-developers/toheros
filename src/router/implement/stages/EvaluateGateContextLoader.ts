@@ -51,6 +51,7 @@ export class EvaluateGateContextLoader
           pullRequestState: pr.state,
           pullRequestLabels: pr.labels,
           linkedIssue: linked?.dto ?? null,
+          ...(pr.draft ? { pullRequestDraft: pr.draft } : {}),
         };
       },
     };

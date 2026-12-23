@@ -40,6 +40,9 @@ export type ImplementContextDto = {
   readonly detectReviewResume?: (
     workingBranch: BranchName,
   ) => Promise<ImplementReviewResumeDto | null>;
+  readonly detectOpenPullRequest?: (
+    workingBranch: BranchName,
+  ) => Promise<ImplementReviewResumeDto["pullRequestNumber"] | null>;
 };
 export interface IImplementThinkHandler {
   think(
