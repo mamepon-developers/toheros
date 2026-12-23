@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-23
+
+破壊的変更: なし
+
+### Added
+
+- 親リポジトリ起票時の発見元表記（`Discovered-From: <owner>/<repo>`）の仕様策定対象判定（空本文相当扱い）、権限エラー（401 / 403 / 404）識別、open な Issue 全件ページネーション取得、および全 9 ロケール文言を追加 (#1327, #1328, #1330, #1332)
+
+### Changed
+
+- `repositories.parents` 設定時の `deploy-and-loop` 自律探索による改善 Issue の起票先を先頭の親リポジトリへ変更し、発見元子リポジトリ単位の上限管理・重複防止・権限エラー時の警告スキップを実装 (#1327, #1329, #1331, #1332)
+
 ## [4.3.0] - 2026-12-23
 
 破壊的変更: なし
@@ -616,7 +628,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...v4.1.0
