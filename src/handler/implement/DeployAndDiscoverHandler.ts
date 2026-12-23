@@ -29,6 +29,7 @@ import {
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
+  ChildDiscoveryRejectionVo,
   CountVo,
   type IssueNumber,
   ItemStateVo,
@@ -228,8 +229,24 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     // 親が起票先の場合は、まず件数 0 で起動条件だけを確認し、満たさなければ親を読まない。
     if (!hasDiscoveryQuota(toParent ? 0 : ctx.openAiBacklogCount))
       return finish(null);
+    let applyAiLabel = true;
     let parentState: ParentDiscoveryStateDto | undefined;
     if (toParent) {
+      if (!ctx.loadParentConfig)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "loadParentConfig is not provided.",
+        );
+      const parentConfig = await ctx.loadParentConfig().catch(() => null),
+        acceptance = this.prMergeLogic.evaluateChildDiscoveryAcceptance(
+          parentConfig,
+          repo,
+        );
+      if (acceptance.rejection !== null) {
+        this.reportParentRejection(acceptance.rejection, target, ctx);
+        return finish(null);
+      }
+      applyAiLabel = acceptance.applyAiLabel.getValue();
       if (!ctx.loadParentDiscoveryState)
         throw new AppError(
           ErrorCode.InternalError,
@@ -292,7 +309,9 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         body: toParent
           ? this.prMergeLogic.buildDiscoveredIssueBody("", repo)
           : "",
-        labels: [config.aiLabel, LABEL_AI_DISCOVERED],
+        labels: applyAiLabel
+          ? [config.aiLabel, LABEL_AI_DISCOVERED]
+          : [LABEL_AI_DISCOVERED],
       });
       return finish(created.issueNumber);
     } catch (err) {
@@ -301,9 +320,28 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     }
   }
 
+  /** 親の設定による起票拒否（未登録 / 設定を読めない）を警告と Job Summary に出力する。 */
+  private reportParentRejection(
+    rejection: ChildDiscoveryRejectionVo,
+    parent: RepositorySlug,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
+    const msg = getMessages(ctx.config.locale.getValue()),
+      message = rejection.equals(ChildDiscoveryRejectionVo.Unregistered)
+        ? msg.discoveryParentChildUnregistered(
+            parent.getValue(),
+            ctx.repository.getValue(),
+          )
+        : msg.discoveryParentConfigUnreadable(
+            parent.getValue(),
+            ctx.repository.getValue(),
+          );
+    this.writeParentSkipNotice(message, ctx);
+  }
+
   /**
-   * 親の読み取り・起票の権限エラーを警告と Job Summary に出力する。それ以外のエラーは再送出する。
-   * API の応答本文を含めないよう、出力するのは slug とエラー種別だけにする。
+   * 親の読み取り・起票の権限エラーを警告と Job Summary に出力する。
+   * それ以外のエラーは、API の応答本文や `cause` を含まない `AppError` に置き換えて送出する。
    */
   private reportParentAccessError(
     err: unknown,
@@ -314,7 +352,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       !(err instanceof AppError) ||
       (err.code !== ErrorCode.Unauthorized && err.code !== ErrorCode.NotFound)
     )
-      throw err;
+      throw new AppError(
+        ErrorCode.ExternalServiceError,
+        `Parent discovery operation failed: ${parent.getValue()}`,
+      );
     const message = getMessages(
       ctx.config.locale.getValue(),
     ).discoveryParentAccessDenied(
@@ -322,6 +363,13 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       ctx.repository.getValue(),
       err.code,
     );
+    this.writeParentSkipNotice(message, ctx);
+  }
+
+  private writeParentSkipNotice(
+    message: string,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
     this.logger.warn(message);
     this.actionOutputs?.writeStepSummary?.(
       `${message}\n`,

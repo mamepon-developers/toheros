@@ -143,6 +143,10 @@ export const jaMessages: MessageCatalog = {
   discoveryDefaultFocusAreas: "リポジトリ全体（保護パスを除く）",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `親リポジトリ ${parent} の Issue を操作する権限がないため（${code}）、${child} からの改善 Issue の起票をスキップしました。GitHub App が親リポジトリにインストールされ、\`Issues: Read and write\` 権限があることを確認してください。`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `親リポジトリ ${parent} の \`repositories.children\` に ${child} が未登録のため、改善 Issue の起票をスキップしました。`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `親リポジトリ ${parent} の設定を読めないため、${child} からの改善 Issue の起票をスキップしました。`,
   noFeedbackBody: "(指摘本文なし)",
   noDiff: "(差分なし)",
   noLinkedIssue: "(関連Issueなし)",

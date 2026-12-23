@@ -17,6 +17,8 @@ export interface IRouterConfigSource {
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
   ): Promise<AiLoopConfigDto>;
+  /** 他リポジトリの既定ブランチから標準の候補パス順に設定を読み込む（読めない場合は `null`）。 */
+  loadRemoteConfig(repo: RepositorySlug): Promise<AiLoopConfigDto | null>;
   /** 生の設定オブジェクトを既定値補完して正規化する。 */
   normalizeRawConfig(raw: unknown): AiLoopConfigDto;
   readEventPayload(): ClientEventPayloadDto | null;
