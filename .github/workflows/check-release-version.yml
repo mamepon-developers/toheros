@@ -1,0 +1,62 @@
+name: "Check Release Version"
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-release-version:
+    name: "Check Release Version"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Detect Release Candidate Branch
+        id: detect
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          PATTERN='^feature/tag-([0-9]+\.[0-9]+\.[0-9]+)$'
+          if [[ "${HEAD_REF:-}" != *$'\n'* && "${HEAD_REF:-}" != *$'\r'* && "${HEAD_REF:-}" =~ $PATTERN ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+            echo "is_release=true" >> "${GITHUB_OUTPUT}"
+            echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+            echo "Detected release candidate branch '${HEAD_REF}' (version: ${VERSION})."
+          else
+            echo "is_release=false" >> "${GITHUB_OUTPUT}"
+            echo "SKIP: Head branch is not a release candidate branch (expected feature/tag-X.Y.Z)."
+          fi
+
+      - name: Checkout Repository
+        if: steps.detect.outputs.is_release == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        if: steps.detect.outputs.is_release == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js 26.15.0
+        if: steps.detect.outputs.is_release == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.0"
+          cache: "pnpm"
+
+      - name: Install Dependencies
+        if: steps.detect.outputs.is_release == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Release Version
+        if: steps.detect.outputs.is_release == 'true'
+        env:
+          TAG: v${{ steps.detect.outputs.version }}
+        run: node --import tsx scripts/release/cli.ts check "${TAG}"
