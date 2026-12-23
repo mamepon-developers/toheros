@@ -246,9 +246,15 @@ export class ImplementHandler implements IImplementHandler {
         workVal = workingBranch.getValue(),
         resume = ctx.detectReviewResume
           ? await ctx.detectReviewResume(workingBranch).catch(() => null)
-          : null;
+          : null,
+        existingOpenPr =
+          !resume && ctx.detectOpenPullRequest
+            ? await ctx.detectOpenPullRequest(workingBranch).catch(() => null)
+            : null,
+        continuingExistingPr = Boolean(resume || existingOpenPr),
+        activePrNumber = resume?.pullRequestNumber ?? existingOpenPr ?? null;
       let resumeDiff = "";
-      if (resume) {
+      if (continuingExistingPr) {
         this.git.checkoutBranch(baseBranch, workingBranch, "work", {
           cwd: ctx.cwd,
         });
@@ -259,7 +265,7 @@ export class ImplementHandler implements IImplementHandler {
         });
       }
       const baseSha = this.git.headSha({ cwd: ctx.cwd }),
-        expectedRemote = resume
+        expectedRemote = continuingExistingPr
           ? baseSha
           : (this.git.remoteBranchSha?.(workingBranch, { cwd: ctx.cwd }) ??
             null),
@@ -276,7 +282,7 @@ export class ImplementHandler implements IImplementHandler {
           isProjectBranch: baseDec.isProjectBranch,
           baseSha: baseSha.getValue(),
           expectedRemote: expectedRemote?.getValue() ?? null,
-          pullRequestNumber: resume?.pullRequestNumber.getValue() ?? null,
+          pullRequestNumber: activePrNumber?.getValue() ?? null,
           currentIssueBody,
           resumeDiff,
           fileBundle: fileBundle.getValue(),
@@ -322,7 +328,7 @@ export class ImplementHandler implements IImplementHandler {
         resume,
         resumeDiff: new TextVo(resumeDiff),
         currentIssueBody: new BodyVo(currentIssueBody),
-        pullRequestNumber: resume?.pullRequestNumber ?? null,
+        pullRequestNumber: activePrNumber,
         contextJson: new TextVo(contextJson),
         fileBundle,
         parentIssueNumber: ctx.parentIssueNumber ?? null,

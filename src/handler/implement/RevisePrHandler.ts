@@ -162,6 +162,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       priorRevisionCount: ctx.priorRevisionCount,
       maxReviewIterations: config.guardrails.maxReviewIterations,
       aiLabel: config.aiLabel,
+      isDraft: pr.draft,
       locale: config.locale.getValue(),
     });
   }
@@ -267,6 +268,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           prTitle: pr.title.getValue(),
           prBody: pr.body.getValue(),
           prLabels: pr.labels.map((l) => l.getValue()),
+          prDraft: pr.draft?.getValue() ?? false,
           linkedIssue: linkedIssue
             ? {
                 issueNumber: linkedIssue.issueNumber.getValue(),
