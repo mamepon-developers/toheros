@@ -71,6 +71,11 @@ node --import tsx scripts/release/cli.ts notes vX.Y.Z
 
 変更をコミット・push し、必須チェックがすべて成功したコミット（`C1`）にタグを付けます。
 
+リリース PR では、`Check Release Version`（`check-release-version.yml`）が版数の整合を検査します。このチェックは必須チェックに登録されていないため、必須チェックとは別に結果を確認し、**このチェックが成功したコミット（`C1`）にだけタグを付けてください**。
+
+> [!NOTE]
+> リリース PR では、`package.json`（手順 2-2）と `CHANGELOG.md`（手順 2-1）を更新するまで、このチェックは失敗します。
+
 ```bash
 git switch feature/tag-X.Y.Z
 git pull --ff-only
