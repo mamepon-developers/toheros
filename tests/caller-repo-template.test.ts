@@ -266,12 +266,12 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
     assert.equal("orchestratorRepo" in starterConfig, false);
   });
 
-  it("removes orchestrator-repo and orchestrator-ref inputs across all 9 reusable-*.yml workflows", () => {
+  it("removes orchestrator-repo and orchestrator-ref inputs across all 10 reusable-*.yml workflows", () => {
     const selfWorkflowsDir = join(REPO_ROOT, ".github", "workflows");
     const reusableFiles = readdirSync(selfWorkflowsDir)
       .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
       .sort();
-    assert.equal(reusableFiles.length, 9);
+    assert.equal(reusableFiles.length, 10);
 
     for (const file of reusableFiles) {
       const content = readFileSync(join(selfWorkflowsDir, file), "utf8");
@@ -669,7 +669,7 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
     return map;
   }
 
-  it("keeps all 9 workflows including project-decomposer.yml in child and 3 workflows in parent", () => {
+  it("keeps all 9 workflows including project-decomposer.yml in child and 4 workflows in parent", () => {
     const childWorkflows = readdirSync(join(CALLER_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
@@ -684,18 +684,15 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
       .sort();
     assert.deepEqual(parentWorkflows, [
       "kanban-sync.yml",
+      "parent-project-decomposer.yml",
       "project-decomposer.yml",
       "spec-writer.yml",
     ]);
   });
 
-  it("pins parent workflows to 40-char SHA + # vX.Y.Z identical to child", () => {
+  it("pins parent workflows to 40-char SHA + # vX.Y.Z and keeps shared workflows identical to child", () => {
     const tagToCommitSha = loadGitTagCommitMap();
-    for (const file of [
-      "kanban-sync.yml",
-      "project-decomposer.yml",
-      "spec-writer.yml",
-    ] as const) {
+    for (const file of ["kanban-sync.yml", "spec-writer.yml"] as const) {
       const childYaml = readRepoFile(CALLER_GITHUB_DIR, "workflows", file);
       const parentYaml = readRepoFile(
         CALLER_PARENT_GITHUB_DIR,
@@ -706,6 +703,18 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
         parentYaml,
         childYaml,
         `parent ${file} must match child ${file}`,
+      );
+    }
+    for (const file of [
+      "kanban-sync.yml",
+      "parent-project-decomposer.yml",
+      "project-decomposer.yml",
+      "spec-writer.yml",
+    ] as const) {
+      const parentYaml = readRepoFile(
+        CALLER_PARENT_GITHUB_DIR,
+        "workflows",
+        file,
       );
       const verified = pinLogic.verifyPins(
         parentYaml,

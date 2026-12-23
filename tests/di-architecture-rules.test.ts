@@ -197,7 +197,6 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.SyncKanbanHandler,
       DI_TYPES.ResolveCacheHandler,
       DI_TYPES.AdvanceParentProjectHandler,
-      DI_TYPES.DecomposeProjectHandler,
       DI_TYPES.WriteSpecHandler,
       DI_TYPES.AutoMergeGate3Handler,
       DI_TYPES.DeployAndDiscoverHandler,
@@ -209,6 +208,16 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
         },
       });
     }
+    container.rebind(DI_TYPES.DecomposeProjectHandler).toConstantValue({
+      handle: async (ctx: { tag: string }) => {
+        dispatched.push(ctx.tag);
+        return ok(ErrorCode.Success, ctx.tag);
+      },
+      splitParent: async () => {
+        dispatched.push("split-parent-project");
+        return ok(ErrorCode.Success, "split-parent-project");
+      },
+    });
     container.rebind(DI_TYPES.TokenScopeHandler).toConstantValue({
       resolveTokenScope: async (ctx: { tag: string }) => {
         dispatched.push(ctx.tag);

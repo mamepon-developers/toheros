@@ -1,0 +1,38 @@
+name: "AI Parent Project Decomposer (ProjectGroup + AI -> Sub-issues)"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  id-token: write
+  contents: read
+
+# NOTE: 排他制御（Issue 単位の単一ロック）は reusable-parent-project-decomposer.yml 側のジョブ単位 concurrency に集約している
+# （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
+
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
+# develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
+# 注意: 新設の reusable-parent-project-decomposer.yml はエンジンリリース後に SHA を新版のコミット SHA（# vX.Y.Z）へ更新してから配布する。
+jobs:
+  call-parent-project-decomposer:
+    if: >-
+      github.event.action == 'labeled' &&
+      !contains(github.event.issue.labels.*.name, 'status:sync') &&
+      (
+        (
+          github.event.label.name == 'AI' &&
+          contains(github.event.issue.labels.*.name, 'status:projectgroup')
+        ) ||
+        (
+          github.event.label.name == 'status:projectgroup' &&
+          contains(github.event.issue.labels.*.name, 'AI')
+        )
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-parent-project-decomposer.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c # v4.2.0
+    with:
+      issue-number: ${{ github.event.issue.number }}
+      gh-app-id: ${{ vars.GH_APP_ID }}
+    secrets:
+      GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+      PROJECT_PAT: ${{ secrets.PROJECT_PAT }}

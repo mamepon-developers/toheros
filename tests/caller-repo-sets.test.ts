@@ -51,6 +51,7 @@ const EXPECTED_CHILD_WORKFLOWS = [
 
 const EXPECTED_PARENT_WORKFLOWS = [
   "kanban-sync.yml",
+  "parent-project-decomposer.yml",
   "project-decomposer.yml",
   "spec-writer.yml",
 ] as const;
@@ -130,7 +131,7 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
     );
   });
 
-  it("親用セットのワークフロー集合がちょうど kanban-sync.yml / project-decomposer.yml / spec-writer.yml である", () => {
+  it("親用セットのワークフロー集合がちょうど kanban-sync.yml / parent-project-decomposer.yml / project-decomposer.yml / spec-writer.yml である", () => {
     const parentWorkflows = readdirSync(join(PARENT_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();

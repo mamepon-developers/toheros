@@ -117,12 +117,12 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
     assert.ok(tsconfig.include.includes("core/**/*.ts"));
   });
 
-  it("installs engine dependencies and invokes tsx across all 9 reusable-*.yml workflows", () => {
+  it("installs engine dependencies and invokes tsx across all 10 reusable-*.yml workflows", () => {
     const workflowsDir = join(REPO_ROOT, ".github", "workflows");
     const reusableFiles = readdirSync(workflowsDir)
       .filter((f) => f.startsWith("reusable-") && f.endsWith(".yml"))
       .sort();
-    assert.equal(reusableFiles.length, 9);
+    assert.equal(reusableFiles.length, 10);
 
     for (const file of reusableFiles) {
       const content = readFileSync(join(workflowsDir, file), "utf8");

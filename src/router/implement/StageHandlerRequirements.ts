@@ -18,6 +18,7 @@ export const STAGE_HANDLER_REQUIREMENTS: Readonly<
   "resolve-lock": [],
   "advance-parent": [DI_TYPES.AdvanceParentProjectHandler],
   "decompose-project": [DI_TYPES.DecomposeProjectHandler],
+  "split-parent-project": [DI_TYPES.DecomposeProjectHandler],
   "write-spec": [DI_TYPES.WriteSpecHandler],
   "implement-prepare": [DI_TYPES.ImplementHandler],
   "implement-decide": [DI_TYPES.ImplementDecideHandler],

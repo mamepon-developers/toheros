@@ -398,6 +398,10 @@ export class WorkflowRouter implements IWorkflowRouter {
         return this.decomposeProject.handle(
           await this.loader.loadDecomposeProjectContext(),
         );
+      case "split-parent-project":
+        return this.decomposeProject.splitParent(
+          await this.loader.loadDecomposeProjectContext(),
+        );
       case "write-spec":
         return this.writeSpec.handle(await this.loader.loadWriteSpecContext());
       case "implement-prepare": {
