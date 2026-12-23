@@ -483,6 +483,7 @@ var DI_TYPES = {
   ClientPullRequestLabelApi: /* @__PURE__ */ Symbol.for("DI.ClientPullRequestLabelApi"),
   ClientBoardApi: /* @__PURE__ */ Symbol.for("DI.ClientBoardApi"),
   ClientWorkflowDispatchApi: /* @__PURE__ */ Symbol.for("DI.ClientWorkflowDispatchApi"),
+  ClientRepositoryFileApi: /* @__PURE__ */ Symbol.for("DI.ClientRepositoryFileApi"),
   ClientRunContext: /* @__PURE__ */ Symbol.for("DI.ClientRunContext"),
   IssuePresenter: /* @__PURE__ */ Symbol.for("DI.IssuePresenter"),
   PullRequestPresenter: /* @__PURE__ */ Symbol.for("DI.PullRequestPresenter"),
