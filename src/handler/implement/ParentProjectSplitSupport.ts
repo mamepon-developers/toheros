@@ -1,4 +1,7 @@
-import { getMessages } from "../../../core/entities/constants/index.ts";
+import {
+  getMessages,
+  LABEL_PREFIX_STATUS,
+} from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   DecomposeProjectResultDto,
@@ -12,7 +15,10 @@ import type {
   IssueNumber,
   KanbanStatus,
 } from "../../../core/entities/vo/index.ts";
-import { DecomposeProjectOutcomeVo } from "../../../core/entities/vo/index.ts";
+import {
+  DecomposeProjectOutcomeVo,
+  ItemStateVo,
+} from "../../../core/entities/vo/index.ts";
 import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -97,18 +103,13 @@ export async function executeParentProjectSplit(
   }
 
   const parentSlug = repo.getValue().toLowerCase(),
+    subIssues = latest?.existingSubIssues ?? ctx.existingSubIssues ?? [],
     plan = deps.projectLogic.planParentSplit({
       units,
       parentRepository: repo,
       parentBody: issue.body,
-      existingSubIssues: latest?.existingSubIssues ?? ctx.existingSubIssues,
+      existingSubIssues: subIssues,
     });
-  if (plan.toCreate.length === 0 && plan.toLink.length === 0) {
-    deps.logger.info(
-      `[decompose-project] Skipping split #${num.getValue()}: all split units already have child issues.`,
-    );
-    return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
-  }
 
   const parentNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
     createdChildNumbers: IssueNumber[] = [],
@@ -126,8 +127,34 @@ export async function executeParentProjectSplit(
       ...configuredBoardOption(config.board),
       status: backlogStatus,
     });
+  // 前回の同期漏れを補正する対象。人が先へ進めた子やクローズ済みの子は巻き戻さない
+  const backlogLabel = `${LABEL_PREFIX_STATUS}${backlogStatus.getValue()}`,
+    needsBacklogSync = (issueNumber: IssueNumber): boolean => {
+      const child = subIssues.find(
+        (s) =>
+          s.repository.getValue().toLowerCase() === parentSlug &&
+          s.issueNumber.getValue() === issueNumber.getValue(),
+      );
+      return (
+        !!child?.state.equals(ItemStateVo.Open) &&
+        child.labels
+          .map((l) => l.getValue())
+          .every(
+            (l) => !l.startsWith(LABEL_PREFIX_STATUS) || l === backlogLabel,
+          )
+      );
+    };
 
   try {
+    for (const { issueNumber } of plan.skipped) {
+      if (needsBacklogSync(issueNumber)) await syncBacklog(issueNumber);
+    }
+    if (plan.toCreate.length === 0 && plan.toLink.length === 0) {
+      deps.logger.info(
+        `[decompose-project] Skipping split #${num.getValue()}: all split units already have child issues.`,
+      );
+      return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
+    }
     // 前回の実行で記録済み・未リンクの子は、作り直さずにリンクする
     for (const { unit, issueNumber } of plan.toLink) {
       await deps.issuePresenter.linkSubIssue(repo, {
@@ -152,18 +179,26 @@ export async function executeParentProjectSplit(
       createdChildRefs.push(refOf(child.issueNumber));
       // 以降の処理が失敗しても再実行で重複作成しないよう、リンクより先に記録する
       records.push({ key: unit.key, issueNumber: child.issueNumber });
-      if (ctx.reloadParentBody) parentBody = await ctx.reloadParentBody();
-      parentBody = deps.projectLogic
-        .writeParentSplitRecords(parentBody, records)
-        .getValue();
-      await deps.issuePresenter.updateIssueBody(repo, num, parentBody);
-      await deps.issuePresenter.linkSubIssue(repo, {
-        parentIssueNumber: num,
-        parentNodeId,
-        childIssueNumber: child.issueNumber,
-        childNodeId: child.nodeId,
-        childDatabaseId: child.id,
-      });
+      const link = (): Promise<void> =>
+        deps.issuePresenter.linkSubIssue(repo, {
+          parentIssueNumber: num,
+          parentNodeId,
+          childIssueNumber: child.issueNumber,
+          childNodeId: child.nodeId,
+          childDatabaseId: child.id,
+        });
+      try {
+        if (ctx.reloadParentBody) parentBody = await ctx.reloadParentBody();
+        parentBody = deps.projectLogic
+          .writeParentSplitRecords(parentBody, records)
+          .getValue();
+        await deps.issuePresenter.updateIssueBody(repo, num, parentBody);
+      } catch (err) {
+        // 記録できなくても、リンクできれば再実行時にタイトルで対応付けられる
+        await link().catch(() => {});
+        throw err;
+      }
+      await link();
       await syncBacklog(child.issueNumber);
       lines.push(`- ${refOf(child.issueNumber)} ${unit.title.getValue()}`);
     }
@@ -180,10 +215,15 @@ export async function executeParentProjectSplit(
       createdChildNumbers,
     );
   } catch (err) {
-    const partial =
-      createdChildRefs.length > 0
-        ? msg.decomposePartialChildrenNote(createdChildRefs.join(", "))
-        : "";
+    // 前回までの実行で作成した子も含めて通知する
+    const childRefs = [
+        ...[...plan.skipped, ...plan.toLink].map((m) => refOf(m.issueNumber)),
+        ...createdChildRefs,
+      ],
+      partial =
+        childRefs.length > 0
+          ? msg.decomposePartialChildrenNote(childRefs.join(", "))
+          : "";
     await Promise.resolve()
       .then(() => syncParentStatus(failureStatus()))
       .catch(() => {});
