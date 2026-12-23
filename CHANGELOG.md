@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-23
+
+破壊的変更: なし
+
+### Added
+
+- 親リポジトリ専用の Project 分割ステージ（`split-parent-project`）、Reusable Workflow（`reusable-parent-project-decomposer.yml`）、および親用スターター（`parent-project-decomposer.yml`）を追加し、Claude を使わない見出し・チェックリスト構文解析による冪等な `Backlog` 子 Issue 分割と全 9 ロケール文言を実装 (#1312, #1313, #1314, #1315, #1316, #1317, #1318, #1325)
+
+### Changed
+
+- 親用スターターの `project-decomposer.yml` から `status:projectgroup` 起動条件を分離し、`parent-project-decomposer.yml` との二重起動を防止 (#1318, #1325)
+
 ## [4.2.0] - 2026-12-22
 
 破壊的変更: なし
@@ -604,7 +616,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/mamepon-developers/toheros/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/mamepon-developers/toheros/compare/v3.3.0...v4.0.0
