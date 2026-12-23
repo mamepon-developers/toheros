@@ -1,20 +1,26 @@
 import { inject, injectable } from "inversify";
 import {
   AI_BACKLOG_ISSUES_QUERY_LIMIT,
+  LABEL_AI_DISCOVERED,
   LABEL_STATUS_BACKLOG,
   RECENT_ISSUES_DISCOVERY_LIMIT,
 } from "../../../../core/entities/constants/index.ts";
+import type { ParentDiscoveryStateDto } from "../../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../../core/entities/errors/index.ts";
 import type { IShellExecutor } from "../../../../core/entities/utility/index.ts";
 import {
   BranchName,
   CountVo,
+  FlagVo,
   IssueStateFilterVo,
   LabelName,
+  type RepositorySlug,
   TextVo,
   TrackerScopeVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
+import type { IClientRunContext } from "../../../client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { DeployAndDiscoverContextDto } from "../../../handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type {
@@ -49,6 +55,8 @@ export class DeployAndDiscoverContextLoader
     _prApi?: IClientPullRequestApi,
     @inject(DI_TYPES.PrMergeLogic)
     private readonly prMergeLogic?: IPrMergeLogic,
+    @inject(DI_TYPES.ClientRunContext)
+    private readonly runContext?: IClientRunContext,
   ) {
     this.env = env;
   }
@@ -127,6 +135,16 @@ export class DeployAndDiscoverContextLoader
       recentIssueTitles: recent
         .map((i) => i.title?.getValue() ?? "")
         .filter(Boolean),
+      // 親の読み取り失敗がデプロイ検証を妨げないよう、ハンドラーが必要になるまで読まない。
+      loadParentDiscoveryState: () =>
+        this.loadParentDiscoveryState(
+          this.requirePrMergeLogic().resolveDiscoveryTargetRepository(
+            config.repositories,
+            repo,
+          ),
+          repo,
+        ),
+      stepSummaryFilePath: this.runContext?.stepSummaryFilePath?.() ?? null,
       ...(mergeTriggerMatched !== undefined ? { mergeTriggerMatched } : {}),
       ...(mergeTriggerKind !== undefined ? { mergeTriggerKind } : {}),
       ...(mergedPrSummary !== undefined ? { mergedPrSummary } : {}),
@@ -147,5 +165,36 @@ export class DeployAndDiscoverContextLoader
         this.parentLoader.resolveCrossRepoParentTarget?.(repo, n) ??
         Promise.resolve(null),
     };
+  }
+
+  /** 親の全 open Issue を取得し、自リポジトリ発の `ai-discovered` 件数とタイトルを集める。 */
+  private async loadParentDiscoveryState(
+    parent: RepositorySlug,
+    self: RepositorySlug,
+  ): Promise<ParentDiscoveryStateDto> {
+    const issues = await this.issueApi.listByLabels(
+        TrackerScopeVo.fromRepository(parent),
+        { state: IssueStateFilterVo.Open, allPages: new FlagVo(true) },
+      ),
+      discovered = issues.filter((i) =>
+        i.labels.some(
+          (l) => l.getValue().toLowerCase() === LABEL_AI_DISCOVERED,
+        ),
+      );
+    return {
+      openDiscoveredCount: new CountVo(
+        this.requirePrMergeLogic().countIssuesDiscoveredFrom(
+          discovered.map((i) => i.body),
+          self,
+        ),
+      ),
+      openIssueTitles: issues.flatMap((i) => (i.title ? [i.title] : [])),
+    };
+  }
+
+  private requirePrMergeLogic(): IPrMergeLogic {
+    if (!this.prMergeLogic)
+      throw new AppError(ErrorCode.InternalError, "PrMergeLogic is not bound.");
+    return this.prMergeLogic;
   }
 }

@@ -4,6 +4,7 @@ import type {
   CrossRepoParentTargetDto,
   DeployAndDiscoverResultDto,
   IssueContextDto,
+  ParentDiscoveryStateDto,
   ReleaseTargetInputDto,
   SshDeployConfigDto,
 } from "../../../core/entities/dto/index.ts";
@@ -11,6 +12,7 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
   IssueNumber,
   RepositorySlug,
+  TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type { LoopMergeTriggerKind } from "../../logic/interfaces/IPrMergeLogic.ts";
 
@@ -36,6 +38,10 @@ export type DeployAndDiscoverContextDto = {
   readonly loadLatestIssue?: (
     issueNumber: IssueNumber,
   ) => Promise<IssueContextDto>;
+  /** 起票先が親リポジトリの場合に、親の open な Issue の状態を読み込む。 */
+  readonly loadParentDiscoveryState?: () => Promise<ParentDiscoveryStateDto>;
+  /** Job Summary の出力先。 */
+  readonly stepSummaryFilePath?: TextVo | null;
   readonly runUrl?: string;
   readonly cwd?: string;
 };

@@ -145,6 +145,8 @@ export const deMessages: MessageCatalog = {
     `Beim Release-Deployment oder bei der Smoke-Verifizierung ist ein Problem aufgetreten${log}.`,
   discoveryDefaultFocusAreas:
     "Gesamtes Repository (ausgenommen geschützte Pfade)",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da kein Zugriff auf die Issues im übergeordneten Repository ${parent} möglich war (${code}). Prüfen Sie, ob die GitHub App im übergeordneten Repository mit der Berechtigung \`Issues: Read and write\` installiert ist.`,
   noFeedbackBody: "(kein Feedback-Inhalt)",
   noDiff: "(kein Diff)",
   noLinkedIssue: "(kein verknüpftes Issue)",
