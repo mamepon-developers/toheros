@@ -8,11 +8,19 @@
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-23
+
 破壊的変更: なし
 
 ### Added
 
-- リリース候補 PR（`feature/tag-X.Y.Z`）で `package.json` と `CHANGELOG.md` の版数の整合を検査する `Check Release Version` ワークフローと、その検証テストおよびリリース手順の説明を追加 (#1351)
+- 他リポジトリの既定ブランチから設定ファイルを読む `ClientRepositoryFileApi` と、親リポジトリ側の `loop.discoveredFromChildren`（`aiLabel`・`maxOpenPerChild`・`maxOpenTotal`）設定および上限到達時の警告スキップを追加 (#1334, #1335, #1336, #1343)
+- `status:sync` で新規作成する子リポジトリ Issue の本文に、親 Issue から引き継いだリスク評価表（初期 Impact / 初期 Severity / 次のアクション）とバージョン影響度（`version:*`）を全 9 ロケール対応で表示 (#1345, #1346, #1347)
+- リリース候補 PR（`feature/tag-X.Y.Z`）で `package.json` と `CHANGELOG.md` の版数の整合を検査する `Check Release Version` ワークフローと、その検証テストおよびリリース手順の説明を追加 (#1351, #1352, #1353)
+
+### Fixed
+
+- 子から親リポジトリへの自律起票（`deploy-and-loop`）を、親の既定ブランチ上の設定ファイルの `repositories.children` に登録済みの子リポジトリに限定し、親の `loop.discoveredFromChildren.aiLabel` に従って `AI` ラベル付与を制御するよう修正 (#1334, #1337)
 
 ## [4.4.0] - 2026-12-23
 
@@ -634,7 +642,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...HEAD
+[4.5.0]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/mamepon-developers/toheros/compare/v4.1.0...v4.2.0
