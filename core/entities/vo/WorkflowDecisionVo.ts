@@ -239,3 +239,28 @@ export class ChildDiscoveryRejectionVo extends WorkflowEnumVo<ChildDiscoveryReje
     return CHILD_DISCOVERY_REJECTION_VALUES;
   }
 }
+
+export const DISCOVERY_LIMIT_KEY_VALUES = [
+  "loop.maxOpenAiBacklogIssues",
+  "loop.discoveredFromChildren.maxOpenPerChild",
+  "loop.discoveredFromChildren.maxOpenTotal",
+] as const;
+export type DiscoveryLimitKeyValue =
+  (typeof DISCOVERY_LIMIT_KEY_VALUES)[number];
+
+/** 子から親への起票上限の設定キー名 VO。 */
+export class DiscoveryLimitKeyVo extends WorkflowEnumVo<DiscoveryLimitKeyValue> {
+  static readonly ChildMaxOpenAiBacklogIssues = new DiscoveryLimitKeyVo(
+    "loop.maxOpenAiBacklogIssues",
+  );
+  static readonly ParentMaxOpenPerChild = new DiscoveryLimitKeyVo(
+    "loop.discoveredFromChildren.maxOpenPerChild",
+  );
+  static readonly ParentMaxOpenTotal = new DiscoveryLimitKeyVo(
+    "loop.discoveredFromChildren.maxOpenTotal",
+  );
+
+  protected allowedValues(): readonly string[] {
+    return DISCOVERY_LIMIT_KEY_VALUES;
+  }
+}

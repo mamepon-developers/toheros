@@ -146,6 +146,10 @@ export const koMessages: MessageCatalog = {
     `상위 저장소 ${parent}의 \`repositories.children\`에 ${child}가 등록되어 있지 않아 개선 Issue 생성을 건너뛰었습니다.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `상위 저장소 ${parent}의 설정을 읽을 수 없어 ${child}의 개선 Issue 생성을 건너뛰었습니다.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: 상한 ${limit} / 현재 ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `상위 저장소 ${parent}에 대한 Issue 생성 상한에 도달하여(${reachedLimitsSummary}) ${child}의 개선 Issue 생성을 건너뛰었습니다.`,
   noFeedbackBody: "(피드백 본문 없음)",
   noDiff: "(diff 없음)",
   noLinkedIssue: "(연결된 Issue 없음)",

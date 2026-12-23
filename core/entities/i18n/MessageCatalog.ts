@@ -136,6 +136,16 @@ export interface MessageCatalog {
     parent: string,
     child: string,
   ) => string;
+  readonly discoveryParentQuotaLimitItem: (
+    name: string,
+    limit: NumStr,
+    currentCount: NumStr,
+  ) => string;
+  readonly discoveryParentQuotaReached: (
+    parent: string,
+    child: string,
+    reachedLimitsSummary: string,
+  ) => string;
   readonly noFeedbackBody: string;
   readonly noDiff: string;
   readonly noLinkedIssue: string;

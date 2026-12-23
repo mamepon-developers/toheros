@@ -147,6 +147,10 @@ export const jaMessages: MessageCatalog = {
     `親リポジトリ ${parent} の \`repositories.children\` に ${child} が未登録のため、改善 Issue の起票をスキップしました。`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `親リポジトリ ${parent} の設定を読めないため、${child} からの改善 Issue の起票をスキップしました。`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: 上限 ${limit} / 現在 ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `親リポジトリ ${parent} への起票数の上限に達したため（${reachedLimitsSummary}）、${child} からの改善 Issue の起票をスキップしました。`,
   noFeedbackBody: "(指摘本文なし)",
   noDiff: "(差分なし)",
   noLinkedIssue: "(関連Issueなし)",

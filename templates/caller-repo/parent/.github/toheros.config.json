@@ -99,7 +99,9 @@
     "maxOpenAiBacklogIssues": 2,
     "focusAreas": ["src"],
     "discoveredFromChildren": {
-      "aiLabel": true
+      "aiLabel": true,
+      "maxOpenPerChild": 2,
+      "maxOpenTotal": 6
     }
   },
   "branches": {

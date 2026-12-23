@@ -152,6 +152,10 @@ export const esMessages: MessageCatalog = {
     `Se omitió la creación de un Issue de mejora desde ${child} porque ${child} no está registrado en \`repositories.children\` del repositorio principal ${parent}.`,
   discoveryParentConfigUnreadable: (parent, child): string =>
     `Se omitió la creación de un Issue de mejora desde ${child} porque no se pudo leer la configuración del repositorio principal ${parent}.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: límite ${limit} / actual ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `Se omitió la creación de un Issue de mejora desde ${child} porque se alcanzó el límite de Issues descubiertos en el repositorio principal ${parent} (${reachedLimitsSummary}).`,
   noFeedbackBody: "(sin contenido de comentarios)",
   noDiff: "(sin diff)",
   noLinkedIssue: "(sin Issue vinculado)",

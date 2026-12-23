@@ -82,6 +82,10 @@ export type AnthropicMaxBudgetUsdConfigDto = AnthropicMaxBudgetUsdVo;
 export interface DiscoveredFromChildrenConfigDto {
   /** 子リポジトリから起票された Issue に `AI` ラベルを付けるか。 */
   readonly aiLabel: FlagVo;
+  /** 子 1 つあたりの、親で open な起票件数の上限（未指定時は制限なし）。 */
+  readonly maxOpenPerChild?: CountVo;
+  /** すべての子から起票され、親で open な件数の合計の上限（未指定時は制限なし）。 */
+  readonly maxOpenTotal?: CountVo;
 }
 
 export interface LoopConfigDto {

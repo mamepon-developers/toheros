@@ -67,11 +67,10 @@ export class DeployAndDiscoverContextLoader
       ev = this.configSource.readEventPayload(),
       discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true";
 
-    let mergeTriggerMatched: boolean | undefined;
-    let mergeTriggerKind: LoopMergeTriggerKind | null | undefined;
-    let mergedPrSummary: string | undefined;
-    let skipDeployVerification = false;
-
+    let mergeTriggerMatched: boolean | undefined,
+      mergeTriggerKind: LoopMergeTriggerKind | null | undefined,
+      mergedPrSummary: string | undefined,
+      skipDeployVerification = false;
     if (ev?.pullRequest) {
       const pr = ev.pullRequest,
         defBranch = this.configSource.resolveDefaultBranch
@@ -167,7 +166,7 @@ export class DeployAndDiscoverContextLoader
     };
   }
 
-  /** 親の全 open Issue を取得し、自リポジトリ発の `ai-discovered` 件数とタイトルを集める。 */
+  /** 親の全 open Issue を取得し、自リポジトリ発・全子発の `ai-discovered` 件数とタイトルを集める。 */
   private async loadParentDiscoveryState(
     parent: RepositorySlug,
     self: RepositorySlug,
@@ -176,22 +175,22 @@ export class DeployAndDiscoverContextLoader
         TrackerScopeVo.fromRepository(parent),
         { state: IssueStateFilterVo.Open, allPages: new FlagVo(true) },
       ),
-      discovered = issues.filter((i) =>
-        i.labels.some(
-          (l) => l.getValue().toLowerCase() === LABEL_AI_DISCOVERED,
-        ),
-      );
+      bodies = issues.flatMap((i) =>
+        i.labels.some((l) => l.getValue().toLowerCase() === LABEL_AI_DISCOVERED)
+          ? [i.body]
+          : [],
+      ),
+      logic = this.requirePrMergeLogic();
     return {
       openDiscoveredCount: new CountVo(
-        this.requirePrMergeLogic().countIssuesDiscoveredFrom(
-          discovered.map((i) => i.body),
-          self,
-        ),
+        logic.countIssuesDiscoveredFrom(bodies, self),
+      ),
+      openTotalDiscoveredCount: new CountVo(
+        logic.countDiscoveredIssues(bodies),
       ),
       openIssueTitles: issues.flatMap((i) => (i.title ? [i.title] : [])),
     };
   }
-
   private requirePrMergeLogic(): IPrMergeLogic {
     if (!this.prMergeLogic)
       throw new AppError(ErrorCode.InternalError, "PrMergeLogic is not bound.");
