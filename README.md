@@ -1675,7 +1675,10 @@ gh secret list   --repo "$TARGET_REPO"
     "enabled": true,              // boolean (default: true) — リリース後に次の改善案を探して Issue を起票するか
     "maxOpenAiBacklogIssues": 2,  // number (default: 2) — AI が起票した未着手 Issue の上限数（作りすぎ防止）
     "discoverOnPush": true,       // boolean (default: true) — 通常デプロイ（push）ごとに探索するか（false のときは discover_only 実行時のみ探索）
-    "focusAreas": ["src"]         // string[] (default: []) — 改善案を優先探索するディレクトリ（空なら保護パスを除く全体）
+    "focusAreas": ["src"],        // string[] (default: []) — 改善案を優先探索するディレクトリ（空なら保護パスを除く全体）
+    "discoveredFromChildren": {   // object (optional, 親リポジトリに設定) — 子リポジトリからの自律起票の受け入れ設定
+      "aiLabel": true             // boolean (default: true) — 子から起票される Issue に子の aiLabel を付けるか（false なら ai-discovered のみ付与。真偽値以外は設定エラー）
+    }
   },
 
   "branches": {
@@ -1746,12 +1749,13 @@ gh secret list   --repo "$TARGET_REPO"
 
 | 項目 | 親リポジトリ連携時の動作 |
 | :--- | :--- |
-| **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載し、子の `aiLabel` と `ai-discovered` ラベルを付けます。 |
+| **受け入れ条件（登録確認）** | 起票前に親の既定ブランチから標準の候補パス順（`.github/toheros.json` → `.github/toheros.config.json` → `.github/ai-loop.config.json`）に設定を読み（子側のカスタム `config-path` 指定は親には適用しません）、親の `repositories.children` の `slug` に自リポジトリ（`owner/repo`・大文字小文字は区別しない全体一致）が登録されていることを確認します。未登録の場合や親の設定を読めない場合（ファイルなし・JSON 破損・設定エラー・API エラー）は、親にも子にも起票せず、警告ログと Job Summary にリポジトリ名と理由の種類（未登録 / 設定を読めない）だけを出力して成功扱いにします。 |
+| **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載します。親の `loop.discoveredFromChildren.aiLabel`（真偽値、既定 `true`。真偽値以外は設定エラー）が `true` または未指定なら子の `aiLabel` と `ai-discovered` ラベルを付け、`false` なら `ai-discovered` だけを付けます（人間が確認してから `AI` ラベルを付与して仕様策定へ回せます）。 |
 | **重複判定** | 親の open な全 Issue と同じタイトル（前後・連続する空白と大文字小文字は区別しない）の場合は起票しません。探索プロンプトに渡す既存タイトルは、親の open な Issue のうち新しい順に最大 25 件です。 |
-| **上限判定** | 親の open な `ai-discovered` Issue のうち、発見元が自リポジトリのものを数え、子の `loop.maxOpenAiBacklogIssues` に達していれば起票しません（他の子の分は数えません。ステータスは問いません）。 |
+| **上限判定** | 親の open な `ai-discovered` Issue のうち、発見元が自リポジトリのものを数え、子の `loop.maxOpenAiBacklogIssues` に達していれば起票しません（`aiLabel: false` で `AI` ラベルが付かない Issue も含めて集計します。他の子の分は数えず、ステータスは問いません）。 |
 | **権限エラー** | 親の読み取りまたは起票が権限エラー（401 / 403 / 404）の場合は、子リポジトリにも起票せず、警告ログと Job Summary に理由を出力して成功扱いにします。レート制限などその他のエラーは失敗になります。 |
 
-**必要な権限**: 子リポジトリ用 App に **`Issues: Read and write`** があり、親リポジトリにもインストールされている必要があります。
+**必要な権限**: 子リポジトリ用 App に **`Contents: Read`**（親の既定ブランチ上の設定ファイルの読み取り）および **`Issues: Read and write`** があり、親リポジトリにもインストールされている必要があります。
 
 **注意点**:
 
@@ -1779,6 +1783,11 @@ gh secret list   --repo "$TARGET_REPO"
 
 ```jsonc
 {
+  "loop": {
+    "discoveredFromChildren": {
+      "aiLabel": true
+    }
+  },
   "repositories": {
     "children": [
       { "slug": "my-org/child-repo", "role": "backend", "description": "バックエンド API" }

@@ -36,6 +36,7 @@ export const DI_TYPES = {
   ClientPullRequestLabelApi: Symbol.for("DI.ClientPullRequestLabelApi"),
   ClientBoardApi: Symbol.for("DI.ClientBoardApi"),
   ClientWorkflowDispatchApi: Symbol.for("DI.ClientWorkflowDispatchApi"),
+  ClientRepositoryFileApi: Symbol.for("DI.ClientRepositoryFileApi"),
   ClientRunContext: Symbol.for("DI.ClientRunContext"),
   IssuePresenter: Symbol.for("DI.IssuePresenter"),
   PullRequestPresenter: Symbol.for("DI.PullRequestPresenter"),

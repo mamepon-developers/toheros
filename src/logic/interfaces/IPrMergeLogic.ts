@@ -1,5 +1,7 @@
 import type { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  AiLoopConfigDto,
+  ChildDiscoveryAcceptanceDto,
   ClientAppIdentityDto,
   ClientCheckRunDto,
   ClientFailedCheckRunDto,
@@ -261,6 +263,14 @@ export interface IPrMergeLogic {
     existingTitles: readonly (TitleVo | TextVo | string)[],
   ): boolean;
   /** 起票先（`repositories.parents` の先頭。未設定・空配列なら自リポジトリ）。 */
+  /**
+   * 子リポジトリからの起票を親設定で受け入れるか判定する。
+   * `parentConfig` は正規化済みの親設定で、読めない場合は `null`。
+   */
+  evaluateChildDiscoveryAcceptance(
+    parentConfig: Pick<AiLoopConfigDto, "loop" | "repositories"> | null,
+    child: RepositorySlug,
+  ): ChildDiscoveryAcceptanceDto;
   resolveDiscoveryTargetRepository(
     repositories: Pick<RepositoryHierarchyConfigDto, "parents"> | undefined,
     self: RepositorySlug,

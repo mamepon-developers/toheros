@@ -17,6 +17,8 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  AiLoopConfigDto,
+  ChildDiscoveryAcceptanceDto,
   ClientAppIdentityDto,
   ClientFailedCheckRunDto,
   ClientPullRequestReviewDto,
@@ -41,6 +43,7 @@ import {
 import {
   type BodyVo,
   BranchName,
+  ChildDiscoveryRejectionVo,
   type CommitSha,
   CountVo,
   DEFAULT_GATE3_RISK_MATRIX_DTO,
@@ -943,6 +946,29 @@ export class PrMergeLogic implements IPrMergeLogic {
         .toLowerCase();
     const target = normalize(title);
     return existingTitles.some((existing) => normalize(existing) === target);
+  }
+  evaluateChildDiscoveryAcceptance(
+    parentConfig: Pick<AiLoopConfigDto, "loop" | "repositories"> | null,
+    child: RepositorySlug,
+  ): ChildDiscoveryAcceptanceDto {
+    const reject = (
+      rejection: ChildDiscoveryRejectionVo,
+    ): ChildDiscoveryAcceptanceDto => ({
+      rejection,
+      applyAiLabel: new FlagVo(false),
+    });
+    if (parentConfig === null)
+      return reject(ChildDiscoveryRejectionVo.Unreadable);
+    const target = child.getValue().toLowerCase();
+    const registered = parentConfig.repositories?.children.some(
+      ({ slug }) => slug.getValue().toLowerCase() === target,
+    );
+    if (!registered) return reject(ChildDiscoveryRejectionVo.Unregistered);
+    return {
+      rejection: null,
+      applyAiLabel:
+        parentConfig.loop.discoveredFromChildren?.aiLabel ?? new FlagVo(true),
+    };
   }
   resolveDiscoveryTargetRepository(
     repositories: Pick<RepositoryHierarchyConfigDto, "parents"> | undefined,

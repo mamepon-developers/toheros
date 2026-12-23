@@ -97,7 +97,10 @@
   "loop": {
     "enabled": true,
     "maxOpenAiBacklogIssues": 2,
-    "focusAreas": ["src"]
+    "focusAreas": ["src"],
+    "discoveredFromChildren": {
+      "aiLabel": true
+    }
   },
   "branches": {
     "projectBase": "ai/project-{{ISSUE_NUMBER}}",

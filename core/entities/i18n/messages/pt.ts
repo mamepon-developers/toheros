@@ -149,6 +149,10 @@ export const ptMessages: MessageCatalog = {
     "Repositório inteiro (excluindo caminhos protegidos)",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque não foi possível acessar as Issues do repositório pai ${parent} (${code}). Verifique se a GitHub App está instalada no repositório pai com a permissão \`Issues: Read and write\`.`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque ${child} não está registrado em \`repositories.children\` do repositório pai ${parent}.`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `A criação de uma Issue de melhoria a partir de ${child} foi ignorada porque não foi possível ler a configuração do repositório pai ${parent}.`,
   noFeedbackBody: "(sem corpo de feedback)",
   noDiff: "(sem diff)",
   noLinkedIssue: "(sem Issue vinculada)",

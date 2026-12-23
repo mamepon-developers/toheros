@@ -148,6 +148,10 @@ export const esMessages: MessageCatalog = {
     "Todo el repositorio (excepto las rutas protegidas)",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `Se omitió la creación de un Issue de mejora desde ${child} porque no se pudo acceder a los Issues del repositorio principal ${parent} (${code}). Compruebe que la GitHub App esté instalada en el repositorio principal con el permiso \`Issues: Read and write\`.`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `Se omitió la creación de un Issue de mejora desde ${child} porque ${child} no está registrado en \`repositories.children\` del repositorio principal ${parent}.`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `Se omitió la creación de un Issue de mejora desde ${child} porque no se pudo leer la configuración del repositorio principal ${parent}.`,
   noFeedbackBody: "(sin contenido de comentarios)",
   noDiff: "(sin diff)",
   noLinkedIssue: "(sin Issue vinculado)",

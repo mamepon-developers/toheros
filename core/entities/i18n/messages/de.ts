@@ -147,6 +147,10 @@ export const deMessages: MessageCatalog = {
     "Gesamtes Repository (ausgenommen geschützte Pfade)",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da kein Zugriff auf die Issues im übergeordneten Repository ${parent} möglich war (${code}). Prüfen Sie, ob die GitHub App im übergeordneten Repository mit der Berechtigung \`Issues: Read and write\` installiert ist.`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da ${child} nicht in \`repositories.children\` des übergeordneten Repositorys ${parent} registriert ist.`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `Das Erstellen eines Verbesserungs-Issues aus ${child} wurde übersprungen, da die Konfiguration des übergeordneten Repositorys ${parent} nicht gelesen werden konnte.`,
   noFeedbackBody: "(kein Feedback-Inhalt)",
   noDiff: "(kein Diff)",
   noLinkedIssue: "(kein verknüpftes Issue)",

@@ -126,6 +126,11 @@ export class DeployAndDiscoverContextLoader
         limit: new CountVo(RECENT_ISSUES_DISCOVERY_LIMIT),
       }),
     ]);
+    const targetRepo = () =>
+      this.requirePrMergeLogic().resolveDiscoveryTargetRepository(
+        config.repositories,
+        repo,
+      );
     return {
       repository: repo,
       config,
@@ -136,14 +141,9 @@ export class DeployAndDiscoverContextLoader
         .map((i) => i.title?.getValue() ?? "")
         .filter(Boolean),
       // 親の読み取り失敗がデプロイ検証を妨げないよう、ハンドラーが必要になるまで読まない。
+      loadParentConfig: () => this.configSource.loadRemoteConfig(targetRepo()),
       loadParentDiscoveryState: () =>
-        this.loadParentDiscoveryState(
-          this.requirePrMergeLogic().resolveDiscoveryTargetRepository(
-            config.repositories,
-            repo,
-          ),
-          repo,
-        ),
+        this.loadParentDiscoveryState(targetRepo(), repo),
       stepSummaryFilePath: this.runContext?.stepSummaryFilePath?.() ?? null,
       ...(mergeTriggerMatched !== undefined ? { mergeTriggerMatched } : {}),
       ...(mergeTriggerKind !== undefined ? { mergeTriggerKind } : {}),
