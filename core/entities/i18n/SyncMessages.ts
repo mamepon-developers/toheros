@@ -70,6 +70,8 @@ export function renderSyncedChildIssueBody(input: {
   readonly overview: string;
   readonly acceptanceCriteria: string;
   readonly msg: MessageCatalog;
+  /** 親マーカー直後に挿入する表示ブロック */
+  readonly assessmentBlock?: string;
 }): string {
   const normalizedRef = input.parentRef.trim().toLowerCase();
   const requirementBody = input.msg.decomposeChildRepositoryRequirementBody(
@@ -77,7 +79,8 @@ export function renderSyncedChildIssueBody(input: {
     input.overview,
     input.acceptanceCriteria,
   );
-  return `${buildSyncParentMarker(normalizedRef)}\n${requirementBody}`;
+  const block = input.assessmentBlock ? `${input.assessmentBlock}\n\n` : "";
+  return `${buildSyncParentMarker(normalizedRef)}\n${block}${requirementBody}`;
 }
 
 export function stripProjectSyncedSection(body: string): string {

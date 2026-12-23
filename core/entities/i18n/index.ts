@@ -29,6 +29,7 @@ import {
   type ParentSplitLocaleMessages,
 } from "./ParentSplitMessages.ts";
 import { SECTION_HEADINGS, type SectionHeadingSet } from "./SectionHeadings.ts";
+import { renderSyncAssessmentBlock } from "./SyncAssessmentMessages.ts";
 import {
   buildSyncChildMarker,
   buildSyncedParentSection,
@@ -62,6 +63,7 @@ export {
   ptMessages,
   renderDecisionComment,
   renderDecisionItems,
+  renderSyncAssessmentBlock,
   renderSyncedChildIssueBody,
   renderUnifiedHumanDecisionComment,
   resolveLocale,
