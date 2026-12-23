@@ -1675,7 +1675,10 @@ This is the list of settings in `.github/toheros.config.json`. Every key is opti
     "enabled": true,              // boolean (default: true) — whether to look for the next improvement idea and file an Issue after release
     "maxOpenAiBacklogIssues": 2,  // number (default: 2) — the cap on the number of untouched Issues filed by the AI (prevents creating too many)
     "discoverOnPush": true,       // boolean (default: true) — whether to explore on every normal deploy (push) (when false, explores only on discover_only runs)
-    "focusAreas": ["src"]         // string[] (default: []) — directories to explore with priority for improvement ideas (if empty, everything except protected paths)
+    "focusAreas": ["src"],        // string[] (default: []) — directories to explore with priority for improvement ideas (if empty, everything except protected paths)
+    "discoveredFromChildren": {   // object (optional, set in the parent repository) — settings for accepting autonomous filing from child repositories
+      "aiLabel": true             // boolean (default: true) — whether to add the child's aiLabel to Issues filed by a child (if false, only ai-discovered is added; a non-boolean value is a configuration error)
+    }
   },
 
   "branches": {
@@ -1738,12 +1741,13 @@ In a repository that has `repositories.parents` set, the autonomous filing by `d
 
 | Item | Behavior with parent-repository linkage |
 | :--- | :--- |
-| **Body and labels** | The body contains the origin line (`Discovered-From: <child owner>/<child repo>`), and the child's `aiLabel` and the `ai-discovered` label are added. |
+| **Acceptance condition (registration check)** | Before filing, the configuration is read from the parent's default branch in the standard candidate path order (`.github/toheros.json` → `.github/toheros.config.json` → `.github/ai-loop.config.json`) (a custom `config-path` specified on the child side is not applied to the parent), and it is confirmed that this repository (`owner/repo`, case-insensitive exact match) is registered as a `slug` in the parent's `repositories.children`. If it is not registered, or if the parent's configuration cannot be read (no file, broken JSON, configuration error, or API error), no Issue is filed in either the parent or the child; only the repository name and the type of reason (not registered / configuration cannot be read) are written to a warning log and the Job Summary, and the run is treated as successful. |
+| **Body and labels** | The body contains the origin line (`Discovered-From: <child owner>/<child repo>`). If the parent's `loop.discoveredFromChildren.aiLabel` (boolean, default `true`; a non-boolean value is a configuration error) is `true` or unspecified, the child's `aiLabel` and the `ai-discovered` label are added; if it is `false`, only `ai-discovered` is added (a human can review the Issue and then add the `AI` label to send it to spec drafting). |
 | **Duplicate check** | No Issue is filed if its title is the same as that of any open Issue in the parent (leading, trailing, and consecutive whitespace and letter case are ignored). The existing titles passed to the exploration prompt are at most the 25 newest open Issues of the parent. |
-| **Cap check** | Among the parent's open `ai-discovered` Issues, those originating from this repository are counted, and no Issue is filed once the count reaches the child's `loop.maxOpenAiBacklogIssues` (those of other children are not counted; status does not matter). |
+| **Cap check** | Among the parent's open `ai-discovered` Issues, those originating from this repository are counted, and no Issue is filed once the count reaches the child's `loop.maxOpenAiBacklogIssues` (Issues that do not get the `AI` label because of `aiLabel: false` are also included in the count; those of other children are not counted, and status does not matter). |
 | **Permission errors** | If reading from or filing in the parent fails with a permission error (401 / 403 / 404), no Issue is filed in the child repository either; the reason is written to a warning log and the Job Summary, and the run is treated as successful. Other errors, such as rate limits, result in failure. |
 
-**Required permissions**: The child-repository App must have **`Issues: Read and write`** and must also be installed on the parent repository.
+**Required permissions**: The child-repository App must have **`Contents: Read`** (to read the configuration file on the parent's default branch) and **`Issues: Read and write`**, and must also be installed on the parent repository.
 
 **Notes**:
 
@@ -1771,6 +1775,11 @@ In a repository that has `repositories.parents` set, the autonomous filing by `d
 
 ```jsonc
 {
+  "loop": {
+    "discoveredFromChildren": {
+      "aiLabel": true
+    }
+  },
   "repositories": {
     "children": [
       { "slug": "my-org/child-repo", "role": "backend", "description": "バックエンド API" }
