@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+破壊的変更: なし
+
+### Added
+
+- リリース候補 PR（`feature/tag-X.Y.Z`）で `package.json` と `CHANGELOG.md` の版数の整合を検査する `Check Release Version` ワークフローと、その検証テストおよびリリース手順の説明を追加 (#1351)
+
 ## [4.4.0] - 2026-12-23
 
 破壊的変更: なし
