@@ -9,6 +9,7 @@ import type {
   ProjectChildTaskDto,
   ProjectIntegrationActionDto,
   RiskMatrixDto,
+  SyncParentAssessmentDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
   BodyVo,
@@ -281,4 +282,9 @@ export interface IProjectLogic {
     body: BodyVo | string | null | undefined,
     records: readonly ParentSplitRecordDto[],
   ): BodyVo;
+  /** 親本文の評価表を優先し、なければラベルから解決する。未設定の項目は null。 */
+  resolveSyncParentAssessment(input: {
+    readonly parentBody?: BodyVo | string | null;
+    readonly parentLabels?: readonly (LabelName | string)[];
+  }): SyncParentAssessmentDto;
 }

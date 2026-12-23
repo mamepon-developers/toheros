@@ -19,6 +19,7 @@ import {
   buildSyncChildMarker,
   buildSyncedParentSection,
   getSyncMessages,
+  renderSyncAssessmentBlock,
   renderSyncedChildIssueBody,
   stripProjectSyncedSection,
 } from "../../../core/entities/i18n/index.ts";
@@ -278,6 +279,7 @@ export async function executeProjectSync(
       );
     }
     let parentNodeId = initialNodeId,
+      parentSnapshot = issue,
       existingSynced = initialExisting;
     if (ctx.reloadLatestState) {
       const preWrite = await ctx.reloadLatestState(),
@@ -303,6 +305,7 @@ export async function executeProjectSync(
         });
       }
       parentNodeId = preWrite.issueNodeId?.getValue() ?? parentNodeId;
+      parentSnapshot = preWrite.issue;
       existingSynced = deps.projectLogic.extractExistingSyncedIssues({
         parentRepository: parentSlug,
         parentBody: preWrite.issue.body.getValue(),
@@ -343,6 +346,15 @@ export async function executeProjectSync(
       );
     }
     const parentRef = `${parentSlug}#${num.getValue()}`,
+      // 親の version ラベルを AI 判定値へ付け替える前に、全子 Issue 共通の値を解決する
+      assessmentBlock = renderSyncAssessmentBlock({
+        assessment: deps.projectLogic.resolveSyncParentAssessment({
+          parentBody: parentSnapshot.body,
+          parentLabels: parentSnapshot.labels,
+        }),
+        aiLabel: config.aiLabel.getValue(),
+        locale,
+      }),
       createdMeta: Array<{
         readonly repository: string;
         readonly issueNumber: number;
@@ -372,6 +384,7 @@ export async function executeProjectSync(
               config.commands.test.getValue(),
             ),
           msg,
+          assessmentBlock,
         }),
         child = await deps.issuePresenter.createIssue(target, {
           title: item.title.getValue(),

@@ -17,12 +17,16 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  AiLoopConfigDto,
+  ChildDiscoveryAcceptanceDto,
   ClientAppIdentityDto,
   ClientFailedCheckRunDto,
   ClientPullRequestReviewDto,
   ClientReviewCommentDto,
   Gate3AutoMergeDecisionDto,
   MergeConflictActionDto,
+  ParentDiscoveryQuotaDecisionDto,
+  ReachedDiscoveryLimitDto,
   ReleasePromotionDecisionDto,
   RepositoryHierarchyConfigDto,
   RevisionReplyDto,
@@ -41,10 +45,12 @@ import {
 import {
   type BodyVo,
   BranchName,
+  ChildDiscoveryRejectionVo,
   type CommitSha,
   CountVo,
   DEFAULT_GATE3_RISK_MATRIX_DTO,
   DEFAULT_TAG_BRANCH_PATTERN,
+  DiscoveryLimitKeyVo,
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
@@ -406,6 +412,7 @@ export class PrMergeLogic implements IPrMergeLogic {
       priorRevisionCount = 0,
       maxReviewIterations = DEFAULT_MAX_REVIEW_ITERATIONS,
       aiLabel = DEFAULT_AI_LABEL,
+      isDraft = false,
       locale = DEFAULT_LOCALE,
     }: Parameters<IPrMergeLogic["evaluateReviewRevision"]>[0],
     localeOverride?: Parameters<IPrMergeLogic["evaluateReviewRevision"]>[1],
@@ -434,7 +441,10 @@ export class PrMergeLogic implements IPrMergeLogic {
         typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax >= 1
           ? rawMax
           : DEFAULT_MAX_REVIEW_ITERATIONS;
+    const draftFlag =
+      isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
     if (
+      draftFlag ||
       String(prState ?? "").toLowerCase() !== "open" ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
@@ -574,15 +584,19 @@ export class PrMergeLogic implements IPrMergeLogic {
     headBranch,
     tagPattern,
     isProjectIntegrationPr = false,
+    isDraft = false,
     locale = DEFAULT_LOCALE,
   }: Parameters<
     IPrMergeLogic["evaluateReleasePromotion"]
   >[0]): ReleasePromotionDecisionDto {
     const isProjectIntegration =
-      isProjectIntegrationPr instanceof FlagVo
-        ? isProjectIntegrationPr.getValue()
-        : Boolean(isProjectIntegrationPr);
+        isProjectIntegrationPr instanceof FlagVo
+          ? isProjectIntegrationPr.getValue()
+          : Boolean(isProjectIntegrationPr),
+      draftFlag =
+        isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
     if (
+      draftFlag ||
       String(prState ?? "").toLowerCase() !== "open" ||
       this.isReleaseCandidatePr({ headBranch, tagPattern }) ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
@@ -686,6 +700,11 @@ export class PrMergeLogic implements IPrMergeLogic {
     if (has(LABEL_AUTO_RELEASE_BLOCKED)) return no("blocked_label");
     if (has(LABEL_STATUS_WAIT) || hasInIssue(LABEL_STATUS_WAIT))
       return no("wait_label");
+    const draftFlag =
+      input.isDraft instanceof FlagVo
+        ? input.isDraft.getValue()
+        : input.isDraft === true;
+    if (draftFlag) return no("not_mergeable");
     const { impact, severity } =
       this.riskLogic.extractRiskFromLabels(issueLabels);
     if (!impact || !severity) return no("missing_risk_labels");
@@ -932,6 +951,12 @@ export class PrMergeLogic implements IPrMergeLogic {
         this.extractDiscoveredFrom(body)?.getValue().toLowerCase() === target,
     ).length;
   }
+  countDiscoveredIssues(
+    bodies: readonly (BodyVo | string | null | undefined)[],
+  ): number {
+    return bodies.filter((body) => this.extractDiscoveredFrom(body) !== null)
+      .length;
+  }
   isDuplicateIssueTitle(
     title: TitleVo | TextVo | string,
     existingTitles: readonly (TitleVo | TextVo | string)[],
@@ -943,6 +968,29 @@ export class PrMergeLogic implements IPrMergeLogic {
         .toLowerCase();
     const target = normalize(title);
     return existingTitles.some((existing) => normalize(existing) === target);
+  }
+  evaluateChildDiscoveryAcceptance(
+    parentConfig: Pick<AiLoopConfigDto, "loop" | "repositories"> | null,
+    child: RepositorySlug,
+  ): ChildDiscoveryAcceptanceDto {
+    const reject = (
+      rejection: ChildDiscoveryRejectionVo,
+    ): ChildDiscoveryAcceptanceDto => ({
+      rejection,
+      applyAiLabel: new FlagVo(false),
+    });
+    if (parentConfig === null)
+      return reject(ChildDiscoveryRejectionVo.Unreadable);
+    const target = child.getValue().toLowerCase();
+    const registered = parentConfig.repositories?.children.some(
+      ({ slug }) => slug.getValue().toLowerCase() === target,
+    );
+    if (!registered) return reject(ChildDiscoveryRejectionVo.Unregistered);
+    return {
+      rejection: null,
+      applyAiLabel:
+        parentConfig.loop.discoveredFromChildren?.aiLabel ?? new FlagVo(true),
+    };
   }
   resolveDiscoveryTargetRepository(
     repositories: Pick<RepositoryHierarchyConfigDto, "parents"> | undefined,
@@ -997,12 +1045,75 @@ export class PrMergeLogic implements IPrMergeLogic {
         ? loopConfig.maxOpenAiBacklogIssues.getValue()
         : loopConfig.maxOpenAiBacklogIssues;
     const max =
-      typeof raw === "number" && Number.isInteger(raw) && raw >= 0
+      typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
         ? raw
         : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
     return {
       shouldDiscover: openAiBacklogCount < max,
       reason: `${openAiBacklogCount}/${max}`,
+    };
+  }
+  evaluateParentDiscoveryQuota({
+    childMaxOpenIssues,
+    parentDiscoveredFromChildren,
+    openPerChildCount,
+    openTotalCount,
+  }: Parameters<
+    IPrMergeLogic["evaluateParentDiscoveryQuota"]
+  >[0]): ParentDiscoveryQuotaDecisionDto {
+    const unwrapNonNegInt = (v: unknown): number | null => {
+      const raw = v instanceof CountVo ? v.getValue() : v;
+      return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
+        ? raw
+        : null;
+    };
+    const childMax =
+      unwrapNonNegInt(childMaxOpenIssues) ?? DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
+    const parentPerChildMax = unwrapNonNegInt(
+      parentDiscoveredFromChildren?.maxOpenPerChild,
+    );
+    const parentTotalMax = unwrapNonNegInt(
+      parentDiscoveredFromChildren?.maxOpenTotal,
+    );
+    const perChild = unwrapNonNegInt(openPerChildCount) ?? 0;
+    const total = unwrapNonNegInt(openTotalCount) ?? 0;
+
+    const reachedLimits: ReachedDiscoveryLimitDto[] = [];
+    let remaining = Math.max(0, childMax - perChild);
+    if (perChild >= childMax) {
+      reachedLimits.push({
+        name: DiscoveryLimitKeyVo.ChildMaxOpenAiBacklogIssues,
+        limit: new CountVo(childMax),
+        currentCount: new CountVo(perChild),
+      });
+    }
+    if (parentPerChildMax !== null) {
+      remaining = Math.min(
+        remaining,
+        Math.max(0, parentPerChildMax - perChild),
+      );
+      if (perChild >= parentPerChildMax) {
+        reachedLimits.push({
+          name: DiscoveryLimitKeyVo.ParentMaxOpenPerChild,
+          limit: new CountVo(parentPerChildMax),
+          currentCount: new CountVo(perChild),
+        });
+      }
+    }
+    if (parentTotalMax !== null) {
+      remaining = Math.min(remaining, Math.max(0, parentTotalMax - total));
+      if (total >= parentTotalMax) {
+        reachedLimits.push({
+          name: DiscoveryLimitKeyVo.ParentMaxOpenTotal,
+          limit: new CountVo(parentTotalMax),
+          currentCount: new CountVo(total),
+        });
+      }
+    }
+    return {
+      canCreate: new FlagVo(reachedLimits.length === 0),
+      remainingCount: new CountVo(remaining),
+      reachedLimits,
     };
   }
 }

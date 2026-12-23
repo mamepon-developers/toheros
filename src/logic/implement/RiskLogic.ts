@@ -635,6 +635,108 @@ export class RiskLogic implements IRiskLogic {
     };
   }
 
+  resolveGate2RiskFloorMetaPaths({
+    guardrailResult,
+    aiJudgeResult,
+    guardrails,
+  }: Parameters<IRiskLogic["evaluateGate2"]>[0]): readonly TextVo[] {
+    const g2 = guardrails?.gate2,
+      riskFloors = guardrails?.riskFloors ?? [],
+      changedFiles = guardrailResult?.changedFiles ?? [];
+    if (
+      unwrapBool(g2?.enabled) === false ||
+      unwrapBool(g2?.checkRiskMatrix) === false ||
+      guardrailResult?.passed?.getValue() !== true ||
+      (unwrapBool(g2?.checkSpecAlignment) !== false &&
+        aiJudgeResult?.spec_aligned !== true) ||
+      riskFloors.length === 0 ||
+      changedFiles.length === 0
+    ) {
+      return [];
+    }
+    const matrix = g2?.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO,
+      aiImpact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
+      aiSeverity = this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
+      maxChangedFiles =
+        g2?.maxChangedFiles !== undefined
+          ? g2.maxChangedFiles
+          : guardrails?.maxChangedFiles,
+      maxChangedLines =
+        g2?.maxChangedLines !== undefined
+          ? g2.maxChangedLines
+          : guardrails?.maxChangedLines,
+      impactWithoutFloors = this.maxImpact(
+        aiImpact,
+        this.deriveMinimumImpact({
+          guardrailResult,
+          maxChangedFiles,
+          maxChangedLines,
+          changedPaths: changedFiles,
+          riskFloors: [],
+        }),
+      ),
+      severityWithoutFloors = aiSeverity;
+    if (
+      !this.isAllowedInMatrix(
+        impactWithoutFloors,
+        severityWithoutFloors,
+        matrix,
+      )
+    ) {
+      return [];
+    }
+    const impactWithFloors = this.maxImpact(
+        aiImpact,
+        this.deriveMinimumImpact({
+          guardrailResult,
+          maxChangedFiles,
+          maxChangedLines,
+          changedPaths: changedFiles,
+          riskFloors,
+        }),
+      ),
+      severityWithFloors = this.maxSeverity(
+        aiSeverity,
+        this.deriveMinimumSeverity({
+          changedPaths: changedFiles,
+          riskFloors,
+        }),
+      );
+    if (this.isAllowedInMatrix(impactWithFloors, severityWithFloors, matrix)) {
+      return [];
+    }
+    const out: TextVo[] = [];
+    for (const rawPath of changedFiles) {
+      const filePath =
+          rawPath instanceof TextVo ? rawPath.getValue() : String(rawPath),
+        matchedGlobs = new Set<string>();
+      for (const floor of riskFloors) {
+        const elevates =
+          this.mergeRiskLevels(impactWithoutFloors.getValue(), floor.impact) !==
+            impactWithoutFloors.getValue() ||
+          this.mergeRiskLevels(
+            severityWithoutFloors.getValue(),
+            floor.severity,
+          ) !== severityWithoutFloors.getValue();
+        if (!elevates) continue;
+        for (const g of this.diffGuardrailLogic.matchesAnyGlob(
+          filePath,
+          floor.globs,
+        )) {
+          matchedGlobs.add(g);
+        }
+      }
+      if (matchedGlobs.size > 0) {
+        out.push(
+          new TextVo(
+            `\`${filePath}\` (matched: ${[...matchedGlobs].join(", ")})`,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   evaluateSpecWriteEligibility({
     eventAction,
     issueState,

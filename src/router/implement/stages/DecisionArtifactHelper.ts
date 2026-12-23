@@ -146,6 +146,7 @@ export function resolveImplementApplyDecision(
     escalationReason: new vo.TextVo(res.reason),
     escalationStatus: vo.KanbanStatus.Wait,
     escalationWaitReason: res.w,
+    escalationFromDecide: new vo.FlagVo(true),
     ...(res.items.length > 0 ? { escalationDecisionItems: res.items } : {}),
   };
   return {

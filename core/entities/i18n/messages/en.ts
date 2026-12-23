@@ -145,6 +145,14 @@ export const enMessages: MessageCatalog = {
   discoveryDefaultFocusAreas: "Entire repository (excluding protected paths)",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `Skipped filing an improvement issue from ${child} because Issues in the parent repository ${parent} could not be accessed (${code}). Check that the GitHub App is installed on the parent repository with the \`Issues: Read and write\` permission.`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `Skipped filing an improvement issue from ${child} because ${child} is not registered in \`repositories.children\` of the parent repository ${parent}.`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `Skipped filing an improvement issue from ${child} because the configuration of the parent repository ${parent} could not be read.`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: limit ${limit} / current ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `Skipped filing an improvement issue from ${child} because the discovery issue limit for the parent repository ${parent} has been reached (${reachedLimitsSummary}).`,
   noFeedbackBody: "(no feedback body)",
   noDiff: "(no diff)",
   noLinkedIssue: "(no linked Issue)",

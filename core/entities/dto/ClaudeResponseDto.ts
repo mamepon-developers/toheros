@@ -122,11 +122,12 @@ export interface ReviewJudgeOutputDto {
   readonly decisionItems: readonly DecisionItemDto[];
 }
 
-/** issue-discoverer（Haiku 0/1 件起票判断）の応答。 */
+/** issue-discoverer（Haiku 0/1 件起票判断、複数候補 `titles` も許容）の応答。 */
 export interface IssueDiscovererOutputDto {
   readonly shouldCreate: FlagVo;
   readonly reason: TextVo | null;
   readonly title: TextVo | null;
+  readonly titles: readonly TextVo[];
 }
 
 /** パース結果を取り出す。失敗時は AppError を投げる（ワークフローを停止させたい境界用）。 */
@@ -547,17 +548,33 @@ export function parseIssueDiscovererOutput(
   if (!isRecord(input)) return bad(label, "object expected");
   const badText = firstInvalid(input, ["title", "reason"], "text");
   if (badText) return bad(label, `invalid ${badText}`);
+  if (input.titles !== undefined && input.titles !== null) {
+    if (
+      !Array.isArray(input.titles) ||
+      input.titles.some((t) => typeof t !== "string")
+    )
+      return bad(label, "invalid titles");
+  }
   const shouldCreateOpt = optFlag(input, "should_create");
   if (shouldCreateOpt === undefined) return bad(label, "invalid should_create");
-  const rawTitle = typeof input.title === "string" ? input.title.trim() : "";
-  const title = rawTitle ? new TextVo(rawTitle) : null;
+  const candidates: TextVo[] = [];
+  if (typeof input.title === "string" && input.title.trim())
+    candidates.push(new TextVo(input.title.trim()));
+  if (Array.isArray(input.titles)) {
+    for (const raw of input.titles) {
+      const trimmed = (raw as string).trim();
+      if (trimmed) candidates.push(new TextVo(trimmed));
+    }
+  }
   const shouldCreate =
     shouldCreateOpt !== null
-      ? shouldCreateOpt.getValue() && title !== null
-      : title !== null;
+      ? shouldCreateOpt.getValue() && candidates.length > 0
+      : candidates.length > 0;
+  const activeTitles = shouldCreate ? candidates : [];
   return ok(ErrorCode.Success, {
     shouldCreate: new FlagVo(shouldCreate),
     reason: nonEmptyText(input.reason),
-    title: shouldCreate ? title : null,
+    title: activeTitles[0] ?? null,
+    titles: activeTitles,
   });
 }

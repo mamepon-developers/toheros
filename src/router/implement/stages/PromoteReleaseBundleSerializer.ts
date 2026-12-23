@@ -62,6 +62,7 @@ export const serializePromoteReleaseBundle = (
     prTitle: pr.title.getValue(),
     prBody: pr.body.getValue(),
     prLabels: pr.labels.map((l) => l.getValue()),
+    prDraft: pr.draft?.getValue() ?? false,
     linkedIssue: linkedIssue
       ? {
           issueNumber: linkedIssue.issueNumber.getValue(),

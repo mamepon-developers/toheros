@@ -9,10 +9,12 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
+  type AiLoopConfigDto,
   type CrossRepoParentTargetDto,
   type DeployAndDiscoverResultDto,
   type ParentDiscoveryStateDto,
   parseIssueDiscovererOutput,
+  type ReachedDiscoveryLimitDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   AppError,
@@ -29,6 +31,7 @@ import {
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
+  ChildDiscoveryRejectionVo,
   CountVo,
   type IssueNumber,
   ItemStateVo,
@@ -216,6 +219,16 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
           : {}),
       }).shouldDiscover;
+    const hasDiscoveryTrigger = (): boolean =>
+      this.prMergeLogic.evaluateDiscoveryQuota({
+        loopConfig: { ...config.loop, maxOpenAiBacklogIssues: 1 },
+        openAiBacklogCount: 0,
+        discoverOnly: Boolean(ctx.discoverOnly),
+        releasedCount: releasedIssueNumbers.length,
+        ...(ctx.mergeTriggerMatched !== undefined
+          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+          : {}),
+      }).shouldDiscover;
     const target = this.prMergeLogic.resolveDiscoveryTargetRepository(
         config.repositories,
         repo,
@@ -225,11 +238,41 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
         this.reportParentAccessError(err, target, ctx);
         return finish(null);
       };
-    // 親が起票先の場合は、まず件数 0 で起動条件だけを確認し、満たさなければ親を読まない。
-    if (!hasDiscoveryQuota(toParent ? 0 : ctx.openAiBacklogCount))
+    // 親が起票先の場合は、まず上限値に依らない起動条件だけを確認し、満たさなければ親を読まない。
+    if (
+      toParent
+        ? !hasDiscoveryTrigger()
+        : !hasDiscoveryQuota(ctx.openAiBacklogCount)
+    )
       return finish(null);
+    let applyAiLabel = true;
+    let parentConfig: AiLoopConfigDto | null = null;
     let parentState: ParentDiscoveryStateDto | undefined;
+    let openPerChildCount = 0;
+    let openTotalCount = 0;
+    const evaluateParentQuota = () =>
+      this.prMergeLogic.evaluateParentDiscoveryQuota({
+        childMaxOpenIssues: config.loop.maxOpenAiBacklogIssues,
+        parentDiscoveredFromChildren: parentConfig?.loop.discoveredFromChildren,
+        openPerChildCount,
+        openTotalCount,
+      });
     if (toParent) {
+      if (!ctx.loadParentConfig)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "loadParentConfig is not provided.",
+        );
+      parentConfig = await ctx.loadParentConfig().catch(() => null);
+      const acceptance = this.prMergeLogic.evaluateChildDiscoveryAcceptance(
+        parentConfig,
+        repo,
+      );
+      if (acceptance.rejection !== null) {
+        this.reportParentRejection(acceptance.rejection, target, ctx);
+        return finish(null);
+      }
+      applyAiLabel = acceptance.applyAiLabel.getValue();
       if (!ctx.loadParentDiscoveryState)
         throw new AppError(
           ErrorCode.InternalError,
@@ -240,8 +283,14 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       } catch (err) {
         return skipOnAccessError(err);
       }
-      if (!hasDiscoveryQuota(parentState.openDiscoveredCount.getValue()))
+      openPerChildCount = parentState.openDiscoveredCount.getValue();
+      openTotalCount =
+        parentState.openTotalDiscoveredCount?.getValue() ?? openPerChildCount;
+      const initialQuota = evaluateParentQuota();
+      if (!initialQuota.canCreate.getValue()) {
+        this.reportParentQuotaReached(initialQuota.reachedLimits, target, ctx);
         return finish(null);
+      }
     }
     const existingTitles = parentState
       ? parentState.openIssueTitles
@@ -276,34 +325,101 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       discData = parsedDiscovery.success ? parsedDiscovery.data : undefined,
       shouldCreate = discData ? discData.shouldCreate.getValue() : false,
       newTitle = discData?.title?.getValue().trim() ?? "";
-    if (
-      !shouldCreate ||
-      !newTitle ||
-      (parentState &&
-        this.prMergeLogic.isDuplicateIssueTitle(
-          newTitle,
-          parentState.openIssueTitles,
-        ))
-    )
-      return finish(null);
-    try {
+    if (!toParent) {
+      if (!shouldCreate || !newTitle) return finish(null);
       const created = await this.issuePresenter.createIssue(target, {
         title: newTitle,
-        body: toParent
-          ? this.prMergeLogic.buildDiscoveredIssueBody("", repo)
-          : "",
+        body: "",
         labels: [config.aiLabel, LABEL_AI_DISCOVERED],
       });
       return finish(created.issueNumber);
-    } catch (err) {
-      if (!toParent) throw err;
-      return skipOnAccessError(err);
     }
+    if (!shouldCreate || !discData || discData.titles.length === 0)
+      return finish(null);
+    const knownParentTitles: TextVo[] = [
+      ...(parentState?.openIssueTitles ?? []),
+    ];
+    let firstCreated: IssueNumber | null = null;
+    for (const candidate of discData.titles) {
+      const candidateTitle = candidate.getValue().trim();
+      if (
+        !candidateTitle ||
+        this.prMergeLogic.isDuplicateIssueTitle(
+          candidateTitle,
+          knownParentTitles,
+        )
+      )
+        continue;
+      const stepQuota = evaluateParentQuota();
+      if (!stepQuota.canCreate.getValue()) {
+        this.reportParentQuotaReached(stepQuota.reachedLimits, target, ctx);
+        break;
+      }
+      try {
+        const created = await this.issuePresenter.createIssue(target, {
+          title: candidateTitle,
+          body: this.prMergeLogic.buildDiscoveredIssueBody("", repo),
+          labels: applyAiLabel
+            ? [config.aiLabel, LABEL_AI_DISCOVERED]
+            : [LABEL_AI_DISCOVERED],
+        });
+        firstCreated ??= created.issueNumber;
+        openPerChildCount += 1;
+        openTotalCount += 1;
+        knownParentTitles.push(new TextVo(candidateTitle));
+      } catch (err) {
+        return skipOnAccessError(err);
+      }
+    }
+    return finish(firstCreated);
+  }
+
+  /** 上限に達して親への起票を行わない場合、到達したすべての上限（名前・上限値・現在の件数）を警告と Job Summary に出力する。 */
+  private reportParentQuotaReached(
+    reachedLimits: readonly ReachedDiscoveryLimitDto[],
+    parent: RepositorySlug,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
+    const msg = getMessages(ctx.config.locale.getValue()),
+      summary = reachedLimits
+        .map((l) =>
+          msg.discoveryParentQuotaLimitItem(
+            l.name.getValue(),
+            l.limit.getValue(),
+            l.currentCount.getValue(),
+          ),
+        )
+        .join(", "),
+      message = msg.discoveryParentQuotaReached(
+        parent.getValue(),
+        ctx.repository.getValue(),
+        summary,
+      );
+    this.writeParentSkipNotice(message, ctx);
+  }
+
+  /** 親の設定による起票拒否（未登録 / 設定を読めない）を警告と Job Summary に出力する。 */
+  private reportParentRejection(
+    rejection: ChildDiscoveryRejectionVo,
+    parent: RepositorySlug,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
+    const msg = getMessages(ctx.config.locale.getValue()),
+      message = rejection.equals(ChildDiscoveryRejectionVo.Unregistered)
+        ? msg.discoveryParentChildUnregistered(
+            parent.getValue(),
+            ctx.repository.getValue(),
+          )
+        : msg.discoveryParentConfigUnreadable(
+            parent.getValue(),
+            ctx.repository.getValue(),
+          );
+    this.writeParentSkipNotice(message, ctx);
   }
 
   /**
-   * 親の読み取り・起票の権限エラーを警告と Job Summary に出力する。それ以外のエラーは再送出する。
-   * API の応答本文を含めないよう、出力するのは slug とエラー種別だけにする。
+   * 親の読み取り・起票の権限エラーを警告と Job Summary に出力する。
+   * それ以外のエラーは、API の応答本文や `cause` を含まない `AppError` に置き換えて送出する。
    */
   private reportParentAccessError(
     err: unknown,
@@ -314,7 +430,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       !(err instanceof AppError) ||
       (err.code !== ErrorCode.Unauthorized && err.code !== ErrorCode.NotFound)
     )
-      throw err;
+      throw new AppError(
+        ErrorCode.ExternalServiceError,
+        `Parent discovery operation failed: ${parent.getValue()}`,
+      );
     const message = getMessages(
       ctx.config.locale.getValue(),
     ).discoveryParentAccessDenied(
@@ -322,6 +441,13 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       ctx.repository.getValue(),
       err.code,
     );
+    this.writeParentSkipNotice(message, ctx);
+  }
+
+  private writeParentSkipNotice(
+    message: string,
+    ctx: DeployAndDiscoverContextDto,
+  ): void {
     this.logger.warn(message);
     this.actionOutputs?.writeStepSummary?.(
       `${message}\n`,

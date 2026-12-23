@@ -38,6 +38,8 @@ export type DeployAndDiscoverContextDto = {
   readonly loadLatestIssue?: (
     issueNumber: IssueNumber,
   ) => Promise<IssueContextDto>;
+  /** 起票先が親リポジトリの場合に、親の設定を読み込む（読めない場合は `null`）。 */
+  readonly loadParentConfig?: () => Promise<AiLoopConfigDto | null>;
   /** 起票先が親リポジトリの場合に、親の open な Issue の状態を読み込む。 */
   readonly loadParentDiscoveryState?: () => Promise<ParentDiscoveryStateDto>;
   /** Job Summary の出力先。 */

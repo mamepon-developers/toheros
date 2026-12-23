@@ -32,6 +32,8 @@ AI に任せてよいのは、`CHANGELOG.md` の下書き、`cli.ts` による�
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - 変更内容 (#123)
@@ -45,11 +47,36 @@ AI に任せてよいのは、`CHANGELOG.md` の下書き、`cli.ts` による�
   [X.Y.Z]: https://github.com/mamepon-developers/toheros/compare/v<前版>...vX.Y.Z
   ```
 
-構造は次のテストで確認できます。
+#### 呼び出し側の更新の欄
+
+版の節には、`破壊的変更:` の行（箇条書きがある場合はその後）に `呼び出し側の更新: 必要` か `呼び出し側の更新: 不要` をちょうど 1 つ書きます。この欄が示すのはワークフローファイルの差し替えの要否だけです。設定キーやラベルの変更は `破壊的変更` で示します。
+
+```markdown
+呼び出し側の更新: 必要
+- 親用: なし
+- 子用: `deploy-and-loop.yml` の起動条件を変更 (#123)
+```
+
+- **判定基準**: `templates/caller-repo/` 配下の `.github/workflows/*.yml` を前の版のタグと比べ、追加・削除・改名・内容の変更（コメント行を含む）があれば `必要` です。`uses:` の `@<40桁SHA> # vX.Y.Z` だけの違いは無視します。差分がなくても、利用者に差し替えを求める場合は `必要` にできます。最初の版は `不要` です。
+- **親用／子用の分け方**: `必要` の場合は、`templates/caller-repo/parent/` の変更を `親用`、`templates/caller-repo/child/` の変更を `子用` に書きます。差し替えがない側は `なし` と書きます（v3.0.0 より前の版は `共通` にまとめます）。`なし` 以外の項目には、差し替えるファイル名と変更点の要約、PR・Issue 番号か SHA を付けます。
+- **確認コマンド**: タグを付ける前は作業ツリーと比べます。
+
+  ```bash
+  git fetch origin --tags
+  git diff v<前版> -- templates/caller-repo       # タグを付ける前
+  git diff v<前版> vX.Y.Z -- templates/caller-repo # タグを付けた後
+  git status --short templates/caller-repo        # 未追跡の追加ファイルを確認する
+  ```
+
+- **差し替え時の注意**: 版のタグに含まれるテンプレートの `uses:` は前の版の SHA を指しています。導入先へコピーするときは、`uses:` をその版の SHA（`git rev-parse "vX.Y.Z^{commit}"`）にしてください。
+
+構造と判定は次のテストで確認できます。
 
 ```bash
-node --import tsx --test tests/changelog-structure.test.ts
+node --import tsx --test tests/changelog-structure.test.ts tests/changelog-caller-update.test.ts
 ```
+
+`changelog-caller-update.test.ts` は git のタグを使います。タグのないクローンでは `git fetch --tags`（shallow クローンは `git fetch --unshallow --tags`）を先に実行してください。
 
 ### 2-2. package.json の version を更新する
 
@@ -70,6 +97,11 @@ node --import tsx scripts/release/cli.ts notes vX.Y.Z
 ### 2-4. タグを push する（人間）
 
 変更をコミット・push し、必須チェックがすべて成功したコミット（`C1`）にタグを付けます。
+
+リリース PR では、`Check Release Version`（`check-release-version.yml`）が版数の整合を検査します。このチェックは必須チェックに登録されていないため、必須チェックとは別に結果を確認し、**このチェックが成功したコミット（`C1`）にだけタグを付けてください**。
+
+> [!NOTE]
+> リリース PR では、`package.json`（手順 2-2）と `CHANGELOG.md`（手順 2-1）を更新するまで、このチェックは失敗します。
 
 ```bash
 git switch feature/tag-X.Y.Z

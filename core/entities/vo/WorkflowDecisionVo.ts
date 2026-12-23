@@ -222,3 +222,45 @@ export class RiskPairVo extends StructVo<RiskPairMembers> {
     return this.value.severity;
   }
 }
+
+export const CHILD_DISCOVERY_REJECTION_VALUES = [
+  "unregistered",
+  "unreadable",
+] as const;
+export type ChildDiscoveryRejectionValue =
+  (typeof CHILD_DISCOVERY_REJECTION_VALUES)[number];
+
+/** 子リポジトリからの起票を拒否する理由 VO。 */
+export class ChildDiscoveryRejectionVo extends WorkflowEnumVo<ChildDiscoveryRejectionValue> {
+  static readonly Unregistered = new ChildDiscoveryRejectionVo("unregistered");
+  static readonly Unreadable = new ChildDiscoveryRejectionVo("unreadable");
+
+  protected allowedValues(): readonly string[] {
+    return CHILD_DISCOVERY_REJECTION_VALUES;
+  }
+}
+
+export const DISCOVERY_LIMIT_KEY_VALUES = [
+  "loop.maxOpenAiBacklogIssues",
+  "loop.discoveredFromChildren.maxOpenPerChild",
+  "loop.discoveredFromChildren.maxOpenTotal",
+] as const;
+export type DiscoveryLimitKeyValue =
+  (typeof DISCOVERY_LIMIT_KEY_VALUES)[number];
+
+/** 子から親への起票上限の設定キー名 VO。 */
+export class DiscoveryLimitKeyVo extends WorkflowEnumVo<DiscoveryLimitKeyValue> {
+  static readonly ChildMaxOpenAiBacklogIssues = new DiscoveryLimitKeyVo(
+    "loop.maxOpenAiBacklogIssues",
+  );
+  static readonly ParentMaxOpenPerChild = new DiscoveryLimitKeyVo(
+    "loop.discoveredFromChildren.maxOpenPerChild",
+  );
+  static readonly ParentMaxOpenTotal = new DiscoveryLimitKeyVo(
+    "loop.discoveredFromChildren.maxOpenTotal",
+  );
+
+  protected allowedValues(): readonly string[] {
+    return DISCOVERY_LIMIT_KEY_VALUES;
+  }
+}

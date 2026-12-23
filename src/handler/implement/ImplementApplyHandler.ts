@@ -15,12 +15,10 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import { extractProtectedPathFailureReason } from "../../../core/entities/utility/index.ts";
 import {
-  FlagVo,
   GitAuthorVo,
   ImplementOutcomeVo,
   ImplementPrepareOutcomeVo,
   type KanbanStatus,
-  RepositoryHierarchyRoleVo,
   TextVo,
   ThinkResultStatusVo,
   TrackerScopeVo,
@@ -41,28 +39,18 @@ import type {
   IImplementApplyHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
+import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
-  configuredBoardOption,
-  resolveUpwardRiskUpdate,
-} from "./configuredBoardOption.ts";
-import { ImplementApplySupport } from "./ImplementApplySupport.ts";
+  finalizeMetaPathDraftPullRequest,
+  finalizeStandardImplementPullRequest,
+  handleMetaPathPushFailure,
+  handlePreCommitImplementGuards,
+  ImplementApplySupport,
+  performImplementEscalationWait,
+} from "./ImplementApplySupport.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
-
-const VALID_WAIT_REASONS: ReadonlySet<string> = new Set(
-  Object.values(WaitReasonCategory),
-);
-
-const resolveWaitReason = (
-  raw: TextVo | null | undefined,
-  fallback: WaitReasonCategory,
-): WaitReasonCategory => {
-  const val = raw?.getValue();
-  return val && VALID_WAIT_REASONS.has(val)
-    ? (val as WaitReasonCategory)
-    : fallback;
-};
 
 @injectable()
 export class ImplementApplyHandler implements IImplementApplyHandler {
@@ -159,49 +147,13 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
   ): Promise<LogicResult<ImplementResultDto>> {
-    const { issue, config } = ctx,
-      locale = config.locale.getValue(),
-      repo = issue.repository,
-      num = issue.issueNumber,
-      ticketScope = TrackerScopeVo.fromRepository(repo),
-      prNumber =
-        prepared.pullRequestNumber?.getValue() ??
-        prepared.resume?.pullRequestNumber.getValue() ??
-        null;
-    if ((await this.support.inspectLatestState(ctx, false)).stale)
-      return this.staleResult();
-    await this.support.releaseAutoGate(ctx, prepared);
-    await this.kanbanPresenter.syncIssueLabels({
-      repository: repo,
-      trackerScope: ticketScope,
-      issueNumber: num,
-      ...configuredBoardOption(config.board),
-      status: prepared.escalationStatus ?? this.failureStatus(),
-    });
-    await this.issuePresenter.postWaitComment(
-      repo,
-      num,
-      prepared.escalationReason?.getValue() ?? "",
-      locale,
-      resolveWaitReason(
-        prepared.escalationWaitReason,
-        WaitReasonCategory.GateRejected,
-      ),
-      config.aiLabel,
-      ticketScope,
-      {
-        ...(prNumber !== null ? { pullRequestNumber: prNumber } : {}),
-        ...(prepared.escalationDecisionItems &&
-        prepared.escalationDecisionItems.length > 0
-          ? { decisionItems: prepared.escalationDecisionItems }
-          : {}),
-      },
-    );
-    return ok(ErrorCode.Success, {
-      outcome: ImplementOutcomeVo.EscalatedWait,
-      pullRequestNumber: null,
-      workingBranch: null,
-      baseBranch: null,
+    return performImplementEscalationWait({
+      ctx,
+      prepared,
+      support: this.support,
+      kanbanPresenter: this.kanbanPresenter,
+      issuePresenter: this.issuePresenter,
+      failureStatus: this.failureStatus(),
     });
   }
 
@@ -211,7 +163,6 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     thought: ImplementThinkOutputDto,
   ): Promise<LogicResult<ImplementResultDto>> {
     const { issue, config } = ctx,
-      locale = config.locale.getValue(),
       repo = issue.repository,
       num = issue.issueNumber,
       ticketScope = TrackerScopeVo.fromRepository(repo),
@@ -224,11 +175,23 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     try {
       const latestCheck = await this.support.inspectLatestState(ctx, true);
       if (latestCheck.stale) return this.staleResult();
-      if (
-        thought.artifact.changedFiles.length === 0 &&
-        thought.artifact.patch.getValue() === ""
-      )
-        return this.staleResult();
+      const emptyCheck = await handlePreCommitImplementGuards({
+        ctx,
+        prepared,
+        thought,
+        metaMatches: [],
+        blockedExecPaths: [],
+        secretFindings: [],
+        hasFailure: false,
+        support: this.support,
+        kanbanPresenter: this.kanbanPresenter,
+        issuePresenter: this.issuePresenter,
+        failureStatus: this.failureStatus(),
+        ticketScope,
+        retreatExecutionWait: (extra) =>
+          this.retreatExecutionWait(ctx, ticketScope, extra),
+      });
+      if (emptyCheck) return emptyCheck;
       if (!prepared.workingBranch || !prepared.baseBranch || !prepared.baseSha)
         throw new Error("prepare result is incomplete.");
       const verified = this.patchVerifier.verify({
@@ -236,6 +199,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         artifact: thought.artifact,
         thinkResult: thought.thinkResult,
         guardrails: config.guardrails,
+        allowProtectedMetaPaths: true,
       });
       if (!verified.success) {
         const reason = verified.message ?? "Patch verification failed.";
@@ -243,7 +207,12 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         await this.retreatExecutionWait(ctx, ticketScope, `\n\n${reason}`);
         return fail(verified.code, reason);
       }
-      const currentIssueBodyStr = prepared.currentIssueBody.getValue(),
+      const metaMatches = verified.data?.metaPathMatches ?? [],
+        blockedExecPaths = (verified.data?.blockedExecutionPaths ?? []).map(
+          (p) => p.getValue(),
+        ),
+        secretFindings = verified.data?.secretFindings ?? [],
+        currentIssueBodyStr = prepared.currentIssueBody.getValue(),
         workingBody = this.issuePresenter.applyVerifiedChecklist(
           currentIssueBodyStr,
           (thought.verifiedChecklistIndices ?? []).map((n) => n.getValue()),
@@ -256,21 +225,55 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
                 ThinkResultStatusVo.Wait,
               ),
             ),
-        );
+        ),
+        agentFailedMsg = thought.agentErrorMessage?.getValue() || null,
+        gateFailedMsg = thought.qualityGateErrorMessage?.getValue() || null,
+        agentFailed = Boolean(agentFailedMsg),
+        gateFailed =
+          Boolean(gateFailedMsg) ||
+          (!agentFailed &&
+            Boolean(
+              verified.data?.thinkResult.status.equals(
+                ThinkResultStatusVo.Failed,
+              ),
+            )),
+        hasFailure = agentFailed || gateFailed || acceptanceUnmet;
+      const preCommitGuard = await handlePreCommitImplementGuards({
+        ctx,
+        prepared,
+        thought,
+        metaMatches,
+        blockedExecPaths,
+        secretFindings,
+        hasFailure,
+        support: this.support,
+        kanbanPresenter: this.kanbanPresenter,
+        issuePresenter: this.issuePresenter,
+        failureStatus: this.failureStatus(),
+        ticketScope,
+        retreatExecutionWait: (extra) =>
+          this.retreatExecutionWait(ctx, ticketScope, extra),
+      });
+      if (preCommitGuard) return preCommitGuard;
       const workingBranch = prepared.workingBranch,
         baseBranch = prepared.baseBranch,
         isProjectBranch = prepared.isProjectBranch.getValue(),
-        resume = prepared.resume;
-      if (!resume && this.git.checkoutCommit) {
+        resume = prepared.resume,
+        continuingWorkBranch =
+          Boolean(resume) ||
+          Boolean(
+            prepared.expectedRemote &&
+              prepared.baseSha &&
+              prepared.expectedRemote.equals(prepared.baseSha),
+          );
+      if (!continuingWorkBranch && this.git.checkoutCommit) {
         this.git.fetchBase(baseBranch, { cwd });
-        this.git.checkoutCommit(prepared.baseSha, workingBranch, {
-          cwd,
-        });
+        this.git.checkoutCommit(prepared.baseSha, workingBranch, { cwd });
       } else {
         this.git.checkoutBranch(
           baseBranch,
           workingBranch,
-          resume ? "work" : "base",
+          continuingWorkBranch ? "work" : "base",
           { cwd },
         );
       }
@@ -285,113 +288,103 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             : `feat: implement #${num.getValue()} (${issue.title.getValue()})`,
         },
       );
-      const protectedChanges = this.prMergeLogic.findProtectedPathChanges(
+      const currentDiffFiles =
+          continuingWorkBranch &&
+          typeof this.git.changedFilesInLastCommit === "function"
+            ? this.git.changedFilesInLastCommit({ cwd })
+            : this.git.changedFiles(baseBranch, { cwd }),
+        verifiedMetaSet = new Set(
+          metaMatches.map((m) => m.filePath.getValue()),
+        ),
+        unverifiedProtected = this.prMergeLogic
+          .findProtectedPathChanges(
+            currentDiffFiles.join("\n"),
+            config.guardrails.protectedGlobs,
+          )
+          .filter(
+            (p) =>
+              !verifiedMetaSet.has(p) ||
+              Boolean(this.patchVerifier.isExecutionDefinitionPath?.(p)),
+          );
+      if (unverifiedProtected.length > 0)
+        throw new Error(
+          `Refusing to push changes to protected paths: ${unverifiedProtected.join(", ")}`,
+        );
+      const branchProtectedChanges = this.prMergeLogic.findProtectedPathChanges(
         this.git.changedFiles(baseBranch, { cwd }).join("\n"),
         config.guardrails.protectedGlobs,
       );
-      if (protectedChanges.length > 0)
-        throw new Error(
-          `Refusing to push changes to protected paths: ${protectedChanges.join(", ")}`,
-        );
       if (resume)
         await this.prPresenter
           .clearAutoReleaseGateLabels(repo, resume.pullRequestNumber)
           .catch(() => {});
+      const metaEntries = metaMatches.map(
+        (m) =>
+          `\`${m.filePath.getValue()}\` (matches \`${m.matchedGlobs.map((g) => g.getValue()).join(", ")}\`)`,
+      );
       try {
         this.publisher.push(workingBranch, prepared.expectedRemote, {
           cwd,
-          expectNewBranch: !resume && prepared.expectedRemote === null,
+          expectNewBranch:
+            !continuingWorkBranch && prepared.expectedRemote === null,
         });
       } catch (pushErr) {
-        // lease 不一致（他者による更新）は現在状態を維持して非破壊終了する。
         if (/stale info|force-with-lease|\[rejected\]/i.test(String(pushErr)))
           return this.staleResult();
+        if (metaMatches.length > 0) {
+          return handleMetaPathPushFailure({
+            ctx,
+            prepared,
+            pushErr,
+            metaMatches,
+            metaEntries,
+            support: this.support,
+            kanbanPresenter: this.kanbanPresenter,
+            issuePresenter: this.issuePresenter,
+            failureStatus: this.failureStatus(),
+            ticketScope,
+          });
+        }
         throw pushErr;
       }
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        trackerScope: ticketScope,
-        issueNumber: num,
-        status: this.stateTransition.resolveInProgressStatus("implementer"),
-      });
-      const agentFailedMsg = thought.agentErrorMessage?.getValue() || null,
-        gateFailedMsg = thought.qualityGateErrorMessage?.getValue() || null,
-        agentFailed = Boolean(agentFailedMsg),
-        gateFailed =
-          Boolean(gateFailedMsg) ||
-          (!agentFailed &&
-            Boolean(
-              verified.data?.thinkResult.status.equals(
-                ThinkResultStatusVo.Failed,
-              ),
-            )),
-        hasFailure = agentFailed || gateFailed || acceptanceUnmet;
-      if (resume && !hasFailure)
-        await this.support.postRevisionFeedback({
+      if (metaMatches.length > 0) {
+        return finalizeMetaPathDraftPullRequest({
           ctx,
-          resume,
-          thought,
-          commitSha,
-          changedFiles:
-            verified.data?.changedFiles.map((f) => f.getValue()) ?? [],
-        });
-      const repositoryRole =
-        config.repositories?.role ??
-        ((config.repositories?.children.length ?? 0) > 0
-          ? RepositoryHierarchyRoleVo.Parent
-          : RepositoryHierarchyRoleVo.Child);
-      const rendered = this.prPresenter.renderIssuePr({
-        issueNumber: num,
-        issueTitle: issue.title,
-        headBranch: workingBranch,
-        baseBranch,
-        parentProjectIssueNumber: isProjectBranch
-          ? ctx.parentIssueNumber
-          : null,
-        template: config.pullRequest.issue,
-        ...(repoRoot ? { repoRoot: new TextVo(repoRoot) } : {}),
-        locale: config.locale,
-        issueKeyPrefix: config.issueKeyPrefix,
-        repositoryRole,
-      });
-      const prRes = await this.prPresenter.createOrUpdatePullRequest(repo, {
-          headBranch: workingBranch,
+          prepared,
+          kanbanPresenter: this.kanbanPresenter,
+          issuePresenter: this.issuePresenter,
+          prPresenter: this.prPresenter,
+          versionLogic: this.versionLogic,
+          support: this.support,
+          failureStatus: this.failureStatus(),
+          ticketScope,
+          workingBody,
+          currentIssueBodyStr,
+          workingBranch,
           baseBranch,
-          title: rendered.title,
-          body: rendered.body,
-        }),
-        pr = prRes.pullRequest;
-      if (!pr) throw new Error("Pull request was not returned.");
-      const prUrl = pr.htmlUrl.getValue();
-      createdPrNumber = pr.pullRequestNumber.getValue();
-      await this.prPresenter.addLabels(repo, pr.pullRequestNumber, [
-        config.aiLabel,
-      ]);
-      // Issue の version:* ラベルを PR へ引き継ぐ（未指定は minor）。
-      if (
-        this.versionLogic &&
-        typeof this.prPresenter.syncVersionLabel === "function"
-      )
-        await this.prPresenter
-          .syncVersionLabel(
-            repo,
-            pr.pullRequestNumber,
-            this.versionLogic.resolveVersionBumpFromLabels(issue.labels),
-          )
-          .catch(() => {});
-      // Policy 6: 品質ゲート成否に関わらず PR 作成直後に自 Issue および親 Issue の ## Pull Request へ記載する。
-      await this.support.recordPullRequestLinks({
+          isProjectBranch,
+          commitSha,
+          metaEntries,
+          repoRoot,
+        });
+      }
+      return await finalizeStandardImplementPullRequest({
         ctx,
+        prepared,
+        thought,
+        changedFiles:
+          verified.data?.changedFiles.map((f) => f.getValue()) ?? [],
+        latestLabels: latestCheck.latestLabels,
         workingBody,
         currentIssueBodyStr,
-        prUrl,
-        prTitle: rendered.title.getValue(),
-        prNumber: pr.pullRequestNumber,
+        workingBranch,
+        baseBranch,
         isProjectBranch,
-        ticketScope,
-      });
-      if (hasFailure) {
-        const failure = this.support.buildFailureNotice({
+        commitSha,
+        continuingWorkBranch,
+        branchProtectedChanges,
+        failureInput: {
+          hasFailure,
           agentFailedMsg,
           gateFailedMsg,
           agentFailed,
@@ -401,61 +394,24 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           currentIssueBody: currentIssueBodyStr,
           thinkResult: thought.thinkResult,
           locale: config.locale,
-        });
-        prFailureNotice = failure.notice;
-        await Promise.resolve(
-          this.prPresenter.setAutoReleaseGateLabel?.(
-            repo,
-            pr.pullRequestNumber,
-            false,
-          ),
-        ).catch(() => {});
-        throw new Error(failure.thrownMessage);
-      }
-      const resumeLogin = resume?.targetReview.user?.login?.getValue();
-      const reviewers = [
-        ...(resumeLogin ? [resumeLogin] : []),
-        ...config.reviewers.map((r) => r.getValue()),
-      ].filter(Boolean);
-      if (reviewers.length > 0)
-        await this.prPresenter.requestReviewers(
-          repo,
-          pr.pullRequestNumber,
-          reviewers,
-        );
-      const elevation = resolveUpwardRiskUpdate({
+        },
+        ticketScope,
+        inProgressStatus:
+          this.stateTransition.resolveInProgressStatus("implementer"),
+        targetStatus: this.targetStatus(),
+        repoRoot,
+        support: this.support,
+        prPresenter: this.prPresenter,
+        issuePresenter: this.issuePresenter,
+        kanbanPresenter: this.kanbanPresenter,
+        versionLogic: this.versionLogic,
         riskLogic: this.riskLogic,
-        currentLabels: latestCheck.latestLabels,
-        decidedImpact: prepared.decidedImpact,
-        decidedSeverity: prepared.decidedSeverity,
-        reason: prepared.decidedRiskReason,
-        candidatePaths: prepared.decidedCandidatePaths,
-        locale,
-      });
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        trackerScope: ticketScope,
-        issueNumber: num,
-        ...configuredBoardOption(config.board),
-        status: this.targetStatus(),
-        ...(elevation.impact ? { impact: elevation.impact } : {}),
-        ...(elevation.severity ? { severity: elevation.severity } : {}),
-      });
-      if (elevation.elevated && elevation.comment) {
-        await this.issuePresenter.postComment(
-          repo,
-          num,
-          elevation.comment,
-          ticketScope,
-        );
-      }
-      return ok(ErrorCode.Success, {
-        outcome: ImplementOutcomeVo.Implemented,
-        pullRequestNumber: pr.pullRequestNumber,
-        workingBranch,
-        baseBranch,
-        resumedFromWait: new FlagVo(Boolean(resume)),
-        commitSha,
+        onPrCreated: (n) => {
+          createdPrNumber = n;
+        },
+        onPrFailureNotice: (notice) => {
+          prFailureNotice = notice;
+        },
       });
     } catch (err) {
       const protectedReason = extractProtectedPathFailureReason(err);
@@ -488,10 +444,12 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
     prepared: ImplementPrepareDto,
     reason: TextVo | string,
   ): Promise<LogicResult<ImplementResultDto>> {
+    const reasonStr = reason instanceof TextVo ? reason.getValue() : reason;
     await this.support.releaseAutoGate(ctx, prepared);
     await this.retreatExecutionWait(
       ctx,
       TrackerScopeVo.fromRepository(ctx.issue.repository),
+      reasonStr.trim() ? `\n\n${reasonStr.trim()}` : "",
     );
     return fail(ErrorCode.ExternalServiceError, reason);
   }

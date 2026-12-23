@@ -76,6 +76,7 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       headBranch: pr.headBranch.getValue(),
       tagPattern: config.branches.tag,
       aiLabel: config.aiLabel.getValue(),
+      isDraft: pr.draft,
     });
     const prNum = pr.pullRequestNumber;
     if (!decision.shouldMerge.getValue()) {

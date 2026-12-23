@@ -264,6 +264,7 @@ block-beta
     - **分割ルール（Claude 不使用・構文解析による機械的分割）**: ①親 Issue 本文に `##` 見出しが 1 件以上あれば `##` 見出しごとに子 Issue を 1 件作成、②`##` 見出しが無い場合のみ未完了チェックリスト（`- [ ]`）の項目ごとに 1 件作成、③どちらも 0 件なら子 Issue を作成せず `Wait`（`human-decision-required`）コメントを投稿して停止します（コードブロック・HTML コメント・エンジンの管理ブロック内の `##` と `- [ ]` は除外）。作成した各子 Issue には `status:backlog` を付与し（`AI` ラベルは付与しない）、親 Issue の Sub-issue としてリンクしたうえでボードの Status を `Backlog` に同期します（統合ブランチや子リポジトリへの Issue は作成せず、再実行時は不足分のみ作成する冪等動作です）。
     - **運用上の注意（親 Issue の `##` 見出し）**: テンプレートの章（概要・テスト計画など）を除外する規則は含まないため、**親 Issue の `##` 見出しは「開発のまとまり」（分割したい機能・体験区分）だけに使う運用**としてください。
   - **子リポジトリへの 1Repo1Issue 同期（`status:sync`）**: 親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` の中から影響のある子リポジトリを AI が判定して各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Done`（`status:done`）へ同期されてクローズされます（なお、同一リポジトリ内に親を持つ子 Issue は現行 `status:sync` の対象外です）。
+    - **子 Issue に表示するリスク評価**: 新規作成する子 Issue の本文には「初期 Impact / 初期 Severity / 次のアクション（人間）」の表と「**バージョン影響度 (SemVer)**: `version:*`」の行が表示されます（全子 Issue で同じ値です）。値は親 Issue から引き継ぎます。Impact / Severity は親本文の評価表を優先し、読み取れない項目は親の `impact:*` / `severity:*` ラベルで補います。バージョン影響度は sync が AI 判定値へ付け替える前の親の `version:*` ラベルです。値がない項目は `-` と表示されます。子 Issue のラベルは従来どおり子ごとの AI 判定値で付与されるため、本文の表示と異なる場合があります（発行済みの子 Issue の本文は再実行しても更新されません）。
 - **親Issue（`TaskGroup` / `ProjectGroup`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → `feature/tag-<x.y.z>`）が作成されます。**人がこの統合 PR をレビューして Approve し、Bot がマージしてスモークテストを通過した時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します（人が自分でマージ操作を行うのは `feature/tag-<x.y.z>` → `develop` のリリース PR のみです）。
 - **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します（親リポジトリでは `TaskGroup` / `status:taskgroup` が `ProjectGroup` / `status:projectgroup` に置き換わります）。
 
@@ -721,7 +722,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **読み取り専用ツール + 構造化 JSON による出力の限定** | 判定・要約系の役割は読み取り専用ツールと構造化 JSON の出力に限定し、ワークスペースを編集するエージェントは実装・手直し・コンフリクト解消の役割に分けています。 |
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
-| **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。`repositories.parents` 設定時は、親リポジトリにある自リポジトリ発の open な `ai-discovered` Issue の数を制限します。 |
+| **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。`repositories.parents` 設定時は、親リポジトリにある自リポジトリ発の open な `ai-discovered` Issue 数に対する子の上限に加え、親側の `loop.discoveredFromChildren.maxOpenPerChild`（子 1 つあたり）と `maxOpenTotal`（全子の合計）でも上限を制限できます。 |
 
 #### コストダッシュボードの利用手順（`cost-dashboard.sh`）
 
@@ -1675,7 +1676,12 @@ gh secret list   --repo "$TARGET_REPO"
     "enabled": true,              // boolean (default: true) — リリース後に次の改善案を探して Issue を起票するか
     "maxOpenAiBacklogIssues": 2,  // number (default: 2) — AI が起票した未着手 Issue の上限数（作りすぎ防止）
     "discoverOnPush": true,       // boolean (default: true) — 通常デプロイ（push）ごとに探索するか（false のときは discover_only 実行時のみ探索）
-    "focusAreas": ["src"]         // string[] (default: []) — 改善案を優先探索するディレクトリ（空なら保護パスを除く全体）
+    "focusAreas": ["src"],        // string[] (default: []) — 改善案を優先探索するディレクトリ（空なら保護パスを除く全体）
+    "discoveredFromChildren": {   // object (optional, 親リポジトリに設定) — 子リポジトリからの自律起票の受け入れ設定
+      "aiLabel": true,            // boolean (default: true) — 子から起票される Issue に子の aiLabel を付けるか（false なら ai-discovered のみ付与。真偽値以外は設定エラー）
+      "maxOpenPerChild": 2,       // number (optional, 未設定は制限なし / 0 は起票しない) — 子 1 つあたりの、親で open な起票件数の上限
+      "maxOpenTotal": 6           // number (optional, 未設定は制限なし / 0 は起票しない) — すべての子から起票され、親で open な件数の合計の上限
+    }
   },
 
   "branches": {
@@ -1746,12 +1752,13 @@ gh secret list   --repo "$TARGET_REPO"
 
 | 項目 | 親リポジトリ連携時の動作 |
 | :--- | :--- |
-| **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載し、子の `aiLabel` と `ai-discovered` ラベルを付けます。 |
+| **受け入れ条件（登録確認）** | 起票前に親の既定ブランチから標準の候補パス順（`.github/toheros.json` → `.github/toheros.config.json` → `.github/ai-loop.config.json`）に設定を読み（子側のカスタム `config-path` 指定は親には適用しません）、親の `repositories.children` の `slug` に自リポジトリ（`owner/repo`・大文字小文字は区別しない全体一致）が登録されていることを確認します。未登録の場合や親の設定を読めない場合（ファイルなし・JSON 破損・設定エラー・API エラー）は、親にも子にも起票せず、警告ログと Job Summary にリポジトリ名と理由の種類（未登録 / 設定を読めない）だけを出力して成功扱いにします。 |
+| **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載します。親の `loop.discoveredFromChildren.aiLabel`（真偽値、既定 `true`。真偽値以外は設定エラー）が `true` または未指定なら子の `aiLabel` と `ai-discovered` ラベルを付け、`false` なら `ai-discovered` だけを付けます（人間が確認してから `AI` ラベルを付与して仕様策定へ回せます）。 |
 | **重複判定** | 親の open な全 Issue と同じタイトル（前後・連続する空白と大文字小文字は区別しない）の場合は起票しません。探索プロンプトに渡す既存タイトルは、親の open な Issue のうち新しい順に最大 25 件です。 |
-| **上限判定** | 親の open な `ai-discovered` Issue のうち、発見元が自リポジトリのものを数え、子の `loop.maxOpenAiBacklogIssues` に達していれば起票しません（他の子の分は数えません。ステータスは問いません）。 |
+| **上限判定** | 親の既定ブランチから読んだ設定を使い、①子の `loop.maxOpenAiBacklogIssues`（当該の子が起票した親で open な `ai-discovered` 件数）、②親の `loop.discoveredFromChildren.maxOpenPerChild`（同）、③親の `loop.discoveredFromChildren.maxOpenTotal`（`Discovered-From` を持つ親で open な `ai-discovered` Issue の全ページ合計、1 Issue につき 1 件）をそれぞれ対応する件数と比べ、1 つでも上限に達していれば起票しません（`aiLabel: false` で `AI` ラベルが付かない Issue も含めて集計し、ステータスは問いません。親が未設定の上限は制限なし、`0` は起票しない、負数・非整数等の不正値は未設定扱い）。上限到達でスキップした場合は、到達したすべての上限の名前・上限値・現在の件数を警告ログと Job Summary に出力します（複数子からの同時起票時は競合により一時的に `maxOpenTotal` を超える場合があります）。 |
 | **権限エラー** | 親の読み取りまたは起票が権限エラー（401 / 403 / 404）の場合は、子リポジトリにも起票せず、警告ログと Job Summary に理由を出力して成功扱いにします。レート制限などその他のエラーは失敗になります。 |
 
-**必要な権限**: 子リポジトリ用 App に **`Issues: Read and write`** があり、親リポジトリにもインストールされている必要があります。
+**必要な権限**: 子リポジトリ用 App に **`Contents: Read`**（親の既定ブランチ上の設定ファイルの読み取り）および **`Issues: Read and write`** があり、親リポジトリにもインストールされている必要があります。
 
 **注意点**:
 
@@ -1779,6 +1786,13 @@ gh secret list   --repo "$TARGET_REPO"
 
 ```jsonc
 {
+  "loop": {
+    "discoveredFromChildren": {
+      "aiLabel": true,
+      "maxOpenPerChild": 2,
+      "maxOpenTotal": 6
+    }
+  },
   "repositories": {
     "children": [
       { "slug": "my-org/child-repo", "role": "backend", "description": "バックエンド API" }

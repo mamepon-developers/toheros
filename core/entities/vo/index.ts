@@ -241,6 +241,8 @@ export { stringifyWithVo, ValueObject } from "./ValueObject.ts";
 export type { VersionBumpValue } from "./VersionBumpVo.ts";
 export { VERSION_BUMP_VALUES, VersionBumpVo } from "./VersionBumpVo.ts";
 export type {
+  ChildDiscoveryRejectionValue,
+  DiscoveryLimitKeyValue,
   Gate3ReasonCodeValue,
   GitAuthorMembers,
   GitAuthorPlain,
@@ -250,6 +252,10 @@ export type {
   RiskPairMembers,
 } from "./WorkflowDecisionVo.ts";
 export {
+  CHILD_DISCOVERY_REJECTION_VALUES,
+  ChildDiscoveryRejectionVo,
+  DISCOVERY_LIMIT_KEY_VALUES,
+  DiscoveryLimitKeyVo,
   GATE3_REASON_CODE_VALUES,
   Gate3ReasonCodeVo,
   GitAuthorVo,

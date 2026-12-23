@@ -1,10 +1,14 @@
 import { inject, injectable } from "inversify";
 import {
+  CONFIG_PATH_CANDIDATES,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_PROTECTED_GLOBS,
+  EXECUTION_DEFINITION_GLOBS,
 } from "../../../core/entities/constants/index.ts";
 import {
+  type PatchMetaPathMatchDto,
+  type PatchSecretFindingDto,
   type PatchVerificationDto,
   parseThinkResult,
 } from "../../../core/entities/dto/index.ts";
@@ -84,6 +88,25 @@ function isGitPath(path: string): boolean {
   return path.split("/").some((seg) => seg.toLowerCase().startsWith(".git"));
 }
 
+const ADDED_LINE_SECRET_RULES: ReadonlyArray<readonly [string, RegExp]> = [
+  ["private-key-header", /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/],
+  [
+    "github-token",
+    /\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})\b/,
+  ],
+  [
+    "api-key",
+    /\bsk-(?:ant-[A-Za-z0-9_-]{12,}|(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,})\b/,
+  ],
+  ["aws-access-key", /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ["npm-token", /\bnpm_[A-Za-z0-9]{16,}\b/],
+  ["slack-token", /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
+  [
+    "jwt-token",
+    /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/,
+  ],
+];
+
 @injectable()
 export class PatchVerificationLogic implements IPatchVerificationLogic {
   constructor(
@@ -100,14 +123,67 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     return [...out];
   }
 
+  isExecutionDefinitionPath(filePath: string): boolean {
+    if (isGitPath(filePath)) return true;
+    return (
+      this.diffGuardrailLogic.matchesAnyGlob(filePath, [
+        ...EXECUTION_DEFINITION_GLOBS,
+        ...CONFIG_PATH_CANDIDATES,
+      ]).length > 0
+    );
+  }
+
+  detectAddedLineSecrets(patch: string): readonly PatchSecretFindingDto[] {
+    const findings: PatchSecretFindingDto[] = [],
+      seen = new Set<string>();
+    for (const block of String(patch ?? "")
+      .split(/^diff --git /m)
+      .slice(1)) {
+      const rows = block.split("\n"),
+        pair = /^"?a\/(.+?)"? "?b\/(.+?)"?$/.exec(rows[0] ?? ""),
+        filePath = pair ? pair[2] : "(unknown)";
+      let inHunk = false;
+      for (const row of rows.slice(1)) {
+        if (row.startsWith("@@")) {
+          inHunk = true;
+          continue;
+        }
+        if (!inHunk || !row.startsWith("+") || row.startsWith("+++")) continue;
+        const addedLine = row.slice(1);
+        for (const [kind, re] of ADDED_LINE_SECRET_RULES) {
+          const dedupKey = `${filePath}\u0000${kind}`;
+          if (!seen.has(dedupKey) && re.test(addedLine)) {
+            seen.add(dedupKey);
+            findings.push({
+              filePath: new TextVo(filePath),
+              kind: new TextVo(kind),
+            });
+          }
+        }
+      }
+    }
+    return findings;
+  }
+
   verify(input: VerifyPatchInput): LogicResult<PatchVerificationDto> {
-    const { artifact, expectedBaseSha, guardrails = {} } = input;
-    const violations: string[] = [];
+    const {
+      artifact,
+      expectedBaseSha,
+      guardrails = {},
+      allowProtectedMetaPaths = false,
+    } = input;
+    const allViolations: string[] = [],
+      hardViolations: string[] = [],
+      metaPathMatches: PatchMetaPathMatchDto[] = [],
+      recordHard = (msg: string): void => {
+        allViolations.push(msg);
+        hardViolations.push(msg);
+      };
 
     if (!artifact.baseSha.isValid() || !expectedBaseSha.isValid())
-      violations.push("Invalid base SHA.");
+      recordHard("Invalid base SHA.");
     else if (artifact.baseSha.getValue() !== expectedBaseSha.getValue())
-      violations.push(
+      recordHard(
         `Base SHA mismatch: expected ${expectedBaseSha.getValue()}, got ${artifact.baseSha.getValue()}.`,
       );
 
@@ -119,7 +195,7 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       .split(/^diff --git /m)
       .slice(1)
       .map(parseBlock);
-    if (blocks.length === 0) violations.push("Patch contains no file changes.");
+    if (blocks.length === 0) recordHard("Patch contains no file changes.");
     const paths = new Set<string>(
       artifact.changedFiles.map((f) =>
         typeof f === "string" ? f : f.getValue(),
@@ -131,7 +207,7 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     let countedFiles = 0;
     let totalLines = 0;
     for (const b of blocks) {
-      violations.push(...b.violations);
+      for (const v of b.violations) recordHard(v);
       for (const p of b.paths) paths.add(p);
       const isExcludedTestBlock =
         testDirs.length > 0 &&
@@ -156,7 +232,7 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       );
     };
     if (artifact.modeChanges.some((m) => !isRegularAddOrDelete(m)))
-      violations.push("File mode changes are not allowed.");
+      recordHard("File mode changes are not allowed.");
 
     const globs: readonly string[] = Array.isArray(guardrails.protectedGlobs)
       ? guardrails.protectedGlobs.map((g) =>
@@ -165,16 +241,20 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       : DEFAULT_PROTECTED_GLOBS;
     for (const p of paths) {
       if (isUnsafePath(p)) {
-        violations.push(`Unsafe path: ${p}`);
+        recordHard(`Unsafe path: ${p}`);
         continue;
       }
-      if (isGitPath(p))
-        violations.push(`Git metadata path is not allowed: ${p}`);
+      if (isGitPath(p)) recordHard(`Git metadata path is not allowed: ${p}`);
       const m = this.diffGuardrailLogic.matchesAnyGlob(p, globs);
-      if (m.length > 0)
-        violations.push(
+      if (m.length > 0) {
+        allViolations.push(
           `Protected path modified: ${p} (matched: ${m.join(", ")})`,
         );
+        metaPathMatches.push({
+          filePath: new TextVo(p),
+          matchedGlobs: m.map((g) => new TextVo(g)),
+        });
+      }
     }
 
     const unwrapLimit = (
@@ -194,23 +274,52 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       unwrapLimit(guardrails.maxChangedLines) ??
       DEFAULT_MAX_CHANGED_LINES;
     if (maxFiles !== null && maxFiles > 0 && countedFiles > maxFiles)
-      violations.push(
+      recordHard(
         `Changed files (${countedFiles}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
       );
     if (maxLines !== null && maxLines > 0 && totalLines > maxLines)
-      violations.push(
+      recordHard(
         `Total changed lines (${totalLines}) exceeds gate2.maxChangedLines (${maxLines}).`,
       );
 
     const think = parseThinkResult(input.thinkResult);
-    if (!think.success) violations.push(think.message ?? "ThinkResult invalid");
+    if (!think.success) recordHard(think.message ?? "ThinkResult invalid");
 
-    if (violations.length > 0 || !think.success || !think.data)
-      return fail(ErrorCode.ValidationError, violations.join("\n"));
+    if (!allowProtectedMetaPaths) {
+      if (allViolations.length > 0 || !think.success || !think.data)
+        return fail(ErrorCode.ValidationError, allViolations.join("\n"));
+      return ok(ErrorCode.Success, {
+        changedFiles: [...paths].map((p) => new TextVo(p)),
+        totalLinesChanged: new CountVo(totalLines),
+        thinkResult: think.data,
+      });
+    }
+
+    if (hardViolations.length > 0 || !think.success || !think.data)
+      return fail(ErrorCode.ValidationError, allViolations.join("\n"));
+
+    if (metaPathMatches.length === 0) {
+      return ok(ErrorCode.Success, {
+        changedFiles: [...paths].map((p) => new TextVo(p)),
+        totalLinesChanged: new CountVo(totalLines),
+        thinkResult: think.data,
+      });
+    }
+
+    const blockedExecutionPaths = [...paths]
+      .filter((p) => this.isExecutionDefinitionPath(p))
+      .map((p) => new TextVo(p));
+    const secretFindings =
+      blockedExecutionPaths.length === 0
+        ? this.detectAddedLineSecrets(patchText)
+        : [];
     return ok(ErrorCode.Success, {
       changedFiles: [...paths].map((p) => new TextVo(p)),
       totalLinesChanged: new CountVo(totalLines),
       thinkResult: think.data,
+      metaPathMatches,
+      blockedExecutionPaths,
+      secretFindings,
     });
   }
 }

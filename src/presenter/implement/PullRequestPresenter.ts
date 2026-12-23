@@ -2,6 +2,7 @@ import { inject, injectable, optional } from "inversify";
 import {
   CHILD_PR_LINKS_END_MARKER,
   CHILD_PR_LINKS_START_MARKER,
+  DEFAULT_AI_LABEL,
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
   DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
   DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
@@ -30,6 +31,7 @@ import {
   getMessages,
   SECTION_HEADINGS,
   type SupportedLocale,
+  upsertMetaPathNoticeInBody,
 } from "../../../core/entities/i18n/index.ts";
 import type {
   ILogger,
@@ -789,10 +791,12 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       title,
       body,
       skipExistingLookup,
+      draft,
     }: Parameters<IPullRequestPresenter["createOrUpdatePullRequest"]>[1],
   ): Promise<ClientCreatePullRequestResultDto> {
     const titleVo = title instanceof TitleVo ? title : new TitleVo(title),
-      bodyVo = body instanceof BodyVo ? body : new BodyVo(body);
+      bodyVo = body instanceof BodyVo ? body : new BodyVo(body),
+      wantDraft = draft === true;
     if (!skipExistingLookup) {
       const existing = await this.prApi.findOpenByHead(
         repository,
@@ -805,9 +809,14 @@ export class PullRequestPresenter implements IPullRequestPresenter {
           existing.pullRequestNumber,
           { title: titleVo, body: bodyVo },
         );
+        if (wantDraft && existing.draft?.getValue() !== true) {
+          await this.convertToDraft(repository, existing.pullRequestNumber);
+        }
         return {
           created: new FlagVo(false),
-          pullRequest: updated,
+          pullRequest: wantDraft
+            ? { ...updated, draft: new FlagVo(true) }
+            : updated,
           conflictReason: null,
         };
       }
@@ -817,6 +826,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       baseBranch,
       title: titleVo,
       body: bodyVo,
+      ...(wantDraft ? { draft: new FlagVo(true) } : {}),
     });
     if (res.created.getValue() && res.pullRequest) {
       return res;
@@ -827,9 +837,12 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       baseBranch,
     );
     if (raced) {
+      if (wantDraft && raced.draft?.getValue() !== true) {
+        await this.convertToDraft(repository, raced.pullRequestNumber);
+      }
       return {
         created: new FlagVo(false),
-        pullRequest: raced,
+        pullRequest: wantDraft ? { ...raced, draft: new FlagVo(true) } : raced,
         conflictReason: res.conflictReason,
       };
     }
@@ -837,6 +850,64 @@ export class PullRequestPresenter implements IPullRequestPresenter {
       res.conflictReason?.getValue() ||
         `Pull request conflict for "${headBranch.getValue()}" -> "${baseBranch.getValue()}", and no open pull request was found.`,
     );
+  }
+  async convertToDraft(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<void> {
+    if (typeof this.prApi.convertToDraft === "function") {
+      await this.prApi.convertToDraft(repository, pullRequestNumber);
+    }
+  }
+  async removeAiLabel(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    aiLabel: LabelName | string = DEFAULT_AI_LABEL,
+  ): Promise<void> {
+    const target = (
+      typeof aiLabel === "string" ? aiLabel : aiLabel.getValue()
+    ).trim();
+    if (!target) return;
+    if (
+      typeof this.labelApi.listLabels !== "function" ||
+      typeof this.labelApi.removeLabel !== "function"
+    )
+      return;
+    try {
+      const current = await this.labelApi.listLabels(
+          repository,
+          pullRequestNumber,
+        ),
+        targetLower = target.toLowerCase();
+      for (const label of current) {
+        const name = label.getValue().trim();
+        if (name.toLowerCase() === targetLower) {
+          await this.labelApi.removeLabel(repository, pullRequestNumber, name);
+        }
+      }
+    } catch {
+      // 404 等の削除失敗時も後続の Wait 遷移を失敗させない。
+    }
+  }
+  async upsertBodyNotice(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    noticeBlock: string,
+  ): Promise<void> {
+    if (
+      typeof this.prApi.get !== "function" ||
+      typeof this.prApi.update !== "function"
+    )
+      return;
+    const current = await this.prApi.get(repository, pullRequestNumber),
+      curBody = current.body.getValue(),
+      nextBody = upsertMetaPathNoticeInBody(curBody, noticeBlock);
+    if (nextBody !== curBody) {
+      await this.prApi.update(repository, pullRequestNumber, {
+        title: new TitleVo(current.title.getValue()),
+        body: new BodyVo(nextBody),
+      });
+    }
   }
   async requestReviewers(
     repository: RepositorySlug,

@@ -79,11 +79,22 @@ export type AnthropicEffortsConfigDto = AnthropicEffortsVo;
 /** ロール別の --max-budget-usd 上限（USD）。null は上限なし。 */
 export type AnthropicMaxBudgetUsdConfigDto = AnthropicMaxBudgetUsdVo;
 
+export interface DiscoveredFromChildrenConfigDto {
+  /** 子リポジトリから起票された Issue に `AI` ラベルを付けるか。 */
+  readonly aiLabel: FlagVo;
+  /** 子 1 つあたりの、親で open な起票件数の上限（未指定時は制限なし）。 */
+  readonly maxOpenPerChild?: CountVo;
+  /** すべての子から起票され、親で open な件数の合計の上限（未指定時は制限なし）。 */
+  readonly maxOpenTotal?: CountVo;
+}
+
 export interface LoopConfigDto {
   readonly enabled: FlagVo;
   readonly maxOpenAiBacklogIssues: CountVo;
   /** push（通常デプロイ）ごとに探索するか。`false` 時は `discoverOnly` 実行時のみ探索（既定 `true`）。 */
   readonly discoverOnPush?: FlagVo;
+  /** 子リポジトリからの起票の扱い。未指定時は `aiLabel: true` とみなす。 */
+  readonly discoveredFromChildren?: DiscoveredFromChildrenConfigDto;
   readonly focusAreas: readonly TextVo[];
 }
 

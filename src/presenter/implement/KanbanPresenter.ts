@@ -4,6 +4,9 @@ import {
   KANBAN_BOARD_STATUS_SYNC_COLOR,
   LABEL_COLORS,
   LABEL_DESCRIPTIONS,
+  LABEL_DISCUSSION,
+  LABEL_DISCUSSION_COLOR,
+  LABEL_DISCUSSION_DESCRIPTION,
   LABEL_PREFIX_IMPACT,
   LABEL_PREFIX_SEVERITY,
   LABEL_PREFIX_STATUS,
@@ -121,8 +124,14 @@ export class KanbanPresenter implements IKanbanPresenter {
   ): Promise<void> {
     const ops = this.labelTarget(repository, options),
       name = strOf(label).trim(),
-      color = LABEL_COLORS[name] ?? DEFAULT_FALLBACK_LABEL_COLOR,
-      description = LABEL_DESCRIPTIONS[name];
+      color =
+        LABEL_COLORS[name] ??
+        (name === LABEL_DISCUSSION
+          ? LABEL_DISCUSSION_COLOR
+          : DEFAULT_FALLBACK_LABEL_COLOR),
+      description =
+        LABEL_DESCRIPTIONS[name] ??
+        (name === LABEL_DISCUSSION ? LABEL_DISCUSSION_DESCRIPTION : undefined);
     await ops.ensureLabel(name, {
       color: new LabelColorVo(color),
       ...(description ? { description: new TextVo(description) } : {}),

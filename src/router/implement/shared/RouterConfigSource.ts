@@ -5,6 +5,7 @@ import type {
   AiLoopConfigDto,
   ClientEventPayloadDto,
 } from "../../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../../core/entities/errors/index.ts";
 import {
   type ILogger,
   type IShellExecutor,
@@ -16,8 +17,10 @@ import {
   GitAuthorVo,
   PullRequestNumber,
   type RepositorySlug,
+  TextVo,
 } from "../../../../core/entities/vo/index.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
+import type { IClientRepositoryFileApi } from "../../../client/interfaces/IClientRepositoryFileApi.ts";
 import type { IClientRunContext } from "../../../client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
@@ -36,6 +39,8 @@ export class RouterConfigSource implements IRouterConfigSource {
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
     @inject(DI_TYPES.Logger)
     private readonly logger: ILogger = new Logger(),
+    @inject(DI_TYPES.ClientRepositoryFileApi)
+    private readonly repositoryFileApi?: IClientRepositoryFileApi,
   ) {
     this.env = env;
   }
@@ -132,6 +137,31 @@ export class RouterConfigSource implements IRouterConfigSource {
     ev: ClientEventPayloadDto | null,
   ): Promise<AiLoopConfigDto> {
     return this.loadConfigFromBaseRef(await this.resolvePrBaseRef(repo, ev));
+  }
+  async loadRemoteConfig(
+    repo: RepositorySlug,
+  ): Promise<AiLoopConfigDto | null> {
+    if (!this.repositoryFileApi)
+      throw new AppError(
+        ErrorCode.InternalError,
+        "ClientRepositoryFileApi is not bound.",
+      );
+    try {
+      for (const p of CONFIG_PATH_CANDIDATES) {
+        const raw = await this.repositoryFileApi.readDefaultBranchFile(
+          repo,
+          new TextVo(p),
+        );
+        if (raw === null) continue;
+        return this.configLogic.normalizeConfig(
+          this.configLogic.parseConfigJson(raw.getValue(), p),
+          { selfRepository: repo },
+        );
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
   readEventPayload(): ClientEventPayloadDto | null {
     return this.runContext.readEventPayload();

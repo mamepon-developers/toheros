@@ -71,6 +71,11 @@ export const REVISION_SUMMARY_COMMENT_MARKER =
   "<!-- toheros:revision-summary -->";
 export const PROJECT_INTEGRATION_PR_LINE_MARKER =
   "<!-- toheros:project-integration-pr -->";
+export const META_PATH_NOTICE_START_MARKER =
+  "<!-- toheros:meta-path-notice:start -->";
+export const META_PATH_NOTICE_END_MARKER =
+  "<!-- toheros:meta-path-notice:end -->";
+export const META_PATH_WAIT_MARKER_PREFIX = "<!-- toheros:meta-path-wait:";
 
 /**
  * PR 本文から紐づく Issue 参照を検出する共通パターン。
@@ -108,6 +113,70 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   "package.json",
   "pnpm-lock.yaml",
   "package-lock.json",
+];
+
+/**
+ * CI やビルドの実行内容を定義するファイル群（draft PR でも pull_request CI 等で実行される恐れがあるため push せず Wait にする）。
+ */
+export const EXECUTION_DEFINITION_GLOBS: readonly string[] = [
+  ".github/**",
+  "**/.github/**",
+  ".gitlab-ci.yml",
+  ".circleci/**",
+  "Jenkinsfile",
+  "azure-pipelines.yml",
+  "Dockerfile",
+  "**/Dockerfile",
+  "Dockerfile.*",
+  "**/Dockerfile.*",
+  "docker-compose*.yml",
+  "docker-compose*.yaml",
+  "**/docker-compose*.yml",
+  "**/docker-compose*.yaml",
+  "compose*.yml",
+  "compose*.yaml",
+  "**/compose*.yml",
+  "**/compose*.yaml",
+  "Makefile",
+  "**/Makefile",
+  "package.json",
+  "**/package.json",
+  "pnpm-lock.yaml",
+  "**/pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "**/pnpm-workspace.yaml",
+  "package-lock.json",
+  "**/package-lock.json",
+  "yarn.lock",
+  "**/yarn.lock",
+  "npm-shrinkwrap.json",
+  "**/npm-shrinkwrap.json",
+  "bun.lock",
+  "**/bun.lock",
+  "bun.lockb",
+  "**/bun.lockb",
+  ".npmrc",
+  "**/.npmrc",
+  ".yarnrc*",
+  "**/.yarnrc*",
+  "Cargo.toml",
+  "**/Cargo.toml",
+  "Cargo.lock",
+  "**/Cargo.lock",
+  "go.mod",
+  "**/go.mod",
+  "go.sum",
+  "**/go.sum",
+  "pyproject.toml",
+  "**/pyproject.toml",
+  "poetry.lock",
+  "**/poetry.lock",
+  "uv.lock",
+  "**/uv.lock",
+  "Gemfile",
+  "**/Gemfile",
+  "Gemfile.lock",
+  "**/Gemfile.lock",
 ];
 
 /**

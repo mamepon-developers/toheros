@@ -23,6 +23,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
+  DiscoveredFromChildrenConfigDto,
   GuardrailsConfigDto,
   RepositoryHierarchyConfigDto,
   RepositoryLinkDto,
@@ -487,6 +488,40 @@ export class ConfigLogic implements IConfigLogic {
     return out;
   }
 
+  private normalizeDiscoveredFromChildren(
+    raw: unknown,
+  ): DiscoveredFromChildrenConfigDto | undefined {
+    if (raw === undefined) return undefined;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new Error("Invalid loop.discoveredFromChildren: must be an object");
+    }
+    const { aiLabel, maxOpenPerChild, maxOpenTotal } = raw as {
+      readonly aiLabel?: unknown;
+      readonly maxOpenPerChild?: unknown;
+      readonly maxOpenTotal?: unknown;
+    };
+    if (aiLabel !== undefined && typeof aiLabel !== "boolean") {
+      throw new Error(
+        "Invalid loop.discoveredFromChildren.aiLabel: must be a boolean",
+      );
+    }
+    const nonNegInt = (v: unknown): number | undefined =>
+      typeof v === "number" && Number.isSafeInteger(v) && v >= 0
+        ? v
+        : undefined;
+    const perChild = nonNegInt(maxOpenPerChild);
+    const total = nonNegInt(maxOpenTotal);
+    if (aiLabel === undefined && perChild === undefined && total === undefined)
+      return undefined;
+    return {
+      aiLabel: new FlagVo(aiLabel ?? true),
+      ...(perChild !== undefined
+        ? { maxOpenPerChild: new CountVo(perChild) }
+        : {}),
+      ...(total !== undefined ? { maxOpenTotal: new CountVo(total) } : {}),
+    };
+  }
+
   normalizeRepositoryHierarchy(
     raw: unknown,
     options?: NormalizeConfigOptions,
@@ -532,6 +567,9 @@ export class ConfigLogic implements IConfigLogic {
       l = rec(s.loop),
       mb = l.maxOpenAiBacklogIssues,
       projectNumber = positiveIntOrNull(b.projectNumber),
+      discoveredFromChildren = this.normalizeDiscoveredFromChildren(
+        l.discoveredFromChildren,
+      ),
       repositories = this.normalizeRepositoryHierarchy(s.repositories, options),
       role = this.resolveRepositoryRole(repositories);
     return {
@@ -597,11 +635,12 @@ export class ConfigLogic implements IConfigLogic {
       loop: {
         enabled: new FlagVo(bool(l.enabled, true)),
         maxOpenAiBacklogIssues: new CountVo(
-          typeof mb === "number" && Number.isInteger(mb) && mb >= 0
+          typeof mb === "number" && Number.isSafeInteger(mb) && mb >= 0
             ? mb
             : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
         ),
         discoverOnPush: new FlagVo(bool(l.discoverOnPush, true)),
+        ...(discoveredFromChildren ? { discoveredFromChildren } : {}),
         focusAreas: strArr(l.focusAreas, []).map((area) => new TextVo(area)),
       },
       branches: this.normalizeBranches(rec(s.branches)),

@@ -70,6 +70,11 @@ export interface IClientPullRequestApi {
     pullRequestNumber: PullRequestNumber,
     input: ClientUpdatePullRequestInputDto,
   ): Promise<ClientPullRequestRefDto>;
+  /** 既存の Open PR を Draft PR に変換する（既に Draft の場合は何もしない）。 */
+  convertToDraft?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<void>;
   requestReviewers(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,

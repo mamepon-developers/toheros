@@ -9,6 +9,11 @@ const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/;
 const BREAKING_LINE = /^破壊的変更: (あり|なし)$/m;
 const BULLET = /^\s*[-*+] /;
 const REFERENCE = /#\d+|\b[0-9a-f]{7,40}\b/;
+const CALLER_PREFIX = "呼び出し側の更新:";
+const CALLER_LINE = /^呼び出し側の更新: (必要|不要)$/;
+const CALLER_NONE = /^- (親用|子用): なし$/;
+/** 呼び出し側テンプレートが親用・子用に分かれた版。 */
+const ROLE_SPLIT_VERSION = "3.0.0";
 
 /** 箇条書きを、字下げされた継続行を含む 1 項目ずつにまとめて返す。 */
 function collectBullets(lines: readonly string[]): string[] {
@@ -27,9 +32,67 @@ function collectBullets(lines: readonly string[]): string[] {
   return bullets;
 }
 
+/** 「呼び出し側の更新」の行と直下の箇条書きが占める範囲。行がなければ undefined。 */
+function callerBlock(
+  lines: readonly string[],
+): { start: number; end: number } | undefined {
+  const start = lines.findIndex((line) => line.startsWith(CALLER_PREFIX));
+  if (start < 0) return undefined;
+  let end = start + 1;
+  while (end < lines.length && /^($|\s|[-*+] )/.test(lines[end] ?? "")) end++;
+  return { start, end };
+}
+
+/** 「呼び出し側の更新」欄の違反を列挙する。 */
+function callerViolations(version: string, body: string): string[] {
+  const lines = body.split("\n");
+  const fields = lines.filter((line) => line.startsWith(CALLER_PREFIX));
+  const block = callerBlock(lines);
+  if (fields.length !== 1 || block === undefined) {
+    return [`${version}: ${CALLER_PREFIX} の行がちょうど 1 つではありません`];
+  }
+  const value = CALLER_LINE.exec(fields[0] ?? "")?.[1];
+  if (value === undefined) {
+    return [`${version}: 呼び出し側の更新の値が 必要 / 不要 ではありません`];
+  }
+
+  const violations: string[] = [];
+  const breaking = lines.findIndex((line) => BREAKING_LINE.test(line));
+  const category = lines.findIndex((line) => line.startsWith("### "));
+  if (block.start < breaking || (category >= 0 && block.start > category)) {
+    violations.push(
+      `${version}: 呼び出し側の更新は破壊的変更の後、分類見出しの前に書きます`,
+    );
+  }
+  if (value === "不要") return violations;
+
+  const bullets = collectBullets(lines.slice(block.start + 1, block.end));
+  const labels =
+    compareVersions(version, ROLE_SPLIT_VERSION) < 0
+      ? ["共通"]
+      : ["親用", "子用"];
+  for (const label of labels) {
+    if (!bullets.some((bullet) => bullet.startsWith(`- ${label}: `))) {
+      violations.push(`${version}: ${label} の箇条書きがありません`);
+    }
+  }
+  if (bullets.every((bullet) => CALLER_NONE.test(bullet))) {
+    violations.push(`${version}: 差し替えるファイルの箇条書きがありません`);
+  }
+  for (const bullet of bullets) {
+    if (!CALLER_NONE.test(bullet) && !REFERENCE.test(bullet)) {
+      violations.push(`${version}: PR 番号・SHA がありません: ${bullet}`);
+    }
+  }
+  return violations;
+}
+
 /** 節本文のうち、変更点にあたる箇条書きを返す。 */
 function changeBullets(body: string): string[] {
   const lines = body.split("\n");
+  // 呼び出し側の更新の箇条書きは callerViolations で別に検査する
+  const block = callerBlock(lines);
+  if (block) lines.splice(block.start, block.end - block.start);
   // 「破壊的変更: あり」の直後（最初の `###` より前）は影響の説明なので、参照を求めない
   const firstCategory = lines.findIndex((line) => line.startsWith("### "));
   const hasBreaking = BREAKING_LINE.exec(body)?.[1] === "あり";
@@ -76,6 +139,7 @@ function findViolations(markdown: string): string[] {
       if (!BREAKING_LINE.test(body)) {
         violations.push(`${version}: 破壊的変更の明記がありません`);
       }
+      violations.push(...callerViolations(version, body));
     }
 
     for (const bullet of changeBullets(body)) {
@@ -101,6 +165,10 @@ const VALID = `# Changelog
 
 - 設定キーを削除しました。
 
+呼び出し側の更新: 必要
+
+- 共通: a.yml を差し替え (#2)
+
 ### Removed
 
 - 設定キー (#2)
@@ -108,6 +176,8 @@ const VALID = `# Changelog
 ## [1.9.0] - 2026-01-01
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -176,6 +246,50 @@ describe("CHANGELOG.md の構造", () => {
       name: "PR 番号・SHA のない未リリースの変更点",
       markdown: VALID.replace(" (#3)", ""),
       expected: /Unreleased: PR 番号・SHA がありません/,
+    },
+    {
+      name: "呼び出し側の更新の欄がない節",
+      markdown: VALID.replace("呼び出し側の更新: 不要\n", ""),
+      expected: /1\.9\.0: 呼び出し側の更新: の行がちょうど 1 つではありません/,
+    },
+    {
+      name: "呼び出し側の更新の欄が重複した節",
+      markdown: VALID.replace(
+        "呼び出し側の更新: 不要\n",
+        "呼び出し側の更新: 不要\n呼び出し側の更新: 不要\n",
+      ),
+      expected: /1\.9\.0: 呼び出し側の更新: の行がちょうど 1 つではありません/,
+    },
+    {
+      name: "呼び出し側の更新の不正な値",
+      markdown: VALID.replace(
+        "呼び出し側の更新: 不要",
+        "呼び出し側の更新: なし",
+      ),
+      expected: /1\.9\.0: 呼び出し側の更新の値が/,
+    },
+    {
+      name: "必要なのに箇条書きがない節",
+      markdown: VALID.replace("- 共通: a.yml を差し替え (#2)\n", ""),
+      expected: /1\.10\.0: 差し替えるファイルの箇条書きがありません/,
+    },
+    {
+      name: "親子分割後の版で親用・子用に分けていない箇条書き",
+      markdown: VALID.replace("[1.10.0]", "[3.0.0]"),
+      expected: /3\.0\.0: 親用 の箇条書きがありません/,
+    },
+    {
+      name: "親用・子用がどちらも「なし」の必要な版",
+      markdown: VALID.replace("[1.10.0]", "[3.0.0]").replace(
+        "- 共通: a.yml を差し替え (#2)",
+        "- 親用: なし\n- 子用: なし",
+      ),
+      expected: /3\.0\.0: 差し替えるファイルの箇条書きがありません/,
+    },
+    {
+      name: "PR 番号・SHA のない呼び出し側の箇条書き",
+      markdown: VALID.replace("を差し替え (#2)", "を差し替え"),
+      expected: /1\.10\.0: PR 番号・SHA がありません: - 共通/,
     },
   ];
 

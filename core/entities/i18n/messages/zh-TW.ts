@@ -139,6 +139,14 @@ export const zhTWMessages: MessageCatalog = {
   discoveryDefaultFocusAreas: "整個儲存庫（不含受保護路徑）",
   discoveryParentAccessDenied: (parent, child, code): string =>
     `無法存取父儲存庫 ${parent} 的 Issue（${code}），已略過由 ${child} 建立改善 Issue。請確認 GitHub App 已安裝至父儲存庫，並擁有 \`Issues: Read and write\` 權限。`,
+  discoveryParentChildUnregistered: (parent, child): string =>
+    `由於 ${child} 未在父儲存庫 ${parent} 的 \`repositories.children\` 中註冊，已略過建立改善 Issue。`,
+  discoveryParentConfigUnreadable: (parent, child): string =>
+    `無法讀取父儲存庫 ${parent} 的設定，已略過由 ${child} 建立改善 Issue。`,
+  discoveryParentQuotaLimitItem: (name, limit, currentCount): string =>
+    `\`${name}\`: 上限 ${limit} / 目前 ${currentCount}`,
+  discoveryParentQuotaReached: (parent, child, reachedLimitsSummary): string =>
+    `已達到父儲存庫 ${parent} 的探索 Issue 上限（${reachedLimitsSummary}），已略過由 ${child} 建立改善 Issue。`,
   noFeedbackBody: "（無意見內文）",
   noDiff: "（無差異）",
   noLinkedIssue: "（無關聯的 Issue）",

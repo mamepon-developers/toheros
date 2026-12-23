@@ -97,10 +97,26 @@ export class ImplementContextLoader
             )
             .catch(() => false)
         : false;
+    const openPrCache = new Map<
+        string,
+        ReturnType<IClientPullRequestApi["findOpenByHead"]>
+      >(),
+      lookupOpenPr = (
+        wb: Parameters<
+          NonNullable<ImplementContextDto["detectReviewResume"]>
+        >[0],
+      ) => {
+        const k = typeof wb?.getValue === "function" ? wb.getValue() : `${wb}`,
+          cached = openPrCache.get(k);
+        if (cached) return cached;
+        const p = this.prApi.findOpenByHead(repo, wb);
+        openPrCache.set(k, p);
+        return p;
+      };
     const detectReviewResume: NonNullable<
       ImplementContextDto["detectReviewResume"]
     > = async (workingBranch) => {
-      const openPr = await this.prApi.findOpenByHead(repo, workingBranch);
+      const openPr = await lookupOpenPr(workingBranch);
       if (!openPr) return null;
       const prNum = openPr.pullRequestNumber;
       const trusted = <
@@ -174,6 +190,8 @@ export class ImplementContextLoader
       reloadIssueBody: async () =>
         (await this.issueResolver.fetchIssue(repo, num)).dto.body.getValue(),
       detectReviewResume,
+      detectOpenPullRequest: async (wb) =>
+        (await lookupOpenPr(wb))?.pullRequestNumber ?? null,
     };
   }
 }
