@@ -3,6 +3,7 @@
 このプロジェクトの主な変更点を記録します。形式は [Keep a Changelog 1.1.0](https://keepachangelog.com/ja/1.1.0/) に、版数は [Semantic Versioning](https://semver.org/lang/ja/) に基づきます。
 
 - 各版の「破壊的変更」は、利用者の設定キー・出力形式の削除や意味変更、公開契約（Reusable Workflow の入力など）の非互換変更があるかを示します。
+- 各版の「呼び出し側の更新」は、呼び出し側ワークフロー（`templates/caller-repo/**`）の差し替えが必要かを示します。設定キーやラベルの変更は「破壊的変更」で示します。
 - 版数見出しの比較リンクは、ファイル末尾に `[X.Y.Z]: .../compare/v<前版>...vX.Y.Z` の形式で定義します（最初の版はタグへのリンク）。
 - v1.0.0 〜 v4.0.0 の節は、git の履歴から遡って再構成したものです。
 
@@ -11,6 +12,8 @@
 ## [4.4.0] - 2026-12-23
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -24,6 +27,10 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 親用: `parent-project-decomposer.yml` を追加、`project-decomposer.yml` から `status:projectgroup` の起動条件を削除 (#1318)
+- 子用: なし
+
 ### Added
 
 - 親リポジトリ専用の Project 分割ステージ（`split-parent-project`）、Reusable Workflow（`reusable-parent-project-decomposer.yml`）、および親用スターター（`parent-project-decomposer.yml`）を追加し、Claude を使わない見出し・チェックリスト構文解析による冪等な `Backlog` 子 Issue 分割と全 9 ロケール文言を実装 (#1312, #1313, #1314, #1315, #1316, #1317, #1318, #1325)
@@ -35,6 +42,10 @@
 ## [4.2.0] - 2026-12-22
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 親用: `kanban-sync.yml` に `pull_request`（`opened` / `edited`）の起動と入力 `pr-number` を追加 (#1309)
+- 子用: `deploy-and-loop.yml`（非既定ブランチ向け PR のマージで起動）、`approve-release.yml`（自動マージ対象と手動マージ後処理の条件）、`kanban-sync.yml`（`pull_request` の起動と入力 `pr-number`）を差し替え (#1309)
 
 ### Added
 
@@ -50,6 +61,8 @@
 ## [4.1.0] - 2026-12-22
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -70,6 +83,10 @@
 
 - `status:projectgroup` の分解は `status:taskgroup` と同じ扱いになり、他リポジトリへは子 Issue を起票せず同一リポジトリ内に起票します。子リポジトリへの起票には `status:sync` を使います。
 
+呼び出し側の更新: 必要
+- 親用: `project-decomposer.yml`・`spec-writer.yml` の起動条件に `status:sync` を反映 (#1286)
+- 子用: `project-decomposer.yml`・`spec-writer.yml` の起動条件に `status:sync` を反映 (#1286)
+
 ### Added
 
 - `status:sync` で影響のある子リポジトリへ 1 リポジトリ 1 Issue を冪等に発行（`reusable-project-decomposer.yml` の任意入力 `trigger-label` を追加） (#1286)
@@ -83,6 +100,10 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 親用: なし
+- 子用: `deploy-and-loop.yml`（`feature/tag-*` への push で起動）、`approve-release.yml`（親統合 PR も自動マージ）を差し替え (569a15b)
+
 ### Added
 
 - 仕様策定の出力に構造化した判断項目 `decision_items` を追加 (#1279, #1280)
@@ -95,6 +116,8 @@
 ## [3.2.1] - 2026-12-21
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -114,6 +137,10 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 親用: `kanban-sync.yml` を追加 (#1258)
+- 子用: なし
+
 ### Added
 
 - 子リポジトリからの通知で親 Issue の状態を集約更新する、親用の `kanban-sync.yml` (#1258)
@@ -128,6 +155,8 @@
 
 - エンジンのログ出力を JSON Lines と GitHub Actions ワークフローコマンドの形式に変更しました。従来のログ文面を機械的に読んでいる場合は対応が必要です（`[claude-usage]` 行は生出力のままです）。
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - `Logger` と環境変数 `LOG_LEVEL`（既定 `INFO`） (#1246, #1247, #1249)
@@ -139,6 +168,8 @@
 ## [3.0.1] - 2026-12-19
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Changed
 
@@ -152,6 +183,10 @@
 
 - 導入先スターターを `templates/caller-repo/{parent,child}/` に再編しました。旧パスを参照している場合は更新が必要です。
 - スターターの全 `.sh` スクリプトで `--role parent|child` が必須になりました。
+
+呼び出し側の更新: 必要
+- 親用: `project-decomposer.yml`・`spec-writer.yml` を追加 (#1227)
+- 子用: テンプレートを `templates/caller-repo/child/` へ移動（起動条件と入力は同じ） (#1227)
 
 ### Added
 
@@ -167,6 +202,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - テンプレートの既定値を見直し (#1219)
@@ -175,6 +212,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - 解説スライドに v2.15.0 と TaskGroup の呼称を反映 (#1217)
@@ -182,6 +221,8 @@
 ## [2.15.0] - 2026-12-18
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -195,6 +236,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - 解説スライドの図表レイアウトを修正 (#1209)
@@ -207,6 +250,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - README の `TaskGroup` / `ProjectGroup` の呼称を更新 (#1207)
@@ -218,6 +263,9 @@
 - `status:project` ラベルとボードの設定キー `board.statuses.project` を廃止し、`projectgroup` / `taskgroup` に分けました。ラベル・カンバン・設定の更新が必要です。
 - 統合 PR タイトルの既定値が `Project #...` から `TaskGroup #...` に変わりました。
 
+呼び出し側の更新: 必要
+- 共通: `project-decomposer.yml`・`spec-writer.yml` のラベル条件を `status:projectgroup` / `status:taskgroup` に変更 (#1203)
+
 ### Changed
 
 - 親子リポジトリで呼称・ラベル・カンバンを `ProjectGroup` / `TaskGroup` に区別 (#1203)
@@ -225,6 +273,9 @@
 ## [2.13.0] - 2026-12-17
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: `kanban-sync.yml` に `workflow_dispatch` の起動と入力を追加 (#1151)
 
 ### Added
 
@@ -241,6 +292,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - 解説スライドを GitHub Pages（`docs/`）に追加 (fdc9afd)
@@ -253,6 +306,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - `cost-dashboard.sh` を TypeScript の Logic 層から生成する方式に統一 (#1083)
@@ -261,6 +316,8 @@
 ## [2.12.0] - 2026-12-15
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -271,6 +328,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - composite action を 4 つに再構成し、Reusable Workflow の重複と後続ジョブの `id-token` 権限を削減 (#1047)
@@ -278,6 +337,8 @@
 ## [2.11.0] - 2026-12-15
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -290,6 +351,9 @@
 ## [2.10.0] - 2026-12-15
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: `review-gate.yml` の `opened` / `synchronize` の起動条件を変更 (#1022)
 
 ### Changed
 
@@ -304,6 +368,9 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 共通: `revise-pr.yml` に `workflow_run`（CI 失敗）の起動を追加 (#1008)
+
 ### Added
 
 - CI の失敗結果をもとに `revise-pr` が自己修正（入力 `pr-number` は任意に変更） (#1008)
@@ -311,6 +378,8 @@
 ## [2.8.1] - 2026-12-14
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Changed
 
@@ -324,6 +393,9 @@
 ## [2.8.0] - 2026-12-14
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: `auto-merge-gate3.yml` に `workflow_run`（CI 完了）の起動を追加 (#952)
 
 ### Added
 
@@ -339,6 +411,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - プロンプトに SemVer 3 区分（patch / minor / major）の定義表と参照ルールを明文化 (#945)
@@ -347,6 +421,8 @@
 ## [2.7.0] - 2026-12-14
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -365,6 +441,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - ステージ・ルーター・ワークフロー・DI 登録の配線整合性テスト (#894)
@@ -373,6 +451,8 @@
 ## [2.6.0] - 2026-12-14
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -393,6 +473,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - Impact / Severity の定義基準と、基準に基づく下限 Impact を Gate 2 に適用 (#833, #836, #840)
@@ -409,6 +491,8 @@
 
 - 設定キー `nodeVersion` を削除しました（エンジンの Node.js は固定版を使用します）。対象リポジトリの準備処理は `commands.setup` に指定します。
 - `CLAUDE.md`・`.claude/**`・`prompts/**` が既定の保護パスになり、AI は変更できなくなりました。
+
+呼び出し側の更新: 不要
 
 ### Added
 
@@ -432,6 +516,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - PR テンプレートに固定見出し `## Issue` / `## Pull Request` を導入 (#787)
@@ -439,6 +525,9 @@
 ## [2.2.2] - 2026-12-13
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: `approve-release.yml`・`kanban-sync.yml`・`project-decomposer.yml`・`review-gate.yml`・`spec-writer.yml` の起動条件を変更 (#785)
 
 ### Changed
 
@@ -448,6 +537,8 @@
 ## [2.2.1] - 2026-12-13
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 ### Changed
 
@@ -460,6 +551,9 @@
 ## [2.2.0] - 2026-12-13
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: `approve-release.yml`・`auto-merge-gate3.yml`・`implementer.yml`・`project-decomposer.yml`・`revise-pr.yml`・`spec-writer.yml` のワークフローレベル `concurrency` を削除 (#751)
 
 ### Added
 
@@ -475,6 +569,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Added
 
 - `version:major` / `version:minor` / `version:patch` ラベルと、設定 `branches.tag` (#719)
@@ -489,6 +585,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - 呼び出し側ワークフローのエンジン参照を v2.0.0 に更新 (#710)
@@ -498,6 +596,9 @@
 破壊的変更: あり
 
 - Reusable Workflow の入力 `orchestrator-repo` / `orchestrator-ref` と設定キー `orchestratorRepo` を廃止しました。呼び出し側は `uses:` を 40 桁のコミット SHA で固定する形式へ更新が必要です。
+
+呼び出し側の更新: 必要
+- 共通: 全ワークフローを SHA 固定の `uses:` に変更し、`resolve-config` と入力 `orchestrator-*` を削除、`kanban-sync.yml` に `id-token: write` を追加 (#709)
 
 ### Changed
 
@@ -512,6 +613,9 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 共通: 全ワークフローの `uses:` のタグと `orchestrator-ref` を v1.4.0 に更新 (7cf378a)
+
 ### Fixed
 
 - パッチ出力で末尾の改行と空白が失われる不具合を修正 (#698)
@@ -519,6 +623,9 @@
 ## [1.4.0] - 2026-12-12
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: 全ワークフローの `uses:` のタグと `orchestrator-ref` を v1.3.1 に更新し、一部の `ANTHROPIC_API_KEY` の受け渡しを削除 (#614, 606f288)
 
 ### Changed
 
@@ -540,6 +647,8 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 不要
+
 ### Changed
 
 - 品質ゲートに問題があっても PR を作成し、問題箇所を確認できるように変更 (#584)
@@ -550,6 +659,9 @@
 破壊的変更: あり
 
 - 設定キー `guardrails.riskMatrix` を廃止しました。リスク表は `gate1.riskMatrix` / `gate2.riskMatrix` / `gate3.riskMatrix` に指定してください（旧キーの値は読み込まれません）。
+
+呼び出し側の更新: 必要
+- 共通: 全ワークフローの `uses:` のタグと `orchestrator-ref` を v1.2.0 に更新 (6a8ffa2)
 
 ### Added
 
@@ -573,6 +685,9 @@
 
 破壊的変更: なし
 
+呼び出し側の更新: 必要
+- 共通: `auto-merge-gate3.yml` を追加 (#550)
+
 ### Added
 
 - 条件を満たす PR を自動で Squash Merge する Gate 3 と、設定 `guardrails.gate3` (#550, #542)
@@ -580,6 +695,9 @@
 ## [1.1.0] - 2026-12-10
 
 破壊的変更: なし
+
+呼び出し側の更新: 必要
+- 共通: 全ワークフローに `resolve-config` ジョブを追加し、`uses:` と `orchestrator-ref` を v1.1.0 に変更、`kanban-sync.yml` に `permissions` を追加 (#533, 3900256)
 
 設定ファイル名は `.github/toheros.json` が既定になりましたが、旧名（`toheros.config.json` / `ai-loop.config.json`）も読み込まれます。
 
@@ -606,6 +724,8 @@
 ## [1.0.0] - 2026-12-09
 
 破壊的変更: なし
+
+呼び出し側の更新: 不要
 
 最初のタグ付きリリースです。以下は主な内容です。
 
