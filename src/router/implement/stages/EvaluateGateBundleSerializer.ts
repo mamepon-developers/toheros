@@ -36,6 +36,7 @@ export function serializeEvaluateGateBundle(input: {
     prTitle: livePr.title.getValue(),
     prBody: livePr.body.getValue(),
     prLabels: livePr.labels.map((l) => l.getValue()),
+    prDraft: livePr.draft?.getValue() ?? false,
     linkedIssue: linkedIssue
       ? {
           issueNumber: linkedIssue.issueNumber.getValue(),
@@ -106,6 +107,7 @@ export function deserializeEvaluateGateBundle(
         .filter((l): l is string => typeof l === "string")
         .map((l) => new vo.LabelName(l)),
       headSha,
+      ...(raw.prDraft === true ? { draft: new vo.FlagVo(true) } : {}),
     },
     linkedIssue,
     linkedIssueComments: arr(raw.linkedIssueComments).map((c) =>

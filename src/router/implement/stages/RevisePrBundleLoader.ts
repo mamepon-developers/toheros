@@ -101,6 +101,7 @@ export class RevisePrBundleLoader
           title: new vo.TextVo(str(raw.prTitle)),
           body: new vo.BodyVo(prBody),
           labels: strArr(raw.prLabels).map((l) => new vo.LabelName(l)),
+          ...(raw.prDraft === true ? { draft: new vo.FlagVo(true) } : {}),
         },
         prState: vo.ItemStateVo.from(str(raw.prState, "open")),
         linkedIssue,

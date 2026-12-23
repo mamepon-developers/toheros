@@ -37,6 +37,10 @@ export const LABEL_AUTO_RELEASE_ELIGIBLE = `${LABEL_PREFIX_AUTO_RELEASE}eligible
 export const LABEL_AUTO_RELEASE_BLOCKED = `${LABEL_PREFIX_AUTO_RELEASE}blocked`;
 export const LABEL_AI_DISCOVERED = "ai-discovered";
 export const LABEL_HUMAN_DECISION_REQUIRED = "human-decision-required";
+export const LABEL_DISCUSSION = "discussion";
+export const LABEL_DISCUSSION_COLOR = "d876e3";
+export const LABEL_DISCUSSION_DESCRIPTION =
+  "Requires human discussion and review on meta-path draft PR";
 
 export const DEFAULT_FALLBACK_LABEL_COLOR = "ededed";
 

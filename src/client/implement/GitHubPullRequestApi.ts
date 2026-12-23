@@ -172,13 +172,21 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         ...(baseBranch ? { base: baseBranch.getValue() } : {}),
       }),
       prs = await this.http.rest<
-        Array<{ number: number; html_url?: string; head?: { sha?: string } }>
+        Array<{
+          number: number;
+          html_url?: string;
+          draft?: boolean;
+          head?: { sha?: string };
+        }>
       >(`/repos/${slug}/pulls?${q.toString()}`);
     if (!Array.isArray(prs) || !prs[0]?.number) return null;
     return {
       pullRequestNumber: new PullRequestNumber(prs[0].number),
       htmlUrl: new TextVo(prs[0].html_url ?? ""),
       headSha: toNullableCommitSha(prs[0].head?.sha),
+      ...(typeof prs[0].draft === "boolean"
+        ? { draft: new FlagVo(prs[0].draft) }
+        : {}),
     };
   }
 
@@ -194,6 +202,7 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       mergeable?: boolean | null;
       mergeable_state?: string | null;
       merged?: boolean | null;
+      draft?: boolean | null;
       head: { ref: string; sha?: string };
       base: { ref: string };
       labels?: ReadonlyArray<{ readonly name?: string } | string>;
@@ -221,6 +230,9 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
         raw.mergeable_state,
       ),
       merged: typeof raw.merged === "boolean" ? new FlagVo(raw.merged) : null,
+      ...(typeof raw.draft === "boolean"
+        ? { draft: new FlagVo(raw.draft) }
+        : {}),
     };
   }
 
@@ -352,27 +364,41 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
 
   async create(
     repository: RepositorySlug,
-    { headBranch, baseBranch, title, body }: ClientCreatePullRequestInputDto,
+    {
+      headBranch,
+      baseBranch,
+      title,
+      body,
+      draft,
+    }: ClientCreatePullRequestInputDto,
   ): Promise<ClientCreatePullRequestResultDto> {
-    const slug = repository.getValue();
+    const slug = repository.getValue(),
+      isDraft = draft?.getValue() === true;
     try {
-      const pr = await this.http.rest<{ number: number; html_url: string }>(
-        `/repos/${slug}/pulls`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            head: headBranch.getValue(),
-            base: baseBranch.getValue(),
-            title: title.getValue(),
-            body: body.getValue(),
-          }),
-        },
-      );
+      const pr = await this.http.rest<{
+        number: number;
+        html_url: string;
+        draft?: boolean;
+      }>(`/repos/${slug}/pulls`, {
+        method: "POST",
+        body: JSON.stringify({
+          head: headBranch.getValue(),
+          base: baseBranch.getValue(),
+          title: title.getValue(),
+          body: body.getValue(),
+          ...(isDraft ? { draft: true } : {}),
+        }),
+      });
       return {
         created: new FlagVo(true),
         pullRequest: {
           pullRequestNumber: new PullRequestNumber(pr.number),
           htmlUrl: new TextVo(pr.html_url),
+          ...(typeof pr.draft === "boolean"
+            ? { draft: new FlagVo(pr.draft) }
+            : isDraft
+              ? { draft: new FlagVo(true) }
+              : {}),
         },
         conflictReason: null,
       };
@@ -412,6 +438,33 @@ export class GitHubPullRequestApi implements IClientPullRequestApi {
       pullRequestNumber: new PullRequestNumber(pr.number),
       htmlUrl: new TextVo(pr.html_url),
     };
+  }
+
+  async convertToDraft(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<void> {
+    const [owner, name] = repository.getValue().split("/");
+    const lookup = await this.http.graphql<{
+      repository?: {
+        pullRequest?: { id?: string | null; isDraft?: boolean | null } | null;
+      } | null;
+    }>(
+      "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isDraft}}}",
+      { owner, name, number: pullRequestNumber.getValue() },
+    );
+    const prNode = lookup?.repository?.pullRequest;
+    if (prNode?.isDraft === true) return;
+    const pullRequestId = prNode?.id?.trim();
+    if (!pullRequestId) {
+      throw new Error(
+        `Could not resolve node ID of PR #${pullRequestNumber.getValue()} in ${repository.getValue()}.`,
+      );
+    }
+    await this.http.graphql(
+      "mutation($pullRequestId:ID!){convertPullRequestToDraft(input:{pullRequestId:$pullRequestId}){pullRequest{isDraft}}}",
+      { pullRequestId },
+    );
   }
 
   async requestReviewers(

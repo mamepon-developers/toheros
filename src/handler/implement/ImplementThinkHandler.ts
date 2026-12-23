@@ -39,6 +39,7 @@ import {
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
+  type CommitSha,
   CountVo,
   FlagVo,
   PositiveIntVo,
@@ -79,6 +80,38 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
     private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
+  private persistEmptyOutput(
+    baseSha: CommitSha,
+    status: ThinkResultStatusVo,
+    qualityGates: ThinkResultDto["qualityGates"],
+    artifactDir?: string,
+  ): LogicResult<ImplementThinkOutputDto> {
+    const artifact = {
+        baseSha,
+        patch: new TextVo(""),
+        changedFiles: [],
+        modeChanges: [],
+      },
+      thinkResult: ThinkResultDto = {
+        schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+        status,
+        qualityGates,
+        acceptanceCriteria: [],
+      },
+      resultJson = serializeThinkResult(thinkResult);
+    if (artifactDir) {
+      const p = resolveImplementArtifactPaths(artifactDir);
+      mkdirSync(artifactDir, { recursive: true });
+      writeFileSync(p.patchPath, serializePatchArtifact(artifact), "utf8");
+      writeFileSync(p.thinkResultPath, resultJson, "utf8");
+    }
+    return ok(ErrorCode.Success, {
+      artifact,
+      thinkResult,
+      resultJson: new TextVo(resultJson),
+    });
+  }
+
   async think(
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
@@ -106,32 +139,12 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             !currentRemote.equals(prepared.expectedRemote)
           : currentRemote !== null && !currentRemote.equals(prepared.baseSha);
         if (remoteAdvanced) {
-          const emptyArtifact = {
-              baseSha: prepared.baseSha,
-              patch: new TextVo(""),
-              changedFiles: [],
-              modeChanges: [],
-            },
-            staleThinkResult: ThinkResultDto = {
-              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-              status: ThinkResultStatusVo.Success,
-              qualityGates: [],
-              acceptanceCriteria: [],
-            },
-            staleJson = serializeThinkResult(staleThinkResult),
-            paths = resolveImplementArtifactPaths(artifactDir);
-          mkdirSync(artifactDir, { recursive: true });
-          writeFileSync(
-            paths.patchPath,
-            serializePatchArtifact(emptyArtifact),
-            "utf8",
+          return this.persistEmptyOutput(
+            prepared.baseSha,
+            ThinkResultStatusVo.Success,
+            [],
+            artifactDir,
           );
-          writeFileSync(paths.thinkResultPath, staleJson, "utf8");
-          return ok(ErrorCode.Success, {
-            artifact: emptyArtifact,
-            thinkResult: staleThinkResult,
-            resultJson: new TextVo(staleJson),
-          });
         }
       }
       this.shell.setupPackageManager(
@@ -232,7 +245,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       }
       if (!this.git.hasUncommittedChanges({ cwd })) {
         if (agentErr !== null) throw agentErr;
-        throw new Error("No code changes were produced by Claude Code.");
+        if (gateErr !== null) throw gateErr;
+        return this.persistEmptyOutput(
+          prepared.baseSha,
+          ThinkResultStatusVo.Wait,
+          [{ name: new TextVo("quality-gates"), passed: new FlagVo(true) }],
+          artifactDir,
+        );
       }
       const artifact = this.git.exportPatch(prepared.baseSha, { cwd }),
         patchSlice = artifact.patch.getValue().slice(0, 35_000),
@@ -392,10 +411,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       }
       const vSet = new Set(verifiedIndices),
         uSet = new Set(unmetIndices),
+        isEmptyPatch =
+          artifact.changedFiles.length === 0 &&
+          artifact.patch.getValue().trim() === "",
         status =
           gateErr !== null || agentErr !== null
             ? ThinkResultStatusVo.Failed
-            : unmetIndices.length > 0
+            : unmetIndices.length > 0 || isEmptyPatch
               ? ThinkResultStatusVo.Wait
               : ThinkResultStatusVo.Success,
         thinkResult: ThinkResultDto = {

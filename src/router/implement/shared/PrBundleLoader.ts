@@ -91,6 +91,7 @@ export class PrBundleLoader implements IPrBundleLoader {
             mergeable: evPr.mergeable,
             mergeableState: evPr.mergeableState,
             merged: evPr.merged,
+            ...(evPr.draft ? { draft: evPr.draft } : {}),
           }
         : await this.prApi.get(repo, prNum);
     const bodyLinkedNum = this.prMergeLogic.extractLinkedIssueNumber(
@@ -130,6 +131,7 @@ export class PrBundleLoader implements IPrBundleLoader {
         body: raw.body,
         labels: raw.labels,
         headSha: "headSha" in raw ? (raw.headSha ?? null) : null,
+        ...(raw.draft ? { draft: raw.draft } : {}),
       },
       base = {
         pr,

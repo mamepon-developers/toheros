@@ -75,6 +75,7 @@ export interface ClientPullRequestRefDto {
   readonly htmlUrl: TextVo;
   /** 取得できた場合の head SHA。 */
   readonly headSha?: CommitSha | null;
+  readonly draft?: FlagVo;
 }
 
 export interface ClientCreatePullRequestInputDto {
@@ -82,6 +83,7 @@ export interface ClientCreatePullRequestInputDto {
   readonly baseBranch: BranchName;
   readonly title: TitleVo;
   readonly body: BodyVo;
+  readonly draft?: FlagVo;
 }
 
 export interface ClientUpdatePullRequestInputDto {
@@ -234,6 +236,7 @@ export interface ClientPullRequestDto {
   readonly mergeable: FlagVo | null;
   readonly mergeableState: PullRequestMergeableStateVo | null;
   readonly merged?: Nullable<FlagVo>;
+  readonly draft?: FlagVo;
 }
 
 /**
@@ -296,6 +299,7 @@ export interface ClientEventPullRequestDto {
   readonly baseBranch: Nullable<BranchName>;
   readonly labels: readonly LabelName[];
   readonly merged?: Nullable<FlagVo>;
+  readonly draft?: Nullable<FlagVo>;
 }
 
 export interface ClientEventReviewDto {

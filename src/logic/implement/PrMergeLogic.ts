@@ -412,6 +412,7 @@ export class PrMergeLogic implements IPrMergeLogic {
       priorRevisionCount = 0,
       maxReviewIterations = DEFAULT_MAX_REVIEW_ITERATIONS,
       aiLabel = DEFAULT_AI_LABEL,
+      isDraft = false,
       locale = DEFAULT_LOCALE,
     }: Parameters<IPrMergeLogic["evaluateReviewRevision"]>[0],
     localeOverride?: Parameters<IPrMergeLogic["evaluateReviewRevision"]>[1],
@@ -440,7 +441,10 @@ export class PrMergeLogic implements IPrMergeLogic {
         typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax >= 1
           ? rawMax
           : DEFAULT_MAX_REVIEW_ITERATIONS;
+    const draftFlag =
+      isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
     if (
+      draftFlag ||
       String(prState ?? "").toLowerCase() !== "open" ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
@@ -580,15 +584,19 @@ export class PrMergeLogic implements IPrMergeLogic {
     headBranch,
     tagPattern,
     isProjectIntegrationPr = false,
+    isDraft = false,
     locale = DEFAULT_LOCALE,
   }: Parameters<
     IPrMergeLogic["evaluateReleasePromotion"]
   >[0]): ReleasePromotionDecisionDto {
     const isProjectIntegration =
-      isProjectIntegrationPr instanceof FlagVo
-        ? isProjectIntegrationPr.getValue()
-        : Boolean(isProjectIntegrationPr);
+        isProjectIntegrationPr instanceof FlagVo
+          ? isProjectIntegrationPr.getValue()
+          : Boolean(isProjectIntegrationPr),
+      draftFlag =
+        isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
     if (
+      draftFlag ||
       String(prState ?? "").toLowerCase() !== "open" ||
       this.isReleaseCandidatePr({ headBranch, tagPattern }) ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
@@ -692,6 +700,11 @@ export class PrMergeLogic implements IPrMergeLogic {
     if (has(LABEL_AUTO_RELEASE_BLOCKED)) return no("blocked_label");
     if (has(LABEL_STATUS_WAIT) || hasInIssue(LABEL_STATUS_WAIT))
       return no("wait_label");
+    const draftFlag =
+      input.isDraft instanceof FlagVo
+        ? input.isDraft.getValue()
+        : input.isDraft === true;
+    if (draftFlag) return no("not_mergeable");
     const { impact, severity } =
       this.riskLogic.extractRiskFromLabels(issueLabels);
     if (!impact || !severity) return no("missing_risk_labels");

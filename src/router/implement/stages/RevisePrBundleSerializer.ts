@@ -68,6 +68,7 @@ export function serializeRevisePrBundle(
     prTitle: pr.title.getValue(),
     prBody: pr.body.getValue(),
     prLabels: pr.labels.map((l) => l.getValue()),
+    prDraft: pr.draft?.getValue() ?? false,
     linkedIssue: li
       ? {
           issueNumber: li.issueNumber.getValue(),

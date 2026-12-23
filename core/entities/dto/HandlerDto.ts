@@ -226,6 +226,7 @@ export interface EvaluateGateLatestStateDto {
   readonly pullRequestState: ItemStateVo;
   readonly pullRequestLabels: readonly LabelName[];
   readonly linkedIssue: Nullable<IssueContextDto>;
+  readonly pullRequestDraft?: FlagVo;
 }
 
 /** EvaluateGateHandler の実行結果。 */
@@ -313,6 +314,8 @@ export interface ImplementPrepareDto {
   readonly escalationStatus?: Nullable<KanbanStatus>;
   readonly escalationWaitReason?: Nullable<TextVo>;
   readonly escalationDecisionItems?: readonly DecisionItemDto[];
+  /** Decide ステージ（outcome=wait）で停止した場合に true。 */
+  readonly escalationFromDecide?: FlagVo;
   /** Decide ステージ（proceed）で統合された実質リスク・タスク種別と根拠（上方向反映・動的ルーティング用）。 */
   readonly decidedFromGate?: FlagVo;
   readonly decidedTaskCategory?: Nullable<TaskCategoryVo>;
@@ -398,6 +401,8 @@ export interface RevisePrPrepareDto {
   readonly escalationReason?: Nullable<TextVo>;
   readonly escalationWaitReason?: Nullable<TextVo>;
   readonly escalationDecisionItems?: readonly DecisionItemDto[];
+  /** Decide ステージ（outcome=wait）で停止した場合に true。 */
+  readonly escalationFromDecide?: FlagVo;
   /** Decide ステージ（proceed）で統合された実質リスク・タスク種別と根拠（上方向反映・動的ルーティング用）。 */
   readonly decidedFromGate?: FlagVo;
   readonly decidedTaskCategory?: Nullable<TaskCategoryVo>;

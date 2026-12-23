@@ -5,7 +5,6 @@ import {
   CLAUDE_MAX_TURNS_TOOLLESS,
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
-  GATE2_CHECK_RUN_NAME,
   getMessages,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
@@ -52,7 +51,7 @@ import type {
 } from "../interfaces/IEvaluateGateHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
-  buildEvaluateGateAuditComment,
+  applyEvaluateGateVerdict,
   postEvaluateGateWaitComment,
 } from "./EvaluateGateApplySupport.ts";
 
@@ -110,6 +109,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
     const latest = await ctx.reloadLatestState(),
       ai = ctx.config.aiLabel;
     if (!latest.pullRequestState.equals(ItemStateVo.Open)) return true;
+    if (latest.pullRequestDraft?.getValue() === true) return true;
     const issue = latest.linkedIssue;
     if (
       !this.riskLogic.hasLabel(latest.pullRequestLabels, ai) &&
@@ -169,7 +169,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       locale = config.locale.getValue(),
       m = getMessages(locale),
       cwd = ctx.cwd?.getValue();
-    if (!this.hasAiLabel(ctx) || !pr.headSha)
+    if (pr.draft?.getValue() === true || !this.hasAiLabel(ctx) || !pr.headSha)
       return ok(ErrorCode.Success, null);
     const base = { prNumber: pr.pullRequestNumber, headSha: pr.headSha };
     try {
@@ -234,18 +234,26 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       aiJudgeRaw === null
         ? null
         : unwrapParsed(parseReviewJudgeOutput(aiJudgeRaw));
-    const verdict = this.riskLogic.evaluateGate2({
-      guardrailResult,
-      aiJudgeResult: aiJudge
+    const aiJudgeResult = aiJudge
         ? {
             impact: aiJudge.impact?.getValue(),
             severity: aiJudge.severity?.getValue(),
             spec_aligned: aiJudge.specAligned?.getValue(),
           }
         : {},
-      guardrails: config.guardrails,
-      locale,
-    });
+      verdict = this.riskLogic.evaluateGate2({
+        guardrailResult,
+        aiJudgeResult,
+        guardrails: config.guardrails,
+        locale,
+      }),
+      metaPathViolations =
+        this.riskLogic.resolveGate2RiskFloorMetaPaths?.({
+          guardrailResult,
+          aiJudgeResult,
+          guardrails: config.guardrails,
+          locale,
+        }) ?? [];
     const skipAiJudge = hardViolation || aiChecksDisabled,
       keepRiskLabels = aiChecksDisabled && !hardViolation,
       aiReason = skipAiJudge
@@ -279,6 +287,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         ...(aiJudge && aiJudge.decisionItems.length > 0
           ? { decisionItems: aiJudge.decisionItems }
           : {}),
+        ...(metaPathViolations.length > 0 ? { metaPathViolations } : {}),
       },
     });
   }
@@ -295,7 +304,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       m = getMessages(config.locale.getValue()),
       repo = pr.repository,
       prNum = pr.pullRequestNumber;
-    if (!this.hasAiLabel(ctx))
+    if (pr.draft?.getValue() === true || !this.hasAiLabel(ctx))
       return ok(ErrorCode.Success, {
         outcome: EvaluateGateOutcomeVo.Skipped,
         verdict: null,
@@ -334,78 +343,18 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return fail(ErrorCode.ExternalServiceError, detailText);
     }
 
-    const waitStatus = this.failureStatus(),
-      targetStatus = this.targetStatus(),
-      audit = think.audit ?? null,
-      approved = think.verdict.getValue() === "approve";
-    if (audit && pr.headSha) {
-      await Promise.resolve(
-        this.prPresenter.recordCheckRun?.(repo, {
-          name: new TextVo(GATE2_CHECK_RUN_NAME),
-          headSha: pr.headSha,
-          externalId: new TextVo(String(prNum.getValue())),
-          conclusion: new TextVo(approved ? "success" : "neutral"),
-          title: new TextVo(approved ? "Gate 2 passed" : "Gate 2 held"),
-          summary: new TextVo(audit.aiReason.getValue() || "-"),
-        }),
-      ).catch(() => {});
-    }
-    const auditComment = buildEvaluateGateAuditComment({
+    await applyEvaluateGateVerdict({
       ctx,
-      audit,
-      verdictApproved: approved,
-      targetStatus,
-      failureStatus: waitStatus,
+      audit: think.audit ?? null,
+      approved: think.verdict.getValue() === "approve",
+      targetStatus: this.targetStatus(),
+      waitStatus: this.failureStatus(),
       riskLogic: this.riskLogic,
+      prPresenter: this.prPresenter,
+      kanbanPresenter: this.kanbanPresenter,
       issuePresenter: this.issuePresenter,
       m,
     });
-    if (linkedIssue) {
-      await this.kanbanPresenter.syncIssueLabels({
-        repository: repo,
-        issueNumber: linkedIssue.issueNumber,
-        ...configuredBoardOption(config.board),
-        status: approved ? targetStatus : waitStatus,
-        ...(audit
-          ? {
-              impact: audit.keepRiskLabels.getValue() ? null : audit.impact,
-              severity: audit.keepRiskLabels.getValue() ? null : audit.severity,
-            }
-          : {}),
-      });
-      if (!approved) {
-        await postEvaluateGateWaitComment({
-          ctx,
-          issuePresenter: this.issuePresenter,
-          m,
-          reason: auditComment ?? "",
-          category: WaitReasonCategory.GateRejected,
-          decisionItems: audit?.decisionItems,
-        });
-      } else {
-        if (!this.riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
-          await Promise.resolve(
-            this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-              config.aiLabel,
-            ]),
-          ).catch(() => {});
-        }
-        if (config.guardrails.gate2.enabled.getValue() === false) {
-          await this.issuePresenter.postComment(
-            repo,
-            linkedIssue.issueNumber,
-            m.gate2DisabledEligibleComment(prNum.getValue()),
-          );
-        } else if (auditComment) {
-          await this.issuePresenter.postComment(
-            repo,
-            linkedIssue.issueNumber,
-            auditComment,
-          );
-        }
-      }
-    }
-    await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
     return ok(ErrorCode.Success, {
       outcome: EvaluateGateOutcomeVo.Evaluated,
       verdict: null,

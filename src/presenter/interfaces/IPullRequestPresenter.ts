@@ -124,8 +124,23 @@ export interface IPullRequestPresenter {
       readonly title: TitleVo | string;
       readonly body: BodyVo | string;
       readonly skipExistingLookup?: boolean;
+      readonly draft?: boolean;
     },
   ): Promise<ClientCreatePullRequestResultDto>;
+  convertToDraft?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+  ): Promise<void>;
+  removeAiLabel?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    aiLabel?: LabelName | string,
+  ): Promise<void>;
+  upsertBodyNotice?(
+    repository: RepositorySlug,
+    pullRequestNumber: PullRequestNumber,
+    noticeBlock: string,
+  ): Promise<void>;
   requestReviewers(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,

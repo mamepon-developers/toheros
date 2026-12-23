@@ -99,6 +99,7 @@ export type Gate3AutoMergeInputDto = {
   /** base が親 Project 統合ブランチ（Project 子 PR）か。未指定は false 扱い。 */
   readonly isProjectChildPr?: boolean;
   readonly aiLabel?: LabelName | string;
+  readonly isDraft?: FlagVo | boolean;
   /** リリース候補 PR 判定用（head が feature/tag-<x.y.z> パターンなら拒否）。 */
   readonly headBranch?: BranchName | string;
   readonly tagPattern?: TagBranchPatternVo | string;
@@ -176,6 +177,7 @@ export interface IPrMergeLogic {
       readonly priorRevisionCount?: CountVo | number;
       readonly maxReviewIterations?: PositiveIntVo | number;
       readonly aiLabel?: LabelName | string;
+      readonly isDraft?: FlagVo | boolean;
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
@@ -203,6 +205,7 @@ export interface IPrMergeLogic {
     readonly tagPattern?: TagBranchPatternVo | string;
     /** 親 TaskGroup / ProjectGroup 統合 PR（`branches.projectBase`）か。 */
     readonly isProjectIntegrationPr?: FlagVo | boolean;
+    readonly isDraft?: FlagVo | boolean;
     readonly locale?: SupportedLocale;
   }): ReleasePromotionDecisionDto;
   evaluateMergeConflictAction(
