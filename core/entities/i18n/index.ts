@@ -24,6 +24,10 @@ import { koMessages } from "./messages/ko.ts";
 import { ptMessages } from "./messages/pt.ts";
 import { zhCNMessages } from "./messages/zh-CN.ts";
 import { zhTWMessages } from "./messages/zh-TW.ts";
+import {
+  getParentSplitMessages,
+  type ParentSplitLocaleMessages,
+} from "./ParentSplitMessages.ts";
 import { SECTION_HEADINGS, type SectionHeadingSet } from "./SectionHeadings.ts";
 import {
   buildSyncChildMarker,
@@ -46,12 +50,14 @@ export {
   esMessages,
   frMessages,
   getDecisionItemsText,
+  getParentSplitMessages,
   getSyncMessages,
   isSupportedLocale,
   jaMessages,
   koMessages,
   localeToLanguageName,
   type MessageCatalog,
+  type ParentSplitLocaleMessages,
   parseLocaleAlias,
   ptMessages,
   renderDecisionComment,

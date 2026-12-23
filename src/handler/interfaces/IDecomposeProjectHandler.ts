@@ -15,6 +15,7 @@ export type DecomposeProjectContextDto = {
   readonly config: AiLoopConfigDto;
   readonly defaultBranch: BranchName;
   readonly triggerLabel?: string;
+  readonly triggerActorTrusted?: boolean;
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly issueComments?: readonly ClientIssueCommentDto[];
   readonly hasParent?: boolean;
@@ -28,6 +29,10 @@ export type DecomposeProjectContextDto = {
 };
 export interface IDecomposeProjectHandler {
   handle(
+    context: DecomposeProjectContextDto,
+  ): Promise<LogicResult<DecomposeProjectResultDto>>;
+  /** 親 Issue 本文のまとまりごとに、Backlog の子 Issue を作成してリンクする。 */
+  splitParent(
     context: DecomposeProjectContextDto,
   ): Promise<LogicResult<DecomposeProjectResultDto>>;
 }

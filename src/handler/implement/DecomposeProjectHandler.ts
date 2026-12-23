@@ -46,6 +46,7 @@ import type {
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   buildDecomposedParentSection,
+  decomposeResult,
   formatDecomposeDecisionWaitReason,
   localizeDecomposeHeading,
   type PreparedDecomposedChildTask,
@@ -53,6 +54,7 @@ import {
   toDecomposerRawTasks,
 } from "./DecomposeProjectSupport.ts";
 import { executeProjectSync } from "./DecomposeProjectSyncSupport.ts";
+import { executeParentProjectSplit } from "./ParentProjectSplitSupport.ts";
 
 const diffRepo = (flag?: { getValue(): boolean }): boolean =>
   flag?.getValue() ?? false;
@@ -137,11 +139,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       this.logger.info(
         `[decompose-project] Skipping #${num.getValue()}: ${eligibility.reason}`,
       );
-      return ok(ErrorCode.Success, {
-        outcome: DecomposeProjectOutcomeVo.Skipped,
-        createdChildNumbers: [],
-        integrationBranch: null,
-      });
+      return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
     }
     const configuredRole =
         this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
@@ -257,11 +255,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
             resumeStatusLabel: `status:${groupTarget.getValue()}`,
           },
         );
-        return ok(ErrorCode.Success, {
-          outcome: DecomposeProjectOutcomeVo.EscalatedWait,
-          createdChildNumbers: [],
-          integrationBranch: null,
-        });
+        return decomposeResult(DecomposeProjectOutcomeVo.EscalatedWait);
       }
       let parentNodeId = initialNodeId;
       if (ctx.reloadLatestState) {
@@ -292,11 +286,7 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
           this.logger.info(
             `[decompose-project] Aborting child creation for #${num.getValue()}: ${recheck.reason}`,
           );
-          return ok(ErrorCode.Success, {
-            outcome: DecomposeProjectOutcomeVo.SkippedStaleState,
-            createdChildNumbers: [],
-            integrationBranch: null,
-          });
+          return decomposeResult(DecomposeProjectOutcomeVo.SkippedStaleState);
         }
       }
       const parentSlug = repo.getValue().toLowerCase(),
@@ -488,5 +478,20 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         err instanceof Error ? err.message : String(err),
       );
     }
+  }
+
+  splitParent(
+    ctx: DecomposeProjectContextDto,
+  ): Promise<LogicResult<DecomposeProjectResultDto>> {
+    return executeParentProjectSplit(
+      {
+        projectLogic: this.projectLogic,
+        issuePresenter: this.issuePresenter,
+        kanbanPresenter: this.kanbanPresenter,
+        stateTransition: this.stateTransition,
+        logger: this.logger,
+      },
+      ctx,
+    );
   }
 }

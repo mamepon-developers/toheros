@@ -51,8 +51,8 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     .filter((f) => /^reusable-.*\.yml$/.test(f))
     .sort();
 
-  it("全 9 本でワークフローレベルの concurrency を持たず、設定された全ジョブ concurrency が cancel-in-progress: false である", () => {
-    assert.equal(allReusable.length, 9);
+  it("全 10 本でワークフローレベルの concurrency を持たず、設定された全ジョブ concurrency が cancel-in-progress: false である", () => {
+    assert.equal(allReusable.length, 10);
     for (const file of allReusable) {
       const { raw, jobs } = readReusable(file);
       assert.equal(
@@ -271,6 +271,7 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     for (const [file, jobId] of [
       ["reusable-spec-writer.yml", "write-spec"],
       ["reusable-project-decomposer.yml", "decompose-project"],
+      ["reusable-parent-project-decomposer.yml", "split-parent-project"],
       ["reusable-kanban-sync.yml", "sync-kanban"],
     ] as const) {
       const { jobs } = readReusable(file);

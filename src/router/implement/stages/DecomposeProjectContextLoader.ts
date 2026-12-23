@@ -49,14 +49,25 @@ export class DecomposeProjectContextLoader
         ),
       ),
       triggerLabel =
-        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "";
-    const [{ dto, raw, events }, comments, defaultBranch, h] =
-      await Promise.all([
-        this.issueResolver.resolveTriggerIssue(repo, num, ev, triggerLabel),
-        this.issueResolver.fetchTrustedIssueComments(repo, num),
-        this.configSource.resolveDefaultBranch(repo, ev),
-        this.parentLoader.fetchHierarchy(repo, num),
-      ]);
+        this.env.STAGE_TRIGGER_LABEL || ev?.label?.getValue() || "",
+      isIssuesEvent =
+        (this.env.STAGE_EVENT_NAME ?? "").trim().toLowerCase() === "issues",
+      triggerActorTrustedPromise = ev?.sender
+        ? this.trustPolicy.isTrustedActor(repo, ev.sender)
+        : Promise.resolve(isIssuesEvent ? false : undefined);
+    const [
+      { dto, raw, events },
+      comments,
+      defaultBranch,
+      h,
+      triggerActorTrusted,
+    ] = await Promise.all([
+      this.issueResolver.resolveTriggerIssue(repo, num, ev, triggerLabel),
+      this.issueResolver.fetchTrustedIssueComments(repo, num),
+      this.configSource.resolveDefaultBranch(repo, ev),
+      this.parentLoader.fetchHierarchy(repo, num),
+      triggerActorTrustedPromise,
+    ]);
     const tracker = TrackerScopeVo.fromRepository(repo);
     const wasUntrusted = dto.title.getValue() === UNTRUSTED_ISSUE_PLACEHOLDER;
     const reloadLatestState =
@@ -127,6 +138,7 @@ export class DecomposeProjectContextLoader
       config,
       defaultBranch,
       triggerLabel,
+      ...(triggerActorTrusted !== undefined ? { triggerActorTrusted } : {}),
       issueEvents: events,
       issueComments: comments,
       hasParent: Boolean(h.parent) || Boolean(raw.hasParent?.getValue()),
