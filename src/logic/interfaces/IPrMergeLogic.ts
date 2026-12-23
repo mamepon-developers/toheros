@@ -11,11 +11,13 @@ import type {
   LoopConfigDto,
   MergeConflictActionDto,
   ReleasePromotionDecisionDto,
+  RepositoryHierarchyConfigDto,
   RevisionReplyDto,
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  BodyVo,
   BranchName,
   BranchPatternVo,
   CommitSha,
@@ -27,9 +29,11 @@ import type {
   ItemStateVo,
   LabelName,
   PositiveIntVo,
+  RepositorySlug,
   RiskMatrixPlain,
   TagBranchPatternVo,
   TextVo,
+  TitleVo,
 } from "../../../core/entities/vo/index.ts";
 import type { RiskFloorInput } from "./IRiskLogic.ts";
 export type ReviewRevisionDecisionDto = {
@@ -239,6 +243,28 @@ export interface IPrMergeLogic {
     readonly projectBasePattern?: BranchPatternVo | TextVo | string | null;
     readonly tagPattern?: TagBranchPatternVo | string | null;
   }): LoopMergeTriggerKind | null;
+  /** 発見元の行（`Discovered-From: <owner>/<repo>`）を先頭に持つ起票用の本文を生成する。 */
+  buildDiscoveredIssueBody(
+    body: BodyVo | string,
+    source: RepositorySlug,
+  ): string;
+  /** 本文の最初の発見元行からリポジトリを抽出する。HTML コメント内は対象外。 */
+  extractDiscoveredFrom(body?: BodyVo | string | null): RepositorySlug | null;
+  /** 発見元が `source`（大文字小文字は区別しない）である本文の件数。 */
+  countIssuesDiscoveredFrom(
+    bodies: readonly (BodyVo | string | null | undefined)[],
+    source: RepositorySlug,
+  ): number;
+  /** 前後の空白・連続する空白・大文字小文字を正規化して、既存タイトルとの重複を判定する。 */
+  isDuplicateIssueTitle(
+    title: TitleVo | TextVo | string,
+    existingTitles: readonly (TitleVo | TextVo | string)[],
+  ): boolean;
+  /** 起票先（`repositories.parents` の先頭。未設定・空配列なら自リポジトリ）。 */
+  resolveDiscoveryTargetRepository(
+    repositories: Pick<RepositoryHierarchyConfigDto, "parents"> | undefined,
+    self: RepositorySlug,
+  ): RepositorySlug;
   evaluateDiscoveryQuota(input: {
     readonly loopConfig?:
       | Partial<LoopConfigDto>

@@ -211,6 +211,8 @@ export interface ClientListIssuesOptionsDto {
   readonly state?: IssueStateFilterVo;
   readonly labels?: readonly LabelName[];
   readonly limit?: CountVo;
+  /** true の場合は全ページを取得する（`limit` は無視する）。 */
+  readonly allPages?: FlagVo;
 }
 
 export interface ClientIssueHierarchyDto {

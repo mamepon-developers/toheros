@@ -38,6 +38,16 @@ export const DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN =
   "ProjectGroup #{{ISSUE_NUMBER}}: Merge integration branch {{HEAD_BRANCH}} into {{BASE_BRANCH}}";
 
 export const SPEC_GENERATED_MARKER = "<!-- ai-spec-generated -->";
+/** 親リポジトリへ起票する Issue 本文の発見元行の固定キー（ロケール非依存）。 */
+export const DISCOVERED_FROM_KEY = "Discovered-From";
+/**
+ * 発見元の行（`Discovered-From: <owner>/<repo>`）。引用記号・見出し・太字ラベル（作成者メモ）が
+ * 前置された形式にも一致する。第 1 キャプチャがリポジトリ slug。
+ */
+export const DISCOVERED_FROM_LINE_PATTERN = new RegExp(
+  `^[ \\t]*(?:(?:>|#{1,6})[ \\t]*)*(?:\\*\\*[^*\\n]+\\*\\*[ \\t]*[:：][ \\t]*)?${DISCOVERED_FROM_KEY}:[ \\t]*([\\w.-]+/[\\w.-]+)[ \\t\\r]*$`,
+  "gm",
+);
 export const PROJECT_DECOMPOSED_MARKER = "<!-- ai-project-decomposed -->";
 export const PROJECT_SYNCED_MARKER = "<!-- ai-project-synced -->";
 export const SYNC_PARENT_MARKER_PREFIX = "<!-- ai-sync-parent:";
