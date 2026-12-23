@@ -146,6 +146,8 @@ export const esMessages: MessageCatalog = {
     `Se produjo un problema durante el despliegue de Release o la verificación smoke${log}.`,
   discoveryDefaultFocusAreas:
     "Todo el repositorio (excepto las rutas protegidas)",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `Se omitió la creación de un Issue de mejora desde ${child} porque no se pudo acceder a los Issues del repositorio principal ${parent} (${code}). Compruebe que la GitHub App esté instalada en el repositorio principal con el permiso \`Issues: Read and write\`.`,
   noFeedbackBody: "(sin contenido de comentarios)",
   noDiff: "(sin diff)",
   noLinkedIssue: "(sin Issue vinculado)",

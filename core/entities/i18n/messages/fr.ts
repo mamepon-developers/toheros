@@ -146,6 +146,8 @@ export const frMessages: MessageCatalog = {
   releaseDeployErrorWaitReason: (log): string =>
     `Un problème est survenu lors du déploiement de la publication ou de la vérification smoke${log}.`,
   discoveryDefaultFocusAreas: "Ensemble du dépôt (hors chemins protégés)",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `La création d'une Issue d'amélioration depuis ${child} a été ignorée, car les Issues du dépôt parent ${parent} sont inaccessibles (${code}). Vérifiez que la GitHub App est installée sur le dépôt parent avec l'autorisation \`Issues: Read and write\`.`,
   noFeedbackBody: "(aucun contenu de retour)",
   noDiff: "(aucun diff)",
   noLinkedIssue: "(aucune Issue liée)",

@@ -140,6 +140,8 @@ export const koMessages: MessageCatalog = {
   releaseDeployErrorWaitReason: (log): string =>
     `릴리스 배포 또는 스모크 검증 중 문제가 발생했습니다${log}.`,
   discoveryDefaultFocusAreas: "저장소 전체 (보호 경로 제외)",
+  discoveryParentAccessDenied: (parent, child, code): string =>
+    `상위 저장소 ${parent}의 Issue에 접근할 수 없어(${code}) ${child}의 개선 Issue 생성을 건너뛰었습니다. GitHub App이 상위 저장소에 설치되어 있고 \`Issues: Read and write\` 권한이 있는지 확인하세요.`,
   noFeedbackBody: "(피드백 본문 없음)",
   noDiff: "(diff 없음)",
   noLinkedIssue: "(연결된 Issue 없음)",

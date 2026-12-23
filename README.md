@@ -347,7 +347,7 @@ flowchart LR
 | 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]`（`Request changes`）<br/>`workflow_run: [completed]`（CI 失敗） | `InReview` / `Wait` → `InProgress` → `InReview`<br/>（上限超過・失敗時は `Wait`） | 人間の `Request changes` 指摘または失敗した CI Check Run 要約をもとに自動修正して Push し、修正サマリーとインライン返信を投稿して再レビューを依頼します（最大 `guardrails.maxReviewIterations` 回、既定 3 回）。 |
 | 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]`（`AI` 付き PR の `Approve`）<br/>`pull_request: [closed]`（非デフォルトブランチ向け PR の人間手動マージ） | `Backlog` / `Ready` / `InProgress` / `InReview` / `Wait` → `Release`<br/>`TaskGroup` / `ProjectGroup` → `Done`<br/>（競合解消不可・失敗時は `Wait`） | 人間が Approve した `AI` ラベル付き PR（単体・子・`AI` 付き親統合 PR）を Squash Merge します（`AI` ラベル無し PR は人間 Approve で自動マージせず、人間が手動マージした際に Bot マージと同じ後処理を実行）。マージ直後に子 Issue・単体 Issue（`Release`）および親 Issue（`Done`）を即 Close し、子 Issue 完了時は `advance-parent` 起動、`tag` ブランチへのマージ時はリリース候補 PR を作成・更新します。 |
 | 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]`（`auto-release:eligible`）<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>（条件不一致は PR コメントなしで `InReview` 維持、マージ失敗時のみ `Wait`） | `guardrails.gate3.enabled: true`（オプトイン）のとき、リスク表・変更規模・保護パス・CI 成功・競合なし・未解決コメントなしをすべて満たす PR を人間の Approve なしで Squash Merge し、マージ直後に対象 Issue を即 Close して必要に応じて `advance-parent` を起動します。 |
-| 8 | 🤖 **`deploy-and-loop.yml`** | `pull_request: [closed]`（①子 PR→統合ブランチ、②単体 PR→`tag`、③親統合 PR→`tag` のマージ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | `tag` ブランチマージ時はスモークテスト（および任意の SSH デプロイ）を実行したうえで、3 種の PR マージをトリガーとして `loop.enabled: true` かつ起票枠内なら Haiku（`issue-discoverer`）で新規 Issue 起票の必要有無を判定し、必要な場合のみ 1 件（不要なら 0 件）の改善 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。 |
+| 8 | 🤖 **`deploy-and-loop.yml`** | `pull_request: [closed]`（①子 PR→統合ブランチ、②単体 PR→`tag`、③親統合 PR→`tag` のマージ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | `tag` ブランチマージ時はスモークテスト（および任意の SSH デプロイ）を実行したうえで、3 種の PR マージをトリガーとして `loop.enabled: true` かつ起票枠内なら Haiku（`issue-discoverer`）で新規 Issue 起票の必要有無を判定し、必要な場合のみ 1 件（不要なら 0 件）の改善 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。`repositories.parents` を設定している場合の起票先は先頭の親リポジトリです（[改善 Issue の起票先](#改善-issue-の起票先親リポジトリ連携時)）。 |
 | 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>`pull_request: [opened, edited]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期に加え、親グループ化時の統合ブランチ自動作成・`status:ready` 着手時の `tag`（および未作成の親統合）ブランチ自動作成・手動 PR 作成時の Issue 本文 `## Pull Request` 記載を行います。子 Issue Close 時は `advance-parent` も起動します。 |
 
 - **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
@@ -721,7 +721,7 @@ Claude の利用量（モデル単価・ターン数・入力量・起動回数�
 | **読み取り専用ツール + 構造化 JSON による出力の限定** | 判定・要約系の役割は読み取り専用ツールと構造化 JSON の出力に限定し、ワークスペースを編集するエージェントは実装・手直し・コンフリクト解消の役割に分けています。 |
 | **Gate 1 / Gate 2 / 手直し回数上限による早期停止** | 仕様段階の Gate 1、実差分の Gate 2、`maxReviewIterations`（既定 3）で、規模超過やリスク違反、収束しない手直しの無駄な実行を早めに止めます。 |
 | **受け入れ条件検収・品質ゲートによる精度担保** | 仕様・`CLAUDE.md`・人間コメントを入力にし、`acceptance-checker` による受け入れ条件の検収と、品質ゲート（lint / typecheck / test 等）の失敗ログを使った自己修正ループで、手戻りを減らします。AI が編集していないファイルの差分も巻き戻します。 |
-| **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。 |
+| **自律起票の上限** | `loop.maxOpenAiBacklogIssues`（既定 2）で、AI が起票した未着手 Issue の数を制限し、起票と実装の連鎖による利用量の増加を防ぎます。`repositories.parents` 設定時は、親リポジトリにある自リポジトリ発の open な `ai-discovered` Issue の数を制限します。 |
 
 #### コストダッシュボードの利用手順（`cost-dashboard.sh`）
 
@@ -880,7 +880,7 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 | **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>PR に `auto-release:eligible` が付与されたとき、または CI が完了したとき（`AI` ラベル付き） | **`auto-merge-gate3.yml`**<br/>（`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `PrMergeLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。CI `pending` 中は保留して完了時に再評価し、不許可時は人間 Approve 待ち） |
 | **`pull_request_review: [submitted]`** / **`workflow_run: [completed]`**<br/>人間（非 Bot）が AI PR に `changes_requested` を送信したとき、または CI（非 Toheros ワークフロー）が失敗したとき | **`revise-pr.yml`**<br/>（`reusable-revise-pr.yml` / `RevisePrHandler`・`ReviseDecideHandler`） | ・レビュー指摘と CI 自己修正を合わせた手直し反復回数上限（`maxReviewIterations`）判定（超過時は Claude 未起動で `Wait` 退避）、失敗 Check Run 要約の取得・秘密情報マスク・上限切り詰め（Toheros 自身の実行は除外）<br/>・`status:inprogress` 更新、PR ブランチ取得、既存フォーマッタ差分記録<br/>・**`revise-pr-decide`（`Prepare` と `Think` の間）**: 外部ユーザーの起動は `skipped_untrusted` で拒否し、隔離コンテナで手直し進行可否・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 修正・要約後)* 未編集差分巻き戻し、品質ゲート実行、パッチ検証後に Push、PR 修正サマリー＆インライン返信投稿、再レビュー依頼、`status:inreview` 更新 |
 | **`pull_request_review: [submitted]`** / **`pull_request: [closed]`**<br/>AI PR または親統合 PR が `approved` されたとき（または親統合 PR が tag ブランチへ手動マージされたとき） | **`approve-release.yml`**<br/>（`reusable-approve-release.yml` / `PromoteReleaseHandler`・`AdvanceParentProjectHandler`） | ・マージ適格性（`auto-release:eligible` または信頼済み Approve＋CI 成功、リリース候補 PR `feature/tag-*` は除外）と競合判定。競合なしなら直接 Squash Merge<br/>・ベース進行時は自動 `git rebase` を試行し、成功時は Claude 不使用で品質ゲート＆チェック②ハード制約を再検証して Squash Merge（保護パス競合時は Claude 未起動で `Wait` 退避）<br/>・単体・子Issue の `status:release` 更新、子Issue の明示的 Close、全子Issue `Release` 到達時の親 `Project` 統合 PR 自動作成、および tag ブランチ向けマージ時のリリース候補 PR 作成・更新 |
-| **`push`（`feature/tag-*`、自動翻訳コミット除外）**<br/>または **`workflow_dispatch`**（`discover_only` 指定可） | **`deploy-and-loop.yml`**<br/>（`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`・`AdvanceParentProjectHandler`） | ・（通常実行時）`commands.smokeTest` および任意 SSH デプロイを実行。通過で対象 `Release` Issue およびマージ済み親統合 PR の親 Issue を完了 Close＆Cross-Repo 親進行通知、失敗で `Wait` 退避<br/>・次期改善 Issue 起票の起動条件（`loop.enabled`・未着手上限 `maxOpenAiBacklogIssues`）判定と、*(Claude 提案後)* 空本文＋`AI`・`ai-discovered` ラベル付き新規 Issue 起票 |
+| **`push`（`feature/tag-*`、自動翻訳コミット除外）**<br/>または **`workflow_dispatch`**（`discover_only` 指定可） | **`deploy-and-loop.yml`**<br/>（`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`・`AdvanceParentProjectHandler`） | ・（通常実行時）`commands.smokeTest` および任意 SSH デプロイを実行。通過で対象 `Release` Issue およびマージ済み親統合 PR の親 Issue を完了 Close＆Cross-Repo 親進行通知、失敗で `Wait` 退避<br/>・次期改善 Issue 起票の起動条件（`loop.enabled`・未着手上限 `maxOpenAiBacklogIssues`）判定と、*(Claude 提案後)* 空本文＋`AI`・`ai-discovered` ラベル付き新規 Issue 起票（`repositories.parents` 設定時は、先頭の親リポジトリに発見元の行だけを本文に持つ Issue を起票） |
 
 > [!NOTE]
 > このリポジトリ（`toheros`）自身には、上記 9 本に加えて `push` / `pull_request` トリガーで並列実行される CI ワークフロー 3 本（`lint.yml` / `typecheck.yml` / `test.yml`）と、`README.md` を自動翻訳する `translate-readme.yml`（[「README の自動翻訳」](#readme-の自動翻訳)参照）も配置されています。
@@ -1739,6 +1739,26 @@ gh secret list   --repo "$TARGET_REPO"
 - `children` / `parents` は配列で、どちらも**複数指定できます（多対多）**。
 - 各要素は `slug`（必須・`owner/repo` 形式）と、`role` / `description`（任意）を持ちます。
 - `slug` が不正な要素、`slug` が重複した要素（大文字小文字を区別しない）、自リポジトリ自身を指す要素は無視されます。
+
+#### 改善 Issue の起票先（親リポジトリ連携時）
+
+`repositories.parents` を設定したリポジトリでは、`deploy-and-loop.yml` の自律起票（`discover_only` を含む）の起票先が**親リポジトリ**に変わります。親を複数指定した場合は**先頭の親**だけが対象です。未設定または空配列の場合は、従来どおり自リポジトリに起票します。起票先を判定するための追加の AI 実行やワークフローはありません。
+
+| 項目 | 親リポジトリ連携時の動作 |
+| :--- | :--- |
+| **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載し、子の `aiLabel` と `ai-discovered` ラベルを付けます。 |
+| **重複判定** | 親の open な全 Issue と同じタイトル（前後・連続する空白と大文字小文字は区別しない）の場合は起票しません。探索プロンプトに渡す既存タイトルは、親の open な Issue のうち新しい順に最大 25 件です。 |
+| **上限判定** | 親の open な `ai-discovered` Issue のうち、発見元が自リポジトリのものを数え、子の `loop.maxOpenAiBacklogIssues` に達していれば起票しません（他の子の分は数えません。ステータスは問いません）。 |
+| **権限エラー** | 親の読み取りまたは起票が権限エラー（401 / 403 / 404）の場合は、子リポジトリにも起票せず、警告ログと Job Summary に理由を出力して成功扱いにします。レート制限などその他のエラーは失敗になります。 |
+
+**必要な権限**: 子リポジトリ用 App に **`Issues: Read and write`** があり、親リポジトリにもインストールされている必要があります。
+
+**注意点**:
+
+- 親リポジトリでも、本機能を含むバージョンのエンジンを使ってください（古いバージョンでは、発見元の行だけの本文が空とみなされず、仕様策定が起動しません）。
+- 親側で仕様策定などが起動するかは、親の設定に従います。子と親で `aiLabel` が異なる場合、子が付けた `aiLabel` では親のワークフローは起動しません。
+- AI が提案した Issue のタイトル（子リポジトリの内容を含みうる）が親リポジトリに公開されます。親の閲覧範囲が子より広い場合は注意してください。
+- 同じ Organization の親に App が未インストールの場合は、トークン発行時の事前検査（`Verify GitHub App Installation Repositories Scope`）でステージが失敗します。別 Organization の親はトークンの対象に含まれないため、上記の権限エラーの扱いになります。
 
 **認証と最小権限の導入手順（Cross-Repo）**: Cross-Repo では、親子それぞれのリポジトリが**各自の GitHub App を使い、権限を分離**します（[Step 4](#step-4-github-appbotの準備) の最小権限方針を拡張）。
 
