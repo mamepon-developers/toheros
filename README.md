@@ -752,7 +752,7 @@ ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh 
 出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。
 
 > [!NOTE]
-> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh` と `templates/caller-repo/{parent,child}/.github/scripts/cost-dashboard.sh` は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（`node scripts/build-cost-dashboard.mjs`）を実行して 3 本の `.sh` ファイルを再生成してください（CI の `tests/cost-dashboard-generate.test.ts` が再生成結果との完全一致を検査します）。
+> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh`（および `build-caller-templates.mjs` が出力する親・子スターター内の `cost-dashboard.sh`）は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（または `pnpm build:templates`）を実行して `.github/scripts/cost-dashboard.sh` を再生成してください（CI の `tests/cost-dashboard-generate.test.ts` および `tests/caller-template-generator.test.ts` が再生成結果との完全一致を検査します）。
 
 ### ワークフローの 4 段階（prepare → decide → think → apply）
 
@@ -1006,22 +1006,10 @@ toheros/
 │   │   └── en/{issue,pull-request}/*.md
 │   ├── locales/                       # 多言語テンプレート（8 ロケール: de / en / es / fr / ko / pt / zh-CN / zh-TW）
 │   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
-│   └── caller-repo/                   # プロダクト側にコピーする導入先スターター（親用 / 子・単体用）
-│       ├── child/                     # 子・単体リポジトリ向けスターター一式
-│       │   ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
-│       │   ├── .github/toheros.config.json
-│       │   ├── .github/workflows/*.yml      # 呼び出し用ワークフロー（project-decomposer.yml を含む全9本）
-│       │   ├── .github/scripts/setup-board.sh    # カンバン作成（--role parent|child 必須）
-│       │   ├── .github/scripts/setup-labels.sh   # ラベル作成（--role parent|child 必須）
-│       │   ├── .github/scripts/cost-dashboard.sh # Claude コスト集計・HTML ダッシュボード生成（--role 必須）
-│       │   ├── .github/scripts/smoke-test.sh     # スモークテストのひな形（--role 必須）
-│       │   └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
-│       └── parent/                    # 親リポジトリ（Cross-Repo 統括）向けスターター一式
-│           ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
-│           ├── .github/toheros.config.json  # repositories.role: "parent" / children 設定例付き
-│           ├── .github/workflows/{spec-writer,parent-project-decomposer,project-decomposer,kanban-sync}.yml # 親用ワークフロー（4本）
-│           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # child と同一（--role 必須）
-│           └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
+│   └── caller-repo/                   # 導入先スターターおよび本リポジトリ共通資産の生成元（重複なし正本 20 ファイル）
+│       ├── shared/                    # 親・子共通の元ファイル（9本: ISSUE_TEMPLATE 3本 / scripts 3本 / workflows 2本 / CLAUDE.md）
+│       ├── child/                     # 子・単体固有の元ファイル（8本: toheros.config.json + 呼び出し用ワークフロー7本）
+│       └── parent/                    # 親固有の元ファイル（3本: toheros.config.json + parent-project-decomposer.yml + project-decomposer.yml）
 ├── README.md                          # 日本語版（正本）
 ├── README.en.md                       # 英語版（translate-readme.yml による自動翻訳物・手動編集不可）
 ├── CLAUDE.md                          # このリポジトリ自身の Claude Code 開発ルール
@@ -1138,18 +1126,16 @@ sequenceDiagram
 ### Step 1. Actions の権限確認とファイルのコピー
 
 1. プロダクト側 Org の **Settings > Actions > General** を開き、**Allow all actions and reusable workflows** が選択されていることを確認します（別 Org のワークフローを呼び出すため）。
-2. 導入先リポジトリの役割に応じて、[`templates/caller-repo/child/`](./templates/caller-repo/child)（**子・単体リポジトリ用**）または [`templates/caller-repo/parent/`](./templates/caller-repo/parent)（**Cross-Repo の親リポジトリ用**）をコピーし、スクリプトに実行権限を付与します。
-   - **子・単体リポジトリ用（`child/`）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
-   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、親 Repo 専用分割（`status:projectgroup` + `AI`）用の `parent-project-decomposer.yml`、子 Repo 同期（`status:sync` / `status:taskgroup`）用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **4 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
+2. 導入先リポジトリの役割に応じて、[`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) で **子・単体リポジトリ用（`--role child`）** または **Cross-Repo の親リポジトリ用（`--role parent`）** のスターター一式を導入先ディレクトリへ直接生成します（スクリプトの実行権限も自動付与されます）。
+   - **子・単体リポジトリ用（`--role child`、全 18 ファイル）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
+   - **親リポジトリ用（`--role parent`、全 13 ファイル）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、親 Repo 専用分割（`status:projectgroup` + `AI`）用の `parent-project-decomposer.yml`、子 Repo 同期（`status:sync` / `status:taskgroup`）用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **4 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
 
 ```bash
 # 子・単体リポジトリへ導入する場合
-cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
-chmod +x /path/to/your-product-repo/.github/scripts/*.sh
+node path/to/toheros/scripts/build-caller-templates.mjs --role child --out /path/to/your-product-repo
 
 # Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / parent-project-decomposer.yml / project-decomposer.yml / kanban-sync.yml の 4 本）
-cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
-chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
+node path/to/toheros/scripts/build-caller-templates.mjs --role parent --out /path/to/your-parent-repo
 ```
 
 | コピーされるファイル | 対象セット | 動くタイミング |
@@ -1899,7 +1885,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **本リポジトリのリリース手順（`feature/tag-X.Y.Z` 内で完結）**: リリース後の別 PR は作らず、1 本のリリース PR（`feature/tag-X.Y.Z` → `develop`）内でタグ作成とエンジン参照更新まで完結させます。
   1. **`C1` の確認**: `feature/tag-X.Y.Z` 上で収録変更および `README.en.md` の翻訳コミットが揃い、必須チェック 4 本（`Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）が Green になったコミット（`C1`）を確認します。
   2. **`vX.Y.Z` タグ作成**: `C1` にリリースタグ `vX.Y.Z` を作成して push します。
-  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチに、自己呼び出し・スターター計 20 ワークフローの `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
+  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチ上で `node scripts/build-caller-templates.mjs --pin-engine <C1の40桁SHA> vX.Y.Z` を実行し、`templates/caller-repo/{shared,child,parent}/` 内のワークフロー元ファイル 11 本と本リポジトリの `.github/workflows/` 自己呼び出し 9 本の `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に一括更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
   4. **Approve → Create a merge commit**: リリース PR を Approve（メンテナー作成 PR の場合のみ PR Bypass を使用）し、**Create a merge commit** で `develop` にマージします。
 - **リリース手順書**: CHANGELOG の更新から GitHub Release の作成・既存タグへの遡及作成までの手順は [`docs/release.md`](./docs/release.md) を参照してください。
 
@@ -2011,8 +1997,29 @@ pnpm test                                             # 単体テスト (node --
 bash .github/scripts/smoke-test.sh                                  # スモークテスト一括実行
 bash .github/scripts/setup-board.sh --role child --check-workflows  # カンバンのビルトイン Workflows 設定監査
 bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 日の Claude コスト集計ダッシュボード生成
-pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
+pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から .github/scripts/cost-dashboard.sh を再生成
+pnpm build:templates                                                # 本リポジトリ共通 .github/** 12本を更新し dist/caller-repo/{parent,child} にスターター一式を生成
+node scripts/build-caller-templates.mjs --check                     # 元ファイルとコミット済み生成物12本のバイト一致・未登録重複ファイルなしを非破壊検査
 ```
+
+### スターター・自己呼び出しテンプレートの生成と編集手順
+
+リポジトリ内の [`templates/caller-repo/{shared,child,parent}/`](./templates/caller-repo) には**重複コピーを一切置かず、20 個の静的元ファイルのみ**を保持しています。導入先スターター（親用 13 個・子用 18 個）および本リポジトリが共通利用する 12 個（呼び出しワークフロー 9 本・`setup-board.sh`・`cost-dashboard.sh`・`.github/ISSUE_TEMPLATE/config.yml`）の計 **43 出力**は、[`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) の単一マニフェスト定義（`CALLER_TEMPLATE_MANIFEST`、全 21 エントリ：`templates/caller-repo/` の 20 個＋`scripts/cost-dashboard/main.ts` からの直接 esbuild バンドル 1 エントリ）からヘッダーなしで生成します（GitHub Actions の実行に必要な本リポジトリ `.github/**` の 12 個のみコミットし、親・子スターター一式は `dist/caller-repo/{parent,child}` または `--role <parent|child> --out <dir>` へオンデマンド出力します）。
+
+- **編集手順（生成物の直接編集禁止）**:
+  1. 本リポジトリの生成対象出力（`.github/workflows/{spec-writer,...}.yml` 等 12 個）を直接編集せず、`templates/caller-repo/{shared,child,parent}/` 内の対応する元ファイルを編集します（`cost-dashboard.sh` は `scripts/cost-dashboard/`・`src/logic/implement/CostDashboard*.ts` を編集します）。
+  2. `pnpm build:templates`（`node scripts/build-caller-templates.mjs`）を実行すると、本リポジトリの `.github/**` 12 個が更新され、あわせて `dist/caller-repo/{parent,child}`（`.gitignore` 対象）に親・子スターター一式が出力されます。
+  3. リリース手順 `C2` でエンジンの固定 SHA を更新する際は、`node scripts/build-caller-templates.mjs --pin-engine <40桁SHA> vX.Y.Z` を実行すると元ファイル 11 本と本リポジトリの `.github/workflows/` 9 本（および `dist/caller-repo`）が一括更新されます（`.github/dependabot.yml` でも `mamepon-developers/toheros*` を除外し、生成物のみの単独書き換えを防いでいます）。
+  4. `pnpm test`（`tests/caller-template-generator.test.ts`）が作業ツリーを書き換えずに全出力とのバイト一致と `templates/caller-repo/` への重複ファイル混入なしを検査し、不整合があれば該当パスを表示して失敗します。
+
+| 分類 | 元ファイル | 出力先 | 件数・備考 |
+| :--- | :--- | :--- | :--- |
+| **3 者すべて同一**<br>（親用・子用・toheros） | `shared/.github/ISSUE_TEMPLATE/config.yml`<br>`shared/.github/scripts/setup-board.sh`<br>`shared/.github/workflows/{kanban-sync,spec-writer}.yml`<br>`scripts/cost-dashboard/main.ts`（`esbuild` 直接生成） | `parent` / `child` / `toheros` | 元 5 エントリ → 出力 15 個（うち workflow 2 本は「親用＝子用 10 個」と「子用＝toheros workflow 9 個」の重複部分） |
+| **親用と子用で同一** | `shared/.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md}`<br>`shared/.github/scripts/{setup-labels,smoke-test}.sh`<br>`shared/CLAUDE.md` | `parent` / `child` | 元 5 個 → 出力 10 個（上記 5 個と合わせて親用・子用で同一のファイルは計 **10 個**） |
+| **子用と toheros で同一** | `child/.github/workflows/{approve-release,auto-merge-gate3,deploy-and-loop,implementer,review-gate,revise-pr}.yml` | `child` / `toheros` | 元 6 個 → 出力 12 個（3 者同一の 2 本＋下記 `child` 版 `project-decomposer.yml` と合わせて子用・toheros 同一 workflow は計 **9 個**） |
+| **1 つしかない** | `parent/.github/workflows/parent-project-decomposer.yml` | `parent` | 元 1 個 → 出力 1 個（親スターター専用。子スターター単体専用のファイルは 0 個） |
+| **同名で差分あり** | `parent/.github/workflows/project-decomposer.yml`（→ `parent`）<br>`child/.github/workflows/project-decomposer.yml`（→ `child` / `toheros`）<br>`parent/.github/toheros.config.json`（→ `parent`）<br>`child/.github/toheros.config.json`（→ `child`） | 役割別の出力先 | 2 組（元 4 個 → 出力 5 個）。独自置換構文を入れず有効な YAML / JSON として出力先別に保持 |
+| **生成対象外** | `.github/workflows/reusable-*.yml`（10 本）<br>`.github/actions/*/action.yml`（4 本）<br>`.github/workflows/{check-develop-base,check-release-version,lint,release,test,translate-readme,typecheck}.yml`（7 本）および `.github/dependabot.yml`<br>ルート `CLAUDE.md`・`.github/toheros.config.json`・`.github/scripts/{smoke-test,setup-labels}.sh`・`.github/ISSUE_TEMPLATE/task-spec.md`（5 本）<br>`templates/{github,locales}/**` | なし（直接管理） | `reusable-*` と `actions/*` はエンジン本体、CI / Release / 翻訳 7 本と `dependabot.yml` は toheros 固有 CI（Dependabot 更新対象）、ルート `CLAUDE.md` 等 5 本は toheros 自身のプロダクト固有設定、`templates/{github,locales}/**` は実行時描画用テンプレートのため対象外 |
 
 - **並列 CI ワークフローと `develop` Rulesets**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)（チェック名: `lint`）・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)（`typecheck`）・[`.github/workflows/test.yml`](./.github/workflows/test.yml)（`test`）の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（チェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します。これら 4 本のチェックは `refs/heads/develop` 対象の Ruleset `protect-develop-branch`（Bypass なし・直接 push / force push / 削除禁止・Merge commit のみ許可）で Required status checks（`integration_id: 15368`）として強制され、あわせて `require-develop-review`（承認 1 件必須・Repository Admin の PR Bypass のみ許可）によりレビュー記録を残します（詳細は[「バージョン管理とリリース手順」](#バージョン管理とリリース手順semver4-階層ブランチ)参照）。
 
