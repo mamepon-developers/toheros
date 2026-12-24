@@ -9,6 +9,23 @@
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-24
+
+破壊的変更: なし
+
+呼び出し側の更新: 不要
+
+### Added
+
+- 境界での生値からドメイン VO への変換・正規化を一元化する `VoNormalization` モジュールと、全レイヤー向けの型付き共通モック工場（`tests/helpers/mocks.ts`）を追加 (#1362, #1363, #1367, #1368)
+
+### Changed
+
+- `src/**/interfaces/**` の任意メソッド・任意関数プロパティおよび DI 依存への `?.()` オプショナル呼び出しを廃止し、実装の登録・委譲漏れを型とアーキテクチャテストで検出するよう変更 (#1362, #1363)
+- 肥大化していた `PrMergeLogic` と `ProjectLogic` を領域別の 9 つの Logic クラス（`DiscoveryLogic`・`RevisionLogic`・`ReleasePromotionLogic`・`ProtectedPathLogic`・`BranchNamingLogic`・`DecompositionLogic`・`SyncLogic`・`ParentAggregationLogic`・`ParentSplitLogic`）に分割 (#1365, #1366)
+- `src/logic/**` 全クラスおよび `WorkspaceFileReader` のインターフェース引数・DTO から VO と生値の混在ユニオンおよびローカル unwrap 関数を廃止し、VO 専用インターフェースに統一 (#1367, #1368)
+- 解説スライドに v4.5.0 までの変更と新規スライドを反映 (7834ae7)
+
 ## [4.5.0] - 2026-12-23
 
 破壊的変更: なし
@@ -766,7 +783,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...HEAD
+[4.6.0]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/mamepon-developers/toheros/compare/v4.2.0...v4.3.0
