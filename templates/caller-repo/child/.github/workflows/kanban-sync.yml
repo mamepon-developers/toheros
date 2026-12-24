@@ -65,7 +65,7 @@ jobs:
           github.event.action == 'edited'
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@df72eaa2b89422950feaaf1dafc790a4f926f070 # v4.6.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-kanban-sync.yml@a8eaf0b6f42dcae4ed0417012fbb747362d314c9 # v4.6.1
     with:
       issue-number: ${{ github.event.issue.number || inputs.parent_issue_number || format('pr-{0}', github.event.pull_request.number) }}
       pr-number: ${{ github.event.pull_request.number || '' }}
