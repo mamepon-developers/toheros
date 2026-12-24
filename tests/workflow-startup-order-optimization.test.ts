@@ -43,7 +43,6 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { EvaluateGateHandler } from "../src/handler/implement/EvaluateGateHandler.ts";
 import { ImplementThinkHandler } from "../src/handler/implement/ImplementThinkHandler.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import type { IImplementApplyHandler } from "../src/handler/interfaces/IImplementHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
@@ -70,6 +69,7 @@ import {
   createMockPullRequestPresenter,
   createPromoteReleaseContext,
   createPromoteReleaseReloadableContext,
+  createWiredPromoteReleaseHandler,
 } from "./helpers/mocks.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
@@ -83,11 +83,11 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const readWf = (f: string) =>
       readFileSync(join(REPO_ROOT, ".github", "workflows", f), "utf8");
 
-    const pd = readWf("project-decomposer.yml");
+    const pd = readWf("issue-decompose-project.yml");
     assert.match(pd, /types:\s*\[labeled\]/);
     assert.doesNotMatch(pd, /\bopened\b/);
 
-    const sw = readWf("spec-writer.yml");
+    const sw = readWf("issue-write-spec.yml");
     for (const excluded of [
       "human-decision-required",
       "status:projectgroup",
@@ -103,15 +103,15 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         sw.includes(
           `!contains(github.event.issue.labels.*.name, '${excluded}')`,
         ),
-        `spec-writer.yml must exclude ${excluded}`,
+        `issue-write-spec.yml must exclude ${excluded}`,
       );
     }
 
-    const ks = readWf("kanban-sync.yml");
+    const ks = readWf("board-sync.yml");
     assert.ok(ks.includes("!endsWith(github.event.sender.login, '[bot]')"));
     assert.ok(ks.includes("github.event.sender.type != 'Bot'"));
 
-    const ar = readWf("approve-release.yml");
+    const ar = readWf("release-promote.yml");
     assert.match(ar, /pull_request:\s*\n\s+types:\s*\[closed\]/);
     assert.ok(ar.includes("github.event.pull_request.merged == true"));
   });
@@ -249,7 +249,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       prs: ReadonlyArray<{ number: number; title?: string | null }>;
       closes?: readonly number[];
     }> = [];
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
@@ -385,7 +385,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const merged: number[] = [];
     let escalated = false;
     const sha = CommitSha.of("a".repeat(40));
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),

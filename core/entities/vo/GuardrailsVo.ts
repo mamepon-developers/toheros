@@ -509,8 +509,6 @@ export type GuardrailsPlain = {
   readonly gate1: Gate1ConfigPlain;
   readonly gate2: Gate2ConfigPlain;
   readonly gate3: Gate3ConfigPlain;
-  readonly maxChangedFiles: number | null;
-  readonly maxChangedLines: number | null;
   readonly maxReviewIterations: number;
   readonly autoRebaseOnConflict: boolean;
   readonly protectedGlobs: readonly string[];
@@ -525,8 +523,6 @@ export const guardrailsToPlain = (g: {
   readonly gate1: Gate1ConfigVo;
   readonly gate2: Gate2ConfigVo;
   readonly gate3: Gate3ConfigVo;
-  readonly maxChangedFiles: Nullable<PositiveIntVo>;
-  readonly maxChangedLines: Nullable<PositiveIntVo>;
   readonly maxReviewIterations: PositiveIntVo;
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
@@ -538,8 +534,6 @@ export const guardrailsToPlain = (g: {
   gate1: g.gate1.toPlain(),
   gate2: g.gate2.toPlain(),
   gate3: g.gate3.toPlain(),
-  maxChangedFiles: g.maxChangedFiles?.getValue() ?? null,
-  maxChangedLines: g.maxChangedLines?.getValue() ?? null,
   maxReviewIterations: g.maxReviewIterations.getValue(),
   autoRebaseOnConflict: g.autoRebaseOnConflict.getValue(),
   protectedGlobs: g.protectedGlobs.map((p) => p.getValue()),

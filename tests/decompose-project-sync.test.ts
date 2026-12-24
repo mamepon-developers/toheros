@@ -584,9 +584,25 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
         "workflows",
       ),
     ]) {
-      const pd = readFileSync(join(base, "project-decomposer.yml"), "utf8");
-      const sw = readFileSync(join(base, "spec-writer.yml"), "utf8");
+      const pd = readFileSync(
+        join(base, "issue-decompose-project.yml"),
+        "utf8",
+      );
       assert.ok(pd.includes("github.event.label.name == 'status:sync'"));
+    }
+
+    for (const base of [
+      join(REPO_ROOT, ".github", "workflows"),
+      join(
+        REPO_ROOT,
+        "templates",
+        "caller-repo",
+        "shared",
+        ".github",
+        "workflows",
+      ),
+    ]) {
+      const sw = readFileSync(join(base, "issue-write-spec.yml"), "utf8");
       assert.ok(
         sw.includes(
           "!contains(github.event.issue.labels.*.name, 'status:sync')",

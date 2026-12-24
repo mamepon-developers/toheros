@@ -9,6 +9,43 @@
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-24
+
+破壊的変更: あり
+
+- エンジン本体の Reusable Workflow 全 10 本（`.github/workflows/reusable-*.yml`）を `reusable-<対象ドメイン>-<動作>.yml` 形式にリネームし、呼び出し側ワークフロー（`templates/caller-repo/**`）も `<対象ドメイン>-<動作>.yml` 形式に統一しました（子リポジトリ完了時の親リポジトリ通知 `advance-parent` の `workflow_dispatch` 先は `kanban-sync.yml` から `board-sync.yml` に変更。いずれも旧ファイル名へのフォールバックはありません）。
+- 既定の設定ファイルパスを `.github/toheros.config.json`（単一パス）に一本化し、旧ファイル名（`.github/ai-loop.config.json` / `.github/toheros.json`）へのフォールバックを撤去しました。**`.github/toheros.config.json` が存在せず旧ファイル名のみが残っている場合の挙動**は次のとおりです。
+  1. ローカル設定を読む通常ステージ（仕様策定・Project 分割・実装・カンバン同期・デプロイ等）は、警告・エラーを出さずエンジン既定値（`{}`）で動作し、旧ファイル内のカスタム `guardrails` / `commands` 等は**適用されません**。
+  2. ベースブランチから設定を読む PR 系ステージ（`pr-review` / `pr-revise` / `release-promote` / `pr-auto-merge`）は、`.github/toheros.config.json` を取得できない旨の警告ログ（`[config] Could not load .github/toheros.config.json from base branch ...`）を出力したうえで既定値（`{}`）で継続します。
+  3. 親リポジトリ連携（`repositories.parents`）での改善 Issue 起票時は、親の既定ブランチに `.github/toheros.config.json` が無いため「設定を読めない」として警告ログと Job Summary を出力し、起票をスキップして正常終了します。
+- 非推奨の設定キーであったトップレベルの `locale`（統合キー `language` へ移行）およびトップレベルの `guardrails.maxChangedFiles` / `guardrails.maxChangedLines`（ゲート別の `guardrails.gate1` / `gate2` / `gate3` 配下へ移行）を廃止しました（指定されていても無視されます）。
+- Issue 本文の旧 HTML コメントマーカー（`<!-- ai-pr-link-start -->`..`end` および `<!-- ai-child-pr-links-start -->`..`end`）の後方互換認識を撤去し、`<!-- toheros:pr-section:start -->`..`end` に一本化しました（進行中の Issue に旧マーカーのみがある場合は既存ブロックの置換ではなく新マーカーでのセクション追記になります）。あわせて Claude 応答 JSON の旧互換フォールバック（`depends_on` 省略時の直列チェーン化、`issue-discoverer` の `should_create` 省略時起票）を撤去しました。
+- **移行手順（旧バージョンから v5.0.0 へ更新するリポジトリ）**:
+  1. **設定ファイルのリネームと旧キー移行**: `.github/ai-loop.config.json` または `.github/toheros.json` を使用している場合は `git mv` で `.github/toheros.config.json` にリネームし、`locale` は `language` へ、トップレベルの `guardrails.maxChangedFiles` / `guardrails.maxChangedLines` は `guardrails.gate1`・`gate2`・`gate3` 配下の同名キーへ移してください。
+  2. **呼び出し側ワークフローと `uses:` の同時更新**: 実行中のワークフロー Run や進行中の Project がないことを確認したうえで、`.github/workflows/` 配下の呼び出し側ワークフローを新ファイル名へリネームし、各ファイルの `uses:` の **Reusable Workflow ファイル名（`reusable-<対象ドメイン>-<動作>.yml`）と v5.0.0 の 40 桁コミット SHA（`# v5.0.0`）を必ず同時に更新**してデフォルトブランチへ反映してください（ファイル名変更により GitHub Actions 上は別ワークフロー扱いとなり、実行履歴や無効化状態は引き継がれません）。
+  3. **OIDC 信頼ポリシーの確認**: クラウド側や Anthropic Workload Identity Federation の OIDC 信頼ポリシーで `job_workflow_ref` に個別の `reusable-*.yml` ファイル名を指定している場合（例: `reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml`）は、新ファイル名（`reusable-issue-implement.yml` / `reusable-pr-revise.yml` / `reusable-release-promote.yml` 等）へ更新してください（ワイルドカード `mamepon-developers/toheros/.github/workflows/*` 指定の場合は変更不要です）。
+  4. **親子連携（`repositories.parents` / `repositories.children`）の切り替え順序**: 子リポジトリ側を本版へ更新すると親リポジトリの `board-sync.yml` に対して `workflow_dispatch` を送信し、親の `.github/toheros.config.json` を参照するため、**必ず先に親リポジトリの設定ファイル（`.github/toheros.config.json`）とワークフロー（`board-sync.yml` ほか 4 本）を更新してデフォルトブランチへ反映してから、各子リポジトリを更新**してください。
+
+呼び出し側の更新: 必要
+- 親用: `kanban-sync.yml` → `board-sync.yml`、`spec-writer.yml` → `issue-write-spec.yml`、`project-decomposer.yml` → `issue-decompose-project.yml`、`parent-project-decomposer.yml` → `issue-decompose-group.yml` へリネームし、各 `uses:` の呼び出し先を `reusable-board-sync.yml` / `reusable-issue-write-spec.yml` / `reusable-issue-decompose-project.yml` / `reusable-issue-decompose-group.yml` へ更新（`CLAUDE.md` の設定パス・`locale` 記述更新を含む） (#1373, #1377)
+- 子用: `kanban-sync.yml` → `board-sync.yml`、`spec-writer.yml` → `issue-write-spec.yml`、`project-decomposer.yml` → `issue-decompose-project.yml`、`implementer.yml` → `issue-implement.yml`、`review-gate.yml` → `pr-review.yml`、`revise-pr.yml` → `pr-revise.yml`、`auto-merge-gate3.yml` → `pr-auto-merge.yml`、`approve-release.yml` → `release-promote.yml`、`deploy-and-loop.yml` → `release-deploy.yml` へリネームし、各 `uses:` の呼び出し先を対応する `reusable-<対象ドメイン>-<動作>.yml` へ更新（`pr-revise.yml` の除外パスおよび `CLAUDE.md` の更新を含む） (#1373, #1377)
+
+### Changed
+
+- 親用・子用の単一生成元テンプレートを `templates/caller-repo/{shared,child,parent}` に集約し、単一マニフェスト（`scripts/build-caller-templates.mjs`）からの一括生成・一致検証に移行 (#1370, #1372)
+- 呼び出し側ワークフロー（`child` 9 件・`parent` 4 件・本リポジトリ 9 件）のファイル名を `<対象ドメイン>-<動作>.yml` 形式に統一し、Cross-Repo `advance-parent` の dispatch 先（`board-sync.yml`）、CI 失敗要約の除外対象（新旧両対応）、およびコストダッシュボードの非 Claude ワークフロー判定（新旧両対応）を更新 (#1373)
+- Reusable Workflow 全 10 本のファイル名を `reusable-<対象ドメイン>-<動作>.yml`（`reusable-board-sync.yml` / `reusable-issue-write-spec.yml` / `reusable-issue-decompose-project.yml` / `reusable-issue-decompose-group.yml` / `reusable-issue-implement.yml` / `reusable-pr-review.yml` / `reusable-pr-revise.yml` / `reusable-pr-auto-merge.yml` / `reusable-release-promote.yml` / `reusable-release-deploy.yml`）にリネームし、スターターテンプレート・SHA 一括固定処理・除外リストを更新 (#1377)
+- 既定の設定ファイルパス（`DEFAULT_CONFIG_PATH`）を `.github/toheros.config.json` の単一パスに統一し、`AiLoopConfigDto` を `ToherosConfigDto` に、内部環境変数・バンドル識別子 `AI_LOOP_*` / `__AI_LOOP_*` を `TOHEROS_*` / `__TOHEROS_*` に改称 (#1377)
+- `ImplementHandler`・`RevisePrHandler`・`PromoteReleaseHandler`・`EvaluateGateHandler` の `@optional()` 具象フォールバック生成と未使用の単一ジョブ実行経路を整理し、コンストラクタ DI 注入に統一 (#1377)
+
+### Removed
+
+- 設定ファイルの複数候補フォールバック（`PREVIOUS_CONFIG_PATH` / `LEGACY_CONFIG_PATH` / `CONFIG_PATH_CANDIDATES` による `.github/toheros.json` および `.github/ai-loop.config.json` の探索）を削除 (#1377)
+- 非推奨のトップレベル `locale` 設定キーおよびトップレベル `guardrails.maxChangedFiles` / `guardrails.maxChangedLines` フォールバックを削除 (#1377)
+- 旧 HTML コメントマーカー（`<!-- ai-pr-link-start -->`..`end`、`<!-- ai-child-pr-links-start -->`..`end`）の後方互換処理を削除 (#1377)
+- Claude 応答 JSON の旧形式フォールバック（`DecompositionLogic.resolveChildTaskDependencyGraph` の `depends_on` 省略時直列チェーン化、および `parseIssueDiscovererOutput` の `should_create` 省略時起票）を削除 (#1377)
+- `@deprecated` な `GitHubItemStateDto`、`buildLegacyContainer`、および `CLAUDE_CLI_CACHE_PREFIX` 環境変数フォールバックを削除 (#1377)
+
 ## [4.6.1] - 2026-12-24
 
 破壊的変更: なし
@@ -793,7 +830,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...v5.0.0
 [4.6.1]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...v4.5.0

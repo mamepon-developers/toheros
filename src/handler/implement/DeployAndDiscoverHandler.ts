@@ -9,12 +9,12 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
-  type AiLoopConfigDto,
   type CrossRepoParentTargetDto,
   type DeployAndDiscoverResultDto,
   type ParentDiscoveryStateDto,
   parseIssueDiscovererOutput,
   type ReachedDiscoveryLimitDto,
+  type ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   AppError,
@@ -260,7 +260,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     )
       return finish(null);
     let applyAiLabel = true;
-    let parentConfig: AiLoopConfigDto | null = null;
+    let parentConfig: ToherosConfigDto | null = null;
     let parentState: ParentDiscoveryStateDto | undefined;
     let openPerChildCount = 0;
     let openTotalCount = 0;

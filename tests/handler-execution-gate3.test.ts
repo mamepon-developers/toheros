@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import type {
-  AiLoopConfigDto,
   IssueContextDto,
   KanbanLabelSyncRequestDto,
   PullRequestContextDto,
+  ToherosConfigDto,
 } from "../core/entities/dto/index.ts";
 import {
   type IShellExecutor,
@@ -31,7 +31,12 @@ import {
 import { DI_TYPES } from "../src/DITypes.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { AutoMergeGate3Handler } from "../src/handler/implement/AutoMergeGate3Handler.ts";
+import { PromoteReleaseApplyHandler } from "../src/handler/implement/PromoteReleaseApplyHandler.ts";
+import { PromoteReleaseEffects } from "../src/handler/implement/PromoteReleaseEffects.ts";
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
+import { PromoteReleasePrepareHandler } from "../src/handler/implement/PromoteReleasePrepareHandler.ts";
+import { PromoteReleaseSupport } from "../src/handler/implement/PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "../src/handler/implement/PromoteReleaseThinkHandler.ts";
 import type {
   AutoMergeGate3ContextDto,
   IAutoMergeGate3Handler,
@@ -81,6 +86,11 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     [DI_TYPES.ReleasePromotionLogic, ReleasePromotionLogic],
     [DI_TYPES.GitWorkspace, GitWorkspace],
     [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
+    [DI_TYPES.PromoteReleaseSupport, PromoteReleaseSupport],
+    [DI_TYPES.PromoteReleaseEffects, PromoteReleaseEffects],
+    [DI_TYPES.PromoteReleasePrepareHandler, PromoteReleasePrepareHandler],
+    [DI_TYPES.PromoteReleaseThinkHandler, PromoteReleaseThinkHandler],
+    [DI_TYPES.PromoteReleaseApplyHandler, PromoteReleaseApplyHandler],
     [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
     [DI_TYPES.AutoMergeGate3Handler, AutoMergeGate3Handler],
   ] as const)
@@ -135,7 +145,7 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
   const base = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
       guardrails: { gate3: { enabled: gate3Enabled } },
     }),
-    config: AiLoopConfigDto = base,
+    config: ToherosConfigDto = base,
     configLogic = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
   const repo = new RepositorySlug("mamepon-developers/toheros"),
     issue: IssueContextDto = {

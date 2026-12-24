@@ -780,11 +780,11 @@ describe("Decide -> BundleLoader -> Think / TranslateReadme E2E routing (#981)",
     }
   });
 
-  it("reusable-implementer.yml / reusable-revise-pr.yml の think ジョブが Decide 成果物をダウンロードしてから Think ステージを起動する", () => {
+  it("reusable-issue-implement.yml / reusable-pr-revise.yml の think ジョブが Decide 成果物をダウンロードしてから Think ステージを起動する", () => {
     const gha = (inner: string) => `${"$"}{{ ${inner} }}`;
     for (const [file, prefix, stageName] of [
-      ["reusable-implementer.yml", "implement", "implement-think"],
-      ["reusable-revise-pr.yml", "revise-pr", "revise-pr-think"],
+      ["reusable-issue-implement.yml", "implement", "implement-think"],
+      ["reusable-pr-revise.yml", "revise-pr", "revise-pr-think"],
     ] as const) {
       const wf = parseWorkflowYaml(
         readFileSync(join(ROOT, ".github", "workflows", file), "utf8"),

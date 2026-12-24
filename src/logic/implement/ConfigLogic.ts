@@ -22,12 +22,12 @@ import {
   DEFAULT_TRACKER_PROVIDER,
 } from "../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   DiscoveredFromChildrenConfigDto,
   GuardrailsConfigDto,
   RepositoryHierarchyConfigDto,
   RepositoryLinkDto,
   RiskMatrixDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
@@ -139,16 +139,10 @@ const gate3Limit = (v: unknown, defaultLimit: number): number | null => {
 const resolveGateLimits = (
   g1RawVal: unknown,
   g2RawVal: unknown,
-  legacyRawVal: unknown,
   defaultLimit: number,
 ): { gate1: number | null; gate2: number | null } => {
   const g2Parsed = parseMaxLimit(g2RawVal),
-    legParsed = parseMaxLimit(legacyRawVal),
-    g2Max = g2Parsed.valid
-      ? g2Parsed.value
-      : legParsed.valid
-        ? legParsed.value
-        : defaultLimit,
+    g2Max = g2Parsed.valid ? g2Parsed.value : defaultLimit,
     g1Parsed = parseMaxLimit(g1RawVal),
     rawG1 = g1Parsed.valid ? g1Parsed.value : g2Max,
     g1Max = g2Max !== null && (rawG1 === null || rawG1 > g2Max) ? g2Max : rawG1;
@@ -266,13 +260,11 @@ export class ConfigLogic implements IConfigLogic {
       files = resolveGateLimits(
         g1.maxChangedFiles,
         g2.maxChangedFiles,
-        s.maxChangedFiles,
         DEFAULT_MAX_CHANGED_FILES,
       ),
       lines = resolveGateLimits(
         g1.maxChangedLines,
         g2.maxChangedLines,
-        s.maxChangedLines,
         DEFAULT_MAX_CHANGED_LINES,
       );
     const toLimitVo = (n: number | null): PositiveIntVo | null =>
@@ -307,8 +299,6 @@ export class ConfigLogic implements IConfigLogic {
           bool(g3.excludeProjectChildPr, false),
         ),
       }),
-      maxChangedFiles: toLimitVo(files.gate2),
-      maxChangedLines: toLimitVo(lines.gate2),
       maxReviewIterations: new PositiveIntVo(
         this.normalizeMaxReviewIterations(s.maxReviewIterations),
       ),
@@ -332,8 +322,8 @@ export class ConfigLogic implements IConfigLogic {
       : trimmed(raw, DEFAULT_OUTPUT_LANGUAGE);
   }
 
-  normalizeLocale(explicit: unknown, language?: string): SupportedLocale {
-    return resolveLocale(explicit, language);
+  normalizeLocale(_explicit: unknown, language?: string): SupportedLocale {
+    return resolveLocale(undefined, language);
   }
 
   resolveDisplayLocale(language?: unknown): DisplayLocale {
@@ -543,11 +533,11 @@ export class ConfigLogic implements IConfigLogic {
   normalizeConfig(
     raw: Readonly<Record<string, unknown>> = {},
     options?: NormalizeConfigOptions,
-  ): AiLoopConfigDto {
+  ): ToherosConfigDto {
     const s = rec(raw),
       language = this.normalizeOutputLanguage(s.language),
-      // 統合キー `language` から表示ロケールを導出し、有効な旧キー `locale`（非推奨）があれば優先する
-      locale = this.normalizeLocale(s.locale, language),
+      displayLocale = this.resolveDisplayLocale(s.language),
+      locale = displayLocale.getValue(),
       anth = rec(s.anthropic),
       oidc = rec(anth.oidc),
       b = rec(s.board),
@@ -639,16 +629,16 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  private resolvePlainCommands(config: AiLoopConfigDto): RepoCommandsPlain {
+  private resolvePlainCommands(config: ToherosConfigDto): RepoCommandsPlain {
     return config.commands.toPlain();
   }
 
-  private resolvePlainGuardrails(config: AiLoopConfigDto): GuardrailsPlain {
+  private resolvePlainGuardrails(config: ToherosConfigDto): GuardrailsPlain {
     return guardrailsToPlain(config.guardrails);
   }
 
   private resolvePlainRepositories(
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
   ): PromptRepoConfigPlain["repositories"] {
     const r = config.repositories;
     if (!r || (!r.role && r.children.length === 0 && r.parents.length === 0))
@@ -665,7 +655,7 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {
+  buildPromptConfig(config: ToherosConfigDto): PromptRepoConfigPlain {
     const repositories = this.resolvePlainRepositories(config);
     return {
       aiLabel: config.aiLabel.getValue(),
@@ -681,7 +671,7 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  buildPromptRepoConfigJson(config: AiLoopConfigDto): string {
+  buildPromptRepoConfigJson(config: ToherosConfigDto): string {
     const repositories = this.resolvePlainRepositories(config);
     return JSON.stringify({
       aiLabel: config.aiLabel.getValue(),

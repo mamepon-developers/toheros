@@ -147,7 +147,10 @@ const task = (title: string, target?: string) => ({
 describe("DecomposeProjectHandler multi-repo (#1106 / #1285)", () => {
   it("status:projectgroup は childRepositories 設定時でも全タスクを同一リポジトリ内のマーカー付き仕様本文で起票する", async () => {
     const h = harness({
-      tasks: [task("self", PARENT), task("other", CHILD)],
+      tasks: [
+        task("self", PARENT),
+        { ...task("other", CHILD), depends_on: [1] },
+      ],
     });
     const res = await h.run([CHILD]);
     assert.equal(res.success && res.data?.outcome.getValue(), "decomposed");

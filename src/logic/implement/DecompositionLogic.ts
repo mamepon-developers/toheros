@@ -183,10 +183,7 @@ export class DecompositionLogic implements IDecompositionLogic {
   ): ChildTaskDependencyGraphDto {
     const n = tasks.length;
     if (n === 0) return { dependencies: [], criticalPath: [] };
-    // 旧形式（全タスクで depends_on が配列でない）は推奨順序どおりの直列チェーンとみなす
-    const legacy = tasks.every((t) => !Array.isArray(t?.depends_on));
     const dependencies = tasks.map((t, idx): number[] => {
-      if (legacy) return idx > 0 ? [idx - 1] : [];
       const deps = new Set<number>();
       for (const v of Array.isArray(t?.depends_on) ? t.depends_on : []) {
         const s = String(v ?? "").trim();

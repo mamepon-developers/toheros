@@ -37,7 +37,6 @@ import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPull
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { EvaluateGateHandler } from "../src/handler/implement/EvaluateGateHandler.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import type { IAutoMergeGate3Handler } from "../src/handler/interfaces/IAutoMergeGate3Handler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
@@ -54,6 +53,7 @@ import {
   createMockIssuePresenter,
   createMockKanbanPresenter,
   createMockPullRequestPresenter,
+  createWiredPromoteReleaseHandler,
 } from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
@@ -213,7 +213,7 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
     const syncedStatuses: string[] = [];
     let mergedCount = 0;
 
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       releasePromotionLogic,
       diffGuardrailLogic,
@@ -324,7 +324,7 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
 
   it("PromoteReleaseHandler（A案）: Wait + auto-release:blocked の PR で外部 CI が failed の場合、無言スキップせず保留理由をコメント投稿する", async () => {
     const waitComments: string[] = [];
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       releasePromotionLogic,
       diffGuardrailLogic,
@@ -544,10 +544,10 @@ describe("Issue #1015 Fix 2: Head CI 判定での Toheros 自身ワークフロ�
     assert.equal(stateFailed.equals(HeadCiStateVo.Failed), true);
   });
 
-  it("review-gate.yml（本体および caller-repo テンプレート）: opened は ai/issue-* のみに限定し、カスタムブランチでの opened + labeled 二重起動を防ぐ", () => {
+  it("pr-review.yml（本体および caller-repo テンプレート）: opened は ai/issue-* のみに限定し、カスタムブランチでの opened + labeled 二重起動を防ぐ", () => {
     for (const rel of [
-      ".github/workflows/review-gate.yml",
-      "templates/caller-repo/child/.github/workflows/review-gate.yml",
+      ".github/workflows/pr-review.yml",
+      "templates/caller-repo/child/.github/workflows/pr-review.yml",
     ]) {
       const content = readFileSync(
         join(import.meta.dirname, "..", rel),
@@ -574,7 +574,7 @@ describe("Issue #1015 Fix 3: 早期 Approve 時の InReview 維持とマージ�
     const postedComments: string[] = [];
     const waitComments: string[] = [];
 
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       releasePromotionLogic,
       diffGuardrailLogic,

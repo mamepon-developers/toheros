@@ -25,6 +25,7 @@ import {
   PullRequestNumber,
   TextVo,
 } from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileTextAsync } from "../scripts/build-caller-templates.mjs";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import {
   COST_DASHBOARD_SCRIPT,
@@ -32,7 +33,9 @@ import {
 } from "../src/logic/implement/CostDashboardClientAssets.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 import { CostDashboardRenderLogic } from "../src/logic/implement/CostDashboardRenderLogic.ts";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
+const { childDir: GENERATED_CHILD_DIR } = await ensureGeneratedStarters();
 const SELF_SCRIPT_PATH = join(
   import.meta.dirname,
   "..",
@@ -41,11 +44,7 @@ const SELF_SCRIPT_PATH = join(
   "cost-dashboard.sh",
 );
 const TEMPLATE_SCRIPT_PATH = join(
-  import.meta.dirname,
-  "..",
-  "templates",
-  "caller-repo",
-  "child",
+  GENERATED_CHILD_DIR,
   ".github",
   "scripts",
   "cost-dashboard.sh",
@@ -60,10 +59,23 @@ function extractNodeHeredoc(source: string): string {
 }
 
 describe("cost-dashboard.sh (.github & caller-repo template)", () => {
-  it("keeps .github/scripts/cost-dashboard.sh and templates/caller-repo/.github/scripts/cost-dashboard.sh identical, executable, and syntactically valid", () => {
+  it("keeps .github/scripts/cost-dashboard.sh and templates/caller-repo/.github/scripts/cost-dashboard.sh identical, executable, and syntactically valid", async () => {
     const selfSrc = readFileSync(SELF_SCRIPT_PATH, "utf8");
     const tmplSrc = readFileSync(TEMPLATE_SCRIPT_PATH, "utf8");
-    assert.equal(selfSrc, tmplSrc);
+    assert.equal(
+      selfSrc,
+      await getExpectedStarterFileTextAsync(
+        "toheros",
+        ".github/scripts/cost-dashboard.sh",
+      ),
+    );
+    assert.equal(
+      tmplSrc,
+      await getExpectedStarterFileTextAsync(
+        "child",
+        ".github/scripts/cost-dashboard.sh",
+      ),
+    );
     assert.notEqual(statSync(SELF_SCRIPT_PATH).mode & 0o111, 0);
     assert.notEqual(statSync(TEMPLATE_SCRIPT_PATH).mode & 0o111, 0);
 
@@ -75,6 +87,18 @@ describe("cost-dashboard.sh (.github & caller-repo template)", () => {
       execFileSync(process.execPath, ["--check", mjsPath]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+
+    for (const nonClaudeWf of [
+      "board-sync.yml",
+      "pr-auto-merge.yml",
+      "kanban-sync.yml",
+      "auto-merge-gate3.yml",
+    ]) {
+      assert.ok(
+        selfSrc.includes(`"${nonClaudeWf}"`),
+        `cost-dashboard.sh NON_CLAUDE_WORKFLOW_FILES must include ${nonClaudeWf}`,
+      );
     }
 
     const gitignore = readFileSync(
@@ -245,27 +269,27 @@ process.exit(2);
           {
             id: 1,
             name: "AI Project Decomposer",
-            path: ".github/workflows/project-decomposer.yml",
+            path: ".github/workflows/issue-decompose-project.yml",
           },
           {
             id: 2,
             name: "AI Implementer",
-            path: ".github/workflows/implementer.yml",
+            path: ".github/workflows/issue-implement.yml",
           },
           {
             id: 3,
             name: "AI Review Gate",
-            path: ".github/workflows/review-gate.yml",
+            path: ".github/workflows/pr-review.yml",
           },
           {
             id: 4,
             name: "Release Deploy, Verify & Autonomous Loop",
-            path: ".github/workflows/deploy-and-loop.yml",
+            path: ".github/workflows/release-deploy.yml",
           },
           {
             id: 5,
             name: "Kanban Label Sync",
-            path: ".github/workflows/kanban-sync.yml",
+            path: ".github/workflows/board-sync.yml",
           },
         ],
         runs: [

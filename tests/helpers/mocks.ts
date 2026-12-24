@@ -1,10 +1,20 @@
 import type { RevisePrContextDto } from "../../core/entities/dto/index.ts";
+import type { IShellExecutor } from "../../core/entities/utility/index.ts";
 import type { IClientBoardApi } from "../../src/client/interfaces/IClientBoardApi.ts";
 import type { IClientCheckRunApi } from "../../src/client/interfaces/IClientCheckRunApi.ts";
 import type { IClientIssueApi } from "../../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../../src/client/interfaces/IClientLabelApi.ts";
 import type { IClientPullRequestApi } from "../../src/client/interfaces/IClientPullRequestApi.ts";
 import type { IClientRunContext } from "../../src/client/interfaces/IClientRunContext.ts";
+import { PromoteReleaseApplyHandler } from "../../src/handler/implement/PromoteReleaseApplyHandler.ts";
+import { PromoteReleaseEffects } from "../../src/handler/implement/PromoteReleaseEffects.ts";
+import { PromoteReleaseHandler } from "../../src/handler/implement/PromoteReleaseHandler.ts";
+import { PromoteReleasePrepareHandler } from "../../src/handler/implement/PromoteReleasePrepareHandler.ts";
+import { PromoteReleaseSupport } from "../../src/handler/implement/PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "../../src/handler/implement/PromoteReleaseThinkHandler.ts";
+import { RevisePrApplySupport } from "../../src/handler/implement/RevisePrApplySupport.ts";
+import { RevisePrHandler } from "../../src/handler/implement/RevisePrHandler.ts";
+import { RevisePrThinkHandler } from "../../src/handler/implement/RevisePrThinkHandler.ts";
 import type { IAdvanceParentProjectHandler } from "../../src/handler/interfaces/IAdvanceParentProjectHandler.ts";
 import type {
   AutoMergeGate3ContextDto,
@@ -49,9 +59,14 @@ import type {
   IWriteSpecHandler,
   WriteSpecContextDto,
 } from "../../src/handler/interfaces/IWriteSpecHandler.ts";
+import type { IBranchLogic } from "../../src/logic/interfaces/IBranchLogic.ts";
 import type { IBranchNamingLogic } from "../../src/logic/interfaces/IBranchNamingLogic.ts";
+import type { IConfigLogic } from "../../src/logic/interfaces/IConfigLogic.ts";
 import type { IDecompositionLogic } from "../../src/logic/interfaces/IDecompositionLogic.ts";
+import type { IDiffGuardrailLogic } from "../../src/logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IDiscoveryLogic } from "../../src/logic/interfaces/IDiscoveryLogic.ts";
+import type { IExecutionProfileLogic } from "../../src/logic/interfaces/IExecutionProfileLogic.ts";
+import type { IKanbanLogic } from "../../src/logic/interfaces/IKanbanLogic.ts";
 import type { IParentAggregationLogic } from "../../src/logic/interfaces/IParentAggregationLogic.ts";
 import type { IParentSplitLogic } from "../../src/logic/interfaces/IParentSplitLogic.ts";
 import type { IPatchVerificationLogic } from "../../src/logic/interfaces/IPatchVerificationLogic.ts";
@@ -61,6 +76,7 @@ import type { IRevisionLogic } from "../../src/logic/interfaces/IRevisionLogic.t
 import type { IRiskLogic } from "../../src/logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../src/logic/interfaces/IStateTransitionLogic.ts";
 import type { ISyncLogic } from "../../src/logic/interfaces/ISyncLogic.ts";
+import type { IVersionLogic } from "../../src/logic/interfaces/IVersionLogic.ts";
 import type { IActionOutputPresenter } from "../../src/presenter/interfaces/IActionOutputPresenter.ts";
 import type { ICrossRepoDispatchPresenter } from "../../src/presenter/interfaces/ICrossRepoDispatchPresenter.ts";
 import type { IIssuePresenter } from "../../src/presenter/interfaces/IIssuePresenter.ts";
@@ -1342,4 +1358,130 @@ export function createDeployAndDiscoverContext(
     loadParentDiscoveryState: null,
     ...input,
   };
+}
+
+/** 分割サブハンドラーを組み立てた実体の PromoteReleaseHandler を単体テスト用に生成する。 */
+export function createWiredPromoteReleaseHandler(
+  configLogic: IConfigLogic,
+  releasePromotionLogic: IReleasePromotionLogic,
+  diffGuardrailLogic: IDiffGuardrailLogic,
+  oidcAuth: IOidcAuthProvider,
+  claudeRepo: IClaudeRepository,
+  issuePresenter: IIssuePresenter,
+  prPresenter: IPullRequestPresenter,
+  kanbanPresenter: IKanbanPresenter,
+  shell: IShellExecutor,
+  workspace: IGitWorkspace,
+  publisher: IGitPublisher | undefined,
+  patchVerifier: IPatchVerificationLogic | undefined,
+  versionLogic: IVersionLogic,
+  stateTransition: IStateTransitionLogic,
+  branchLogic: IBranchLogic,
+): PromoteReleaseHandler {
+  const support = new PromoteReleaseSupport(
+    shell,
+    stateTransition,
+    branchLogic,
+  );
+  const effects = new PromoteReleaseEffects(
+    releasePromotionLogic,
+    issuePresenter,
+    prPresenter,
+    kanbanPresenter,
+    versionLogic,
+    support,
+  );
+  const prepareHandler = new PromoteReleasePrepareHandler(
+    releasePromotionLogic,
+    oidcAuth,
+    prPresenter,
+    shell,
+    workspace,
+    support,
+    effects,
+  );
+  const thinkHandler = new PromoteReleaseThinkHandler(
+    configLogic,
+    releasePromotionLogic,
+    claudeRepo,
+    issuePresenter,
+    shell,
+    workspace,
+    stateTransition,
+    support,
+    effects,
+  );
+  const applyHandler = new PromoteReleaseApplyHandler(
+    releasePromotionLogic,
+    diffGuardrailLogic,
+    issuePresenter,
+    prPresenter,
+    shell,
+    workspace,
+    publisher,
+    patchVerifier,
+    support,
+    effects,
+    thinkHandler,
+  );
+  return new PromoteReleaseHandler(
+    stateTransition,
+    prepareHandler,
+    thinkHandler,
+    applyHandler,
+  );
+}
+
+/** 分割サブハンドラーを組み立てた実体の RevisePrHandler を単体テスト用に生成する。 */
+export function createWiredRevisePrHandler(
+  configLogic: IConfigLogic,
+  revisionLogic: IRevisionLogic,
+  protectedPathLogic: IProtectedPathLogic,
+  kanbanLogic: IKanbanLogic,
+  claudeRepo: IClaudeRepository,
+  issuePresenter: IIssuePresenter,
+  prPresenter: IPullRequestPresenter,
+  kanbanPresenter: IKanbanPresenter,
+  shell: IShellExecutor,
+  git: IGitWorkspace,
+  publisher: IGitPublisher | undefined,
+  patchVerifier: IPatchVerificationLogic | undefined,
+  stateTransition: IStateTransitionLogic,
+  branchLogic: IBranchLogic,
+  riskLogic: IRiskLogic,
+  executionProfileLogic?: IExecutionProfileLogic,
+): RevisePrHandler {
+  const thinkHandler = new RevisePrThinkHandler(
+    configLogic,
+    revisionLogic,
+    kanbanLogic,
+    claudeRepo,
+    shell,
+    git,
+    executionProfileLogic,
+  );
+  const applySupport = new RevisePrApplySupport(
+    revisionLogic,
+    issuePresenter,
+    prPresenter,
+    kanbanPresenter,
+    git,
+    stateTransition,
+    riskLogic,
+    thinkHandler,
+  );
+  return new RevisePrHandler(
+    revisionLogic,
+    protectedPathLogic,
+    issuePresenter,
+    prPresenter,
+    kanbanPresenter,
+    git,
+    publisher,
+    patchVerifier,
+    stateTransition,
+    branchLogic,
+    thinkHandler,
+    applySupport,
+  );
 }

@@ -2,34 +2,44 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 import {
   parseWorkflowYaml,
   type YamlObject,
 } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
+const { childDir: GENERATED_CHILD_DIR } = await ensureGeneratedStarters();
 const SELF_WORKFLOWS_DIR = join(REPO_ROOT, ".github", "workflows");
-const STARTER_WORKFLOWS_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "child",
-  ".github",
-  "workflows",
-);
+const STARTER_WORKFLOWS_DIR = join(GENERATED_CHILD_DIR, ".github", "workflows");
 const gha = (inner: string) => `${"$"}{{ ${inner} }}`;
 
 const EXPECTED_CALLER_FILES = [
-  "approve-release.yml",
-  "auto-merge-gate3.yml",
-  "deploy-and-loop.yml",
-  "implementer.yml",
-  "kanban-sync.yml",
-  "project-decomposer.yml",
-  "review-gate.yml",
-  "revise-pr.yml",
-  "spec-writer.yml",
+  "board-sync.yml",
+  "issue-decompose-project.yml",
+  "issue-implement.yml",
+  "issue-write-spec.yml",
+  "pr-auto-merge.yml",
+  "pr-review.yml",
+  "pr-revise.yml",
+  "release-deploy.yml",
+  "release-promote.yml",
 ] as const;
+
+const CALLER_TO_REUSABLE: Readonly<
+  Record<(typeof EXPECTED_CALLER_FILES)[number], string>
+> = {
+  "board-sync.yml": "reusable-board-sync.yml",
+  "issue-decompose-project.yml": "reusable-issue-decompose-project.yml",
+  "issue-implement.yml": "reusable-issue-implement.yml",
+  "issue-write-spec.yml": "reusable-issue-write-spec.yml",
+  "pr-auto-merge.yml": "reusable-pr-auto-merge.yml",
+  "pr-review.yml": "reusable-pr-review.yml",
+  "pr-revise.yml": "reusable-pr-revise.yml",
+  "release-deploy.yml": "reusable-release-deploy.yml",
+  "release-promote.yml": "reusable-release-promote.yml",
+};
 
 type ConcurrencySpec = {
   readonly group?: string;
@@ -83,6 +93,7 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
     assert.equal(targets.length, 18);
 
     for (const file of EXPECTED_CALLER_FILES) {
+      const rel = `.github/workflows/${file}`;
       const selfSrc = readFileSync(join(SELF_WORKFLOWS_DIR, file), "utf8");
       const starterSrc = readFileSync(
         join(STARTER_WORKFLOWS_DIR, file),
@@ -90,8 +101,13 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
       );
       assert.equal(
         selfSrc,
+        getExpectedStarterFileText("toheros", rel),
+        `.github/workflows/${file} must match generated caller template output`,
+      );
+      assert.equal(
         starterSrc,
-        `.github/workflows/${file} and templates/caller-repo/child/.github/workflows/${file} must be byte-for-byte identical`,
+        getExpectedStarterFileText("child", rel),
+        `generated child ${rel} must match generated caller template output`,
       );
     }
 
@@ -140,33 +156,33 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
     const expectedLockGroups: Readonly<
       Record<(typeof EXPECTED_CALLER_FILES)[number], readonly string[]>
     > = {
-      "approve-release.yml": [
+      "release-promote.yml": [
         `${prepareKey}-think`,
         prepareKey,
         `toheros-${gha("github.repository")}-issue-${gha("needs.apply.outputs.parent-issue-number")}`,
       ],
-      "auto-merge-gate3.yml": [
+      "pr-auto-merge.yml": [
         resolveKey,
         `toheros-${gha("github.repository")}-issue-${gha("needs.auto-merge-gate3.outputs.parent-issue-number")}`,
       ],
-      "deploy-and-loop.yml": [deployKey, deployKey],
-      "implementer.yml": [
+      "release-deploy.yml": [deployKey, deployKey],
+      "issue-implement.yml": [
         `${prepareKey}-decide`,
         `${prepareKey}-think`,
         prepareKey,
       ],
-      "kanban-sync.yml": [
+      "board-sync.yml": [
         issueKey,
         `toheros-${gha("github.repository")}-issue-${gha("needs.sync-kanban.outputs.parent-issue-number")}`,
       ],
-      "project-decomposer.yml": [issueKey],
-      "review-gate.yml": [`${resolveKey}-think`, resolveKey],
-      "revise-pr.yml": [
+      "issue-decompose-project.yml": [issueKey],
+      "pr-review.yml": [`${resolveKey}-think`, resolveKey],
+      "pr-revise.yml": [
         `${prepareKey}-decide`,
         `${prepareKey}-think`,
         prepareKey,
       ],
-      "spec-writer.yml": [issueKey],
+      "issue-write-spec.yml": [issueKey],
     };
 
     for (const callerFile of EXPECTED_CALLER_FILES) {
@@ -178,7 +194,7 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
       const callerJob = Object.values(callerJobs)[0];
       assert.ok(callerJob?.uses, `${callerFile} must declare uses`);
 
-      const expectedReusable = `reusable-${callerFile}`;
+      const expectedReusable = CALLER_TO_REUSABLE[callerFile];
       assert.ok(
         callerJob.uses.includes(`.github/workflows/${expectedReusable}@`),
         `${callerFile} must call ${expectedReusable} (got ${callerJob.uses})`,
@@ -218,8 +234,8 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
     }
   });
 
-  it("revise-pr.yml・approve-release.yml が一次ノイズ抑止の author_association if: を維持し、Collaborator Permission API を最終信頼境界として明記している", () => {
-    for (const file of ["approve-release.yml", "revise-pr.yml"] as const) {
+  it("pr-revise.yml・release-promote.yml が一次ノイズ抑止の author_association if: を維持し、Collaborator Permission API を最終信頼境界として明記している", () => {
+    for (const file of ["release-promote.yml", "pr-revise.yml"] as const) {
       for (const dir of [SELF_WORKFLOWS_DIR, STARTER_WORKFLOWS_DIR]) {
         const src = readFileSync(join(dir, file), "utf8");
         const { jobs } = parseRawWorkflow(src);

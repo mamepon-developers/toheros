@@ -26,7 +26,6 @@ import {
   RevisePrPrepareOutcomeVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
-import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
@@ -35,6 +34,7 @@ import {
   createMockIssuePresenter,
   createMockKanbanPresenter,
   createMockPullRequestPresenter,
+  createWiredRevisePrHandler,
 } from "./helpers/mocks.ts";
 
 const A = "a".repeat(40);
@@ -159,7 +159,7 @@ function build(
       return {};
     },
   };
-  const h = new RevisePrHandler(
+  const h = createWiredRevisePrHandler(
     { buildPromptRepoConfigJson: () => "{}" } as never,
     prMerge as never,
     prMerge as never,

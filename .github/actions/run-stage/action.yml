@@ -188,7 +188,7 @@ runs:
       shell: bash
       env:
         STAGE_NAME: ${{ inputs.stage }}
-        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        TOHEROS_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
         ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
         ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
         ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
@@ -224,7 +224,7 @@ runs:
       shell: bash
       env:
         STAGE_NAME: ${{ inputs.stage }}
-        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        TOHEROS_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
         ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
         ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
         ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
@@ -259,7 +259,7 @@ runs:
         fi
 
     # 4. Cross-Repo 子 Issue 完了時（sync-kanban / promote-release-apply / auto-merge-gate3 / deploy-and-discover）:
-    #    親 Repo 単体・permission-actions: write のみの最小権限トークンを発行し、親 Repo の kanban-sync.yml を workflow_dispatch する。
+    #    親 Repo 単体・permission-actions: write のみの最小権限トークンを発行し、親 Repo の board-sync.yml を workflow_dispatch する。
     - name: Resolve Cross-Repo Parent Dispatch Scope
       id: cross-dispatch-scope
       if: ${{ (inputs.stage == 'sync-kanban' || inputs.stage == 'promote-release-apply' || inputs.stage == 'auto-merge-gate3' || inputs.stage == 'deploy-and-discover') && (steps.run-deterministic.outputs.cross-parent-repository != '' || steps.run-hybrid.outputs.cross-parent-repository != '') && (steps.run-deterministic.outputs.cross-parent-issue-number != '' || steps.run-hybrid.outputs.cross-parent-issue-number != '') }}

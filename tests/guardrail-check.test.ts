@@ -39,8 +39,8 @@ const sampleMonorepoConfig: PartialAiLoopConfig = {
 describe("evaluateDiffGuardrails", () => {
   it("defaults maxChangedFiles to 12, maxChangedLines to 400, maxReviewIterations to 3, and default 3x3 riskMatrix / gates", () => {
     const cfg = normalizeConfig({});
-    assert.equal(cfg.guardrails.maxChangedFiles, 12);
-    assert.equal(cfg.guardrails.maxChangedLines, 400);
+    assert.equal(cfg.guardrails.gate2.maxChangedFiles, 12);
+    assert.equal(cfg.guardrails.gate2.maxChangedLines, 400);
     assert.equal(cfg.guardrails.maxReviewIterations, 3);
     assert.equal(cfg.guardrails.gate1.enabled, true);
     assert.equal(cfg.guardrails.gate1.requireRiskLabels, true);
@@ -65,8 +65,10 @@ describe("evaluateDiffGuardrails", () => {
       rawDiffOutput: "",
       config: {
         guardrails: {
-          maxChangedFiles: null,
-          maxChangedLines: 0,
+          gate2: {
+            maxChangedFiles: null,
+            maxChangedLines: 0,
+          },
           protectedGlobs: [],
         },
       },
@@ -271,20 +273,20 @@ describe("evaluateDiffGuardrails gate2.maxChangedFiles (#401)", () => {
     assert.ok(res.violations.some((v) => v.includes("maxChangedFiles")));
   });
 
-  it("falls back to top-level maxChangedFiles on hand-crafted DTOs without gate2", () => {
+  it("uses default limits when gate2 limits are omitted and enforces gate2.maxChangedFiles when specified", () => {
     const logic = createContainer({}).get<IDiffGuardrailLogic>(
       DI_TYPES.DiffGuardrailLogic,
     );
-    const res = logic.evaluate({
+    const enforced = logic.evaluate({
       numstatOutput,
       guardrails: {
-        maxChangedFiles: new PositiveIntVo(5),
+        gate2: { maxChangedFiles: new PositiveIntVo(5) },
         protectedGlobs: [],
       },
     });
-    assert.equal(res.passed.getValue(), false);
+    assert.equal(enforced.passed.getValue(), false);
     assert.ok(
-      res.violations.some((v) => v.getValue().includes("maxChangedFiles")),
+      enforced.violations.some((v) => v.getValue().includes("maxChangedFiles")),
     );
   });
 });

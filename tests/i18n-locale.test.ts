@@ -120,13 +120,14 @@ describe("ConfigLogic locale and default project integration PR title", () => {
     assert.equal(normalizeLocale(undefined, "English"), "en");
     assert.equal(normalizeConfig({}).locale, "ja");
     assert.equal(normalizeConfig({ language: "English" }).locale, "en");
+    assert.equal(normalizeConfig({ locale: "en" }).locale, "ja");
     assert.equal(
       normalizeConfig({ language: "Japanese", locale: "en" }).locale,
-      "en",
+      "ja",
     );
     assert.equal(
       normalizeConfig({ language: "English", locale: "ja" }).locale,
-      "ja",
+      "en",
     );
     assert.equal(
       normalizeConfig({ language: "English", locale: "it" }).locale,
@@ -134,7 +135,7 @@ describe("ConfigLogic locale and default project integration PR title", () => {
     );
     assert.equal(
       normalizeConfig({ language: "English", locale: "fr" }).locale,
-      "fr",
+      "en",
     );
   });
 
@@ -151,13 +152,13 @@ describe("ConfigLogic locale and default project integration PR title", () => {
     assert.equal(
       normalizeConfig({ language: "Japanese", locale: "en" }).pullRequest
         .projectIntegration.titleTemplate,
-      DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN,
+      DEFAULT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
     );
 
     const customTitle = "Custom Project #{{ISSUE_NUMBER}} Integration";
     assert.equal(
       normalizeConfig({
-        locale: "en",
+        language: "en",
         pullRequest: { projectIntegration: { titleTemplate: customTitle } },
       }).pullRequest.projectIntegration.titleTemplate,
       customTitle,

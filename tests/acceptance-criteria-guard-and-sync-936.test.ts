@@ -845,7 +845,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     // 1. Issue 本文からの関連 PR 番号抽出（子 PR リンクやタイトル末尾の (#Issue) は誤抽出しない）
     assert.deepEqual(
       extractLinkedPullRequestNumbersFromIssueBody(
-        "<!-- ai-pr-link-start -->\n## Pull Request\n- Refs #896 feat: test (#884)\n<!-- ai-pr-link-end -->",
+        "<!-- toheros:pr-section:start -->\n## Pull Request\n- Refs #896 feat: test (#884)\n<!-- toheros:pr-section:end -->",
       ),
       [896],
     );
@@ -857,7 +857,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     );
     assert.deepEqual(
       extractLinkedPullRequestNumbersFromIssueBody(
-        "統合 PR: [#923](https://github.com/mamepon-developers/toheros/pull/923) <!-- toheros:project-integration-pr -->\n\n<!-- ai-child-pr-links-start -->\n## Pull Request\n- Refs #890: Refs #899 feat\n<!-- ai-child-pr-links-end -->",
+        "統合 PR: [#923](https://github.com/mamepon-developers/toheros/pull/923) <!-- toheros:project-integration-pr -->\n\n<!-- toheros:pr-section:start -->\n## Pull Request\n- Refs #890: Refs #899 feat\n<!-- toheros:pr-section:end -->",
       ),
       [923],
     );
@@ -911,7 +911,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
       state: ItemStateVo.Open,
       title: new TextVo("feat: still open PR"),
       body: new BodyVo(
-        "<!-- ai-pr-link-start -->\n## Pull Request\n- Refs #922 feat (#919)\n<!-- ai-pr-link-end -->",
+        "<!-- toheros:pr-section:start -->\n## Pull Request\n- Refs #922 feat (#919)\n<!-- toheros:pr-section:end -->",
       ),
       labels: [new LabelName("status:wait")],
       hasParent: new FlagVo(false),

@@ -2,9 +2,9 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type {
-  AiLoopConfigDto,
   IssueContextDto,
   PullRequestContextDto,
+  ToherosConfigDto,
 } from "../core/entities/dto/index.ts";
 import {
   type IShellExecutor,
@@ -621,7 +621,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     const partialConfig = {
       ...customConfig,
       anthropic: { oidc: customConfig.anthropic.oidc },
-    } as unknown as AiLoopConfigDto;
+    } as unknown as ToherosConfigDto;
     await runImplementFlow(
       h.implement,
       createImplementContext({

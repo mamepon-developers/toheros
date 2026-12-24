@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
-  CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
   DEFAULT_PROTECTED_GLOBS,
 } from "../core/entities/constants/index.ts";
 import type {
@@ -418,7 +418,7 @@ describe("Security: untrusted input filtering (author_association)", () => {
 });
 
 describe("Security: PR-stage config is loaded from the base branch", () => {
-  it("evaluate-gate reads toheros.json via git show on the base branch", async () => {
+  it("evaluate-gate reads toheros.config.json via git show on the base branch", async () => {
     const { c, captured } = buildContainer({
       ev: prEvent(undefined),
       capture: (cmd) =>
@@ -437,7 +437,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
         (cmd) =>
           cmd.includes("git fetch") &&
           cmd.includes("'develop'") &&
-          cmd.includes("FETCH_HEAD:.github/toheros.json"),
+          cmd.includes("FETCH_HEAD:.github/toheros.config.json"),
       ),
       captured.join("\n"),
     );
@@ -448,7 +448,7 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     assert.equal(ctx.config.commands.test.getValue(), "echo base");
   });
 
-  it("新パスが取得できない場合のみ旧パスを git show で試す", async () => {
+  it("既定パスが取得できない場合でも旧パスへのフォールバックは行わず既定値を使う", async () => {
     const { c, captured } = buildContainer({
       ev: prEvent(undefined),
       capture: (cmd) => {
@@ -461,9 +461,10 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
     const ctx = await c
       .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
       .loadEvaluateGateThinkInput();
-    assert.equal(ctx.config.commands.test.getValue(), "echo legacy");
+    assert.equal(ctx.config.commands.test.getValue(), "pnpm test");
     const shows = captured.filter((cmd) => cmd.includes("git show"));
-    assert.ok(shows[0].includes("FETCH_HEAD:.github/toheros.json"));
+    assert.equal(shows.length, 1);
+    assert.ok(shows[0].includes("FETCH_HEAD:.github/toheros.config.json"));
   });
 
   it("新パスがあれば旧パスは試さない", async () => {
@@ -596,17 +597,20 @@ describe("Security: protected paths are rejected before push", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(
         [
-          "templates/caller-repo/child/.github/workflows/spec-writer.yml",
-          "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
-          "templates/caller-repo/child/.github/scripts/setup-labels.sh",
-          "templates/caller-repo/parent/.github/scripts/setup-board.sh",
+          "templates/caller-repo/shared/.github/workflows/issue-write-spec.yml",
+          "templates/caller-repo/child/.github/workflows/issue-implement.yml",
+          "templates/caller-repo/parent/.github/workflows/issue-decompose-project.yml",
+          "templates/caller-repo/shared/.github/scripts/setup-labels.sh",
+          "templates/caller-repo/shared/.github/scripts/setup-board.sh",
           "templates/caller-repo/parent/.github/toheros.config.json",
+          "templates/caller-repo/shared/CLAUDE.md",
         ].join("\n"),
         repoGlobs,
       ),
       [
-        "templates/caller-repo/child/.github/workflows/spec-writer.yml",
-        "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
+        "templates/caller-repo/shared/.github/workflows/issue-write-spec.yml",
+        "templates/caller-repo/child/.github/workflows/issue-implement.yml",
+        "templates/caller-repo/parent/.github/workflows/issue-decompose-project.yml",
       ],
     );
   });
@@ -619,7 +623,7 @@ describe("Security: protected paths are rejected before push", () => {
     );
     const globs = [
       ...configLogic.normalizeConfig({}).guardrails.protectedGlobs,
-      ...toTrimmedTextVoList(CONFIG_PATH_CANDIDATES),
+      ...toTrimmedTextVoList([DEFAULT_CONFIG_PATH]),
     ];
 
     assert.deepEqual(

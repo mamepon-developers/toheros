@@ -58,7 +58,7 @@ export interface DecomposedTaskDto {
   readonly specMarkdown: TextVo | null;
   /** 起票先リポジトリ（`owner/repo`）。未指定は自リポジトリ。 */
   readonly targetRepository: RepositorySlug | null;
-  /** depends_on が配列で指定されたか（未指定は旧形式の直列チェーン扱い）。 */
+  /** depends_on が配列で明示指定されたか。 */
   readonly hasDependsOn: FlagVo;
   /** 同一バッチ内は 1 始まりの番号、既存の外部 Issue は `owner/repo#123`。 */
   readonly dependsOn: readonly TextVo[];
@@ -539,7 +539,7 @@ export function parseReviewJudgeOutput(
 
 /**
  * issue-discoverer の応答をパースする。
- * `should_create` が明示 `false` の場合は起票しない（0 件）。省略時は後方互換として非空 `title` の有無に従う。
+ * `should_create === true` かつ非空の `title`（または `titles`）がある場合のみ起票対象とする。
  */
 export function parseIssueDiscovererOutput(
   input: unknown,
@@ -567,9 +567,7 @@ export function parseIssueDiscovererOutput(
     }
   }
   const shouldCreate =
-    shouldCreateOpt !== null
-      ? shouldCreateOpt.getValue() && candidates.length > 0
-      : candidates.length > 0;
+    shouldCreateOpt?.getValue() === true && candidates.length > 0;
   const activeTitles = shouldCreate ? candidates : [];
   return ok(ErrorCode.Success, {
     shouldCreate: new FlagVo(shouldCreate),

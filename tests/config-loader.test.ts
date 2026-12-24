@@ -110,14 +110,14 @@ describe("loadRepoConfig", () => {
 
   it("merges a valid config with defaults", () => {
     withTempConfig(
-      '{ "aiLabel": "MyAI", "guardrails": { "maxChangedFiles": 5 } }',
+      '{ "aiLabel": "MyAI", "guardrails": { "gate2": { "maxChangedFiles": 5 } } }',
       (path) => {
         const config = loadRepoConfig(path);
         assert.equal(config.aiLabel, "MyAI");
-        assert.equal(config.guardrails.maxChangedFiles, 5);
+        assert.equal(config.guardrails.gate2.maxChangedFiles, 5);
         assert.equal(
-          config.guardrails.maxChangedLines,
-          DEFAULT_CONFIG.guardrails.maxChangedLines,
+          config.guardrails.gate2.maxChangedLines,
+          DEFAULT_CONFIG.guardrails.gate2.maxChangedLines,
         );
       },
     );
@@ -452,19 +452,13 @@ describe("normalizeMaxReviewIterations", () => {
 });
 
 describe("gate1 / gate2 maxChangedLines normalization", () => {
-  function lines(
-    raw: PartialAiLoopConfig,
-  ): [number | null, number | null, number | null] {
+  function lines(raw: PartialAiLoopConfig): [number | null, number | null] {
     const g = normalizeConfig(raw).guardrails;
-    return [
-      g.gate1.maxChangedLines,
-      g.gate2.maxChangedLines,
-      g.maxChangedLines,
-    ];
+    return [g.gate1.maxChangedLines, g.gate2.maxChangedLines];
   }
 
-  it("defaults both gates (and the legacy key) to 400", () => {
-    assert.deepEqual(lines({}), [400, 400, 400]);
+  it("defaults both gates to 400", () => {
+    assert.deepEqual(lines({}), [400, 400]);
   });
 
   it("allows gate1 and gate2 to be configured separately", () => {
@@ -475,7 +469,7 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
           gate2: { maxChangedLines: 500 },
         },
       }),
-      [300, 500, 500],
+      [300, 500],
     );
   });
 
@@ -487,7 +481,7 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
           gate2: { maxChangedLines: 500 },
         },
       }),
-      [500, 500, 500],
+      [500, 500],
     );
   });
 
@@ -499,7 +493,7 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
           gate2: { maxChangedLines: 500 },
         },
       }),
-      [500, 500, 500],
+      [500, 500],
     );
     assert.deepEqual(
       lines({
@@ -508,7 +502,7 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
           gate2: { maxChangedLines: 500 },
         },
       }),
-      [500, 500, 500],
+      [500, 500],
     );
   });
 
@@ -516,11 +510,10 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
     assert.deepEqual(lines({ guardrails: { gate2: { maxChangedLines: 0 } } }), [
       null,
       null,
-      null,
     ]);
     assert.deepEqual(
       lines({ guardrails: { gate2: { maxChangedLines: null } } }),
-      [null, null, null],
+      [null, null],
     );
   });
 
@@ -532,26 +525,26 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
           gate2: { maxChangedLines: null },
         },
       }),
-      [200, null, null],
+      [200, null],
     );
   });
 
-  it("falls back to the legacy guardrails.maxChangedLines", () => {
+  it("ignores legacy guardrails.maxChangedLines and applies defaults unless gate1/gate2 are set", () => {
     assert.deepEqual(
       lines({ guardrails: { maxChangedLines: 250 } }),
-      [250, 250, 250],
+      [400, 400],
     );
     assert.deepEqual(
       lines({
         guardrails: { maxChangedLines: 250, gate1: { maxChangedLines: 100 } },
       }),
-      [100, 250, 250],
+      [100, 400],
     );
     assert.deepEqual(
       lines({
         guardrails: { maxChangedLines: 250, gate2: { maxChangedLines: 500 } },
       }),
-      [500, 500, 500],
+      [500, 500],
     );
   });
 
@@ -565,19 +558,19 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
             gate2: { maxChangedLines: bad },
           },
         }),
-        [400, 400, 400],
+        [400, 400],
       );
       assert.deepEqual(
         lines({
           guardrails: { maxChangedLines: 250, gate2: { maxChangedLines: bad } },
         }),
-        [250, 250, 250],
+        [400, 400],
       );
       assert.deepEqual(
         lines({
           guardrails: { maxChangedLines: bad, gate1: { maxChangedLines: bad } },
         }),
-        [400, 400, 400],
+        [400, 400],
       );
     }
   });
@@ -589,11 +582,11 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
         gate2: { maxChangedLines: "500" },
       },
     } as unknown as PartialAiLoopConfig;
-    assert.deepEqual(lines(raw), [300, 500, 500]);
-    const legacy = {
-      guardrails: { maxChangedLines: "0" },
+    assert.deepEqual(lines(raw), [300, 500]);
+    const g2Zero = {
+      guardrails: { gate2: { maxChangedLines: "0" } },
     } as unknown as PartialAiLoopConfig;
-    assert.deepEqual(lines(legacy), [null, null, null]);
+    assert.deepEqual(lines(g2Zero), [null, null]);
   });
 
   it("ignores non-plain-object gate1 / gate2 values instead of spreading them", () => {
@@ -601,14 +594,8 @@ describe("gate1 / gate2 maxChangedLines normalization", () => {
       const g = normalizeConfig({
         guardrails: { gate1: bad, gate2: bad, maxChangedLines: 250 },
       } as unknown as PartialAiLoopConfig).guardrails;
-      assert.deepEqual(g.gate1, {
-        ...DEFAULT_CONFIG.guardrails.gate1,
-        maxChangedLines: 250,
-      });
-      assert.deepEqual(g.gate2, {
-        ...DEFAULT_CONFIG.guardrails.gate2,
-        maxChangedLines: 250,
-      });
+      assert.deepEqual(g.gate1, DEFAULT_CONFIG.guardrails.gate1);
+      assert.deepEqual(g.gate2, DEFAULT_CONFIG.guardrails.gate2);
       assert.ok(!("0" in g.gate1) && !("0" in g.gate2));
     }
   });
@@ -625,12 +612,12 @@ describe("formatLimitForPrompt", () => {
 describe("maxChangedFiles normalization", () => {
   function files(value: unknown): number | null {
     return normalizeConfig({
-      guardrails: { maxChangedFiles: value },
-    } as unknown as PartialAiLoopConfig).guardrails.maxChangedFiles;
+      guardrails: { gate2: { maxChangedFiles: value } },
+    } as unknown as PartialAiLoopConfig).guardrails.gate2.maxChangedFiles;
   }
 
   it("未指定時はデフォルト 12 を返す", () => {
-    assert.equal(normalizeConfig({}).guardrails.maxChangedFiles, 12);
+    assert.equal(normalizeConfig({}).guardrails.gate2.maxChangedFiles, 12);
   });
 
   it("正の整数はそのまま受け付ける", () => {
@@ -656,25 +643,20 @@ describe("maxChangedFiles normalization", () => {
   it("maxChangedFiles の不正値は maxChangedLines の正規化に影響しない", () => {
     const g = normalizeConfig({
       guardrails: {
-        maxChangedFiles: -1,
-        gate1: { maxChangedLines: 300 },
-        gate2: { maxChangedLines: 500 },
+        gate1: { maxChangedFiles: -1, maxChangedLines: 300 },
+        gate2: { maxChangedFiles: -1, maxChangedLines: 500 },
       },
     } as unknown as PartialAiLoopConfig).guardrails;
     assert.deepEqual(
-      [g.gate1.maxChangedLines, g.gate2.maxChangedLines, g.maxChangedLines],
-      [300, 500, 500],
+      [g.gate1.maxChangedLines, g.gate2.maxChangedLines],
+      [300, 500],
     );
     const legacy = normalizeConfig({
       guardrails: { maxChangedFiles: "abc", maxChangedLines: 250 },
     } as unknown as PartialAiLoopConfig).guardrails;
     assert.deepEqual(
-      [
-        legacy.gate1.maxChangedLines,
-        legacy.gate2.maxChangedLines,
-        legacy.maxChangedLines,
-      ],
-      [250, 250, 250],
+      [legacy.gate1.maxChangedLines, legacy.gate2.maxChangedLines],
+      [400, 400],
     );
   });
 
@@ -694,37 +676,31 @@ describe("maxChangedFiles normalization", () => {
 });
 
 describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
-  function gateFiles(
-    raw: PartialAiLoopConfig,
-  ): [number | null, number | null, number | null] {
+  function gateFiles(raw: PartialAiLoopConfig): [number | null, number | null] {
     const g = normalizeConfig(raw).guardrails;
-    return [
-      g.gate1.maxChangedFiles,
-      g.gate2.maxChangedFiles,
-      g.maxChangedFiles,
-    ];
+    return [g.gate1.maxChangedFiles, g.gate2.maxChangedFiles];
   }
 
-  it("defaults gate1, gate2, and legacy maxChangedFiles to 12", () => {
-    assert.deepEqual(gateFiles({}), [12, 12, 12]);
+  it("defaults gate1 and gate2 maxChangedFiles to 12", () => {
+    assert.deepEqual(gateFiles({}), [12, 12]);
   });
 
-  it("falls back to legacy guardrails.maxChangedFiles for both gates", () => {
+  it("ignores legacy guardrails.maxChangedFiles and applies defaults unless gate1/gate2 are set", () => {
     assert.deepEqual(
       gateFiles({ guardrails: { maxChangedFiles: 5 } }),
-      [5, 5, 5],
+      [12, 12],
     );
     assert.deepEqual(
       gateFiles({
         guardrails: { maxChangedFiles: 8, gate1: { maxChangedFiles: 5 } },
       }),
-      [5, 8, 8],
+      [5, 12],
     );
     assert.deepEqual(
       gateFiles({
         guardrails: { maxChangedFiles: 5, gate2: { maxChangedFiles: 8 } },
       }),
-      [8, 8, 8],
+      [8, 8],
     );
   });
 
@@ -736,7 +712,7 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: 8 },
         },
       }),
-      [5, 8, 8],
+      [5, 8],
     );
   });
 
@@ -748,25 +724,25 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: 8 },
         },
       }),
-      [8, 8, 8],
+      [8, 8],
     );
   });
 
   it("inherits gate2.maxChangedFiles when gate1 is omitted", () => {
     assert.deepEqual(
       gateFiles({ guardrails: { gate2: { maxChangedFiles: 8 } } }),
-      [8, 8, 8],
+      [8, 8],
     );
   });
 
   it("treats gate2.maxChangedFiles = 0 / null as unlimited and preserves finite gate1", () => {
     assert.deepEqual(
       gateFiles({ guardrails: { gate2: { maxChangedFiles: 0 } } }),
-      [null, null, null],
+      [null, null],
     );
     assert.deepEqual(
       gateFiles({ guardrails: { gate2: { maxChangedFiles: null } } }),
-      [null, null, null],
+      [null, null],
     );
     assert.deepEqual(
       gateFiles({
@@ -775,7 +751,7 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: 0 },
         },
       }),
-      [5, null, null],
+      [5, null],
     );
     assert.deepEqual(
       gateFiles({
@@ -784,7 +760,7 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: null },
         },
       }),
-      [5, null, null],
+      [5, null],
     );
   });
 
@@ -796,7 +772,7 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: 8 },
         },
       }),
-      [8, 8, 8],
+      [8, 8],
     );
     assert.deepEqual(
       gateFiles({
@@ -805,7 +781,7 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
           gate2: { maxChangedFiles: 8 },
         },
       }),
-      [8, 8, 8],
+      [8, 8],
     );
   });
 
@@ -819,15 +795,15 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
         },
       }).guardrails;
       assert.deepEqual(
-        [g.gate1.maxChangedFiles, g.gate2.maxChangedFiles, g.maxChangedFiles],
-        [12, 12, 12],
+        [g.gate1.maxChangedFiles, g.gate2.maxChangedFiles],
+        [12, 12],
       );
       assert.deepEqual(
-        [g.gate1.maxChangedLines, g.gate2.maxChangedLines, g.maxChangedLines],
-        [300, 500, 500],
+        [g.gate1.maxChangedLines, g.gate2.maxChangedLines],
+        [300, 500],
       );
 
-      const fallbackToLegacy = normalizeConfig({
+      const ignoreLegacy = normalizeConfig({
         guardrails: {
           maxChangedFiles: 7,
           gate1: { maxChangedFiles: bad },
@@ -836,11 +812,10 @@ describe("gate1 / gate2 maxChangedFiles normalization (#401)", () => {
       }).guardrails;
       assert.deepEqual(
         [
-          fallbackToLegacy.gate1.maxChangedFiles,
-          fallbackToLegacy.gate2.maxChangedFiles,
-          fallbackToLegacy.maxChangedFiles,
+          ignoreLegacy.gate1.maxChangedFiles,
+          ignoreLegacy.gate2.maxChangedFiles,
         ],
-        [7, 7, 7],
+        [12, 12],
       );
     }
   });
@@ -1101,14 +1076,12 @@ describe("normalizeConfig loop.discoverOnPush", () => {
 });
 
 describe("設定ファイル既定パスのフォールバック", () => {
-  it("新パス・旧パス・両方無しの探索順が定数どおりである", async () => {
+  it("設定ファイル既定パスが .github/toheros.config.json の単一パスである", async () => {
     const c = await import("../core/entities/constants/index.ts");
-    assert.equal(c.DEFAULT_CONFIG_PATH, ".github/toheros.json");
-    assert.equal(c.LEGACY_CONFIG_PATH, ".github/ai-loop.config.json");
-    assert.deepEqual(
-      [...c.CONFIG_PATH_CANDIDATES],
-      [c.DEFAULT_CONFIG_PATH, c.PREVIOUS_CONFIG_PATH, c.LEGACY_CONFIG_PATH],
-    );
+    assert.equal(c.DEFAULT_CONFIG_PATH, ".github/toheros.config.json");
+    assert.equal("LEGACY_CONFIG_PATH" in c, false);
+    assert.equal("PREVIOUS_CONFIG_PATH" in c, false);
+    assert.equal("CONFIG_PATH_CANDIDATES" in c, false);
   });
 
   const withCwd = (
@@ -1135,15 +1108,21 @@ describe("設定ファイル既定パスのフォールバック", () => {
     }
   };
 
-  it("新パスがあれば新旧両方あっても新パスを読む", () => {
-    withCwd({ "toheros.json": "NEW", "ai-loop.config.json": "OLD" }, (load) =>
-      assert.equal(load(), "NEW"),
+  it("既定パス toheros.config.json があれば旧パスが共存しても既定パスを読む", () => {
+    withCwd(
+      {
+        "toheros.config.json": "CURRENT",
+        "toheros.json": "OLD_JSON",
+        "ai-loop.config.json": "OLD",
+      },
+      (load) => assert.equal(load(), "CURRENT"),
     );
   });
 
-  it("新パスが無く旧パスのみある場合は旧パスを読む", () => {
-    withCwd({ "ai-loop.config.json": "OLD" }, (load) =>
-      assert.equal(load(), "OLD"),
+  it("既定パスが無く旧パス（ai-loop.config.json / toheros.json）のみある場合は読み込まず既定値を使う", () => {
+    withCwd(
+      { "ai-loop.config.json": "OLD", "toheros.json": "OLD_JSON" },
+      (load) => assert.equal(load(), "AI"),
     );
   });
 

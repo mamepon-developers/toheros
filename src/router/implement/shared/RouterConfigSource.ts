@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { inject, injectable } from "inversify";
-import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import { DEFAULT_CONFIG_PATH } from "../../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   ClientEventPayloadDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import { AppError, ErrorCode } from "../../../../core/entities/errors/index.ts";
 import {
@@ -44,7 +44,7 @@ export class RouterConfigSource implements IRouterConfigSource {
   ) {
     this.env = env;
   }
-  normalizeRawConfig(raw: unknown): AiLoopConfigDto {
+  normalizeRawConfig(raw: unknown): ToherosConfigDto {
     for (const w of this.configLogic.collectRiskFloorWarnings(raw as never)) {
       this.logger.warn(`[config] ${w}`);
     }
@@ -59,12 +59,8 @@ export class RouterConfigSource implements IRouterConfigSource {
       return undefined;
     }
   }
-  loadConfig(): AiLoopConfigDto {
-    const explicit = this.env.STAGE_CONFIG_PATH;
-    const p = explicit
-      ? explicit
-      : (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
+  loadConfig(): ToherosConfigDto {
+    const p = this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     return existsSync(p)
       ? this.normalizeRawConfig(
           this.configLogic.parseConfigJson(readFileSync(p, "utf8"), p),
@@ -76,30 +72,25 @@ export class RouterConfigSource implements IRouterConfigSource {
    * PR 自身が設定を書き換えてガードレールを改変できないようにするため。
    * 取得できない場合は既定値（安全側）を使う。
    */
-  private loadConfigFromBaseRef(baseRef: string): AiLoopConfigDto {
-    const candidates = (
-      this.env.STAGE_CONFIG_PATH
-        ? [this.env.STAGE_CONFIG_PATH]
-        : CONFIG_PATH_CANDIDATES
-    ).map((c) => c.replace(/^\.\//, ""));
-    let lastErr: unknown;
-    for (const p of candidates) {
-      try {
-        const raw = this.shell.capture(
-          `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
-        );
-        return this.normalizeRawConfig(
-          this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
-        );
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    this.logger.warn(
-      `[config] Could not load ${candidates.join(" / ")} from base branch "${baseRef}" (${lastErr instanceof Error ? lastErr.message : String(lastErr)}); falling back to default configuration.`,
-      { error: lastErr },
+  private loadConfigFromBaseRef(baseRef: string): ToherosConfigDto {
+    const p = (this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH).replace(
+      /^\.\//,
+      "",
     );
-    return this.normalizeRawConfig({});
+    try {
+      const raw = this.shell.capture(
+        `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
+      );
+      return this.normalizeRawConfig(
+        this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[config] Could not load ${p} from base branch "${baseRef}" (${err instanceof Error ? err.message : String(err)}); falling back to default configuration.`,
+        { error: err },
+      );
+      return this.normalizeRawConfig({});
+    }
   }
   /** PR のベースブランチ名を解決する（イベントペイロード優先、無ければ API で取得）。 */
   private async resolvePrBaseRef(
@@ -135,30 +126,27 @@ export class RouterConfigSource implements IRouterConfigSource {
   async loadPrStageConfig(
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
-  ): Promise<AiLoopConfigDto> {
+  ): Promise<ToherosConfigDto> {
     return this.loadConfigFromBaseRef(await this.resolvePrBaseRef(repo, ev));
   }
   async loadRemoteConfig(
     repo: RepositorySlug,
-  ): Promise<AiLoopConfigDto | null> {
+  ): Promise<ToherosConfigDto | null> {
     if (!this.repositoryFileApi)
       throw new AppError(
         ErrorCode.InternalError,
         "ClientRepositoryFileApi is not bound.",
       );
     try {
-      for (const p of CONFIG_PATH_CANDIDATES) {
-        const raw = await this.repositoryFileApi.readDefaultBranchFile(
-          repo,
-          new TextVo(p),
-        );
-        if (raw === null) continue;
-        return this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(raw.getValue(), p),
-          { selfRepository: repo },
-        );
-      }
-      return null;
+      const raw = await this.repositoryFileApi.readDefaultBranchFile(
+        repo,
+        new TextVo(DEFAULT_CONFIG_PATH),
+      );
+      if (raw === null) return null;
+      return this.configLogic.normalizeConfig(
+        this.configLogic.parseConfigJson(raw.getValue(), DEFAULT_CONFIG_PATH),
+        { selfRepository: repo },
+      );
     } catch {
       return null;
     }

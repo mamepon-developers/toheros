@@ -1,0 +1,42 @@
+name: "AI Project Decomposer (Project + AI -> Sub-issues)"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  id-token: write
+  contents: read
+
+# NOTE: 排他制御（Issue 単位の単一ロック）は reusable-issue-decompose-project.yml 側のジョブ単位 concurrency に集約している
+# （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
+
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
+# develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
+jobs:
+  call-project-decomposer:
+    if: >-
+      github.event.action == 'labeled' &&
+      (
+        github.event.label.name == 'status:sync' ||
+        (
+          github.event.label.name == 'AI' &&
+          contains(github.event.issue.labels.*.name, 'status:taskgroup')
+        ) ||
+        (
+          github.event.label.name == 'status:taskgroup' &&
+          contains(github.event.issue.labels.*.name, 'AI')
+        )
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-issue-decompose-project.yml@b05e6631c63dd3ea1b432853024ff2769dfaf84b # v5.0.0
+    with:
+      issue-number: ${{ github.event.issue.number }}
+      gh-app-id: ${{ vars.GH_APP_ID }}
+      anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      anthropic-service-account-id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      anthropic-workspace-id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+      PROJECT_PAT: ${{ secrets.PROJECT_PAT }}

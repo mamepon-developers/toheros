@@ -34,7 +34,6 @@ import type {
   VersionBumpVo,
   WriteSpecOutcomeVo,
 } from "../vo/index.ts";
-import type { AiLoopConfigDto } from "./AiLoopConfigDto.ts";
 import type { CachePlanInputDto } from "./CacheDto.ts";
 import type {
   DecisionItemDto,
@@ -50,6 +49,7 @@ import type {
 } from "./ClientDto.ts";
 import type { PatchArtifactDto } from "./PatchArtifactDto.ts";
 import type { ThinkResultDto } from "./ThinkResultDto.ts";
+import type { ToherosConfigDto } from "./ToherosConfigDto.ts";
 import type {
   IssueContextDto,
   ParentProjectHierarchyDto,
@@ -60,7 +60,7 @@ import type { ReviewGateVerdictDto } from "./WorkflowDecisionDto.ts";
 /** AdvanceParentProjectHandler の純粋データ入力コンテキスト。 */
 export interface AdvanceParentProjectContextDto {
   readonly repository: RepositorySlug;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: BranchName;
   readonly hierarchy: Nullable<ParentProjectHierarchyDto>;
   readonly parentEvents?: readonly ClientIssueEventDto[];
@@ -129,7 +129,7 @@ export interface PromoteReleaseStageContextDto {
   readonly pullRequest: PullRequestContextDto;
   readonly prState: ClientItemStateDto;
   readonly linkedIssue: Nullable<IssueContextDto>;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: BranchName;
   readonly mergeable?: Nullable<FlagVo>;
   readonly mergeableState?: Nullable<PullRequestMergeableStateVo>;
@@ -212,7 +212,7 @@ export interface EvaluateGateContextDto {
   readonly pullRequest: PullRequestContextDto;
   readonly linkedIssue: Nullable<IssueContextDto>;
   readonly linkedIssueComments?: readonly ClientIssueCommentDto[];
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly numstatOutput?: TextVo;
   readonly rawDiffOutput?: TextVo;
   readonly cwd?: TextVo;
@@ -249,7 +249,7 @@ export interface ImplementReviewResumeDto {
 /** Implement 3-job パイプライン（think / apply）の純粋データコンテキスト。 */
 export interface ImplementStageContextDto {
   readonly issue: IssueContextDto;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: BranchName;
   readonly parentIssueNumber?: Nullable<IssueNumber>;
   readonly parentInDifferentRepository?: FlagVo;
@@ -358,7 +358,7 @@ export interface RevisePrContextDto {
   readonly prState: ClientItemStateDto;
   readonly linkedIssue: Nullable<IssueContextDto>;
   readonly linkedIssueComments?: readonly ClientIssueCommentDto[];
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly reviews: readonly ClientPullRequestReviewDto[];
   readonly inlineComments: readonly ClientReviewCommentDto[];
   readonly targetReviewId?: Nullable<CountVo>;
@@ -449,7 +449,7 @@ export interface SyncKanbanResultDto {
 
 /** TranslateReadmeHandler の純粋データ入力コンテキスト。 */
 export interface TranslateReadmeContextDto {
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly beforeSha: CommitSha;
   readonly headSha: CommitSha;
   readonly readmePath: TextVo;

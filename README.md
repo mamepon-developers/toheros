@@ -234,12 +234,12 @@ block-beta
 
 | ステータス | ラベル | 動かす人 | きっかけ | 役割と起動するワークフロー |
 | :--- | :--- | :---: | :--- | :--- |
-| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。子／単一リポジトリでは親統合ブランチ `ai/project-<N>`（`branches.projectBase`）を未作成なら自動作成し、`AI` 併用時はガードレール内の複数子Issue（Sub-issues）へ自動分解します（`project-decomposer.yml` / `kanban-sync.yml`）。親スターター導入リポジトリでは `status:projectgroup` + `AI`（`status:sync` 無し）で `parent-project-decomposer.yml` のみが起動し、本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内の `Backlog` 子Issue（`AI` ラベル無し）を作成します。 |
-| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`spec-writer.yml`。記入済みなら上書きなし）。`spec-decider` または `spec-writer` で人間の判断が必要な場合は、`Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、統一フォーマット（`decision_items` によるカテゴリ別・質問リスト・選択肢・推奨案・推奨理由・再開手順）で Issue コメント欄に投稿します（本文バナーは使用しません）。 |
-| **`Ready`** | `status:ready` | 👤 | `status:ready`（＋ `AI`）を付与 | `AI` ラベルの有無に関わらず対応する `feature/tag-<x.y.z>`（および子 Issue の場合は未作成の親統合ブランチ）を自動作成します。`AI` 付き Issue は実装を開始し（`implementer.yml`）、開始前に `human-decision-required` の残存とリスク表を検査して不適格なら `Wait` へ退避します。 |
-| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`implementer.yml` / `revise-pr.yml`）。 |
-| **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成直後に自 Issue（および親 Issue）の `## Pull Request` セクションへ PR リンクを即時反映し、レビュアー指定・受け入れ条件更新・差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`review-gate.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`auto-merge-gate3.yml`）。 |
-| **`Release`** | `status:release` | 🤖👤 | PR マージ（Bot / 人間手動） / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。`AI` ラベルの有無や Bot／人間手動マージを問わず、子 Issue は統合ブランチマージ直後、単体 Issue は `tag` ブランチマージ直後に即 Close され、`tag` マージ時はリリース候補 PR の作成・更新と `deploy-and-loop.yml` によるスモーク検証・Haiku 次 Issue 起票要否判定を行います。 |
+| **`TaskGroup` / `ProjectGroup`** | `status:taskgroup` / `status:projectgroup` | 👤🤖 | `status:taskgroup`（親 Repo では `status:projectgroup`）（＋ `AI`）を付与 | 複数の子Issue を束ねる親単位です（親リポジトリ: 親=`ProjectGroup`・子=`Project`、子／単一リポジトリ: 親=`TaskGroup`・子=`Task`）。子／単一リポジトリでは親統合ブランチ `ai/project-<N>`（`branches.projectBase`）を未作成なら自動作成し、`AI` 併用時はガードレール内の複数子Issue（Sub-issues）へ自動分解します（`issue-decompose-project.yml` / `board-sync.yml`）。親スターター導入リポジトリでは `status:projectgroup` + `AI`（`status:sync` 無し）で `issue-decompose-group.yml` のみが起動し、本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内の `Backlog` 子Issue（`AI` ラベル無し）を作成します。 |
+| **`Backlog`** | `status:backlog` | 👤🤖 | Issue 作成 / 空本文 Issue へ `AI` 付与 | Issue 作成時に Projects v2 標準 Workflows で自動配置されます。空本文（または HTML コメントのみ）の Issue に `AI` を付けると仕様・受け入れ条件・Impact / Severity を追記します（`issue-write-spec.yml`。記入済みなら上書きなし）。`spec-decider` または `spec-writer` で人間の判断が必要な場合は、`Backlog` のまま `human-decision-required` を付与して `AI` ラベルを自動で外し、統一フォーマット（`decision_items` によるカテゴリ別・質問リスト・選択肢・推奨案・推奨理由・再開手順）で Issue コメント欄に投稿します（本文バナーは使用しません）。 |
+| **`Ready`** | `status:ready` | 👤 | `status:ready`（＋ `AI`）を付与 | `AI` ラベルの有無に関わらず対応する `feature/tag-<x.y.z>`（および子 Issue の場合は未作成の親統合ブランチ）を自動作成します。`AI` 付き Issue は実装を開始し（`issue-implement.yml`）、開始前に `human-decision-required` の残存とリスク表を検査して不適格なら `Wait` へ退避します。 |
+| **`InProgress`** | `status:inprogress` | 🤖 | 実装開始 / PR で `Request changes` または CI 失敗 | コード実装またはレビュー指摘・CI 失敗の修正と、`lint` / `typecheck` / `build` の品質ゲートを実行します。全件回帰 `test` は CI に委ね、CI 失敗時は失敗した Check Run 要約（マスク・切り詰め済み）をもとに自動修正します（`issue-implement.yml` / `pr-revise.yml`）。 |
+| **`InReview`** | `status:inreview` | 🤖👤 | PR 作成・更新 | PR 作成直後に自 Issue（および親 Issue）の `## Pull Request` セクションへ PR リンクを即時反映し、レビュアー指定・受け入れ条件更新・差分チェックを行います。結果は Issue に記録し、合格なら PR に `auto-release:eligible` を付けて人間のレビューを待ちます（`pr-review.yml`）。`gate3.enabled: true` で条件を満たす場合は、人間の Approve を待たず自動マージされます（`pr-auto-merge.yml`）。 |
+| **`Release`** | `status:release` | 🤖👤 | PR マージ（Bot / 人間手動） / 子・単体 Issue の Close | **子Issue および単体 Issue の完了状態**です。`AI` ラベルの有無や Bot／人間手動マージを問わず、子 Issue は統合ブランチマージ直後、単体 Issue は `tag` ブランチマージ直後に即 Close され、`tag` マージ時はリリース候補 PR の作成・更新と `release-deploy.yml` によるスモーク検証・Haiku 次 Issue 起票要否判定を行います。 |
 | **`Wait`** | `status:wait` | 🤖👤 | 問題発生 / `status:wait` を付与 | **人間の判断待ち状態**です。AI は全ステージ共通で `human-decision-required` を付与して `AI` ラベルを外し、Issue コメント欄のみに統一フォーマット（選択肢・推奨案・再開手順付き）で投稿します（PR 側はコメントせずラベル・Check Run で管理）。人が回答して `human-decision-required` を外し、`AI` と再開ラベルを付け直すと再開します。 |
 | **`Done`** | `status:done` | 🤖👤 | 統合 PR マージ（Bot / 人間手動） / Project の Close | **Project（親Issue）の完了状態**です。全子Issue の `Release` 到達後に作られる統合 PR が `tag` ブランチへマージされた直後（`AI` 付き親の Approve による Bot マージ・人間手動マージ共通）、または親Issue を Close すると即 Close されて `Done` へ遷移します。 |
 
@@ -258,9 +258,9 @@ block-beta
 カンバンは 8 つのステータスで進行を管理し、タスクの単位によって完了ステータスが異なります。
 
 - **単体 Issue / 子Issue の完了**: **`Release`** が終了（完了）状態です。
-- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。子／単一リポジトリでは `status:taskgroup`（または `status:projectgroup`）+ `AI` で `project-decomposer.yml` が起動し、**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します。一方、親スターター（`templates/caller-repo/parent/`）を導入した親リポジトリでは次の 2 経路に分かれます。
-  - **親 Repo 専用の分割（`parent-project-decomposer.yml` / `split-parent-project`）**:
-    - **起動条件**: 親 Issue に **`status:projectgroup` と `AI` が揃ったとき（付与順にかかわらず）**、この新ワークフローだけが起動します。`status:sync` を持つ Issue では起動せず、親スターターの既存 `project-decomposer.yml` は `status:projectgroup` では起動しません（`status:sync` と `status:taskgroup` + `AI` は従来どおり既存 `project-decomposer.yml` が起動します）。また、書き込み権限を持たない未信頼の操作者によるラベル付与では子 Issue を作成しません。
+- **複数リポジトリにまたがる階層（Cross-Repo）**: 親リポジトリ（`repositories.children` 設定あり、または `repositories.role: "parent"`）では親アンブレラ Issue を **`ProjectGroup`**（`status:projectgroup`）、子リポジトリおよび単一リポジトリ（`repositories.parents` のみ、`repositories.role: "child"`、または `repositories` 未設定）では親アンブレラ Issue を **`TaskGroup`**（`status:taskgroup`）と呼びます。カンバン（Projects v2）は Organization 横断の共有ボードではなく**各リポジトリ自身にリンクされたカンバン（`repository.projectsV2`）**を個別に参照します。子／単一リポジトリでは `status:taskgroup`（または `status:projectgroup`）+ `AI` で `issue-decompose-project.yml` が起動し、**同一リポジトリ内の Task サブ Issue** と統合ブランチ `ai/project-<N>` を自動作成します。一方、親スターター（`templates/caller-repo/parent/`）を導入した親リポジトリでは次の 2 経路に分かれます。
+  - **親 Repo 専用の分割（`issue-decompose-group.yml` / `split-parent-project`）**:
+    - **起動条件**: 親 Issue に **`status:projectgroup` と `AI` が揃ったとき（付与順にかかわらず）**、この新ワークフローだけが起動します。`status:sync` を持つ Issue では起動せず、親スターターの既存 `issue-decompose-project.yml` は `status:projectgroup` では起動しません（`status:sync` と `status:taskgroup` + `AI` は従来どおり既存 `issue-decompose-project.yml` が起動します）。また、書き込み権限を持たない未信頼の操作者によるラベル付与では子 Issue を作成しません。
     - **分割ルール（Claude 不使用・構文解析による機械的分割）**: ①親 Issue 本文に `##` 見出しが 1 件以上あれば `##` 見出しごとに子 Issue を 1 件作成、②`##` 見出しが無い場合のみ未完了チェックリスト（`- [ ]`）の項目ごとに 1 件作成、③どちらも 0 件なら子 Issue を作成せず `Wait`（`human-decision-required`）コメントを投稿して停止します（コードブロック・HTML コメント・エンジンの管理ブロック内の `##` と `- [ ]` は除外）。作成した各子 Issue には `status:backlog` を付与し（`AI` ラベルは付与しない）、親 Issue の Sub-issue としてリンクしたうえでボードの Status を `Backlog` に同期します（統合ブランチや子リポジトリへの Issue は作成せず、再実行時は不足分のみ作成する冪等動作です）。
     - **運用上の注意（親 Issue の `##` 見出し）**: テンプレートの章（概要・テスト計画など）を除外する規則は含まないため、**親 Issue の `##` 見出しは「開発のまとまり」（分割したい機能・体験区分）だけに使う運用**としてください。
   - **子リポジトリへの 1Repo1Issue 同期（`status:sync`）**: 親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` の中から影響のある子リポジトリを AI が判定して各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Done`（`status:done`）へ同期されてクローズされます（なお、同一リポジトリ内に親を持つ子 Issue は現行 `status:sync` の対象外です）。
@@ -341,25 +341,25 @@ flowchart LR
 
 | # | ワークフロー | 起動トリガー | 状態遷移 | 役割・主な処理 |
 | :---: | :--- | :--- | :--- | :--- |
-| 1 | 🤖 **`project-decomposer.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス（参考表示であり、着手順・遷移は強制されません）、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
-| 2 | 🤖 **`spec-writer.yml`** | `issues: [labeled]`<br/>（空本文の `Backlog` に `AI`） | `Backlog` → `Backlog`<br/>（`Wait` 退避なし） | Issue タイトル・人間コメント・関連コードから、仕様・受け入れ条件・テスト計画・初期 `Impact / Severity`・`version:*` を起草して本文に追記します（記入済みなら上書きしません）。 |
-| 3 | 🤖 **`implementer.yml`** | `issues: [labeled]`<br/>（`status:ready` + `AI`） | `Ready` → `InProgress` → `InReview`<br/>（不適格・失敗時は `Wait`） | チェック①（Gate 1）とディシジョン判定を通過後、作業ブランチでコード実装・品質ゲート・受け入れ条件検収を行い、PR 作成・`AI` ラベル付与・レビュアー指定を行います（`Wait` 再開時は既存 PR ブランチを引き継ぎます）。 |
-| 4 | 🤖 **`review-gate.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>（違反・失敗時は `Wait`） | PR 差分に対して品質ゲートとチェック②（Gate 2: 保護パス・変更規模上限・テスト削除禁止・リスク再評価・仕様整合）を実行し、合格なら PR に `auto-release:eligible`、不合格なら `auto-release:blocked` を付与します。 |
-| 5 | 🤖 **`revise-pr.yml`** | `pull_request_review: [submitted]`（`Request changes`）<br/>`workflow_run: [completed]`（CI 失敗） | `InReview` / `Wait` → `InProgress` → `InReview`<br/>（上限超過・失敗時は `Wait`） | 人間の `Request changes` 指摘または失敗した CI Check Run 要約をもとに自動修正して Push し、修正サマリーとインライン返信を投稿して再レビューを依頼します（最大 `guardrails.maxReviewIterations` 回、既定 3 回）。 |
-| 6 | 🤖 **`approve-release.yml`** | `pull_request_review: [submitted]`（`AI` 付き PR の `Approve`）<br/>`pull_request: [closed]`（非デフォルトブランチ向け PR の人間手動マージ） | `Backlog` / `Ready` / `InProgress` / `InReview` / `Wait` → `Release`<br/>`TaskGroup` / `ProjectGroup` → `Done`<br/>（競合解消不可・失敗時は `Wait`） | 人間が Approve した `AI` ラベル付き PR（単体・子・`AI` 付き親統合 PR）を Squash Merge します（`AI` ラベル無し PR は人間 Approve で自動マージせず、人間が手動マージした際に Bot マージと同じ後処理を実行）。マージ直後に子 Issue・単体 Issue（`Release`）および親 Issue（`Done`）を即 Close し、子 Issue 完了時は `advance-parent` 起動、`tag` ブランチへのマージ時はリリース候補 PR を作成・更新します。 |
-| 7 | 🤖 **`auto-merge-gate3.yml`** | `pull_request: [labeled]`（`auto-release:eligible`）<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>（条件不一致は PR コメントなしで `InReview` 維持、マージ失敗時のみ `Wait`） | `guardrails.gate3.enabled: true`（オプトイン）のとき、リスク表・変更規模・保護パス・CI 成功・競合なし・未解決コメントなしをすべて満たす PR を人間の Approve なしで Squash Merge し、マージ直後に対象 Issue を即 Close して必要に応じて `advance-parent` を起動します。 |
-| 8 | 🤖 **`deploy-and-loop.yml`** | `pull_request: [closed]`（①子 PR→統合ブランチ、②単体 PR→`tag`、③親統合 PR→`tag` のマージ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | `tag` ブランチマージ時はスモークテスト（および任意の SSH デプロイ）を実行したうえで、3 種の PR マージをトリガーとして `loop.enabled: true` かつ起票枠内なら Haiku（`issue-discoverer`）で新規 Issue 起票の必要有無を判定し、必要な場合のみ 1 件（不要なら 0 件）の改善 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。`repositories.parents` を設定している場合の起票先は先頭の親リポジトリです（[改善 Issue の起票先](#改善-issue-の起票先親リポジトリ連携時)）。 |
-| 9 | 🤖 **`kanban-sync.yml`** | `issues: [labeled, closed]`<br/>`pull_request: [opened, edited]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期に加え、親グループ化時の統合ブランチ自動作成・`status:ready` 着手時の `tag`（および未作成の親統合）ブランチ自動作成・手動 PR 作成時の Issue 本文 `## Pull Request` 記載を行います。子 Issue Close 時は `advance-parent` も起動します。 |
+| 1 | 🤖 **`issue-decompose-project.yml`** | `issues: [labeled]`<br/>（`status:taskgroup` / `status:projectgroup` + `AI`） | `TaskGroup` / `ProjectGroup`（同一ステータス維持）<br/>（要判断・失敗時は `Wait`） | 親 `TaskGroup` / `ProjectGroup` Issue を調査し、ガードレール上限内で完結する複数の子 Issue（Sub-issues、初期状態 `Backlog`）とクリティカルパス（参考表示であり、着手順・遷移は強制されません）、統合ブランチ（既定 `ai/project-<親番号>`）を自動作成します。 |
+| 2 | 🤖 **`issue-write-spec.yml`** | `issues: [labeled]`<br/>（空本文の `Backlog` に `AI`） | `Backlog` → `Backlog`<br/>（`Wait` 退避なし） | Issue タイトル・人間コメント・関連コードから、仕様・受け入れ条件・テスト計画・初期 `Impact / Severity`・`version:*` を起草して本文に追記します（記入済みなら上書きしません）。 |
+| 3 | 🤖 **`issue-implement.yml`** | `issues: [labeled]`<br/>（`status:ready` + `AI`） | `Ready` → `InProgress` → `InReview`<br/>（不適格・失敗時は `Wait`） | チェック①（Gate 1）とディシジョン判定を通過後、作業ブランチでコード実装・品質ゲート・受け入れ条件検収を行い、PR 作成・`AI` ラベル付与・レビュアー指定を行います（`Wait` 再開時は既存 PR ブランチを引き継ぎます）。 |
+| 4 | 🤖 **`pr-review.yml`** | `pull_request: [opened, synchronize, labeled]` | `InReview` / `Wait` → `InReview`<br/>（違反・失敗時は `Wait`） | PR 差分に対して品質ゲートとチェック②（Gate 2: 保護パス・変更規模上限・テスト削除禁止・リスク再評価・仕様整合）を実行し、合格なら PR に `auto-release:eligible`、不合格なら `auto-release:blocked` を付与します。 |
+| 5 | 🤖 **`pr-revise.yml`** | `pull_request_review: [submitted]`（`Request changes`）<br/>`workflow_run: [completed]`（CI 失敗） | `InReview` / `Wait` → `InProgress` → `InReview`<br/>（上限超過・失敗時は `Wait`） | 人間の `Request changes` 指摘または失敗した CI Check Run 要約をもとに自動修正して Push し、修正サマリーとインライン返信を投稿して再レビューを依頼します（最大 `guardrails.maxReviewIterations` 回、既定 3 回）。 |
+| 6 | 🤖 **`release-promote.yml`** | `pull_request_review: [submitted]`（`AI` 付き PR の `Approve`）<br/>`pull_request: [closed]`（非デフォルトブランチ向け PR の人間手動マージ） | `Backlog` / `Ready` / `InProgress` / `InReview` / `Wait` → `Release`<br/>`TaskGroup` / `ProjectGroup` → `Done`<br/>（競合解消不可・失敗時は `Wait`） | 人間が Approve した `AI` ラベル付き PR（単体・子・`AI` 付き親統合 PR）を Squash Merge します（`AI` ラベル無し PR は人間 Approve で自動マージせず、人間が手動マージした際に Bot マージと同じ後処理を実行）。マージ直後に子 Issue・単体 Issue（`Release`）および親 Issue（`Done`）を即 Close し、子 Issue 完了時は `advance-parent` 起動、`tag` ブランチへのマージ時はリリース候補 PR を作成・更新します。 |
+| 7 | 🤖 **`pr-auto-merge.yml`** | `pull_request: [labeled]`（`auto-release:eligible`）<br/>`workflow_run: [completed]` | `InReview` → `Release`<br/>（条件不一致は PR コメントなしで `InReview` 維持、マージ失敗時のみ `Wait`） | `guardrails.gate3.enabled: true`（オプトイン）のとき、リスク表・変更規模・保護パス・CI 成功・競合なし・未解決コメントなしをすべて満たす PR を人間の Approve なしで Squash Merge し、マージ直後に対象 Issue を即 Close して必要に応じて `advance-parent` を起動します。 |
+| 8 | 🤖 **`release-deploy.yml`** | `pull_request: [closed]`（①子 PR→統合ブランチ、②単体 PR→`tag`、③親統合 PR→`tag` のマージ）<br/>`workflow_dispatch`（`discover_only` 可） | `Release` → `Release`<br/>（失敗時は `Wait`） | `tag` ブランチマージ時はスモークテスト（および任意の SSH デプロイ）を実行したうえで、3 種の PR マージをトリガーとして `loop.enabled: true` かつ起票枠内なら Haiku（`issue-discoverer`）で新規 Issue 起票の必要有無を判定し、必要な場合のみ 1 件（不要なら 0 件）の改善 Issue を `Backlog`（`AI` + `ai-discovered`）で自動起票します。`repositories.parents` を設定している場合の起票先は先頭の親リポジトリです（[改善 Issue の起票先](#改善-issue-の起票先親リポジトリ連携時)）。 |
+| 9 | 🤖 **`board-sync.yml`** | `issues: [labeled, closed]`<br/>`pull_request: [opened, edited]`<br/>（人間操作のみ・Bot 除外） | ラベル正本（`status:*`）をカンバンへ一方向同期<br/>（Close 時は `TaskGroup` / `ProjectGroup` → `Done`、他 → `Release`） | 人間が付与した `status:*` / `impact:*` / `severity:*` の排他整理と GitHub Projects v2 カンバンへの一方向同期に加え、親グループ化時の統合ブランチ自動作成・`status:ready` 着手時の `tag`（および未作成の親統合）ブランチ自動作成・手動 PR 作成時の Issue 本文 `## Pull Request` 記載を行います。子 Issue Close 時は `advance-parent` も起動します。 |
 
 - **補足（リリース候補 PR のタイトル）**: リリース候補 PR の既定タイトルは `release: v<VERSION>`（例: `release: v3.0.0`）です。これは `pullRequest.*.titleTemplate` を指定しない場合の既定値で、新たな設定項目はありません。
-- **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、`6. approve-release.yml`・`7. auto-merge-gate3.yml`・`9. kanban-sync.yml`（および Cross-Repo の子からの `workflow_dispatch`）の後続ジョブとして起動する共通ステージです。子 Issue 群の状態を集約して親 Issue のステータスを更新し（1 つでも `Wait` → `Wait`、全子がレビュー以降 → `InReview`、1 つでも着手済み → `InProgress`、全子完了時は統合ブランチがあれば統合 PR を作成し、統合ブランチがなければ親が `TaskGroup` / `ProjectGroup` なら `Done`・`Task` なら `Release`）、親統合を進行します。
+- **補足（`6/7/9. advance-parent`）**: 状態遷移図内の `🤖 6/7/9. advance-parent` は単独のワークフローファイルではなく、`6. release-promote.yml`・`7. pr-auto-merge.yml`・`9. board-sync.yml`（および Cross-Repo の子からの `workflow_dispatch`）の後続ジョブとして起動する共通ステージです。子 Issue 群の状態を集約して親 Issue のステータスを更新し（1 つでも `Wait` → `Wait`、全子がレビュー以降 → `InReview`、1 つでも着手済み → `InProgress`、全子完了時は統合ブランチがあれば統合 PR を作成し、統合ブランチがなければ親が `TaskGroup` / `ProjectGroup` なら `Done`・`Task` なら `Release`）、親統合を進行します。
 
 ### 自律ループの主な機能・挙動
 
 | 機能 | 概要・挙動 |
 | :--- | :--- |
 | **`AI` ラベルによる実行対象の限定** | `AI` ラベル（名前は `aiLabel` で変更可）がない Issue には、どのステータスにしても AI は手を出しません（カンバン同期のみ行います）。 |
-| **ラベル正本によるカンバンへの一方向自動同期** | ステータスは変更履歴が Issue に残る `status:*` ラベルを唯一の正本とし、ラベル変更・Issue Close 時に `kanban-sync.yml` がラベル → カンバンの一方向のみで反映します（カンバン側のカード移動は逆同期しません）。同種プレフィックス（`status:*` / `impact:*` / `severity:*`）が重複した場合は後から付けた1つだけを残し、Issue Close 時は単体・子Issue を `status:release`（`Release`）、親 `Project` を `status:done`（`Done`）へ移します。 |
+| **ラベル正本によるカンバンへの一方向自動同期** | ステータスは変更履歴が Issue に残る `status:*` ラベルを唯一の正本とし、ラベル変更・Issue Close 時に `board-sync.yml` がラベル → カンバンの一方向のみで反映します（カンバン側のカード移動は逆同期しません）。同種プレフィックス（`status:*` / `impact:*` / `severity:*`）が重複した場合は後から付けた1つだけを残し、Issue Close 時は単体・子Issue を `status:release`（`Release`）、親 `Project` を `status:done`（`Done`）へ移します。 |
 | **Projects v2 標準 Workflows との競合防止** | Projects v2 標準の Workflows（`Item closed` / `Pull request merged` / `Pull request linked to issue` / `Auto-close issue` / `Code review approved` / `Code changes requested` / `Item reopened`）は **OFF** にしてください。ON のままだとカンバンを独自に書き換えたり Issue を自動 Close したりして、AI ループが設定した `Release`（単体・子Issue の完了）や `Wait`（エラー時の退避）が上書きされます（必須 ON は `Auto-add to project` と `Item added to project` の2つのみ、`Auto-add sub-issues to project` は ON 可。[Step 3](#step-3-ラベルとカンバンの作成) 参照）。 |
 | **統合ブランチ上での Project 段階開発** | 親 `TaskGroup` / `ProjectGroup` を分割すると統合ブランチ `ai/project-<親Issue番号>` が作られ、子Issue の作業ブランチ・PR はすべてこの統合ブランチ向けに積み上がります（ブランチ名は [`branches.*`](#ブランチ命名と-pr-テンプレート) で変更可）。統合ブランチへのマージでは `Closes #<番号>` の自動クローズが働かないため AI が子Issue を明示的にクローズし、全子Issue の `Release` 到達後に統合 PR を作成します（統合ブランチがない親Issue は即 `Done` に移ります）。 |
 | **PR 間の競合の自動リベース・解消** | 複数 PR の並行進行で Approve 時にベースブランチが進んでいた場合、最新のベースブランチへ順番に自動リベースします。競合があれば保護対象ファイルを除き AI が解消し、テストとチェック②を再実行してからマージします（解消不可なら競合ファイルを記載して `Wait` へ移します）。 |
@@ -413,7 +413,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | **Severity** | **Medium** | 主要機能の一部が劣化する。復旧は容易 |
 | **Severity** | **High** | データ損失、セキュリティ、課金、全体停止につながる |
 
-保護パス（`protectedGlobs`）に触れる場合、または変更規模が `maxChangedFiles` / `maxChangedLines` を超える見込みの場合は、Impact を `High` へ引き上げて判定します。特にチェック②（Gate 2）では、規模上限（`gate2.maxChangedFiles` / `gate2.maxChangedLines`、未設定時はトップレベルの `maxChangedFiles` / `maxChangedLines`）の超過またはガードレール違反が検出された場合、Logic が下限 Impact（`High`）を機械的に適用し、AI 判定の Impact と高い方を採用してリスク表を判定します（Severity は AI 判定のままです）。上のリスク表の許可セルは変わりません。
+保護パス（`protectedGlobs`）に触れる場合、または変更規模が各ゲートの上限（`maxChangedFiles` / `maxChangedLines`）を超える見込みの場合は、Impact を `High` へ引き上げて判定します。特にチェック②（Gate 2）では、規模上限（`gate2.maxChangedFiles` / `gate2.maxChangedLines`）の超過またはガードレール違反が検出された場合、Logic が下限 Impact（`High`）を機械的に適用し、AI 判定の Impact と高い方を採用してリスク表を判定します（Severity は AI 判定のままです）。上のリスク表の許可セルは変わりません。
 
 #### チェック①: 実装を始める前（`guardrails.gate1`）
 
@@ -433,8 +433,8 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | チェック内容 | デフォルト | 無効にするには |
 | :--- | :--- | :--- |
 | **触ってはいけないファイルを変更した**（DB マイグレーション、認証、Dockerfile、`.github/**`、`CLAUDE.md`、`.claude/**`、`prompts/**`、`package.json`、ロックファイル等） | `protectedGlobs` に列挙 | `[]`（空配列） |
-| **変更ファイル数が多すぎる** | 12 ファイルまで（`gate2.maxChangedFiles`。未指定時は旧キー `maxChangedFiles`。スターター設定は `40`） | `null` または `0` |
-| **変更行数が多すぎる** | 400 行まで（`gate2.maxChangedLines`。未指定時は旧キー `maxChangedLines`。スターター設定は `800`） | `null` または `0` |
+| **変更ファイル数が多すぎる** | 12 ファイルまで（`gate2.maxChangedFiles`。スターター設定は `40`） | `null` または `0` |
+| **変更行数が多すぎる** | 400 行まで（`gate2.maxChangedLines`。スターター設定は `800`） | `null` または `0` |
 | **既存のテストを消した**（テストファイル削除、`it()` / `test()` 数の減少） | 禁止（`forbidTestDeletion: true`） | `false` |
 | **差分を見直すとリスクが高かった**（AI が実差分から `Impact × Severity` を再評価し、規模上限超過・ガードレール違反時の下限 Impact（`High`）との高い方を採用して `gate2.riskMatrix` で判定。省略時は既定値） | 有効（`checkRiskMatrix`） | `false` |
 | **Issue の仕様からずれている** | 有効（`checkSpecAlignment`） | `false` |
@@ -451,7 +451,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `gate3.maxChangedLines` | `400` | 変更行数（追加 + 削除）の上限（`null` または `0` で無制限） |
 | `gate3.excludeProjectChildPr` | `false` | `true` にすると、base が親 `TaskGroup` / `ProjectGroup` 統合ブランチ（既定 `ai/project-<親Issue番号>`）の PR（Project 子 PR）を自動マージ対象から除外し、人間レビューに回します |
 
-**起動方式**: PR に `auto-release:eligible` ラベルが付与された（`pull_request: [labeled]`）とき、または CI ワークフローが完了した（`workflow_run: [completed]`）ときに、別ワークフロー `auto-merge-gate3.yml`（`reusable-auto-merge-gate3.yml`）が起動して Gate 3 を評価・再評価します（CI 実行中は見送りコメントを出さず完了を待ち、CI が失敗で完了した場合や他条件不成立時のみ PR に理由をコメントします）。
+**起動方式**: PR に `auto-release:eligible` ラベルが付与された（`pull_request: [labeled]`）とき、または CI ワークフローが完了した（`workflow_run: [completed]`）ときに、別ワークフロー `pr-auto-merge.yml`（`reusable-pr-auto-merge.yml`）が起動して Gate 3 を評価・再評価します（CI 実行中は見送りコメントを出さず完了を待ち、CI が失敗で完了した場合や他条件不成立時のみ PR に理由をコメントします）。
 
 **自動マージの必須条件**（すべて満たす場合のみマージ）:
 
@@ -471,7 +471,7 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 - **オプトイン**: 既定では無効のため、有効化するまで従来どおりの運用です。
 - **保護パス除外**: `protectedGlobs` に該当するファイルを変更した PR は自動マージされません。
 - **不許可時は人間 Approve 待ち**: 条件を満たさない場合はマージせず、これまでどおり人間の Approve を待ちます。
-- **既存の Approve 経路は不変**: 人間が Approve したときの `approve-release.yml` によるマージ動作は変わりません。
+- **既存の Approve 経路は不変**: 人間が Approve したときの `release-promote.yml` によるマージ動作は変わりません。
 
 #### テストディレクトリの規模判定除外（`guardrails.testDirs`）
 
@@ -642,15 +642,15 @@ Issue には **Impact（システムへの影響の大きさ）** と **Severity
 | `<lock-key>-decide` | 4 ジョブ系（実装・PR 修正）のディシジョン判定（decide）専用ロック。推論や状態書き込みのロックを占有しません。 |
 | `<lock-key>-think` | 複数ジョブ系（実装・PR 修正・リリース承認）の推論（think）専用ロック。状態書き込みのロックを占有しません。 |
 | `toheros-<owner>/<repo>-issue-<親Issue番号>` | 親 `TaskGroup` / `ProjectGroup` 進行（`advance-parent`）用の親 Issue ロック。後続の独立ジョブで取得します。 |
-| `toheros-<owner>/<repo>-deploy` | デプロイ・ループ用のロック（`reusable-deploy-and-loop.yml`）。 |
+| `toheros-<owner>/<repo>-deploy` | デプロイ・ループ用のロック（`reusable-release-deploy.yml`）。 |
 
 ```mermaid
 flowchart LR
     Caller["呼び出し側ワークフロー<br/>(concurrency なし)"]
 
-    subgraph Multi["複数ジョブ系: implementer / revise-pr / approve-release"]
+    subgraph Multi["複数ジョブ系: issue-implement / pr-revise / release-promote"]
         direction LR
-        Decide["decide ジョブ<br/>ロック: lock-key-decide<br/>(implementer / revise-pr)"]
+        Decide["decide ジョブ<br/>ロック: lock-key-decide<br/>(issue-implement / pr-revise)"]
         Think["think ジョブ<br/>ロック: lock-key-think"]
         Apply["apply ジョブ<br/>ロック: lock-key"]
         Parent["advance-parent ジョブ<br/>ロック: 親 Issue ロック"]
@@ -659,12 +659,12 @@ flowchart LR
 
     subgraph Single["単一ロック系"]
         direction LR
-        Spec["spec-writer / project-decomposer / kanban-sync<br/>ロック: issue-N"]
-        Gate["review-gate / auto-merge-gate3<br/>ロック: resolve-lock の lock-key<br/>(issue-N または pr-M)"]
+        Spec["issue-write-spec / issue-decompose-project / issue-decompose-group / board-sync<br/>ロック: issue-N"]
+        Gate["pr-review / pr-auto-merge<br/>ロック: resolve-lock の lock-key<br/>(issue-N または pr-M)"]
         Spec ~~~ Gate
     end
 
-    Deploy["deploy-and-loop<br/>ロック: deploy"]
+    Deploy["release-deploy<br/>ロック: deploy"]
 
     Caller --> Multi
     Caller --> Single
@@ -677,7 +677,7 @@ flowchart LR
 
 - **キューで待機**: 同一ロックキーのジョブは後続が待機キューに入り、`cancel-in-progress: false` のため実行中のジョブはキャンセルされません。異なるキー同士（例: `-decide` / `-think` と本ロック、Issue と `-deploy`）は互いを待たせません。
 - **呼び出し側に `concurrency` を置かない理由**: ワークフローレベルで `concurrency` を置くと、`jobs.*.if` の評価前に無関係なイベントで実行中の run がキャンセルされるおそれがあるためです。
-- **`decide` / `think` / `apply` 分離**: 複数ジョブ系では、ディシジョン判定を `<lock-key>-decide`（`implementer` / `revise-pr`）、時間のかかる推論を `<lock-key>-think`、状態書き込みを `<lock-key>` に分離し、判定・推論中も同一 Issue の他の状態更新を妨げません。
+- **`decide` / `think` / `apply` 分離**: 複数ジョブ系では、ディシジョン判定を `<lock-key>-decide`（`issue-implement` / `pr-revise`）、時間のかかる推論を `<lock-key>-think`、状態書き込みを `<lock-key>` に分離し、判定・推論中も同一 Issue の他の状態更新を妨げません。
 - **親 Project 進行の直列化**: `advance-parent` は親 Issue ロックを取る独立の後続ジョブとして実行し、同じ親配下の複数の子 Issue の完了処理を直列化します。
 
 ### 安全性
@@ -687,12 +687,12 @@ AI に外部入力やシークレットを渡さず、AI が実行するコー�
 | 区分 | 項目 | 対応内容 |
 | :--- | :--- | :--- |
 | 認証・権限 | **短命トークンと OIDC による認証セキュリティ** | GitHub 側は GitHub App のジョブ単位トークン（有効期限1時間・Bot 名義）で権限を最小化し、Anthropic 側は Workload Identity Federation（OIDC）で長期 API キーの保管を不要にしています。 |
-| 認証・権限 | **外部ユーザー入力の遮断** | イベント送信者・Issue 起票者・Issue コメント・PR レビュー・インラインレビューコメントの最終的な信頼境界は、エンジン側の Collaborator Permission API による `write` 以上（`admin` / `maintain` / `write`）と許可 Bot に統一しています。呼び出し側ワークフロー（`revise-pr` / `approve-release`）の `if:` における `author_association` 判定は、明らかな外部ノイズによる不要なランナー起動を抑止する一次フィルタとして併用します。 |
+| 認証・権限 | **外部ユーザー入力の遮断** | イベント送信者・Issue 起票者・Issue コメント・PR レビュー・インラインレビューコメントの最終的な信頼境界は、エンジン側の Collaborator Permission API による `write` 以上（`admin` / `maintain` / `write`）と許可 Bot に統一しています。呼び出し側ワークフロー（`pr-revise` / `release-promote`）の `if:` における `author_association` 判定は、明らかな外部ノイズによる不要なランナー起動を抑止する一次フィルタとして併用します。 |
 | 認証・権限 | **トークンの最小権限化** | GitHub App のトークンは、呼び出し元リポジトリ限定・必要な権限（Contents / Issues / Pull requests、およびカンバン利用時のみ Organization Projects）だけで発行します。App のインストールも `Only select repositories` で対象リポジトリに限定します（[Step 4](#step-4-github-appbotの準備)）。エンジンを PAT で取得する場合も、PAT を URL や `.git/config` に残しません。 |
 | 実行環境 | **AI 実行環境からのシークレット隔離** | Claude Code と品質ゲート（AI が書いたコードを実行するコマンド）には `GH_TOKEN` / `PROJECT_PAT` / OIDC 発行用トークン / デプロイ用シークレット等を渡しません。checkout は `persist-credentials: false` で、git の認証はエンジン本体が持つ `GH_TOKEN` から実行時にだけ解決します。実行後は Git 設定・フックの改ざんを元に戻します。 |
 | 実行環境 | **デプロイ時の秘密情報の扱い** | smoke test / build はトークン・デプロイ鍵を除去した環境で実行します。SSH 秘密鍵は ssh 実行中だけ一時ファイルに置き、終了後すぐ削除します。`DEPLOY_SSH_KNOWN_HOSTS` を設定するとホスト鍵を厳密に検証します。`DEPLOY_ENVIRONMENT` を設定すると、GitHub Environment の承認ルールをデプロイに適用できます。 |
 | 改ざん防止 | **エンジン参照の固定** | スターターワークフローは、エンジンをリリースタグで固定して呼び出します（Step 1 参照）。 |
-| 改ざん防止 | **保護領域とガードレール設定の改ざん防止** | `protectedGlobs`（`.github/**` 等）への変更は push 前に拒否します。review-gate / revise-pr / approve-release では、PR 側ではなく **ベースブランチ側** の `toheros.config.json` を読み込みます（取得できない場合は安全側の既定値）。 |
+| 改ざん防止 | **保護領域とガードレール設定の改ざん防止** | `protectedGlobs`（`.github/**` 等）への変更は push 前に拒否します。`pr-review` / `pr-revise` / `release-promote` では、PR 側ではなく **ベースブランチ側** の `.github/toheros.config.json` を読み込みます（取得できない場合は安全側の既定値）。 |
 
 > [!WARNING]
 > AI エージェントは GitHub ホストランナー上で、エンジン本体と同じ OS ユーザーとして動きます。そのため、上記の対策だけではシークレットを完全には隔離できません（親プロセスの `/proc/<pid>/environ` を読む等の経路が残ります）。Public リポジトリでは、`develop` のブランチ保護（書き込み権限者の承認を必須にし、App にバイパスさせない）と、GitHub App の `workflows` 権限を付与しない設定も併せて行ってください。
@@ -703,7 +703,7 @@ AI に外部入力やシークレットを渡さず、AI が実行するコー�
 
 | 項目 | 対応内容 |
 | :--- | :--- |
-| **依存関係と Claude Code CLI のキャッシュ** | 各 Reusable Workflow 先頭の `src/stages/resolve-cache.ts`（`CacheLogic`）がロックファイル（`pnpm-lock.yaml` / `yarn.lock` / `package-lock.json`）の有無を判定してパッケージストアを `actions/cache` で保存・復元します（ロックファイルなしでもエラーにならずスキップ）。あわせて `AI_LOOP_CLAUDE_CLI_PREFIX` ディレクトリを週次キャッシュし、ヒット時は Claude Code CLI の再インストールを省略します。 |
+| **依存関係と Claude Code CLI のキャッシュ** | 各 Reusable Workflow 先頭の `src/stages/resolve-cache.ts`（`CacheLogic`）がロックファイル（`pnpm-lock.yaml` / `yarn.lock` / `package-lock.json`）の有無を判定してパッケージストアを `actions/cache` で保存・復元します（ロックファイルなしでもエラーにならずスキップ）。あわせて `TOHEROS_CLAUDE_CLI_PREFIX` ディレクトリを週次キャッシュし、ヒット時は Claude Code CLI の再インストールを省略します。 |
 
 ### コスト
 
@@ -752,11 +752,11 @@ ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh 
 出力ファイルは `.cache/toheros-cost/` 配下に `cost-dashboard.html`・`cost-dashboard.csv`・`cost-dashboard.json` として生成され、HTML 画面上のボタンからも CSV / JSON をダウンロードできます。
 
 > [!NOTE]
-> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh` と `templates/caller-repo/{parent,child}/.github/scripts/cost-dashboard.sh` は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（`node scripts/build-cost-dashboard.mjs`）を実行して 3 本の `.sh` ファイルを再生成してください（CI の `tests/cost-dashboard-generate.test.ts` が再生成結果との完全一致を検査します）。
+> **単一実装からの生成**: `.github/scripts/cost-dashboard.sh`（および `build-caller-templates.mjs` が出力する親・子スターター内の `cost-dashboard.sh`）は、`scripts/cost-dashboard/`（CLI・`gh` 取得・キャッシュ I/O）と `src/logic/implement/CostDashboard*.ts`（集計・リードタイム・予測補完・HTML/CSV/JSON 描画の純粋 Logic 層）を `esbuild` で単一 ESM にバンドルして生成されています。ダッシュボードのロジックや UI を変更した際は、`pnpm build:cost-dashboard`（または `pnpm build:templates`）を実行して `.github/scripts/cost-dashboard.sh` を再生成してください（CI の `tests/cost-dashboard-generate.test.ts` および `tests/caller-template-generator.test.ts` が再生成結果との完全一致を検査します）。
 
 ### ワークフローの 4 段階（prepare → decide → think → apply）
 
-`reusable-implementer.yml` / `reusable-revise-pr.yml` / `reusable-approve-release.yml` は、次の段階を `./.toheros/.github/actions/run-stage` 経由で `src/stages/*.ts` として起動します（ロックの設計は「信頼性」の「Issue 単位の単一ロックと `decide` / `think` / `apply` 分離」を参照）。
+`reusable-issue-implement.yml` / `reusable-pr-revise.yml` / `reusable-release-promote.yml` は、次の段階を `./.toheros/.github/actions/run-stage` 経由で `src/stages/*.ts` として起動します（ロックの設計は「信頼性」の「Issue 単位の単一ロックと `decide` / `think` / `apply` 分離」を参照）。
 
 ```mermaid
 flowchart LR
@@ -769,14 +769,14 @@ flowchart LR
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | prepare | `prepare` | 起動受付、エンジン参照検証、`outcome` と `lock-key` の確定 | イベント、`toheros.config.json` | `outcome` / `lock-key`（後続ジョブの条件に使用）、prepare artifact | `implement-prepare.ts` / `revise-pr-prepare.ts` / `promote-release-prepare.ts` | なし |
 | decide | `decide`（`needs: [prepare]`、`implement` / `revise-pr` のみ） | Claude 起動前のレイヤー 3 ディシジョンモデル判定（外部書き込み不可の隔離コンテナ `buildDecideContainer`・Caller 未チェックアウト） | prepare の artifact | `decision-result.json`、`outcome`（`proceed` / `wait` / `skipped_untrusted`） | `implement-decide.ts` / `revise-pr-decide.ts`（`promote-release` には存在しない） | `<lock-key>-decide` |
-| think | `think`（`implement` / `revise-pr` は `needs: [prepare, decide]`、`approve-release` は `needs: [prepare]`） | Claude による推論・編集案の生成のみ。状態は書き込まない | prepare の出力、リポジトリ（読み取り専用） | 成果物（artifact） | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
-| apply | `apply`（`implement` / `revise-pr` は `needs: [prepare, decide, think]`、`approve-release` は `needs: [prepare, think]`） | decide / think の成果物を検証して適用（または `Wait` 退避）し、Issue / PR / ラベル / カンバンを更新 | prepare / decide / think の artifact、前段ジョブの結果 | push、Issue / PR / カンバンの状態更新 | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
+| think | `think`（`implement` / `revise-pr` は `needs: [prepare, decide]`、`promote-release` は `needs: [prepare]`） | Claude による推論・編集案の生成のみ。状態は書き込まない | prepare の出力、リポジトリ（読み取り専用） | 成果物（artifact） | `implement-think.ts` / `revise-pr-think.ts` / `promote-release-think.ts` | `<lock-key>-think` |
+| apply | `apply`（`implement` / `revise-pr` は `needs: [prepare, decide, think]`、`promote-release` は `needs: [prepare, think]`） | decide / think の成果物を検証して適用（または `Wait` 退避）し、Issue / PR / ラベル / カンバンを更新 | prepare / decide / think の artifact、前段ジョブの結果 | push、Issue / PR / カンバンの状態更新 | `implement-apply.ts` / `revise-pr-apply.ts` / `promote-release-apply.ts` | `<lock-key>` |
 
 ### 3 ジョブ構成（Think / Apply / Publish）のセキュリティ前提
 
 AI 実行を「Think（推論のみ）」「Apply（検証と適用）」「Publish（push）」の 3 ジョブに分ける構成では、次の前提を守ってください。
 
-- **OIDC の波及リスクと対策**: Think の `id-token: write` による他クラウドへの波及は、クラウド側の OIDC 信頼ポリシーで `job_workflow_ref` により toheros の Reusable Workflow（`mamepon-developers/toheros/.github/workflows/*`）を除外して防ぎます。標準の `reusable-implementer.yml`・`reusable-revise-pr.yml`・`reusable-approve-release.yml` はこの **OIDC 専用方式** で、Think は `id-token: write` のみで secrets を受け取りません。独自フォーク等で OIDC を使わない場合は Anthropic API キー方式（Workspace の支出上限を設定）を使えます。
+- **OIDC の波及リスクと対策**: Think の `id-token: write` による他クラウドへの波及は、クラウド側の OIDC 信頼ポリシーで `job_workflow_ref` により toheros の Reusable Workflow（`mamepon-developers/toheros/.github/workflows/*`）を除外して防ぎます。標準の `reusable-issue-implement.yml`・`reusable-pr-revise.yml`・`reusable-release-promote.yml` はこの **OIDC 専用方式** で、Think は `id-token: write` のみで secrets を受け取りません。独自フォーク等で OIDC を使わない場合は Anthropic API キー方式（Workspace の支出上限を設定）を使えます。
 - **キャッシュ**: Think は cache の **restore のみ**行い、save はしません（AI 実行環境からキャッシュを汚染させないため）。save は信頼できるジョブだけが行います。
 - **artifact**: Apply は Think の成果物を **artifact 名を指定して取得**し、内容（差分・保護領域・規模上限など）を検証してから適用します。名前指定なしの一括ダウンロードや未検証の適用はしません。
 - **コスト**: ジョブが 3 つに分かれるため、ランナーが 3 回起動し、実行時間（分課金）とセットアップのオーバーヘッドが増えます。
@@ -832,7 +832,7 @@ flowchart LR
 
 ### ジョブ構成と安全側の原則
 
-Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `implement-decide`、`reusable-revise-pr.yml` の `revise-pr-decide`）は `Prepare → Decide → Think → Apply` の 4 ジョブ順に分離します（`reusable-approve-release.yml` は Decide を持たない `Prepare → Think → Apply` の 3 ジョブ構成）。
+Decide / Think を持つ Reusable Workflow（`reusable-issue-implement.yml` の `implement-decide`、`reusable-pr-revise.yml` の `revise-pr-decide`）は `Prepare → Decide → Think → Apply` の 4 ジョブ順に分離します（`reusable-release-promote.yml` は Decide を持たない `Prepare → Think → Apply` の 3 ジョブ構成）。
 
 | ジョブ | 層 | 役割 |
 | :--- | :--- | :--- |
@@ -871,17 +871,17 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 | トリガー（イベント・発火条件） | ワークフロー（`reusable-*.yml` / Handler） | 決定論的コードで行う内容（Claude 不使用領域） |
 | :--- | :--- | :--- |
-| **`issues: [labeled]`**<br/>`status:*` / `impact:*` / `severity:*` ラベル付与時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・同種プレフィックスの排他ラベル整理（最新ラベル1つのみ保持）<br/>・Projects v2 GraphQL への書き込み一本化（アイテム検索 → アーカイブ解除・追加 → `Status` / `Impact` / `Severity` 反映）<br/>・全子Issue が `Release` 揃いになった場合、親 `Project` の統合 PR を自動作成 |
-| **`issues: [closed]`**<br/>Issue クローズ時 | **`kanban-sync.yml`**<br/>（`reusable-kanban-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・完了ステータスの振り分けと同期（単体・子Issue → `status:release`、親 `TaskGroup` / `ProjectGroup` Issue → `status:done`）<br/>・子Issue Close により全子Issue が `Release` 到達となった場合、親 `Project` の統合 PR を自動作成 |
-| **`issues: [labeled]`**<br/>親 Repo で `status:projectgroup` と `AI` が揃ったとき（`status:sync` 無し・順不同） | **`parent-project-decomposer.yml`**<br/>（`reusable-parent-project-decomposer.yml` / `DecomposeProjectHandler.splitParent`） | ・信頼済み操作者・適格性チェック後、Claude を一切呼ばず親本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内に `status:backlog`（`AI` 無し）の子 Issue を冪等作成・親本文の管理ブロックへ記録・Sub-issue リンク・Projects v2 ボード `Backlog` 同期（分割単位 0 件時は `status:wait` + `human-decision-required` で停止） |
-| **`issues: [opened, labeled]`**<br/>`status:taskgroup` / `status:projectgroup` と `AI` ラベルが揃ったとき（親 Repo では `status:sync` または `status:taskgroup` + `AI`） | **`project-decomposer.yml`**<br/>（`reusable-project-decomposer.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* `status:taskgroup` / `status:projectgroup` 共通仕様として同一リポジトリ内に Task サブ Issue（`<!-- ai-spec-generated -->` 付き仕様本文）を一括作成・Sub-issues API 親子紐付け・自リポジトリの Projects v2 ボードへ登録・親Issue 本文への分割一覧＆`## Pull Request`（未作成）セクション追記（`repositories.children` 設定時でも他リポジトリへの分割は行わず、未登録の `target_repository` が含まれていた場合は自リポジトリへフォールバックして警告。要判断時は `status:wait` + `human-decision-required` で退避） |
-| **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`spec-writer.yml`**<br/>（`reusable-spec-writer.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(起草前 `spec-decider` 要判断時)* 本文を変更せず `Backlog` のまま `human-decision-required` 付与・`AI` ラベル削除・構造化確認事項（`decision_items`、無ければ `reason` 要約）のコメント投稿で保留<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（起草後の要確認事項はラベルを付与せず `Backlog` のまま本文バナーに `decision_reason` と `decision_items` を表示して注意喚起） |
-| **`issues: [labeled]`**<br/>`AI` と `status:ready` ラベルが揃ったとき | **`implementer.yml`**<br/>（`reusable-implementer.yml` / `ImplementHandler`・`ImplementDecideHandler`・`ImplementThinkHandler`・`ImplementApplyHandler`） | ・**チェック①（Gate 1 / `RiskLogic`）**: `human-decision-required` 残存・必須リスクラベル・リスク表照合（不可なら Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、作業ブランチ準備（既定: `ai/issue-<N>`。子Issue は統合ブランチ起点、`Wait` 再開時は既存 PR 引継ぎ）、既存フォーマッタ差分記録<br/>・**`implement-decide`（`Prepare` と `Think` の間）**: 隔離コンテナで進行可否と推定リスク（Issue ラベルと `mergeRiskLevels` で高い側を採用）・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `decision-result.json` から `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 実装・検収後)* 未編集ファイル差分巻き戻し、品質ゲート実行、変更があればパッチ検証後に Push・PR 作成（`AI` 付与。全達成時は `reviewers` 指定・`status:inreview` 更新、未完了・品質ゲート失敗・必須項目未達時は PR に理由をコメントし `Wait` 退避） |
-| **`pull_request: [opened, synchronize, labeled]`**<br/>`AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新・`AI` ラベル付与時 | **`review-gate.yml`**<br/>（`reusable-review-gate.yml` / `EvaluateGateHandler`） | ・**チェック② ハード制約検査（Gate 2 / `DiffGuardrailLogic`）**: `protectedGlobs`・`maxChangedFiles`・`maxChangedLines`・`forbidTestDeletion` を検査（ハード違反時や AI 意味監査無効時は Claude 未起動で短絡評価）<br/>・監査結果を Issue に投稿し、合格なら PR に `auto-release:eligible` 付与、不合格なら `auto-release:blocked` 付与＋`status:wait` 退避 |
-| **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>PR に `auto-release:eligible` が付与されたとき、または CI が完了したとき（`AI` ラベル付き） | **`auto-merge-gate3.yml`**<br/>（`reusable-auto-merge-gate3.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `ReleasePromotionLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。CI `pending` 中は保留して完了時に再評価し、不許可時は人間 Approve 待ち） |
-| **`pull_request_review: [submitted]`** / **`workflow_run: [completed]`**<br/>人間（非 Bot）が AI PR に `changes_requested` を送信したとき、または CI（非 Toheros ワークフロー）が失敗したとき | **`revise-pr.yml`**<br/>（`reusable-revise-pr.yml` / `RevisePrHandler`・`ReviseDecideHandler`） | ・レビュー指摘と CI 自己修正を合わせた手直し反復回数上限（`maxReviewIterations`）判定（超過時は Claude 未起動で `Wait` 退避）、失敗 Check Run 要約の取得・秘密情報マスク・上限切り詰め（Toheros 自身の実行は除外）<br/>・`status:inprogress` 更新、PR ブランチ取得、既存フォーマッタ差分記録<br/>・**`revise-pr-decide`（`Prepare` と `Think` の間）**: 外部ユーザーの起動は `skipped_untrusted` で拒否し、隔離コンテナで手直し進行可否・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 修正・要約後)* 未編集差分巻き戻し、品質ゲート実行、パッチ検証後に Push、PR 修正サマリー＆インライン返信投稿、再レビュー依頼、`status:inreview` 更新 |
-| **`pull_request_review: [submitted]`** / **`pull_request: [closed]`**<br/>AI PR または親統合 PR が `approved` されたとき（または親統合 PR が tag ブランチへ手動マージされたとき） | **`approve-release.yml`**<br/>（`reusable-approve-release.yml` / `PromoteReleaseHandler`・`AdvanceParentProjectHandler`） | ・マージ適格性（`auto-release:eligible` または信頼済み Approve＋CI 成功、リリース候補 PR `feature/tag-*` は除外）と競合判定。競合なしなら直接 Squash Merge<br/>・ベース進行時は自動 `git rebase` を試行し、成功時は Claude 不使用で品質ゲート＆チェック②ハード制約を再検証して Squash Merge（保護パス競合時は Claude 未起動で `Wait` 退避）<br/>・単体・子Issue の `status:release` 更新、子Issue の明示的 Close、全子Issue `Release` 到達時の親 `Project` 統合 PR 自動作成、および tag ブランチ向けマージ時のリリース候補 PR 作成・更新 |
-| **`push`（`feature/tag-*`、自動翻訳コミット除外）**<br/>または **`workflow_dispatch`**（`discover_only` 指定可） | **`deploy-and-loop.yml`**<br/>（`reusable-deploy-and-loop.yml` / `DeployAndDiscoverHandler`・`AdvanceParentProjectHandler`） | ・（通常実行時）`commands.smokeTest` および任意 SSH デプロイを実行。通過で対象 `Release` Issue およびマージ済み親統合 PR の親 Issue を完了 Close＆Cross-Repo 親進行通知、失敗で `Wait` 退避<br/>・次期改善 Issue 起票の起動条件（`loop.enabled`・未着手上限 `maxOpenAiBacklogIssues`）判定と、*(Claude 提案後)* 空本文＋`AI`・`ai-discovered` ラベル付き新規 Issue 起票（`repositories.parents` 設定時は、先頭の親リポジトリに発見元の行だけを本文に持つ Issue を起票） |
+| **`issues: [labeled]`**<br/>`status:*` / `impact:*` / `severity:*` ラベル付与時 | **`board-sync.yml`**<br/>（`reusable-board-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・同種プレフィックスの排他ラベル整理（最新ラベル1つのみ保持）<br/>・Projects v2 GraphQL への書き込み一本化（アイテム検索 → アーカイブ解除・追加 → `Status` / `Impact` / `Severity` 反映）<br/>・全子Issue が `Release` 揃いになった場合、親 `Project` の統合 PR を自動作成 |
+| **`issues: [closed]`**<br/>Issue クローズ時 | **`board-sync.yml`**<br/>（`reusable-board-sync.yml` / `SyncKanbanHandler`・`AdvanceParentProjectHandler`） | ・完了ステータスの振り分けと同期（単体・子Issue → `status:release`、親 `TaskGroup` / `ProjectGroup` Issue → `status:done`）<br/>・子Issue Close により全子Issue が `Release` 到達となった場合、親 `Project` の統合 PR を自動作成 |
+| **`issues: [labeled]`**<br/>親 Repo で `status:projectgroup` と `AI` が揃ったとき（`status:sync` 無し・順不同） | **`issue-decompose-group.yml`**<br/>（`reusable-issue-decompose-group.yml` / `DecomposeProjectHandler.splitParent`） | ・信頼済み操作者・適格性チェック後、Claude を一切呼ばず親本文の `##` 見出し（無ければ未完了 `- [ ]`）ごとに同一リポジトリ内に `status:backlog`（`AI` 無し）の子 Issue を冪等作成・親本文の管理ブロックへ記録・Sub-issue リンク・Projects v2 ボード `Backlog` 同期（分割単位 0 件時は `status:wait` + `human-decision-required` で停止） |
+| **`issues: [opened, labeled]`**<br/>`status:taskgroup` / `status:projectgroup` と `AI` ラベルが揃ったとき（親 Repo では `status:sync` または `status:taskgroup` + `AI`） | **`issue-decompose-project.yml`**<br/>（`reusable-issue-decompose-project.yml` / `DecomposeProjectHandler`） | ・未分割・起動適格性チェック、統合ブランチ（既定: `ai/project-<N>`、`branches.projectBase` で変更可）の作成・Push<br/>・*(Claude 分割後)* `status:taskgroup` / `status:projectgroup` 共通仕様として同一リポジトリ内に Task サブ Issue（`<!-- ai-spec-generated -->` 付き仕様本文）を一括作成・Sub-issues API 親子紐付け・自リポジトリの Projects v2 ボードへ登録・親Issue 本文への分割一覧＆`## Pull Request`（未作成）セクション追記（`repositories.children` 設定時でも他リポジトリへの分割は行わず、未登録の `target_repository` が含まれていた場合は自リポジトリへフォールバックして警告。要判断時は `status:wait` + `human-decision-required` で退避） |
+| **`issues: [labeled]`**<br/>仕様未生成 Issue への `AI` 付与、または `AI` 付きへの `status:backlog` 付与時 | **`issue-write-spec.yml`**<br/>（`reusable-issue-write-spec.yml` / `WriteSpecHandler`） | ・適格性判定（本文が空／HTML コメントのみ、かつステータス未設定／`status:backlog` かを検査。記入済みなら上書きせず終了）<br/>・*(起草前 `spec-decider` 要判断時)* 本文を変更せず `Backlog` のまま `human-decision-required` 付与・`AI` ラベル削除・構造化確認事項（`decision_items`、無ければ `reason` 要約）のコメント投稿で保留<br/>・*(Claude 起草後)* 最新 Issue 再取得による競合防止、本文更新、`status:backlog` と `impact:*` / `severity:*` 付与（起草後の要確認事項はラベルを付与せず `Backlog` のまま本文バナーに `decision_reason` と `decision_items` を表示して注意喚起） |
+| **`issues: [labeled]`**<br/>`AI` と `status:ready` ラベルが揃ったとき | **`issue-implement.yml`**<br/>（`reusable-issue-implement.yml` / `ImplementHandler`・`ImplementDecideHandler`・`ImplementThinkHandler`・`ImplementApplyHandler`） | ・**チェック①（Gate 1 / `RiskLogic`）**: `human-decision-required` 残存・必須リスクラベル・リスク表照合（不可なら Claude 未起動で `Wait` 退避）<br/>・`status:inprogress` 更新、作業ブランチ準備（既定: `ai/issue-<N>`。子Issue は統合ブランチ起点、`Wait` 再開時は既存 PR 引継ぎ）、既存フォーマッタ差分記録<br/>・**`implement-decide`（`Prepare` と `Think` の間）**: 隔離コンテナで進行可否と推定リスク（Issue ラベルと `mergeRiskLevels` で高い側を採用）・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `decision-result.json` から `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 実装・検収後)* 未編集ファイル差分巻き戻し、品質ゲート実行、変更があればパッチ検証後に Push・PR 作成（`AI` 付与。全達成時は `reviewers` 指定・`status:inreview` 更新、未完了・品質ゲート失敗・必須項目未達時は PR に理由をコメントし `Wait` 退避） |
+| **`pull_request: [opened, synchronize, labeled]`**<br/>`AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新・`AI` ラベル付与時 | **`pr-review.yml`**<br/>（`reusable-pr-review.yml` / `EvaluateGateHandler`） | ・**チェック② ハード制約検査（Gate 2 / `DiffGuardrailLogic`）**: `protectedGlobs`・`maxChangedFiles`・`maxChangedLines`・`forbidTestDeletion` を検査（ハード違反時や AI 意味監査無効時は Claude 未起動で短絡評価）<br/>・監査結果を Issue に投稿し、合格なら PR に `auto-release:eligible` 付与、不合格なら `auto-release:blocked` 付与＋`status:wait` 退避 |
+| **`pull_request: [labeled]` / `workflow_run: [completed]`**<br/>PR に `auto-release:eligible` が付与されたとき、または CI が完了したとき（`AI` ラベル付き） | **`pr-auto-merge.yml`**<br/>（`reusable-pr-auto-merge.yml` / `AutoMergeGate3Handler`） | ・**チェック③（Gate 3 / `ReleasePromotionLogic`）**: `gate3.enabled`・リスク表（`Impact` / `Severity` はリンク先 Issue のラベルを参照）・変更規模上限・保護パス・CI・競合などを判定し、すべて満たす場合のみ Squash Merge（既定は無効。CI `pending` 中は保留して完了時に再評価し、不許可時は人間 Approve 待ち） |
+| **`pull_request_review: [submitted]`** / **`workflow_run: [completed]`**<br/>人間（非 Bot）が AI PR に `changes_requested` を送信したとき、または CI（非 Toheros ワークフロー）が失敗したとき | **`pr-revise.yml`**<br/>（`reusable-pr-revise.yml` / `RevisePrHandler`・`ReviseDecideHandler`） | ・レビュー指摘と CI 自己修正を合わせた手直し反復回数上限（`maxReviewIterations`）判定（超過時は Claude 未起動で `Wait` 退避）、失敗 Check Run 要約の取得・秘密情報マスク・上限切り詰め（Toheros 自身の実行は除外）<br/>・`status:inprogress` 更新、PR ブランチ取得、既存フォーマッタ差分記録<br/>・**`revise-pr-decide`（`Prepare` と `Think` の間）**: 外部ユーザーの起動は `skipped_untrusted` で拒否し、隔離コンテナで手直し進行可否・保護パス接触を判定。`outcome=wait` 時は `Think` をスキップして `Apply` が `Wait` 退避、`guardrails.decision.enabled: false` 時は LLM を bypass して進行<br/>・*(Claude 修正・要約後)* 未編集差分巻き戻し、品質ゲート実行、パッチ検証後に Push、PR 修正サマリー＆インライン返信投稿、再レビュー依頼、`status:inreview` 更新 |
+| **`pull_request_review: [submitted]`** / **`pull_request: [closed]`**<br/>AI PR または親統合 PR が `approved` されたとき（または親統合 PR が tag ブランチへ手動マージされたとき） | **`release-promote.yml`**<br/>（`reusable-release-promote.yml` / `PromoteReleaseHandler`・`AdvanceParentProjectHandler`） | ・マージ適格性（`auto-release:eligible` または信頼済み Approve＋CI 成功、リリース候補 PR `feature/tag-*` は除外）と競合判定。競合なしなら直接 Squash Merge<br/>・ベース進行時は自動 `git rebase` を試行し、成功時は Claude 不使用で品質ゲート＆チェック②ハード制約を再検証して Squash Merge（保護パス競合時は Claude 未起動で `Wait` 退避）<br/>・単体・子Issue の `status:release` 更新、子Issue の明示的 Close、全子Issue `Release` 到達時の親 `Project` 統合 PR 自動作成、および tag ブランチ向けマージ時のリリース候補 PR 作成・更新 |
+| **`push`（`feature/tag-*`、自動翻訳コミット除外）**<br/>または **`workflow_dispatch`**（`discover_only` 指定可） | **`release-deploy.yml`**<br/>（`reusable-release-deploy.yml` / `DeployAndDiscoverHandler`・`AdvanceParentProjectHandler`） | ・（通常実行時）`commands.smokeTest` および任意 SSH デプロイを実行。通過で対象 `Release` Issue およびマージ済み親統合 PR の親 Issue を完了 Close＆Cross-Repo 親進行通知、失敗で `Wait` 退避<br/>・次期改善 Issue 起票の起動条件（`loop.enabled`・未着手上限 `maxOpenAiBacklogIssues`）判定と、*(Claude 提案後)* 空本文＋`AI`・`ai-discovered` ラベル付き新規 Issue 起票（`repositories.parents` 設定時は、先頭の親リポジトリに発見元の行だけを本文に持つ Issue を起票） |
 
 > [!NOTE]
 > このリポジトリ（`toheros`）自身には、上記 9 本に加えて `push` / `pull_request` トリガーで並列実行される CI ワークフロー 3 本（`lint.yml` / `typecheck.yml` / `test.yml`）と、`README.md` を自動翻訳する `translate-readme.yml`（[「README の自動翻訳」](#readme-の自動翻訳)参照）も配置されています。
@@ -896,23 +896,23 @@ Decide / Think を持つ Reusable Workflow（`reusable-implementer.yml` の `imp
 
 | トリガー（呼び出し元ワークフローと起動条件） | プロンプト定義（`prompts/*.md`） | 権限・出力形式 | Claude が行う推論・編集内容 |
 | :--- | :--- | :--- | :--- |
-| **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（`decision.enabled` 有効時） | **`spec-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | Issue タイトルとコメントから初期 `Impact / Severity` と仕様起草へ進めてよい粒度かを事前判定し、要判断時は要約 `reason` と 4 カテゴリの構造化質問 `decision_items`（選択肢・推奨案・推奨理由）を出力する。 |
-| **`implementer.yml`**<br/>`implement-prepare` 通過後、`Think` 起動前の `implement-decide` 実行時（`decision.enabled` 有効時） | **`implement-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | 仕様・人間回答コメントから実装へ進めてよいか・保護パス接触・推定 `Impact / Severity`・タスク種別 `task_category`（`docs` / `test-only` / `refactor` / `feature`）を判定する（不可時は `Wait` 退避）。 |
-| **`implementer.yml`**<br/>実装＆品質ゲート通過後、未チェックの受け入れ条件があるとき | **`acceptance-checker.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 実装差分（`git diff`）とテスト結果が各受け入れ条件を満たしているかを検証する（必須項目未達なら決定論的コード側で `Wait` 退避）。 |
-| **`review-gate.yml`**<br/>チェック②ハード制約通過後、`checkRiskMatrix` / `checkSpecAlignment` 有効時 | **`review-judge.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | ハード制約を通過した実差分の意味的なリスク（`Impact / Severity`）再評価と、Issue 仕様からの逸脱有無の監査を行う。 |
-| **`revise-pr.yml`**<br/>`revise-pr-prepare` 通過後、`Think` 起動前の `revise-pr-decide` 実行時（`decision.enabled` 有効時） | **`revise-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | レビュー指摘と仕様から自動手直しを進めてよいか・保護パス接触・要人間判断か・修正の `task_category` を判定する（不可時は `Wait` 退避）。 |
-| **`revise-pr.yml`** または **`implementer.yml`**<br/>レビュー手直し（`Wait` 再開含む）の Push 直後 | **`revision-summarizer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | レビュー指摘に対して何をどう直したかの全体修正サマリーと、各インラインスレッドへの返信文を生成する。 |
-| **`deploy-and-loop.yml`**<br/>リリース完了後（または `discover_only: true` 時）で起票枠内のとき | **`issue-discoverer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | `focusAreas` のコードと直近 Issue を調査し、重複しない次の自律改善 Issue 候補（タイトル）を1件発見・提案する。 |
+| **`issue-write-spec.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（`decision.enabled` 有効時） | **`spec-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | Issue タイトルとコメントから初期 `Impact / Severity` と仕様起草へ進めてよい粒度かを事前判定し、要判断時は要約 `reason` と 4 カテゴリの構造化質問 `decision_items`（選択肢・推奨案・推奨理由）を出力する。 |
+| **`issue-implement.yml`**<br/>`implement-prepare` 通過後、`Think` 起動前の `implement-decide` 実行時（`decision.enabled` 有効時） | **`implement-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | 仕様・人間回答コメントから実装へ進めてよいか・保護パス接触・推定 `Impact / Severity`・タスク種別 `task_category`（`docs` / `test-only` / `refactor` / `feature`）を判定する（不可時は `Wait` 退避）。 |
+| **`issue-implement.yml`**<br/>実装＆品質ゲート通過後、未チェックの受け入れ条件があるとき | **`acceptance-checker.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 実装差分（`git diff`）とテスト結果が各受け入れ条件を満たしているかを検証する（必須項目未達なら決定論的コード側で `Wait` 退避）。 |
+| **`pr-review.yml`**<br/>チェック②ハード制約通過後、`checkRiskMatrix` / `checkSpecAlignment` 有効時 | **`review-judge.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | ハード制約を通過した実差分の意味的なリスク（`Impact / Severity`）再評価と、Issue 仕様からの逸脱有無の監査を行う。 |
+| **`pr-revise.yml`**<br/>`revise-pr-prepare` 通過後、`Think` 起動前の `revise-pr-decide` 実行時（`decision.enabled` 有効時） | **`revise-decider.md`** | ツール無し・1 ターン<br/>＋ 構造化 JSON | レビュー指摘と仕様から自動手直しを進めてよいか・保護パス接触・要人間判断か・修正の `task_category` を判定する（不可時は `Wait` 退避）。 |
+| **`pr-revise.yml`** または **`issue-implement.yml`**<br/>レビュー手直し（`Wait` 再開含む）の Push 直後 | **`revision-summarizer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | レビュー指摘に対して何をどう直したかの全体修正サマリーと、各インラインスレッドへの返信文を生成する。 |
+| **`release-deploy.yml`**<br/>リリース完了後（または `discover_only: true` 時）で起票枠内のとき | **`issue-discoverer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | `focusAreas` のコードと直近 Issue を調査し、重複しない次の自律改善 Issue 候補（タイトル）を1件発見・提案する。 |
 
 #### 3-2. Sonnet（生成・編集・設計系）
 
 | トリガー（呼び出し元ワークフローと起動条件） | プロンプト定義（`prompts/*.md`） | 権限・出力形式 | Claude が行う推論・編集内容 |
 | :--- | :--- | :--- | :--- |
-| **`project-decomposer.yml`**<br/>`status:taskgroup` / `status:projectgroup` + `AI` 付与時（適格性チェック通過後） | **`project-decomposer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 親 `TaskGroup` / `ProjectGroup` のコード調査を行い、ガードレール行数上限内で自己完結する子Issue 群へ分割・設計し、AI 担当と人間判断事項を切り分ける。 |
-| **`spec-writer.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（適格性チェック通過後） | **`spec-writer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | Issue タイトル・人間コメント・関連コード調査から、仕様・受け入れ条件チェックリスト・初期 `Impact / Severity`（および要確認時は `decision_reason` と `decision_items`）を起草する。 |
-| **`implementer.yml`**<br/>`AI` + `status:ready` 付与後、Gate 1・`implement-decide` 通過時 | **`implementer.md`** | ワークスペース編集エージェント | 仕様・`CLAUDE.md`・人間コメント（`Wait` 再開時の未対応レビュー指摘を含む）に基づくコード実装と単体テスト追加を行う。 |
-| **`revise-pr.yml`**<br/>PR `Request changes` 送信時、手直し回数上限以内かつ `revise-pr-decide` 通過時 | **`pr-reviser.md`** | ワークスペース編集エージェント | PR の `Request changes` 指摘（全体レビュー・インラインコメント）と Issue 仕様に基づき、コードを修正しテストを更新する。 |
-| **`approve-release.yml`**<br/>自動 `git rebase` で保護パス以外の競合が発生したとき | **`conflict-resolver.md`** | ワークスペース編集エージェント | ベースブランチ更新時の Git リベース競合（保護パス以外）について、両変更の意図を整合させてコンフリクトを解消する。 |
+| **`issue-decompose-project.yml`**<br/>`status:taskgroup` / `status:projectgroup` + `AI` 付与時（適格性チェック通過後） | **`project-decomposer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | 親 `TaskGroup` / `ProjectGroup` のコード調査を行い、ガードレール行数上限内で自己完結する子Issue 群へ分割・設計し、AI 担当と人間判断事項を切り分ける。 |
+| **`issue-write-spec.yml`**<br/>空本文 Backlog Issue への `AI` 付与時（適格性チェック通過後） | **`spec-writer.md`** | 読み取り専用ツール<br/>＋ 構造化 JSON | Issue タイトル・人間コメント・関連コード調査から、仕様・受け入れ条件チェックリスト・初期 `Impact / Severity`（および要確認時は `decision_reason` と `decision_items`）を起草する。 |
+| **`issue-implement.yml`**<br/>`AI` + `status:ready` 付与後、Gate 1・`implement-decide` 通過時 | **`implementer.md`** | ワークスペース編集エージェント | 仕様・`CLAUDE.md`・人間コメント（`Wait` 再開時の未対応レビュー指摘を含む）に基づくコード実装と単体テスト追加を行う。 |
+| **`pr-revise.yml`**<br/>PR `Request changes` 送信時、手直し回数上限以内かつ `revise-pr-decide` 通過時 | **`pr-reviser.md`** | ワークスペース編集エージェント | PR の `Request changes` 指摘（全体レビュー・インラインコメント）と Issue 仕様に基づき、コードを修正しテストを更新する。 |
+| **`release-promote.yml`**<br/>自動 `git rebase` で保護パス以外の競合が発生したとき | **`conflict-resolver.md`** | ワークスペース編集エージェント | ベースブランチ更新時の Git リベース競合（保護パス以外）について、両変更の意図を整合させてコンフリクトを解消する。 |
 
 ---
 
@@ -932,17 +932,17 @@ toheros/
 │   ├── scripts/                       # このリポジトリ自身のラベル・カンバン・コスト集計・スモークテスト
 │   ├── ISSUE_TEMPLATE/                # このリポジトリ自身の Issueテンプレート
 │   └── workflows/                     # 再利用ワークフロー（10本）＋ 自己呼び出し用（9本）＋ README 自動翻訳（1本）＋ CI / Release
-│       ├── reusable-kanban-sync.yml       # ラベル変更・Close → カンバンに反映
-│       ├── reusable-parent-project-decomposer.yml # 親 Repo 専用: ProjectGroup + AI を構文解析で Backlog 子Issueへ分割
-│       ├── reusable-project-decomposer.yml # Project + AI / status:sync: 複数子Issueへ自動分割・子Repo同期
-│       ├── reusable-spec-writer.yml       # Backlog: 仕様を書く
-│       ├── reusable-implementer.yml       # Ready → InProgress → InReview: 実装して PR作成
-│       ├── reusable-review-gate.yml       # InReview: 差分チェック
-│       ├── reusable-revise-pr.yml         # Request changes → 修正
-│       ├── reusable-approve-release.yml   # Approve → マージ
-│       ├── reusable-auto-merge-gate3.yml  # eligible PR を Gate 3 条件下で自動マージ（オプトイン）
-│       ├── reusable-deploy-and-loop.yml   # Release: スモークテスト・完了クローズ・次の Issue起票
-│       ├── {kanban-sync,project-decomposer,spec-writer,implementer,review-gate,revise-pr,approve-release,auto-merge-gate3,deploy-and-loop}.yml
+│       ├── reusable-board-sync.yml            # ラベル変更・Close → カンバンに反映
+│       ├── reusable-issue-decompose-group.yml # 親 Repo 専用: ProjectGroup + AI を構文解析で Backlog 子Issueへ分割
+│       ├── reusable-issue-decompose-project.yml # Project + AI / status:sync: 複数子Issueへ自動分割・子Repo同期
+│       ├── reusable-issue-write-spec.yml      # Backlog: 仕様を書く
+│       ├── reusable-issue-implement.yml       # Ready → InProgress → InReview: 実装して PR作成
+│       ├── reusable-pr-review.yml             # InReview: 差分チェック
+│       ├── reusable-pr-revise.yml             # Request changes → 修正
+│       ├── reusable-release-promote.yml       # Approve → マージ
+│       ├── reusable-pr-auto-merge.yml         # eligible PR を Gate 3 条件下で自動マージ（オプトイン）
+│       ├── reusable-release-deploy.yml        # Release: スモークテスト・完了クローズ・次の Issue起票
+│       ├── {board-sync,issue-decompose-project,issue-write-spec,issue-implement,pr-review,pr-revise,release-promote,pr-auto-merge,release-deploy}.yml
 │       ├── translate-readme.yml           # README.md → README.en.md 自動翻訳（feature/tag-* への push 時）
 │       ├── check-develop-base.yml         # develop 宛て PR の head ブランチ制約（feature/tag-x.y.z のみ許可）
 │       └── {lint,typecheck,test}.yml      # CI（3本）
@@ -950,7 +950,7 @@ toheros/
 ├── core/                              # 独立 Core 基盤（src/ への依存禁止）
 │   └── entities/
 │       ├── vo/                        # ValueObject 基底・IssueNumber / BranchName / KanbanStatus / CommitSha / SemVerVo / VersionBumpVo / TagBranchPatternVo / ConfigVo / GuardrailsVo / Transition*Vo 等のドメイン VO
-│       ├── dto/                       # レイヤー間受け渡し用の VO ベース DTO（AiLoopConfigDto / WorkflowContextDto / PatchArtifactDto / StateTransitionRuleDto / ThinkResultDto 等）・ClientDto.ts
+│       ├── dto/                       # レイヤー間受け渡し用の VO ベース DTO（ToherosConfigDto / WorkflowContextDto / PatchArtifactDto / StateTransitionRuleDto / ThinkResultDto 等）・ClientDto.ts
 │       ├── constants/                 # LabelsConst・WorkflowDefaultsConst・StateTransitionsConst・WaitReasonConst・MessagesConst
 │       ├── errors/                    # AppError / ErrorCode / LogicResult<T>
 │       ├── i18n/                      # Locale（9 ロケール解決）・MessageCatalog・SectionHeadings・ciFailureDetail・messages/{ja,en,zh-CN,zh-TW,es,fr,de,ko,pt}.ts
@@ -1006,22 +1006,10 @@ toheros/
 │   │   └── en/{issue,pull-request}/*.md
 │   ├── locales/                       # 多言語テンプレート（8 ロケール: de / en / es / fr / ko / pt / zh-CN / zh-TW）
 │   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
-│   └── caller-repo/                   # プロダクト側にコピーする導入先スターター（親用 / 子・単体用）
-│       ├── child/                     # 子・単体リポジトリ向けスターター一式
-│       │   ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
-│       │   ├── .github/toheros.config.json
-│       │   ├── .github/workflows/*.yml      # 呼び出し用ワークフロー（project-decomposer.yml を含む全9本）
-│       │   ├── .github/scripts/setup-board.sh    # カンバン作成（--role parent|child 必須）
-│       │   ├── .github/scripts/setup-labels.sh   # ラベル作成（--role parent|child 必須）
-│       │   ├── .github/scripts/cost-dashboard.sh # Claude コスト集計・HTML ダッシュボード生成（--role 必須）
-│       │   ├── .github/scripts/smoke-test.sh     # スモークテストのひな形（--role 必須）
-│       │   └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
-│       └── parent/                    # 親リポジトリ（Cross-Repo 統括）向けスターター一式
-│           ├── .github/ISSUE_TEMPLATE/      # Issueテンプレート（config.yml / task-spec.md / task-spec.en.md）
-│           ├── .github/toheros.config.json  # repositories.role: "parent" / children 設定例付き
-│           ├── .github/workflows/{spec-writer,parent-project-decomposer,project-decomposer,kanban-sync}.yml # 親用ワークフロー（4本）
-│           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # child と同一（--role 必須）
-│           └── CLAUDE.md                    # Claude Code 向けの開発ルールのひな形
+│   └── caller-repo/                   # 導入先スターターおよび本リポジトリ共通資産の生成元（重複なし正本 20 ファイル）
+│       ├── shared/                    # 親・子共通の元ファイル（9本: ISSUE_TEMPLATE 3本 / scripts 3本 / workflows 2本 / CLAUDE.md）
+│       ├── child/                     # 子・単体固有の元ファイル（8本: toheros.config.json + 呼び出し用ワークフロー7本）
+│       └── parent/                    # 親固有の元ファイル（3本: toheros.config.json + issue-decompose-group.yml + issue-decompose-project.yml）
 ├── README.md                          # 日本語版（正本）
 ├── README.en.md                       # 英語版（translate-readme.yml による自動翻訳物・手動編集不可）
 ├── CLAUDE.md                          # このリポジトリ自身の Claude Code 開発ルール
@@ -1079,8 +1067,8 @@ block-beta
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Caller as 呼び出し側 spec-writer.yml
-    participant Reusable as reusable-spec-writer.yml
+    participant Caller as 呼び出し側 issue-write-spec.yml
+    participant Reusable as reusable-issue-write-spec.yml
     participant Stage as src/stages/write-spec.ts
     participant DI as src/di.config.ts
     participant Router as WorkflowRouter
@@ -1138,42 +1126,40 @@ sequenceDiagram
 ### Step 1. Actions の権限確認とファイルのコピー
 
 1. プロダクト側 Org の **Settings > Actions > General** を開き、**Allow all actions and reusable workflows** が選択されていることを確認します（別 Org のワークフローを呼び出すため）。
-2. 導入先リポジトリの役割に応じて、[`templates/caller-repo/child/`](./templates/caller-repo/child)（**子・単体リポジトリ用**）または [`templates/caller-repo/parent/`](./templates/caller-repo/parent)（**Cross-Repo の親リポジトリ用**）をコピーし、スクリプトに実行権限を付与します。
-   - **子・単体リポジトリ用（`child/`）**: `project-decomposer.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
-   - **親リポジトリ用（`parent/`）**: `.github/workflows/` には Issue 仕様策定用の `spec-writer.yml`、親 Repo 専用分割（`status:projectgroup` + `AI`）用の `parent-project-decomposer.yml`、子 Repo 同期（`status:sync` / `status:taskgroup`）用の `project-decomposer.yml`、カンバン同期および子からの進行通知受付用の `kanban-sync.yml` の **4 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
+2. 導入先リポジトリの役割に応じて、[`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) で **子・単体リポジトリ用（`--role child`）** または **Cross-Repo の親リポジトリ用（`--role parent`）** のスターター一式を導入先ディレクトリへ直接生成します（スクリプトの実行権限も自動付与されます）。
+   - **子・単体リポジトリ用（`--role child`、全 18 ファイル）**: `issue-decompose-project.yml` を含む全 9 本のワークフロー一式が入ります。通常の単一リポジトリ導入、および Cross-Repo の子リポジトリにはこちらを使います。
+   - **親リポジトリ用（`--role parent`、全 13 ファイル）**: `.github/workflows/` には Issue 仕様策定用の `issue-write-spec.yml`、親 Repo 専用分割（`status:projectgroup` + `AI`）用の `issue-decompose-group.yml`、子 Repo 同期（`status:sync` / `status:taskgroup`）用の `issue-decompose-project.yml`、カンバン同期および子からの進行通知受付用の `board-sync.yml` の **4 本** が入ります（設定ファイルには `repositories.role: "parent"` / `children` の設定例が含まれます）。
 
 ```bash
 # 子・単体リポジトリへ導入する場合
-cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
-chmod +x /path/to/your-product-repo/.github/scripts/*.sh
+node path/to/toheros/scripts/build-caller-templates.mjs --role child --out /path/to/your-product-repo
 
-# Cross-Repo の親リポジトリへ導入する場合（ワークフローは spec-writer.yml / parent-project-decomposer.yml / project-decomposer.yml / kanban-sync.yml の 4 本）
-cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
-chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
+# Cross-Repo の親リポジトリへ導入する場合（ワークフローは issue-write-spec.yml / issue-decompose-group.yml / issue-decompose-project.yml / board-sync.yml の 4 本）
+node path/to/toheros/scripts/build-caller-templates.mjs --role parent --out /path/to/your-parent-repo
 ```
 
 | コピーされるファイル | 対象セット | 動くタイミング |
 | :--- | :---: | :--- |
-| `.github/workflows/parent-project-decomposer.yml` | **親のみ** | `status:sync` を持たない親 Issue に `status:projectgroup` と `AI` が揃ったとき（付与順不問・Claude 不使用の構文分割） |
-| `.github/workflows/project-decomposer.yml` | **親・子共通** | 子・単体では `AI` + `status:taskgroup` / `status:projectgroup`、親では `status:sync` または `AI` + `status:taskgroup` を付けたとき（親では `status:projectgroup` 経路を除外） |
-| `.github/workflows/spec-writer.yml` | **親・子共通** | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
-| `.github/workflows/kanban-sync.yml` | **親・子・単体** | ラベル変更・Issue Close・子リポジトリからの `workflow_dispatch`（`advance-parent` 起動） |
-| `.github/workflows/implementer.yml` | 子・単体 | `AI` + `status:ready` を付けたとき |
-| `.github/workflows/review-gate.yml` | 子・単体 | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
-| `.github/workflows/revise-pr.yml` | 子・単体 | PR に Request changes、または AI PR の CI（`workflow_run`）失敗時に起動 |
-| `.github/workflows/approve-release.yml` | 子・単体 | PR を Approve |
-| `.github/workflows/auto-merge-gate3.yml` | 子・単体 | `AI` + `auto-release:eligible` ラベル付与時および CI（`workflow_run`）完了時に起動（`gate3.enabled: true` のときのみマージ） |
-| `.github/workflows/deploy-and-loop.yml` | 子・単体 | デフォルトブランチへの push・手動実行（`discover_only` で次の Issue 起票のみ） |
+| `.github/workflows/issue-decompose-group.yml` | **親のみ** | `status:sync` を持たない親 Issue に `status:projectgroup` と `AI` が揃ったとき（付与順不問・Claude 不使用の構文分割） |
+| `.github/workflows/issue-decompose-project.yml` | **親・子共通** | 子・単体では `AI` + `status:taskgroup` / `status:projectgroup`、親では `status:sync` または `AI` + `status:taskgroup` を付けたとき（親では `status:projectgroup` 経路を除外） |
+| `.github/workflows/issue-write-spec.yml` | **親・子共通** | 本文未記載（ステータス未設定 / `status:backlog`）の Issue への `AI` ラベル付与 |
+| `.github/workflows/board-sync.yml` | **親・子・単体** | ラベル変更・Issue Close・子リポジトリからの `workflow_dispatch`（`advance-parent` 起動） |
+| `.github/workflows/issue-implement.yml` | 子・単体 | `AI` + `status:ready` を付けたとき |
+| `.github/workflows/pr-review.yml` | 子・単体 | `AI` ラベル付き、または `ai/issue-*` ブランチの PR 作成・更新（`AI` ラベルのない統合 PR は対象外） |
+| `.github/workflows/pr-revise.yml` | 子・単体 | PR に Request changes、または AI PR の CI（`workflow_run`）失敗時に起動 |
+| `.github/workflows/release-promote.yml` | 子・単体 | PR を Approve |
+| `.github/workflows/pr-auto-merge.yml` | 子・単体 | `AI` + `auto-release:eligible` ラベル付与時および CI（`workflow_run`）完了時に起動（`gate3.enabled: true` のときのみマージ） |
+| `.github/workflows/release-deploy.yml` | 子・単体 | デフォルトブランチへの push・手動実行（`discover_only` で次の Issue 起票のみ） |
 | `.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md,config.yml}` | **親・子共通** | Issue テンプレート |
 | `.github/toheros.config.json` / `.github/scripts/*.sh` / `CLAUDE.md` | **親・子共通** | 設定（親用は `repositories` 設定例入り）・初期構築／スモークテスト用スクリプト（全 `.sh` で `--role parent\|child` 必須）・開発ルール |
 
 > [!NOTE]
-> - デフォルトブランチが `develop` 以外（`main` など）の場合は、`deploy-and-loop.yml` の `on.push.branches: [develop]` を書き換えてください。
+> - デフォルトブランチが `develop` 以外（`main` など）の場合は、`release-deploy.yml` の `on.push.branches: [develop]` を書き換えてください。
 > - このリポジトリを fork して使う場合は、各ワークフローの `uses:` のリポジトリパスのみ書き換えてください。
 
 > [!IMPORTANT]
 > スターターワークフローは、エンジンを **コミット SHA（40桁）で固定** して呼び出します。固定は各ワークフローの `uses: mamepon-developers/toheros/.github/workflows/reusable-*.yml@<40桁SHA> # vX.Y.Z` の **1 箇所のみ** で行います（末尾コメントに人間可読のタグを残します）。可変ブランチ（`develop`）やタグだけの参照は、エンジン側の変更が導入先のシークレット付きで即座に実行されうるため使わないでください。更新するときは `uses:` の SHA とコメントのタグを同時に書き換えます。
-> **親スターター配布時の SHA 更新に関する注意**: 新設された `reusable-parent-project-decomposer.yml` は過去リリースタグ（例: `v4.2.0`）のコミット SHA には存在しません。親スターター（`templates/caller-repo/parent/`）を親リポジトリへ配布・適用する際は、本変更を含むエンジンの新バージョンをリリースした後に `uses:` の固定 SHA と `# vX.Y.Z` コメントを更新してから配布してください。
+> **v5.0.0 配布・移行時の SHA 更新に関する注意**: `reusable-<対象ドメイン>-<動作>.yml`（`reusable-issue-decompose-group.yml` を含む全 10 本）は v5.0.0 未満のリリースタグのコミット SHA には存在しません。スターター（`templates/caller-repo/{parent,child}/`）をリポジトリへ配布・適用する際は、必ず v5.0.0 以降のコミット SHA と `# vX.Y.Z` コメントおよび `uses:` の Reusable Workflow ファイル名を同時に更新してから配布してください。
 
 ### プライベート運用（`uses:` のリポジトリパス置換）
 
@@ -1196,9 +1182,9 @@ chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
 
 **エンジン事前バンドル（後続ジョブの `pnpm install` / `tsx` 省略）**: 複数ジョブ構成の 4 つの reusable workflow（`implementer` / `review-gate` / `revise-pr` / `approve-release`）では、初段の Prepare / `resolve-lock` ジョブが OIDC で検証済みのエンジンを `scripts/bundle-engine.mjs`（`pnpm bundle:engine`、esbuild）で `dist/bundled/` に ESM バンドル化し、`dist/bundled`・`.github/actions`・`prompts`・`templates` のみを含む軽量な `toheros-engine.tar` を artifact として配布します。`node_modules` は同梱せず、後続ジョブは artifact を展開し、`ENGINE_SHA` の一致と `node_modules` の不在を検証したうえで、`pnpm install` や `tsx` を使わず `node dist/bundled/stages/<stage>.mjs` で実行します。OIDC による engine 参照の境界は変わりません。バンドルが存在しない場合は従来経路（`pnpm install` + `tsx`、`tsx` が無ければ `node --experimental-strip-types`）にフォールバックします。
 
-**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに `.github/workflows/` 配下のワークフロー（子・単体用は全 9 ファイル、親用は `spec-writer.yml` / `parent-project-decomposer.yml` / `project-decomposer.yml` / `kanban-sync.yml` の 4 ファイル）の `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
+**`uses:` の置換**: `uses: owner/repo/.github/workflows/reusable-*.yml@ref` は `${{ }}` で変数化できません。private fork を使う場合は、導入先ごとに `.github/workflows/` 配下のワークフロー（子・単体用は全 9 ファイル、親用は `issue-write-spec.yml` / `issue-decompose-group.yml` / `issue-decompose-project.yml` / `board-sync.yml` の 4 ファイル）の `uses:` の **リポジトリパスのみ** を置換してください（`@<40桁SHA> # vX.Y.Z` はそのまま、fork 側の対応する SHA とタグに合わせます）。
 
-- `spec-writer.yml` / `parent-project-decomposer.yml`（親のみ） / `project-decomposer.yml` / `implementer.yml` / `review-gate.yml` / `revise-pr.yml` / `approve-release.yml` / `auto-merge-gate3.yml` / `deploy-and-loop.yml` / `kanban-sync.yml`（いずれも `.github/workflows/` 配下）
+- `issue-write-spec.yml` / `issue-decompose-group.yml`（親のみ） / `issue-decompose-project.yml` / `issue-implement.yml` / `pr-review.yml` / `pr-revise.yml` / `release-promote.yml` / `pr-auto-merge.yml` / `release-deploy.yml` / `board-sync.yml`（いずれも `.github/workflows/` 配下）
 
 ```bash
 # 例: <your-org>/toheros-private に置換する
@@ -1295,27 +1281,27 @@ bash .github/scripts/setup-board.sh --role child --check-workflows <product-org>
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `AI` | `#7057ff` | 👤🤖 | 👤 仕様確認後に付与。🤖 子Issue 起票時（`project-decomposer.yml`）・PR 作成時（`implementer.yml`）・改善 Issue 起票時（`deploy-and-loop.yml`） | AI に任せる Issue に付ける（`.github/toheros.config.json` の `aiLabel` で変更可） |
+| `AI` | `#7057ff` | 👤🤖 | 👤 仕様確認後に付与。🤖 子Issue 起票時（`issue-decompose-project.yml`）・PR 作成時（`issue-implement.yml`）・改善 Issue 起票時（`release-deploy.yml`） | AI に任せる Issue に付ける（`.github/toheros.config.json` の `aiLabel` で変更可） |
 
 ##### ステータス（1つだけ）
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `status:projectgroup` | `#fb8500` | 👤 | 親リポジトリの親Issue 作成時に人が付与（`AI` と併用で `project-decomposer.yml` が起動） | カンバン `ProjectGroup`（Orange）。親リポジトリの親アンブレラ Issue 用 |
-| `status:taskgroup` | `#fb8500` | 👤 | 子／単一リポジトリの親Issue 作成時に人が付与（`AI` と併用で `project-decomposer.yml` が起動） | カンバン `TaskGroup`（Orange）。子／単一リポジトリの親アンブレラ Issue 用 |
-| `status:backlog` | `#cfd3d7` | 👤🤖 | Issue 作成時。🤖 子Issue・改善 Issue の起票時、仕様追記時（`spec-writer.yml`）、カンバン同期（`kanban-sync.yml`） | カンバン `Backlog`（Gray） |
-| `status:ready` | `#0969da` | 👤 | 仕様確認後に `AI` と一緒に付与。`Wait` からの再開時も付け直す（`implementer.yml` が起動） | カンバン `Ready`（Blue）。`AI` と一緒に付けると実装開始 |
-| `status:inprogress` | `#1a7f37` | 🤖 | 実装開始時（`implementer.yml`）、Request changes 後の修正時（`revise-pr.yml`） | カンバン `InProgress`（Green）。実装中・修正中 |
-| `status:inreview` | `#fbca04` | 🤖 | PR 作成・更新時（`implementer.yml` / `revise-pr.yml`） | カンバン `InReview`（Yellow）。PR レビュー待ち |
-| `status:release` | `#8250df` | 🤖👤 | PR の Approve → Squash Merge 時（`approve-release.yml`）、子・単体 Issue の Close 時 | カンバン `Release`（Purple）。子Issue・単体 Issue の完了状態 |
+| `status:projectgroup` | `#fb8500` | 👤 | 親リポジトリの親Issue 作成時に人が付与（`AI` と併用で `issue-decompose-project.yml` が起動） | カンバン `ProjectGroup`（Orange）。親リポジトリの親アンブレラ Issue 用 |
+| `status:taskgroup` | `#fb8500` | 👤 | 子／単一リポジトリの親Issue 作成時に人が付与（`AI` と併用で `issue-decompose-project.yml` が起動） | カンバン `TaskGroup`（Orange）。子／単一リポジトリの親アンブレラ Issue 用 |
+| `status:backlog` | `#cfd3d7` | 👤🤖 | Issue 作成時。🤖 子Issue・改善 Issue の起票時、仕様追記時（`issue-write-spec.yml`）、カンバン同期（`board-sync.yml`） | カンバン `Backlog`（Gray） |
+| `status:ready` | `#0969da` | 👤 | 仕様確認後に `AI` と一緒に付与。`Wait` からの再開時も付け直す（`issue-implement.yml` が起動） | カンバン `Ready`（Blue）。`AI` と一緒に付けると実装開始 |
+| `status:inprogress` | `#1a7f37` | 🤖 | 実装開始時（`issue-implement.yml`）、Request changes 後の修正時（`pr-revise.yml`） | カンバン `InProgress`（Green）。実装中・修正中 |
+| `status:inreview` | `#fbca04` | 🤖 | PR 作成・更新時（`issue-implement.yml` / `pr-revise.yml`） | カンバン `InReview`（Yellow）。PR レビュー待ち |
+| `status:release` | `#8250df` | 🤖👤 | PR の Approve → Squash Merge 時（`release-promote.yml`）、子・単体 Issue の Close 時 | カンバン `Release`（Purple）。子Issue・単体 Issue の完了状態 |
 | `status:wait` | `#cf222e` | 🤖👤 | 仕様の判断が必要・リスク表不許可・品質ゲート失敗・差分チェック不合格・スモークテスト失敗時（各ワークフロー）。人が手動で付けても可 | カンバン `Wait`（Red）。人間の判断待ち |
-| `status:done` | `#f778ba` | 🤖👤 | 子Issue がすべて `Release` になった時（`deploy-and-loop.yml` / `kanban-sync.yml`）、親Issue の Close 時 | カンバン `Done`（Pink）。`TaskGroup` / `ProjectGroup`（親Issue）の完了状態 |
+| `status:done` | `#f778ba` | 🤖👤 | 子Issue がすべて `Release` になった時（`release-deploy.yml` / `board-sync.yml`）、親Issue の Close 時 | カンバン `Done`（Pink）。`TaskGroup` / `ProjectGroup`（親Issue）の完了状態 |
 
 ##### 影響度 / Impact（1つだけ）
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `impact:low` | `#c2e0c6` | 🤖👤 | 仕様追記時に AI が初期評価（`spec-writer.yml` / `project-decomposer.yml`）。人が見直して変更可 | システムへの影響度：低 |
+| `impact:low` | `#c2e0c6` | 🤖👤 | 仕様追記時に AI が初期評価（`issue-write-spec.yml` / `issue-decompose-project.yml`）。人が見直して変更可 | システムへの影響度：低 |
 | `impact:medium` | `#fef2c0` | 🤖👤 | 同上 | システムへの影響度：中 |
 | `impact:high` | `#f9d0c4` | 🤖👤 | 同上 | システムへの影響度：高 |
 
@@ -1323,7 +1309,7 @@ bash .github/scripts/setup-board.sh --role child --check-workflows <product-org>
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `severity:low` | `#bfdadc` | 🤖👤 | 仕様追記時に AI が初期評価（`spec-writer.yml` / `project-decomposer.yml`）。人が見直して変更可 | 機能・ビジネス上の深刻度：低 |
+| `severity:low` | `#bfdadc` | 🤖👤 | 仕様追記時に AI が初期評価（`issue-write-spec.yml` / `issue-decompose-project.yml`）。人が見直して変更可 | 機能・ビジネス上の深刻度：低 |
 | `severity:medium` | `#f9c513` | 🤖👤 | 同上 | 機能・ビジネス上の深刻度：中 |
 | `severity:high` | `#d93f0b` | 🤖👤 | 同上 | 機能・ビジネス上の深刻度：高 |
 
@@ -1339,10 +1325,10 @@ bash .github/scripts/setup-board.sh --role child --check-workflows <product-org>
 
 | ラベル | 色 | 付与者 | 主な付与タイミング・ワークフロー | 用途 |
 | :--- | :---: | :---: | :--- | :--- |
-| `auto-release:eligible` | `#0e8a16` | 🤖 | 差分チェック合格時に PR へ付与（`review-gate.yml`） | 差分チェック合格。人間が Approve すると自動マージされる |
-| `auto-release:blocked` | `#d93f0b` | 🤖 | 差分チェック不合格時に PR へ付与（`review-gate.yml`） | 差分チェック不合格・エスカレーション。自動マージしない |
-| `ai-discovered` | `#0052cc` | 🤖 | リリース後に AI が改善 Issue を起票する時（`deploy-and-loop.yml`） | リリース後の自律ループで AI が起票した改善 Issue |
-| `human-decision-required` | `#b60205` | 🤖 | 親Issue の分割に人の判断が必要な時（`project-decomposer.yml`） | 人間のレビュー・判断が必要な状態（`status:wait` と併用） |
+| `auto-release:eligible` | `#0e8a16` | 🤖 | 差分チェック合格時に PR へ付与（`pr-review.yml`） | 差分チェック合格。人間が Approve すると自動マージされる |
+| `auto-release:blocked` | `#d93f0b` | 🤖 | 差分チェック不合格時に PR へ付与（`pr-review.yml`） | 差分チェック不合格・エスカレーション。自動マージしない |
+| `ai-discovered` | `#0052cc` | 🤖 | リリース後に AI が改善 Issue を起票する時（`release-deploy.yml`） | リリース後の自律ループで AI が起票した改善 Issue |
+| `human-decision-required` | `#b60205` | 🤖 | 親Issue の分割に人の判断が必要な時（`issue-decompose-project.yml`） | 人間のレビュー・判断が必要な状態（`status:wait` と併用） |
 
 ### Step 4. GitHub App（Bot）の準備
 
@@ -1496,7 +1482,7 @@ gh secret list   --repo "$TARGET_REPO"
 `.github/toheros.config.json` の設定一覧です。各キーはすべて省略可能で、省略時はコメントに記載のデフォルト値が使われます（GitHub Actions Variables で指定するログ出力レベルについては[ログ出力（`LOG_LEVEL`）](#ログ出力log_level)を参照してください）。
 
 > [!NOTE]
-> 実際の設定ファイル `.github/toheros.json`（旧名 `.github/toheros.config.json` も後方互換で読み込まれます。さらに旧名の `.github/ai-loop.config.json` にもフォールバックします）は標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は子・単体用の [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) または親用の [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) を参照してください。
+> 設定ファイルの既定パスは `.github/toheros.config.json`（単一パス）です。旧名（`.github/ai-loop.config.json` / `.github/toheros.json`）へのフォールバックはありません（旧ファイルのみ残っていて `.github/toheros.config.json` が存在しない場合、ローカル実行ステージは警告なしでエンジン既定値 `{}` で動作し旧ファイルのカスタム `guardrails` / `commands` 等は適用されず、PR 系ステージはベースブランチからの取得失敗を警告ログに出力して既定値 `{}` で動作し、親リポジトリ連携の登録確認では「設定を読めない」として警告ログ・Job Summary を出力し起票をスキップします）。標準 JSON のためコメント（`// ...`）は記述できません。そのまま使えるひな形は子・単体用の [`templates/caller-repo/child/.github/toheros.config.json`](./templates/caller-repo/child/.github/toheros.config.json) または親用の [`templates/caller-repo/parent/.github/toheros.config.json`](./templates/caller-repo/parent/.github/toheros.config.json) を参照してください。
 
 ```jsonc
 {
@@ -1516,8 +1502,6 @@ gh secret list   --repo "$TARGET_REPO"
   // "jira" は具象が未実装のため、Composition Root（src/di.config.ts）が AppError で明示的に失敗し、GitHub へはフォールバックしない
   // Pull Request・Check Run・RunContext・PR ラベル操作は provider によらず常に GitHub のコードリポジトリ側を使う
   // "tracker": { "provider": "github" },
-
-  // 非推奨の互換キー "locale"（例: "locale": "ja"）は引き続き受け付け、有効な値なら language から導出した表示ロケールより優先する
 
   // object (任意) — OIDC 設定（通常は GitHub Actions Variables で渡す）および役割別の Claude モデル・推論強度の任意オーバーライド
   // models 未指定または空文字の役割キーはエンジン既定値（specWriter / projectDecomposer / implementer / prReviser / conflictResolver = "sonnet"、reviewJudge / specDecider / implementDecider / reviseDecider / acceptanceChecker / revisionSummarizer / issueDiscoverer = "haiku"）にフォールバックし、efforts 未指定キーは ""（--effort 付与なし）になる（スターター設定では受け入れ条件検収の精度を高めるため acceptanceChecker のみ "sonnet" を指定）
@@ -1618,8 +1602,8 @@ gh secret list   --repo "$TARGET_REPO"
       },
       "checkRiskMatrix": true,    // boolean (default: true) — 差分から AI が再評価した Impact × Severity でもリスク表を判定するか
       "checkSpecAlignment": true, // boolean (default: true) — Issue の仕様から逸脱していないかを確認するか
-      "maxChangedFiles": 40,      // number | null (default: 12) — 実差分の変更ファイル数上限（null / 0 で無制限。数値文字列可。未指定時は旧キー guardrails.maxChangedFiles にフォールバック）
-      "maxChangedLines": 800      // number | null (default: 400) — 実差分の変更行数（追加 + 削除）上限（null / 0 で無制限。未指定時は旧キー guardrails.maxChangedLines にフォールバック）
+      "maxChangedFiles": 40,      // number | null (default: 12) — 実差分の変更ファイル数上限（null / 0 で無制限。数値文字列可）
+      "maxChangedLines": 800      // number | null (default: 400) — 実差分の変更行数（追加 + 削除）上限（null / 0 で無制限）
     },
     // チェック③（自動マージ。デフォルト無効）
     "gate3": {
@@ -1633,10 +1617,6 @@ gh secret list   --repo "$TARGET_REPO"
       "maxChangedLines": 500,     // number | null (default: 400) — 自動マージ対象の変更行数上限（null / 0 で無制限）
       "excludeProjectChildPr": true // boolean (エンジン既定: false / スターター設定: true) — Project 子 PR（base が親統合ブランチ）を自動マージ対象から除外し人間レビューへ回すか
     },
-    // number | null (default: 12) — 互換用の旧キー（gate2 / gate1 の maxChangedFiles 未指定時のフォールバック。不正値は未指定扱い）
-    // "maxChangedFiles": 12,
-    // number | null (default: 400) — 互換用の旧キー（gate2 / gate1 の maxChangedLines 未指定時のフォールバック。不正値は未指定扱い）
-    // "maxChangedLines": 400,
     // number (default: 3) — Request changes による自動手直しの上限回数（1 以上の整数。超えたら Wait へ）
     "maxReviewIterations": 3,
     // boolean (default: true) — Approve 時に競合があれば自動でリベース・競合解消するか（false または解消不可なら Wait へ）
@@ -1748,11 +1728,11 @@ gh secret list   --repo "$TARGET_REPO"
 
 #### 改善 Issue の起票先（親リポジトリ連携時）
 
-`repositories.parents` を設定したリポジトリでは、`deploy-and-loop.yml` の自律起票（`discover_only` を含む）の起票先が**親リポジトリ**に変わります。親を複数指定した場合は**先頭の親**だけが対象です。未設定または空配列の場合は、従来どおり自リポジトリに起票します。起票先を判定するための追加の AI 実行やワークフローはありません。
+`repositories.parents` を設定したリポジトリでは、`release-deploy.yml` の自律起票（`discover_only` を含む）の起票先が**親リポジトリ**に変わります。親を複数指定した場合は**先頭の親**だけが対象です。未設定または空配列の場合は、従来どおり自リポジトリに起票します。起票先を判定するための追加の AI 実行やワークフローはありません。
 
 | 項目 | 親リポジトリ連携時の動作 |
 | :--- | :--- |
-| **受け入れ条件（登録確認）** | 起票前に親の既定ブランチから標準の候補パス順（`.github/toheros.json` → `.github/toheros.config.json` → `.github/ai-loop.config.json`）に設定を読み（子側のカスタム `config-path` 指定は親には適用しません）、親の `repositories.children` の `slug` に自リポジトリ（`owner/repo`・大文字小文字は区別しない全体一致）が登録されていることを確認します。未登録の場合や親の設定を読めない場合（ファイルなし・JSON 破損・設定エラー・API エラー）は、親にも子にも起票せず、警告ログと Job Summary にリポジトリ名と理由の種類（未登録 / 設定を読めない）だけを出力して成功扱いにします。 |
+| **受け入れ条件（登録確認）** | 起票前に親の既定ブランチの `.github/toheros.config.json`（単一パス。旧ファイル名へのフォールバックはなく、子側のカスタム `config-path` 指定も親には適用しません）から設定を読み、親の `repositories.children` の `slug` に自リポジトリ（`owner/repo`・大文字小文字は区別しない全体一致）が登録されていることを確認します。未登録の場合や親の設定を読めない場合（ファイルなし・JSON 破損・設定エラー・API エラー）は、親にも子にも起票せず、警告ログと Job Summary にリポジトリ名と理由の種類（未登録 / 設定を読めない）だけを出力して成功扱いにします。 |
 | **本文とラベル** | 本文に発見元の行（`Discovered-From: <子の owner>/<子の repo>`）を記載します。親の `loop.discoveredFromChildren.aiLabel`（真偽値、既定 `true`。真偽値以外は設定エラー）が `true` または未指定なら子の `aiLabel` と `ai-discovered` ラベルを付け、`false` なら `ai-discovered` だけを付けます（人間が確認してから `AI` ラベルを付与して仕様策定へ回せます）。 |
 | **重複判定** | 親の open な全 Issue と同じタイトル（前後・連続する空白と大文字小文字は区別しない）の場合は起票しません。探索プロンプトに渡す既存タイトルは、親の open な Issue のうち新しい順に最大 25 件です。 |
 | **上限判定** | 親の既定ブランチから読んだ設定を使い、①子の `loop.maxOpenAiBacklogIssues`（当該の子が起票した親で open な `ai-discovered` 件数）、②親の `loop.discoveredFromChildren.maxOpenPerChild`（同）、③親の `loop.discoveredFromChildren.maxOpenTotal`（`Discovered-From` を持つ親で open な `ai-discovered` Issue の全ページ合計、1 Issue につき 1 件）をそれぞれ対応する件数と比べ、1 つでも上限に達していれば起票しません（`aiLabel: false` で `AI` ラベルが付かない Issue も含めて集計し、ステータスは問いません。親が未設定の上限は制限なし、`0` は起票しない、負数・非整数等の不正値は未設定扱い）。上限到達でスキップした場合は、到達したすべての上限の名前・上限値・現在の件数を警告ログと Job Summary に出力します（複数子からの同時起票時は競合により一時的に `maxOpenTotal` を超える場合があります）。 |
@@ -1771,14 +1751,14 @@ gh secret list   --repo "$TARGET_REPO"
 
 | 対象 | GitHub App の権限 | インストール対象（`Only select repositories`） | 動作とトークンスコープ |
 | :--- | :--- | :--- | :--- |
-| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。親リポジトリ用 App 自身には `Actions` 権限は不要。親リポジトリへの `actions: write` は下記の子リポジトリ用 App が担います） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `spec-writer.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
-| **子リポジトリ用 App** | Step 4 の標準権限 **+ `Actions: Read and write`** | **当該子リポジトリ + `repositories.parents` の全親リポジトリ** | 各ステージでは `prepare-trusted-stage` が `repositories.parents` を含めて `getHierarchy` で親階層を参照します。子 Issue が `Release` / `Done` に達した際は、`run-stage` が**親リポジトリ単体かつ `permission-actions: write` のみ**に絞った短命トークンを別途発行し（親リポジトリの `contents: write` は渡しません）、親リポジトリの `kanban-sync.yml` を `workflow_dispatch` で起動します |
+| **親リポジトリ用 App** | Step 4 の標準権限（`Contents` / `Issues` / `Pull requests`: Read & write、カンバン利用時は `Projects`: Read & write。親リポジトリ用 App 自身には `Actions` 権限は不要。親リポジトリへの `actions: write` は下記の子リポジトリ用 App が担います） | **親リポジトリ + `repositories.children` の全子リポジトリ** | `prepare-trusted-stage` が `repositories.children`（同一 Org）をトークンスコープへ自動展開し、`decompose-project` による子 Repo への Issue 起票・`AI` ラベル付与（子 Repo 側の `issue-write-spec.yml` が連鎖発火）・`linkSubIssue`、および `advance-parent` の `getHierarchy` 取得を行います |
+| **子リポジトリ用 App** | Step 4 の標準権限 **+ `Actions: Read and write`** | **当該子リポジトリ + `repositories.parents` の全親リポジトリ** | 各ステージでは `prepare-trusted-stage` が `repositories.parents` を含めて `getHierarchy` で親階層を参照します。子 Issue が `Release` / `Done` に達した際は、`run-stage` が**親リポジトリ単体かつ `permission-actions: write` のみ**に絞った短命トークンを別途発行し（親リポジトリの `contents: write` は渡しません）、親リポジトリの `board-sync.yml` を `workflow_dispatch` で起動します |
 
 1. 親リポジトリと各子リポジトリそれぞれに専用 GitHub App を作成し、上表の**インストール対象のとおり親子すべてのリポジトリにインストール**します（親用 App は親 + 全子、子用 App は子 + 全親）。各リポジトリの Variables / Secrets に `GH_APP_ID` と `GH_APP_PRIVATE_KEY` を登録します。
 2. 親リポジトリの `.github/toheros.config.json` に `repositories.children` を、各子リポジトリの `.github/toheros.config.json` に `repositories.parents` を設定します（App のインストール対象（Repository access）に未追加の関連リポジトリがある場合は、単一リポジトリへフォールバックせず、トークン発行後の事前検査（`Verify GitHub App Installation Repositories Scope`）でエラー終了し、不足リポジトリと対処手順を Job Summary に出力します。対処は、App の **Repository access**（Only select repositories）へ不足リポジトリを追加するか、`repositories.children` / `repositories.parents` から対象外のリポジトリを外すかのいずれかです）。スコープ判定は既定ブランチの `toheros.config.json` に基づき、PR での変更は反映されません。設定を取得できない場合や JSON が不正な場合も自リポジトリ単体スコープになります。`repositories` 入力で明示した場合は、従来どおり設定を参照しません。
-3. 親リポジトリと各子リポジトリの `.github/workflows/kanban-sync.yml` が最新のスターター（`on.workflow_dispatch` 付き）に更新されていることを確認します。手動で親 Project の進行判定を再実行したい場合は、親リポジトリの Actions タブから **`Kanban Label Sync (Label / Close -> Board)` > Run workflow** で `parent_issue_number` を指定して実行できます（冪等）。
+3. 親リポジトリと各子リポジトリの `.github/workflows/board-sync.yml` が最新のスターター（`on.workflow_dispatch` 付き）に更新されていることを確認します。手動で親 Project の進行判定を再実行したい場合は、親リポジトリの Actions タブから **`Kanban Label Sync (Label / Close -> Board)` > Run workflow** で `parent_issue_number` を指定して実行できます（冪等）。
 
-**親リポジトリに `actions: write` が必要な理由**: 子 Issue が `Release` / `Done` に達すると、子側のワークフローが親リポジトリの `kanban-sync.yml` を `workflow_dispatch` して完了を通知します。このディスパッチ用トークンは、子リポジトリ用 App から**親リポジトリ単体・`actions: write` のみ**で発行される短命トークンで、`contents: write` は渡されません。そのため、子リポジトリ用 App には `Actions: Read and write` の付与と親リポジトリへのインストールが必要です。
+**親リポジトリに `actions: write` が必要な理由**: 子 Issue が `Release` / `Done` に達すると、子側のワークフローが親リポジトリの `board-sync.yml` を `workflow_dispatch` して完了を通知します。このディスパッチ用トークンは、子リポジトリ用 App から**親リポジトリ単体・`actions: write` のみ**で発行される短命トークンで、`contents: write` は渡されません。そのため、子リポジトリ用 App には `Actions: Read and write` の付与と親リポジトリへのインストールが必要です。
 
 **PAT（`PROJECT_PAT` / `dispatch-fallback-pat`）は非推奨の予備手段**: App トークンを発行できない場合に限り、Secret `PROJECT_PAT` が `run-stage` の `dispatch-fallback-pat` としてフォールバック利用されます。PAT は権限が広くなりやすいため、**GitHub App の利用を推奨し、PAT は非推奨**です。やむを得ず使う場合は、対象リポジトリを限定し最小権限に絞った Fine-grained PAT にしてください。
 
@@ -1899,7 +1879,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **本リポジトリのリリース手順（`feature/tag-X.Y.Z` 内で完結）**: リリース後の別 PR は作らず、1 本のリリース PR（`feature/tag-X.Y.Z` → `develop`）内でタグ作成とエンジン参照更新まで完結させます。
   1. **`C1` の確認**: `feature/tag-X.Y.Z` 上で収録変更および `README.en.md` の翻訳コミットが揃い、必須チェック 4 本（`Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`）が Green になったコミット（`C1`）を確認します。
   2. **`vX.Y.Z` タグ作成**: `C1` にリリースタグ `vX.Y.Z` を作成して push します。
-  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチに、自己呼び出し・スターター計 20 ワークフローの `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
+  3. **`C2` でエンジン参照更新**: 同じ `feature/tag-X.Y.Z` ブランチ上で `node scripts/build-caller-templates.mjs --pin-engine <C1の40桁SHA> vX.Y.Z` を実行し、`templates/caller-repo/{shared,child,parent}/` 内のワークフロー元ファイル 11 本と本リポジトリの `.github/workflows/` 自己呼び出し 9 本の `uses:` を `@<C1の40桁SHA> # vX.Y.Z` に一括更新するコミット（`C2`）を積んで push し、必須チェック 4 本が Green になることを確認します（`require_last_push_approval: false` のため `C2` の push 後も `toheros[bot]` 作成 PR をメンテナー自身が Approve できます）。
   4. **Approve → Create a merge commit**: リリース PR を Approve（メンテナー作成 PR の場合のみ PR Bypass を使用）し、**Create a merge commit** で `develop` にマージします。
 - **リリース手順書**: CHANGELOG の更新から GitHub Release の作成・既存タグへの遡及作成までの手順は [`docs/release.md`](./docs/release.md) を参照してください。
 
@@ -1955,7 +1935,7 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **子 Repo 側のブランチ運用**: 子 Repo の `TaskGroup` は `feature/base-issue-<子 Repo の TaskGroup 番号>` を統合ブランチとして使い、その配下の子 Issue PR を積み上げます。親が別リポジトリの単体 Issue は、統合ブランチを介さず子 Repo のデフォルトブランチ向けの通常 PR になります。
 - **親 Repo の状態集約・完了ロールアップ条件**: 親 Issue のステータスは全 Sub-issues（別リポジトリ分を含む）の状態から集約されます。1 つでも `Wait` があれば **`Wait`**（最優先）、全 Sub-issues がレビュー以降（`InReview` / `Release` / `Done`）に進んでおり未完了があれば **`InReview`**、1 つでも着手済み（`InProgress` 以降）があれば **`InProgress`**、すべて未着手（`Backlog` 等）または 0 件なら変更しません。全 Sub-issues が `Release` または `Done` になると完了と判定し、親 Repo に統合ブランチがある場合は統合 PR を作成（統合 PR のマージまで `Done` にはせず適切なステータスを維持）、統合ブランチがない場合は親が `TaskGroup` / `ProjectGroup` なら **`Done`**、親が `Task` なら **`Release`** に更新します（未完了の Sub-issue は `owner/repo#N` 形式の進捗リンクで一覧表示されます）。
 - **対象外**: `CostDashboardLogic` の集計では Cross-Repo のロールアップは対象外です。
-- **ワークフロートリガー連携**: 子 Repo 側で Sub-issue が `Release` または `Done`（`kanban-sync` 経由のラベル同期では `InProgress` / `InReview` / `Wait` も含む）に遷移すると（`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`）、親 Repo 単体・`permission-actions: write` のみの短命トークンで親 Repo（`templates/caller-repo/parent/.github/workflows/kanban-sync.yml` 同梱）の `kanban-sync.yml` を `workflow_dispatch`（`parent_issue_number` / `parent_repository`）起動し、親 Repo 側で排他ロック（`toheros-<親Repo>-issue-<親番号>`）のもと `advance-parent` ステージ（`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`）を実行します。
+- **ワークフロートリガー連携**: 子 Repo 側で Sub-issue が `Release` または `Done`（`kanban-sync` 経由のラベル同期では `InProgress` / `InReview` / `Wait` も含む）に遷移すると（`approve-release` / `auto-merge-gate3` / `kanban-sync` / `deploy-and-loop`）、親 Repo 単体・`permission-actions: write` のみの短命トークンで親 Repo（`templates/caller-repo/shared/.github/workflows/board-sync.yml` 生成）の `board-sync.yml` を `workflow_dispatch`（`parent_issue_number` / `parent_repository`）起動し、親 Repo 側で排他ロック（`toheros-<親Repo>-issue-<親番号>`）のもと `advance-parent` ステージ（`STAGE_PARENT_ISSUE_NUMBER` / `STAGE_PARENT_REPOSITORY`）を実行します。
 
 #### カスタム本文テンプレートの配置とフォールバック
 
@@ -1969,12 +1949,12 @@ Think ジョブ（`ubuntu-latest`）でエンジン本体が事前セットア�
 - **変更内容セクション**: 統合ブランチに取り込まれた子Issue の一覧（`{{SUB_ISSUE_LIST}}`）を番号順で列挙します。
 - **レビューセクションと自動アサイン**: AI Review Gate と自動マージの対象外であり人間が Approve・手動マージする旨を明記し、`reviewers` のユーザーを自動でレビュアー指定します（指定失敗時も PR 作成は続行）。
 
-#### `review-gate.yml` の起動条件
+#### `pr-review.yml` の起動条件
 
-- **ラベル＋ブランチ名のハイブリッド判定**: スターターの `review-gate.yml` は `contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')` を条件としており、`branches.*` を変更しても実装 PR に付く `AI` ラベルで起動し、`AI` ラベルの付かない統合 PR は対象外になります。
+- **ラベル＋ブランチ名のハイブリッド判定**: スターターの `pr-review.yml` は `contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.head_ref, 'ai/issue-')` を条件としており、`branches.*` を変更しても実装 PR に付く `AI` ラベルで起動し、`AI` ラベルの付かない統合 PR は対象外になります。
 - **ラベル変更・旧スターター利用時の注意**: `aiLabel` を変更した場合は条件内の `'AI'` も同じ名前に合わせ、旧条件（`startsWith(github.head_ref, 'ai/issue-')` のみ）を使っている場合は上記の `if` 条件へ更新してください。
 
-### 多言語化（i18n: `language` と `locale`）
+### 多言語化（i18n: `language`）
 
 Issue / PR 本文テンプレート、エンジンが投稿する進行・保留・監査コメント、および Claude の自然文応答言語は、`.github/toheros.config.json` の統合キー `language` 1つで制御できます（スターター設定は `"language": "ja"`）。
 
@@ -1990,9 +1970,8 @@ Issue / PR 本文テンプレート、エンジンが投稿する進行・保留
 | `ko` | `Korean` | `ko-KR`, `Korean`, `한국어` |
 | `pt` | `Portuguese` | `pt-BR`, `pt-PT`, `Portuguese`, `Português` |
 
-- **統合キー `language`（既定値 `"ja"`）**: 大文字小文字・前後の空白・`_` / `-` の違いを無視して上記 9 ロケールを解決し、Claude の出力言語（`{{OUTPUT_LANGUAGE}}`）と表示ロケールの両方を決定します（省略時は `Japanese` / `ja`）。
+- **統合キー `language`（既定値 `"ja"`）**: 大文字小文字・前後の空白・`_` / `-` の違いを無視して上記 9 ロケールを解決し、Claude の出力言語（`{{OUTPUT_LANGUAGE}}`）と表示ロケールの両方を決定します（省略時は `Japanese` / `ja`。旧互換キー `locale` は v5.0.0 で廃止され無視されます）。
 - **自由記述の言語名**: 上記表にない言語名（例: `"language": "Italian"`）は原文のまま `{{OUTPUT_LANGUAGE}}` に渡り、表示ロケール（定型文・内蔵テンプレート）は `en` にフォールバックします。
-- **非推奨の互換キー `locale`**: 旧設定の `"locale": "ja"` 等も引き続き受け付け、有効な値なら `language` から導出した表示ロケールより優先されます（不正値は無視。新規設定では `language` のみを使用してください）。
 - **Claude の応答言語と統合 PR タイトル**: 全 9 種のプロンプトへ `{{OUTPUT_LANGUAGE}}` が渡され自然文応答がその言語になります（JSON キー名やコード識別子は不変）。また表示ロケールが `ja` 以外で統合 PR タイトル未指定の場合は英語の既定タイトルが使われます。
 - **ロケール別テンプレートの配置**: 内蔵テンプレートは `templates/locales/<locale>/**`（英語版は `templates/locales/en/github/**` および `templates/github/en/**`）に配置されています。英語運用の導入先向け手動仕様テンプレートも `templates/caller-repo/{parent,child}/.github/ISSUE_TEMPLATE/task-spec.en.md`（および `templates/locales/en/caller-repo/.github/ISSUE_TEMPLATE/task-spec.md`）に用意しています。
 - **本文テンプレートの解決優先順位（代替順: 指定ロケール → en → ja）**: ① `pullRequest.*.bodyTemplatePath` のカスタムテンプレート（最優先） → ② 指定ロケールの内蔵テンプレート（`templates/locales/<locale>/**` / `templates/github/<locale>/**`） → ③ 英語（`en`）内蔵テンプレート → ④ 既定の日本語（`ja`）内蔵テンプレート（`templates/github/**`）の順で解決します。
@@ -2011,8 +1990,29 @@ pnpm test                                             # 単体テスト (node --
 bash .github/scripts/smoke-test.sh                                  # スモークテスト一括実行
 bash .github/scripts/setup-board.sh --role child --check-workflows  # カンバンのビルトイン Workflows 設定監査
 bash .github/scripts/cost-dashboard.sh --role child --days 14       # 直近 14 日の Claude コスト集計ダッシュボード生成
-pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から cost-dashboard.sh 3本を再生成
+pnpm build:cost-dashboard                                           # TypeScript (Logic層 + CLI) から .github/scripts/cost-dashboard.sh を再生成
+pnpm build:templates                                                # 本リポジトリ共通 .github/** 12本を更新し dist/caller-repo/{parent,child} にスターター一式を生成
+node scripts/build-caller-templates.mjs --check                     # 元ファイルとコミット済み生成物12本のバイト一致・未登録重複ファイルなしを非破壊検査
 ```
+
+### スターター・自己呼び出しテンプレートの生成と編集手順
+
+リポジトリ内の [`templates/caller-repo/{shared,child,parent}/`](./templates/caller-repo) には**重複コピーを一切置かず、20 個の静的元ファイルのみ**を保持しています。導入先スターター（親用 13 個・子用 18 個）および本リポジトリが共通利用する 12 個（呼び出しワークフロー 9 本・`setup-board.sh`・`cost-dashboard.sh`・`.github/ISSUE_TEMPLATE/config.yml`）の計 **43 出力**は、[`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) の単一マニフェスト定義（`CALLER_TEMPLATE_MANIFEST`、全 21 エントリ：`templates/caller-repo/` の 20 個＋`scripts/cost-dashboard/main.ts` からの直接 esbuild バンドル 1 エントリ）からヘッダーなしで生成します（GitHub Actions の実行に必要な本リポジトリ `.github/**` の 12 個のみコミットし、親・子スターター一式は `dist/caller-repo/{parent,child}` または `--role <parent|child> --out <dir>` へオンデマンド出力します）。
+
+- **編集手順（生成物の直接編集禁止）**:
+  1. 本リポジトリの生成対象出力（`.github/workflows/{issue-write-spec,...}.yml` 等 12 個）を直接編集せず、`templates/caller-repo/{shared,child,parent}/` 内の対応する元ファイルを編集します（`cost-dashboard.sh` は `scripts/cost-dashboard/`・`src/logic/implement/CostDashboard*.ts` を編集します）。
+  2. `pnpm build:templates`（`node scripts/build-caller-templates.mjs`）を実行すると、本リポジトリの `.github/**` 12 個が更新され、あわせて `dist/caller-repo/{parent,child}`（`.gitignore` 対象）に親・子スターター一式が出力されます。
+  3. リリース手順 `C2` でエンジンの固定 SHA を更新する際は、`node scripts/build-caller-templates.mjs --pin-engine <40桁SHA> vX.Y.Z` を実行すると元ファイル 11 本と本リポジトリの `.github/workflows/` 9 本（および `dist/caller-repo`）が一括更新されます（`.github/dependabot.yml` でも `mamepon-developers/toheros*` を除外し、生成物のみの単独書き換えを防いでいます）。
+  4. `pnpm test`（`tests/caller-template-generator.test.ts`）が作業ツリーを書き換えずに全出力とのバイト一致と `templates/caller-repo/` への重複ファイル混入なしを検査し、不整合があれば該当パスを表示して失敗します。
+
+| 分類 | 元ファイル | 出力先 | 件数・備考 |
+| :--- | :--- | :--- | :--- |
+| **3 者すべて同一**<br>（親用・子用・toheros） | `shared/.github/ISSUE_TEMPLATE/config.yml`<br>`shared/.github/scripts/setup-board.sh`<br>`shared/.github/workflows/{board-sync,issue-write-spec}.yml`<br>`scripts/cost-dashboard/main.ts`（`esbuild` 直接生成） | `parent` / `child` / `toheros` | 元 5 エントリ → 出力 15 個（うち workflow 2 本は「親用＝子用 10 個」と「子用＝toheros workflow 9 個」の重複部分） |
+| **親用と子用で同一** | `shared/.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md}`<br>`shared/.github/scripts/{setup-labels,smoke-test}.sh`<br>`shared/CLAUDE.md` | `parent` / `child` | 元 5 個 → 出力 10 個（上記 5 個と合わせて親用・子用で同一のファイルは計 **10 個**） |
+| **子用と toheros で同一** | `child/.github/workflows/{issue-implement,pr-auto-merge,pr-review,pr-revise,release-deploy,release-promote}.yml` | `child` / `toheros` | 元 6 個 → 出力 12 個（3 者同一の 2 本＋下記 `child` 版 `issue-decompose-project.yml` と合わせて子用・toheros 同一 workflow は計 **9 個**） |
+| **1 つしかない** | `parent/.github/workflows/issue-decompose-group.yml` | `parent` | 元 1 個 → 出力 1 個（親スターター専用。子スターター単体専用のファイルは 0 個） |
+| **同名で差分あり** | `parent/.github/workflows/issue-decompose-project.yml`（→ `parent`）<br>`child/.github/workflows/issue-decompose-project.yml`（→ `child` / `toheros`）<br>`parent/.github/toheros.config.json`（→ `parent`）<br>`child/.github/toheros.config.json`（→ `child`） | 役割別の出力先 | 2 組（元 4 個 → 出力 5 個）。独自置換構文を入れず有効な YAML / JSON として出力先別に保持 |
+| **生成対象外** | `.github/workflows/reusable-*.yml`（10 本）<br>`.github/actions/*/action.yml`（4 本）<br>`.github/workflows/{check-develop-base,check-release-version,lint,release,test,translate-readme,typecheck}.yml`（7 本）および `.github/dependabot.yml`<br>ルート `CLAUDE.md`・`.github/toheros.config.json`・`.github/scripts/{smoke-test,setup-labels}.sh`・`.github/ISSUE_TEMPLATE/task-spec.md`（5 本）<br>`templates/{github,locales}/**` | なし（直接管理） | `reusable-*` と `actions/*` はエンジン本体、CI / Release / 翻訳 7 本と `dependabot.yml` は toheros 固有 CI（Dependabot 更新対象）、ルート `CLAUDE.md` 等 5 本は toheros 自身のプロダクト固有設定、`templates/{github,locales}/**` は実行時描画用テンプレートのため対象外 |
 
 - **並列 CI ワークフローと `develop` Rulesets**: Push / Pull Request 時には [`.github/workflows/lint.yml`](./.github/workflows/lint.yml)（チェック名: `lint`）・[`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml)（`typecheck`）・[`.github/workflows/test.yml`](./.github/workflows/test.yml)（`test`）の 3 本が並列で自動実行されます。加えて `develop` 宛ての Pull Request では [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml)（チェック名: `Require feature/tag-x.y.z head branch`）が head ブランチ名を検査し、`feature/tag-<x.y.z>`（`v` なし SemVer）以外の直接マージを拒否します。これら 4 本のチェックは `refs/heads/develop` 対象の Ruleset `protect-develop-branch`（Bypass なし・直接 push / force push / 削除禁止・Merge commit のみ許可）で Required status checks（`integration_id: 15368`）として強制され、あわせて `require-develop-review`（承認 1 件必須・Repository Admin の PR Bypass のみ許可）によりレビュー記録を残します（詳細は[「バージョン管理とリリース手順」](#バージョン管理とリリース手順semver4-階層ブランチ)参照）。
 

@@ -27,12 +27,31 @@ function normalize(content: string): string {
   return content.replaceAll("\r\n", "\n").replace(PINNED_REF, "$1");
 }
 
+const SHARED_WORKFLOW_PREFIX = `${TEMPLATE_DIR}/shared/.github/workflows/`;
+
+/** `templates/caller-repo/shared/.github/workflows/*` を親用・子用の両パスへ展開して新旧タグ間の比較を透過化する。 */
+function expandSharedWorkflows(raw: Templates): Templates {
+  const expanded = new Map<string, string>();
+  for (const [path, content] of raw) {
+    if (path.startsWith(SHARED_WORKFLOW_PREFIX)) {
+      const file = path.slice(SHARED_WORKFLOW_PREFIX.length);
+      expanded.set(`${TEMPLATE_DIR}/parent/.github/workflows/${file}`, content);
+      expanded.set(`${TEMPLATE_DIR}/child/.github/workflows/${file}`, content);
+    } else {
+      expanded.set(path, content);
+    }
+  }
+  return expanded;
+}
+
 /** 追加・削除・改名・内容変更のあったパスを返す。 */
 function changedPaths(before: Templates, after: Templates): string[] {
-  const paths = new Set([...before.keys(), ...after.keys()]);
+  const normBefore = expandSharedWorkflows(before);
+  const normAfter = expandSharedWorkflows(after);
+  const paths = new Set([...normBefore.keys(), ...normAfter.keys()]);
   return [...paths].sort().filter((path) => {
-    const a = before.get(path);
-    const b = after.get(path);
+    const a = normBefore.get(path);
+    const b = normAfter.get(path);
     return a === undefined || b === undefined || normalize(a) !== normalize(b);
   });
 }
@@ -216,5 +235,41 @@ describe("CHANGELOG.md の呼び出し側の更新", () => {
         findCallerUpdateViolations(markdown, fakeSource({ "v1.0.0": BEFORE })),
       /タグ v1\.1\.0 がありません/,
     );
+  });
+
+  it("shared/.github/workflows/* への移動は parent / child 両セットへ展開して同一内容なら「不要」を許容し、変更時は両方を検出する", () => {
+    const beforeSplit: Templates = new Map([
+      [
+        `${TEMPLATE_DIR}/parent/.github/workflows/a.yml`,
+        workflow("a", "1.0.0"),
+      ],
+      [`${TEMPLATE_DIR}/child/.github/workflows/a.yml`, workflow("a", "1.0.0")],
+    ]);
+    const afterSharedSame: Templates = new Map([
+      [
+        `${TEMPLATE_DIR}/shared/.github/workflows/a.yml`,
+        workflow("b", "1.1.0"),
+      ],
+    ]);
+    const afterSharedChanged: Templates = new Map([
+      [
+        `${TEMPLATE_DIR}/shared/.github/workflows/a.yml`,
+        workflow("b", "1.1.0", "opened"),
+      ],
+    ]);
+    assert.deepEqual(
+      findCallerUpdateViolations(
+        markdownWith("不要"),
+        fakeSource({ "v1.0.0": beforeSplit, "v1.1.0": afterSharedSame }),
+      ),
+      [],
+    );
+    const violations = findCallerUpdateViolations(
+      markdownWith("不要"),
+      fakeSource({ "v1.0.0": beforeSplit, "v1.1.0": afterSharedChanged }),
+    );
+    assert.equal(violations.length, 1);
+    assert.match(violations[0] ?? "", /child\/\.github\/workflows\/a\.yml/);
+    assert.match(violations[0] ?? "", /parent\/\.github\/workflows\/a\.yml/);
   });
 });

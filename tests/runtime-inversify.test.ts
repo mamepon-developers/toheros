@@ -100,8 +100,8 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
     assert.equal(config.guardrails.gate3.enabled, true);
     assert.equal(config.guardrails.gate3.maxChangedFiles, 25);
     assert.equal(config.guardrails.gate3.maxChangedLines, 500);
-    assert.equal(config.guardrails.maxChangedFiles, 40);
-    assert.equal(config.guardrails.maxChangedLines, 800);
+    assert.equal("maxChangedFiles" in config.guardrails, false);
+    assert.equal("maxChangedLines" in config.guardrails, false);
   });
 
   it("enables decorator metadata and core/**/*.ts in tsconfig.json", () => {
@@ -207,8 +207,8 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       env: spawnedChildEnv,
     });
     assert.equal("TSX_TSCONFIG_PATH" in spawnedChildEnv, false);
-    assert.equal("AI_LOOP_RESTORE_TSX_TSCONFIG" in spawnedChildEnv, false);
-    assert.equal("AI_LOOP_ORIG_TSX_TSCONFIG_PATH" in spawnedChildEnv, false);
+    assert.equal("TOHEROS_RESTORE_TSX_TSCONFIG" in spawnedChildEnv, false);
+    assert.equal("TOHEROS_ORIG_TSX_TSCONFIG_PATH" in spawnedChildEnv, false);
 
     // Case 2: TSX_TSCONFIG_PATH initially set by caller -> restored in child
     const parentEnvCaller: NodeJS.ProcessEnv = {
@@ -238,8 +238,8 @@ describe("Issue #153 runtime foundation (InversifyJS + tsx + branch config)", ()
       callerChildEnv.TSX_TSCONFIG_PATH,
       "/caller/tsconfig.custom.json",
     );
-    assert.equal("AI_LOOP_RESTORE_TSX_TSCONFIG" in callerChildEnv, false);
-    assert.equal("AI_LOOP_ORIG_TSX_TSCONFIG_PATH" in callerChildEnv, false);
+    assert.equal("TOHEROS_RESTORE_TSX_TSCONFIG" in callerChildEnv, false);
+    assert.equal("TOHEROS_ORIG_TSX_TSCONFIG_PATH" in callerChildEnv, false);
 
     // Case 3: TSX_TSCONFIG_PATH already equal to engine tsconfig (e.g. tsx --tsconfig) -> deleted without respawn
     const preconfiguredEnv: NodeJS.ProcessEnv = {

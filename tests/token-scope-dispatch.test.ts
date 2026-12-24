@@ -191,7 +191,7 @@ describe("GitHubWorkflowDispatchApi unit tests (#1168)", () => {
     parentIssueNumber: new IssueNumber(100),
   };
 
-  it("fetches GET /repos/{slug} default_branch and POSTs kanban-sync.yml/dispatches with parent_issue_number & parent_repository", async () => {
+  it("fetches GET /repos/{slug} default_branch and POSTs board-sync.yml/dispatches with parent_issue_number & parent_repository", async () => {
     const calls: Array<{ path: string; method: string; body: unknown }> = [];
     const mockHttp: IGitHubHttpClient = {
       async rest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -215,7 +215,7 @@ describe("GitHubWorkflowDispatchApi unit tests (#1168)", () => {
     assert.deepEqual(calls, [
       { path: "/repos/my-org/parent-repo", method: "GET", body: null },
       {
-        path: "/repos/my-org/parent-repo/actions/workflows/kanban-sync.yml/dispatches",
+        path: "/repos/my-org/parent-repo/actions/workflows/board-sync.yml/dispatches",
         method: "POST",
         body: {
           ref: "develop",
@@ -225,6 +225,31 @@ describe("GitHubWorkflowDispatchApi unit tests (#1168)", () => {
           },
         },
       },
+    ]);
+  });
+
+  it("does not fall back to legacy kanban-sync.yml when board-sync.yml dispatch returns 404 (#1373)", async () => {
+    const calls: string[] = [];
+    const api = new GitHubWorkflowDispatchApi({
+      async rest<T>(path: string): Promise<T> {
+        calls.push(path);
+        if (path === "/repos/my-org/parent-repo") {
+          return { default_branch: "develop" } as T;
+        }
+        throw new GitHubHttpError("Not Found", 404);
+      },
+      async graphql<T>(): Promise<T> {
+        throw new Error("unexpected graphql");
+      },
+    });
+    await assert.rejects(
+      () => api.dispatchParentAdvance(target),
+      (err: unknown) =>
+        err instanceof AppError && err.code === ErrorCode.ExternalServiceError,
+    );
+    assert.deepEqual(calls, [
+      "/repos/my-org/parent-repo",
+      "/repos/my-org/parent-repo/actions/workflows/board-sync.yml/dispatches",
     ]);
   });
 

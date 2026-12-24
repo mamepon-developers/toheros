@@ -21,7 +21,7 @@ export class ActionOutputPresenter implements IActionOutputPresenter {
           .map(([k, raw]) => {
             const v = raw instanceof ValueObject ? raw.getValue() : String(raw);
             return v.includes("\n")
-              ? `${k}<<__AI_LOOP_EOF__\n${v}\n__AI_LOOP_EOF__`
+              ? `${k}<<__TOHEROS_EOF__\n${v}\n__TOHEROS_EOF__`
               : `${k}=${v}`;
           })
           .join("\n")}\n`;

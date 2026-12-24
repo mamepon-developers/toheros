@@ -99,7 +99,8 @@ describe("ja 以外での英語の既定統合 PR タイトル", () => {
     const title = (raw: Record<string, unknown>) =>
       normalizeConfig(raw).pullRequest.projectIntegration.titleTemplate;
     assert.equal(title({ language: "French" }), EN_TITLE);
-    assert.equal(title({ locale: "ko" }), EN_TITLE);
+    assert.equal(title({ language: "ko" }), EN_TITLE);
+    assert.equal(title({ locale: "ko" }), JA_TITLE);
     assert.equal(title({ language: "Japanese" }), JA_TITLE);
     const pullRequest = { projectIntegration: { titleTemplate: "Custom" } };
     assert.equal(title({ language: "French", pullRequest }), "Custom");

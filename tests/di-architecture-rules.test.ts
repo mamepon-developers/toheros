@@ -22,7 +22,7 @@ import {
   buildApplyContainer,
   buildBaseContainer,
   buildDecideContainer,
-  buildLegacyContainer,
+  buildFullContainer,
   buildThinkContainer,
   createContainer,
   DECIDE_STAGES,
@@ -789,10 +789,11 @@ describe("Think / Apply コンテナ分離（Think で push できないこと�
     assert.ok(c.get(DI_TYPES.GitWorkspace));
   });
 
-  it("base / legacy コンテナのバインド定義: base に IGitPublisher はなく legacy にはある", () => {
+  it("base / full コンテナのバインド定義: base に IGitPublisher はなく full / createContainer にはある", () => {
     assert.equal(buildBaseContainer({}).isBound(DI_TYPES.GitPublisher), false);
     assert.equal(buildThinkContainer({}).isBound(DI_TYPES.GitPublisher), false);
-    assert.equal(buildLegacyContainer({}).isBound(DI_TYPES.GitPublisher), true);
+    assert.equal(buildFullContainer({}).isBound(DI_TYPES.GitPublisher), true);
+    assert.equal(createContainer({}).isBound(DI_TYPES.GitPublisher), true);
   });
 
   it("IGitPublisher を import してよいのは workspace / di.config / Apply 系 Handler / stages の apply 入口のみ", () => {

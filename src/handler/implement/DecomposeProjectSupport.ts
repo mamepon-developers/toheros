@@ -3,10 +3,10 @@ import {
   PROJECT_DECOMPOSED_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   DecomposeProjectResultDto,
   ProjectChildTaskDto,
   ProjectDecomposerOutputDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
@@ -90,7 +90,7 @@ export function prepareDecomposedChildTasks(input: {
   readonly targets: readonly ResolvedTargetRepositoryDto[];
   readonly parentSlug: string;
   readonly parentIssueNumber: IssueNumber;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly locale: SupportedLocale;
   readonly msg: ReturnType<typeof getMessages>;
   readonly decompositionLogic: IDecompositionLogic;

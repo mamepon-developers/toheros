@@ -28,7 +28,6 @@ import {
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
@@ -43,7 +42,10 @@ import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import { DeployAndDiscoverContextLoader } from "../src/router/implement/stages/DeployAndDiscoverContextLoader.ts";
-import { createPromoteReleaseReloadableContext } from "./helpers/mocks.ts";
+import {
+  createPromoteReleaseReloadableContext,
+  createWiredPromoteReleaseHandler,
+} from "./helpers/mocks.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const REPO = new RepositorySlug("mamepon-developers/toheros");
@@ -75,10 +77,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
   const stateTransition = new StateTransitionLogic();
   const versionLogic = new VersionLogic();
 
-  it("deploy-and-loop.yml（self / starter）は非デフォルトブランチへの PR マージ（3 トリガー）と workflow_dispatch で起動し、feature/tag-* リリース候補 PR を除外する", () => {
+  it("release-deploy.yml（self / starter）は非デフォルトブランチへの PR マージ（3 トリガー）と workflow_dispatch で起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
-      ".github/workflows/deploy-and-loop.yml",
-      "templates/caller-repo/child/.github/workflows/deploy-and-loop.yml",
+      ".github/workflows/release-deploy.yml",
+      "templates/caller-repo/child/.github/workflows/release-deploy.yml",
     ]) {
       const body = stripComments(
         readFileSync(join(REPO_ROOT, relPath), "utf8"),
@@ -98,10 +100,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     }
   });
 
-  it("approve-release.yml（self / starter）は AI ラベル付き PR の Approve と非デフォルトブランチ手動マージで起動し、feature/tag-* リリース候補 PR を除外する", () => {
+  it("release-promote.yml（self / starter）は AI ラベル付き PR の Approve と非デフォルトブランチ手動マージで起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
-      ".github/workflows/approve-release.yml",
-      "templates/caller-repo/child/.github/workflows/approve-release.yml",
+      ".github/workflows/release-promote.yml",
+      "templates/caller-repo/child/.github/workflows/release-promote.yml",
     ]) {
       const body = stripComments(
         readFileSync(join(REPO_ROOT, relPath), "utf8"),
@@ -191,7 +193,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     let closedCount = 0;
     let waitCount = 0;
 
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       releasePromotionLogic,
       diffLogic,
@@ -337,7 +339,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       state: ItemStateVo.Open,
       title: new TextVo("feat: dynamic routing"),
       body: new BodyVo(
-        "<!-- ai-pr-link-start -->\n- Refs #1274\n<!-- ai-pr-link-end -->",
+        "<!-- toheros:pr-section:start -->\n- Refs #1274\n<!-- toheros:pr-section:end -->",
       ),
       labels: [new LabelName("AI"), new LabelName("status:release")],
     };
@@ -355,7 +357,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       state: ItemStateVo.Open,
       title: new TextVo("fix: recovered on tag"),
       body: new BodyVo(
-        "<!-- ai-pr-link-start -->\n- Refs #1270\n<!-- ai-pr-link-end -->",
+        "<!-- toheros:pr-section:start -->\n- Refs #1270\n<!-- toheros:pr-section:end -->",
       ),
       labels: [new LabelName("status:wait")],
     };
@@ -364,7 +366,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       state: ItemStateVo.Open,
       title: new TextVo("feat: child on open project branch"),
       body: new BodyVo(
-        "<!-- ai-pr-link-start -->\n- Refs #1267\n<!-- ai-pr-link-end -->",
+        "<!-- toheros:pr-section:start -->\n- Refs #1267\n<!-- toheros:pr-section:end -->",
       ),
       labels: [new LabelName("status:wait")],
     };

@@ -5,11 +5,11 @@ import {
   DISCOVERED_FROM_LINE_PATTERN,
 } from "../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   ChildDiscoveryAcceptanceDto,
   ParentDiscoveryQuotaDecisionDto,
   ReachedDiscoveryLimitDto,
   RepositoryHierarchyConfigDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   type BodyVo,
@@ -65,7 +65,7 @@ export class DiscoveryLogic implements IDiscoveryLogic {
     return existingTitles.some((existing) => normalize(existing) === target);
   }
   evaluateChildDiscoveryAcceptance(
-    parentConfig: Pick<AiLoopConfigDto, "loop" | "repositories"> | null,
+    parentConfig: Pick<ToherosConfigDto, "loop" | "repositories"> | null,
     child: RepositorySlug,
   ): ChildDiscoveryAcceptanceDto {
     const reject = (

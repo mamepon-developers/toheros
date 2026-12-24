@@ -16,16 +16,18 @@ import {
   LABEL_COLORS,
   LABEL_DESCRIPTIONS,
 } from "../core/entities/constants/index.ts";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
-const CHILD_SCRIPT_PATH = resolve(
-  import.meta.dirname,
-  "..",
-  "templates/caller-repo/child/.github/scripts/setup-labels.sh",
+const { parentDir: GENERATED_PARENT_DIR, childDir: GENERATED_CHILD_DIR } =
+  await ensureGeneratedStarters();
+const CHILD_SCRIPT_PATH = join(
+  GENERATED_CHILD_DIR,
+  ".github/scripts/setup-labels.sh",
 );
-const PARENT_SCRIPT_PATH = resolve(
-  import.meta.dirname,
-  "..",
-  "templates/caller-repo/parent/.github/scripts/setup-labels.sh",
+const PARENT_SCRIPT_PATH = join(
+  GENERATED_PARENT_DIR,
+  ".github/scripts/setup-labels.sh",
 );
 
 const script = readFileSync(CHILD_SCRIPT_PATH, "utf8");
@@ -76,7 +78,7 @@ describe("導入先スターターの整合", () => {
   });
 
   it("スターター CLAUDE.md に 4 階層ブランチ運用が記載されている", () => {
-    const md = readFileSync("templates/caller-repo/child/CLAUDE.md", "utf8");
+    const md = readFileSync("templates/caller-repo/shared/CLAUDE.md", "utf8");
     assert.match(md, /feature\/tag-<x\.y\.z>/);
     assert.match(md, /version:major/);
     assert.match(md, /人間/);
@@ -141,7 +143,14 @@ describe("setup-labels.sh --role 必須オプション (#1223)", () => {
   it("parent / child 両セットの setup-labels.sh が同一内容で実行権限と構文整合を維持している", () => {
     const childSrc = readFileSync(CHILD_SCRIPT_PATH, "utf8");
     const parentSrc = readFileSync(PARENT_SCRIPT_PATH, "utf8");
-    assert.equal(parentSrc, childSrc);
+    assert.equal(
+      parentSrc,
+      getExpectedStarterFileText("parent", ".github/scripts/setup-labels.sh"),
+    );
+    assert.equal(
+      childSrc,
+      getExpectedStarterFileText("child", ".github/scripts/setup-labels.sh"),
+    );
     assert.notEqual(statSync(CHILD_SCRIPT_PATH).mode & 0o111, 0);
     assert.notEqual(statSync(PARENT_SCRIPT_PATH).mode & 0o111, 0);
     execFileSync("bash", ["-n", CHILD_SCRIPT_PATH]);

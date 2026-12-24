@@ -193,8 +193,6 @@ export interface IRiskLogic {
       readonly aiJudgeResult: AiJudgeResultInputDto;
       readonly guardrails?: {
         readonly gate2?: Gate2GuardrailInput;
-        readonly maxChangedFiles?: PositiveIntVo | null;
-        readonly maxChangedLines?: PositiveIntVo | null;
         readonly riskFloors?: readonly RiskFloorInput[];
       };
       readonly locale?: SupportedLocale;

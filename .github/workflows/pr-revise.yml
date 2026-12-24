@@ -1,0 +1,59 @@
+name: "AI PR Reviser (Request Changes -> InProgress -> InReview)"
+
+on:
+  pull_request_review:
+    types: [submitted]
+  workflow_run:
+    workflows: ["*"]
+    types: [completed]
+
+permissions:
+  id-token: write
+  contents: read
+
+# NOTE: 排他制御（Issue / PR 単位の単一ロック）は reusable-pr-revise.yml 側のジョブ単位 concurrency に集約している
+# （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
+# develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
+# Think ジョブは OIDC 専用（ANTHROPIC_API_KEY シークレットは使用しない）。
+jobs:
+  call-revise-pr:
+    # セキュリティ: Public リポジトリでの外部ノイズによる不要なランナー起動を抑止する一次フィルタとして
+    # author_association（OWNER / MEMBER / COLLABORATOR）および同一リポジトリ・非自身の失敗 workflow_run を検査する。
+    # 最終的な信頼境界はエンジン側の Collaborator Permission API（write 以上: admin / maintain / write、および許可 Bot）で検証する。
+    if: >-
+      (
+        github.event_name == 'pull_request_review' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association) &&
+        (github.event.review.state == 'changes_requested' || github.event.review.state == 'CHANGES_REQUESTED') &&
+        !endsWith(github.event.review.user.login, '[bot]') &&
+        (contains(github.event.pull_request.labels.*.name, 'AI') || startsWith(github.event.pull_request.head.ref, 'ai/issue-'))
+      ) ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.action == 'completed' &&
+        contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion) &&
+        github.event.workflow_run.name != github.workflow &&
+        !contains(fromJSON('[".github/workflows/board-sync.yml",".github/workflows/issue-decompose-project.yml",".github/workflows/issue-implement.yml",".github/workflows/issue-write-spec.yml",".github/workflows/pr-auto-merge.yml",".github/workflows/pr-review.yml",".github/workflows/pr-revise.yml",".github/workflows/release-deploy.yml",".github/workflows/release-promote.yml",".github/workflows/translate-readme.yml"]'), github.event.workflow_run.path) &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (
+          github.event.workflow_run.pull_requests[0].number != null ||
+          (
+            github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_branch != '' &&
+            github.event.workflow_run.head_branch != github.event.repository.default_branch
+          )
+        )
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-pr-revise.yml@b05e6631c63dd3ea1b432853024ff2769dfaf84b # v5.0.0
+    with:
+      pr-number: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || '' }}
+      review-id: ${{ github.event.review.id || '' }}
+      gh-app-id: ${{ vars.GH_APP_ID }}
+      anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      anthropic-service-account-id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      anthropic-workspace-id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+    secrets:
+      GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+      PROJECT_PAT: ${{ secrets.PROJECT_PAT }}

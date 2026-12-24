@@ -1,6 +1,5 @@
 export type { AnthropicRepositoryConfigPlain as AnthropicConfigDto } from "../vo/ConfigVo.ts";
 export type { ThinkResultStatus } from "../vo/ThinkResultVo.ts";
-export type * from "./AiLoopConfigDto.ts";
 export type * from "./CacheDto.ts";
 export type * from "./ClaudeInvocationDto.ts";
 export type * from "./ClaudeResponseDto.ts";
@@ -51,6 +50,7 @@ export {
   THINK_RESULT_SCHEMA_VERSION,
   THINK_RESULT_STATUSES,
 } from "./ThinkResultDto.ts";
+export type * from "./ToherosConfigDto.ts";
 export type * from "./TokenScopeDto.ts";
 export type * from "./TransitionEvaluationResultDto.ts";
 export type * from "./WorkflowAcceptanceDto.ts";

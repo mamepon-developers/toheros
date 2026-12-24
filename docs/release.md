@@ -120,7 +120,7 @@ gh run list --workflow=release.yml --limit 5
 gh release view vX.Y.Z
 ```
 
-ワークフローが成功し、Release のタイトルと本文が正しいことを確認します。その後は README.md のリリース手順（エンジン参照を更新する `C2`、Approve、Merge commit）を続けます。
+ワークフローが成功し、Release のタイトルと本文が正しいことを確認します。その後は README.md のリリース手順（`node scripts/build-caller-templates.mjs --pin-engine <C1の40桁SHA> vX.Y.Z` で元ファイルと生成物のエンジン参照を一括更新する `C2`、Approve、Merge commit）を続けます。
 
 ## 3. 整合チェックに失敗した場合
 
@@ -195,4 +195,4 @@ gh release view vX.Y.Z
 
 ## 5. スコープ外
 
-caller 側（導入先リポジトリやスターターワークフロー）の `uses:` の SHA 更新は、本手順のスコープ外です。[README.md](../README.md) の導入手順とリリース手順を参照してください。
+caller 側（導入先リポジトリやスターターワークフロー）の `uses:` の SHA 更新は、本手順（`C1` タグ作成・GitHub Release 作成）のスコープ外です。タグ作成後の `C2` での一括更新コマンド（`node scripts/build-caller-templates.mjs --pin-engine <40桁SHA> vX.Y.Z`）を含む詳細は [README.md](../README.md) の導入手順とリリース手順を参照してください。

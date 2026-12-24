@@ -1,6 +1,6 @@
 import type {
-  AiLoopConfigDto,
   ClientEventPayloadDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
   FlagVo,
@@ -17,7 +17,7 @@ import { parseSyncParentMarkerTarget } from "../shared/SyncHierarchyHelper.ts";
 
 export function buildSyncKanbanDispatchContext(input: {
   readonly repo: RepositorySlug;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly ev: ClientEventPayloadDto | null;
   readonly envIssueNumber?: string;
   readonly issueResolver: IIssueContextResolver;
@@ -58,7 +58,7 @@ export function buildSyncKanbanDispatchContext(input: {
 
 export interface SyncKanbanPrEventDeps {
   readonly repo: RepositorySlug;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly ev: ClientEventPayloadDto | null;
   readonly eventAction: string;
   readonly configSource: IRouterConfigSource;
@@ -70,7 +70,7 @@ export interface SyncKanbanPrEventDeps {
 
 const isProjectIntegrationBranch = (
   head: string,
-  config: AiLoopConfigDto,
+  config: ToherosConfigDto,
   branchLogic?: IBranchLogic,
 ): boolean => {
   if (config.branches.tag.extractVersion(head) !== null) return false;

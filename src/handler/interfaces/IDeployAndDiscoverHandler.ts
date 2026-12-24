@@ -1,12 +1,12 @@
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   CrossRepoParentTargetDto,
   DeployAndDiscoverResultDto,
   IssueContextDto,
   ParentDiscoveryStateDto,
   ReleaseTargetInputDto,
   SshDeployConfigDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
@@ -18,7 +18,7 @@ import type { LoopMergeTriggerKind } from "../../logic/interfaces/IReleasePromot
 
 export type DeployAndDiscoverContextDto = {
   readonly repository: RepositorySlug;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly discoverOnly?: boolean;
   readonly releaseTargets: readonly ReleaseTargetInputDto[];
   readonly openAiBacklogCount: number;
@@ -41,7 +41,7 @@ export type DeployAndDiscoverContextDto = {
     | ((issueNumber: IssueNumber) => Promise<IssueContextDto>)
     | null;
   /** 起票先が親リポジトリの場合に、親の設定を読み込む（読めない場合は `null`）。 */
-  readonly loadParentConfig: (() => Promise<AiLoopConfigDto | null>) | null;
+  readonly loadParentConfig: (() => Promise<ToherosConfigDto | null>) | null;
   /** 起票先が親リポジトリの場合に、親の open な Issue の状態を読み込む。 */
   readonly loadParentDiscoveryState:
     | (() => Promise<ParentDiscoveryStateDto>)

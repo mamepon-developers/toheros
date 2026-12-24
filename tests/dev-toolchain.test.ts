@@ -331,12 +331,12 @@ describe("Issue #206 dev toolchain regression (pnpm + Biome + CI)", () => {
 
   it("bundles engine cleanly under pnpm install --prod and keeps the remaining 5 reusable workflows on the traditional checkout path (#1006)", () => {
     for (const file of [
-      "reusable-spec-writer.yml",
-      "reusable-project-decomposer.yml",
-      "reusable-parent-project-decomposer.yml",
-      "reusable-deploy-and-loop.yml",
-      "reusable-kanban-sync.yml",
-      "reusable-auto-merge-gate3.yml",
+      "reusable-issue-write-spec.yml",
+      "reusable-issue-decompose-project.yml",
+      "reusable-issue-decompose-group.yml",
+      "reusable-release-deploy.yml",
+      "reusable-board-sync.yml",
+      "reusable-pr-auto-merge.yml",
     ] as const) {
       const content = readText(".github", "workflows", file);
       assert.doesNotMatch(content, /bundle-engine\.mjs/, file);

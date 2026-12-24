@@ -95,7 +95,7 @@ describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
     );
   });
 
-  it("resolves ConfigLogic via Inversify and normalizes boundaries into AiLoopConfigDto", () => {
+  it("resolves ConfigLogic via Inversify and normalizes boundaries into ToherosConfigDto", () => {
     const cfg = buildContainer().get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const raw = cfg.parseConfigJson(
       '{"aiLabel":"  BotAI  ","language":"  ","guardrails":{"maxReviewIterations":"5"},"branches":{"issue":"feature/issue-{{ISSUE_NUMBER}}","childIssue":"invalid branch"}}',
@@ -187,8 +187,10 @@ describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
       numstatOutput: numstat,
       rawDiffOutput: rawDiff,
       guardrails: {
-        maxChangedFiles: new PositiveIntVo(2),
-        maxChangedLines: new PositiveIntVo(400),
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(2),
+          maxChangedLines: new PositiveIntVo(400),
+        },
       },
     });
     assert.equal(res.passed.getValue(), false);

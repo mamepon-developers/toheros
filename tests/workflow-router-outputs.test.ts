@@ -890,7 +890,7 @@ describe(".github/actions/run-stage/action.yml outputs & deterministic stages (#
       assert.equal(step?.env?.STAGE_NAME, stage);
       assert.doesNotMatch(
         JSON.stringify(step?.env ?? {}),
-        /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/,
+        /ANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/,
       );
     }
   });

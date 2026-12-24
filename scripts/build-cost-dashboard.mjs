@@ -220,27 +220,7 @@ function createDashboardBundlePlugin(repoRoot) {
 
 export function getCostDashboardOutputPaths(repoRoot = REPO_ROOT) {
   const root = resolve(repoRoot);
-  return [
-    join(root, ".github", "scripts", "cost-dashboard.sh"),
-    join(
-      root,
-      "templates",
-      "caller-repo",
-      "child",
-      ".github",
-      "scripts",
-      "cost-dashboard.sh",
-    ),
-    join(
-      root,
-      "templates",
-      "caller-repo",
-      "parent",
-      ".github",
-      "scripts",
-      "cost-dashboard.sh",
-    ),
-  ];
+  return [join(root, ".github", "scripts", "cost-dashboard.sh")];
 }
 
 export async function buildCostDashboardScript(options = {}) {

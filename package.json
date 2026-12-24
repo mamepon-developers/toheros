@@ -1,6 +1,6 @@
 {
   "name": "toheros",
-  "version": "4.6.1",
+  "version": "5.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "build:cost-dashboard": "node scripts/build-cost-dashboard.mjs",
+    "build:templates": "node scripts/build-caller-templates.mjs",
     "bundle:engine": "node scripts/bundle-engine.mjs",
     "lint": "biome check --write . && biome format --write .",
     "lint:unsafe": "biome check --write --unsafe . && biome format --write .",

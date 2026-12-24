@@ -37,10 +37,18 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
 import { ImplementApplyHandler } from "../src/handler/implement/ImplementApplyHandler.ts";
+import { ImplementApplySupport } from "../src/handler/implement/ImplementApplySupport.ts";
 import { ImplementHandler } from "../src/handler/implement/ImplementHandler.ts";
 import { ImplementThinkHandler } from "../src/handler/implement/ImplementThinkHandler.ts";
+import { PromoteReleaseApplyHandler } from "../src/handler/implement/PromoteReleaseApplyHandler.ts";
+import { PromoteReleaseEffects } from "../src/handler/implement/PromoteReleaseEffects.ts";
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
+import { PromoteReleasePrepareHandler } from "../src/handler/implement/PromoteReleasePrepareHandler.ts";
+import { PromoteReleaseSupport } from "../src/handler/implement/PromoteReleaseSupport.ts";
+import { PromoteReleaseThinkHandler } from "../src/handler/implement/PromoteReleaseThinkHandler.ts";
+import { RevisePrApplySupport } from "../src/handler/implement/RevisePrApplySupport.ts";
 import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
+import { RevisePrThinkHandler } from "../src/handler/implement/RevisePrThinkHandler.ts";
 import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type { IImplementHandler } from "../src/handler/interfaces/IImplementHandler.ts";
 import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
@@ -238,9 +246,17 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
       [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],
+      [DI_TYPES.ImplementApplySupport, ImplementApplySupport],
       [DI_TYPES.ImplementApplyHandler, ImplementApplyHandler],
       [DI_TYPES.ImplementHandler, ImplementHandler],
+      [DI_TYPES.RevisePrThinkHandler, RevisePrThinkHandler],
+      [DI_TYPES.RevisePrApplySupport, RevisePrApplySupport],
       [DI_TYPES.RevisePrHandler, RevisePrHandler],
+      [DI_TYPES.PromoteReleaseSupport, PromoteReleaseSupport],
+      [DI_TYPES.PromoteReleaseEffects, PromoteReleaseEffects],
+      [DI_TYPES.PromoteReleasePrepareHandler, PromoteReleasePrepareHandler],
+      [DI_TYPES.PromoteReleaseThinkHandler, PromoteReleaseThinkHandler],
+      [DI_TYPES.PromoteReleaseApplyHandler, PromoteReleaseApplyHandler],
       [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
       [DI_TYPES.DeployAndDiscoverHandler, DeployAndDiscoverHandler],
     ] as const)
@@ -430,7 +446,7 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
         !closedIssues.includes(163),
       true,
     );
-    nextJson = { title: "refactor: next loop task" };
+    nextJson = { should_create: true, title: "refactor: next loop task" };
     phase = "deploy";
     const depRes = await c
       .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)

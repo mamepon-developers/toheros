@@ -4,7 +4,7 @@ import {
   LABEL_HUMAN_DECISION_REQUIRED,
 } from "../../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
+  ToherosConfigDto,
   WorkflowAcceptanceDto,
 } from "../../../../core/entities/dto/index.ts";
 import { toOptionalLabelName } from "../../../../core/entities/utility/index.ts";
@@ -65,7 +65,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
   ) {
     this.env = env;
   }
-  private extractIssueFromBranch(cfg: AiLoopConfigDto, b: string) {
+  private extractIssueFromBranch(cfg: ToherosConfigDto, b: string) {
     return this.branchLogic.extractIssueNumberFromBranch(b, [
       cfg.branches.issue.getValue(),
       cfg.branches.childIssue.getValue(),

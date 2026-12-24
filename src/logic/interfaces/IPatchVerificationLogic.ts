@@ -13,8 +13,6 @@ import type {
 export type PatchGuardrailOverrides = {
   readonly protectedGlobs?: readonly TextVo[];
   readonly testDirs?: readonly TextVo[];
-  readonly maxChangedFiles?: PositiveIntVo | null;
-  readonly maxChangedLines?: PositiveIntVo | null;
   readonly gate2?: {
     readonly maxChangedFiles?: PositiveIntVo | null;
     readonly maxChangedLines?: PositiveIntVo | null;

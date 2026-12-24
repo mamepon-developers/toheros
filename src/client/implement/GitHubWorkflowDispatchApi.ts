@@ -61,7 +61,7 @@ export class GitHubWorkflowDispatchApi implements IClientWorkflowDispatchApi {
     const ref = String(meta?.default_branch ?? "").trim();
     try {
       await this.http.rest(
-        `/repos/${slug}/actions/workflows/kanban-sync.yml/dispatches`,
+        `/repos/${slug}/actions/workflows/board-sync.yml/dispatches`,
         {
           method: "POST",
           body: JSON.stringify({

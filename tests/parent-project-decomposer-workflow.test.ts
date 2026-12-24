@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { isToherosOwnWorkflow } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
 import type { IClientBoardApi } from "../src/client/interfaces/IClientBoardApi.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -83,15 +84,15 @@ function evaluateLabeledJobIf(
 }
 
 describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow・親スターター配線", () => {
-  it("reusable-parent-project-decomposer.yml が split-parent-project を決定論実行し、Issue 単位 concurrency・contents: read・Anthropic 非依存を満たす", () => {
+  it("reusable-issue-decompose-group.yml が split-parent-project を決定論実行し、Issue 単位 concurrency・contents: read・Anthropic 非依存を満たす", () => {
     const src = readFileSync(
-      join(SELF_WORKFLOWS_DIR, "reusable-parent-project-decomposer.yml"),
+      join(SELF_WORKFLOWS_DIR, "reusable-issue-decompose-group.yml"),
       "utf8",
     );
     assert.doesNotMatch(
       src,
       /anthropic-|ANTHROPIC_API_KEY|claude-prefix/i,
-      "reusable-parent-project-decomposer.yml must not declare Anthropic inputs or secrets",
+      "reusable-issue-decompose-group.yml must not declare Anthropic inputs or secrets",
     );
 
     const doc = parseWorkflowYaml(src);
@@ -149,23 +150,23 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     );
     assert.doesNotMatch(
       JSON.stringify(deterministicStep.env ?? {}),
-      /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/,
+      /ANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/,
     );
   });
 
-  it("親スターターの parent-project-decomposer.yml と project-decomposer.yml の起動条件が排他になり、付与順に依存せず status:sync を除外する", () => {
+  it("親スターターの issue-decompose-group.yml と issue-decompose-project.yml の起動条件が排他になり、付与順に依存せず status:sync を除外する", () => {
     const parentSplitSrc = readFileSync(
-      join(PARENT_WORKFLOWS_DIR, "parent-project-decomposer.yml"),
+      join(PARENT_WORKFLOWS_DIR, "issue-decompose-group.yml"),
       "utf8",
     );
     const parentDecompSrc = readFileSync(
-      join(PARENT_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(PARENT_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
     assert.doesNotMatch(
       parentSplitSrc,
       /anthropic-|ANTHROPIC_API_KEY/i,
-      "parent-project-decomposer.yml must not pass Anthropic vars/secrets",
+      "issue-decompose-group.yml must not pass Anthropic vars/secrets",
     );
     assert.doesNotMatch(
       parentSplitSrc,
@@ -185,7 +186,7 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     assert.ok(splitJob?.if && decompJob?.if);
     assert.match(
       splitJob.uses ?? "",
-      /^mamepon-developers\/toheros\/\.github\/workflows\/reusable-parent-project-decomposer\.yml@[0-9a-f]{40}$/,
+      /^mamepon-developers\/toheros\/\.github\/workflows\/reusable-issue-decompose-group\.yml@[0-9a-f]{40}$/,
     );
 
     const check = (
@@ -269,25 +270,38 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     });
   });
 
-  it("子スターターと toheros 自身の呼び出し側 project-decomposer.yml は変更されず、parent-project-decomposer.yml を持たない", () => {
+  it("子スターターと toheros 自身の呼び出し側 issue-decompose-project.yml は変更されず、issue-decompose-group.yml を持たない", () => {
     assert.equal(
-      existsSync(join(CHILD_WORKFLOWS_DIR, "parent-project-decomposer.yml")),
+      existsSync(join(CHILD_WORKFLOWS_DIR, "issue-decompose-group.yml")),
       false,
     );
     assert.equal(
-      existsSync(join(SELF_WORKFLOWS_DIR, "parent-project-decomposer.yml")),
+      existsSync(join(SELF_WORKFLOWS_DIR, "issue-decompose-group.yml")),
       false,
     );
 
     const selfDecomp = readFileSync(
-      join(SELF_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(SELF_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
     const childDecomp = readFileSync(
-      join(CHILD_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(CHILD_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
-    assert.equal(selfDecomp, childDecomp);
+    assert.equal(
+      selfDecomp,
+      getExpectedStarterFileText(
+        "toheros",
+        ".github/workflows/issue-decompose-project.yml",
+      ),
+    );
+    assert.equal(
+      childDecomp,
+      getExpectedStarterFileText(
+        "child",
+        ".github/workflows/issue-decompose-project.yml",
+      ),
+    );
     assert.match(selfDecomp, /status:projectgroup/);
     assert.match(selfDecomp, /status:taskgroup/);
     assert.match(selfDecomp, /status:sync/);
@@ -311,6 +325,12 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     );
     assert.equal(
       isToherosOwnWorkflow({
+        path: ".github/workflows/issue-decompose-group.yml",
+      }),
+      true,
+    );
+    assert.equal(
+      isToherosOwnWorkflow({
         path: ".github/workflows/parent-project-decomposer.yml",
       }),
       true,
@@ -324,7 +344,7 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     assert.equal(
       isToherosOwnWorkflow({
         referencedWorkflowPaths: [
-          "mamepon-developers/toheros/.github/workflows/reusable-parent-project-decomposer.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c",
+          "mamepon-developers/toheros/.github/workflows/reusable-issue-decompose-group.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c",
         ],
       }),
       true,

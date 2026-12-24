@@ -69,7 +69,7 @@ export async function bundleEngine(options = {}) {
     outExtension: { ".js": ".mjs" },
     chunkNames: "chunks/[name]-[hash]",
     external: NODE_EXTERNALS,
-    define: { __AI_LOOP_BUNDLED__: "true" },
+    define: { __TOHEROS_BUNDLED__: "true" },
     logLevel: options.logLevel ?? "warning",
   });
 

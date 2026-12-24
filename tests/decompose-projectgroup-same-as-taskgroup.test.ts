@@ -390,7 +390,7 @@ describe("Issue #1285: status:projectgroup の分解仕様を status:taskgroup �
     assert.match(parentBody, /2\. #802 feat: task B.*前提: #801/);
   });
 
-  it("prompts/project-decomposer.md と reusable-project-decomposer.yml が status:projectgroup / status:taskgroup 共通の同一 Repo 分解仕様になっている", () => {
+  it("prompts/project-decomposer.md と reusable-issue-decompose-project.yml が status:projectgroup / status:taskgroup 共通の同一 Repo 分解仕様になっている", () => {
     const prompt = readFileSync(
       join(REPO_ROOT, "prompts", "project-decomposer.md"),
       "utf8",
@@ -409,7 +409,7 @@ describe("Issue #1285: status:projectgroup の分解仕様を status:taskgroup �
         REPO_ROOT,
         ".github",
         "workflows",
-        "reusable-project-decomposer.yml",
+        "reusable-issue-decompose-project.yml",
       ),
       "utf8",
     );

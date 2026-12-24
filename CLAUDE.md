@@ -36,7 +36,7 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 - **命名**: 中立なインターフェース・DTO は `IClient*` / `Client*`（例 `IClientIssueApi`, `ClientIssueDto`）、GitHub 依存の具象は `GitHub*`（例 `GitHubIssueApi`, `GitHubActionsRunContext`）。
 - `GitHubHttpClient` / `IGitHubHttpClient` / `GitHubHttpError` を参照してよいのは `src/client/implement/**` と `src/di.config.ts` のみ。
 - Git シェルコマンド（`fetch` / `rebase` / `diff` / `commit` / `push` 等）は client 層に移さない。
-- `prompts/*.md`・`templates/github/**`・`templates/caller-repo/**`（導入先スターター）は仕様・設定項目の変更時に `README.md`（日本語のみ。`README.en.md` は編集禁止）と整合させる。
+- `prompts/*.md`・`templates/github/**`・`templates/caller-repo/{shared,child,parent}/**`（導入先スターターおよび本リポジトリ共通呼び出し資産の生成元。生成物の共通 `.github/workflows/*.yml` 等は直接編集せず、元ファイル編集後に `pnpm build:templates` で再生成する）は仕様・設定項目の変更時に `README.md`（日本語のみ。`README.en.md` は編集禁止）と整合させる。
 
 ## 3. 変更時チェックリスト
 - [ ] 新規具象は `src/di.config.ts` にバインドし、`src/DITypes.ts` に識別子を追加した
@@ -58,4 +58,4 @@ pnpm test        # 単体テスト実行 (node --import tsx --test tests/*.test.
 ## 5. 本リポジトリ固有のドキュメント規約（英語 Markdown 編集禁止）
 - **`README.en.md` 等の英語 Markdown ファイルは直接編集・変更しないこと**。`README.en.md` は `develop` ブランチへの `README.md` 更新 push を契機に `.github/workflows/translate-readme.yml`（`src/stages/translate-readme.ts`）が自動差分翻訳・直接コミットする生成物であり、手動更新や PR での同時編集は競合と不要なトークン消費の原因になる。
 - **全ステージ共通の禁止事項**: Issue 仕様策定（`write-spec`）・Project タスク分割（`decompose-project`）・自律実装（`implement`）・PR 修正（`revise-pr`）・課題発見（`deploy-and-discover`）のいずれにおいても、`README.en.md` を変更対象ファイル・分割子 Issue・受け入れ条件に含めず、ドキュメント更新が必要な場合は日本語の **`README.md` のみ** を変更対象とすること（`translate-readme` ステージが指定された一時出力先ファイルへ翻訳結果を書き出す処理のみ例外）。
-- 多言語テンプレート資産（`templates/github/en/**`・`templates/locales/en/**`・`templates/caller-repo/*/.github/ISSUE_TEMPLATE/task-spec.en.md`）についても、テンプレートのプレースホルダー追加・変更に伴う全ロケール整合が明示的に必要な場合を除き、英語 Markdown を不要に変更しないこと。
+- 多言語テンプレート資産（`templates/github/en/**`・`templates/locales/en/**`・`templates/caller-repo/shared/.github/ISSUE_TEMPLATE/task-spec.en.md`）についても、テンプレートのプレースホルダー追加・変更に伴う全ロケール整合が明示的に必要な場合を除き、英語 Markdown を不要に変更しないこと。

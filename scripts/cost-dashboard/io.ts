@@ -30,6 +30,8 @@ const LEGACY_ISSUE_BRANCH_RE =
   /^(?:ai|feature|feat|fix|chore|refactor|docs|test|perf|ci|build|security)\/issue-(\d+)(?:[-/].*)?$/;
 
 const NON_CLAUDE_WORKFLOW_FILES = new Set([
+  "board-sync.yml",
+  "pr-auto-merge.yml",
   "auto-merge-gate3.yml",
   "kanban-sync.yml",
   "lint.yml",

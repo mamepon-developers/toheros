@@ -1,0 +1,49 @@
+name: "Release Deploy, Verify & Autonomous Loop"
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      discover_only:
+        description: "Skip deploy and only discover/create a new Backlog issue"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
+# develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
+jobs:
+  call-deploy-and-loop:
+    # 1) 親統合ブランチへの子 PR マージ、2) tag ブランチへの単体 PR マージ、3) 親統合ブランチの tag ブランチへのマージ、および手動起動で実行する。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.action == 'closed' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref != github.event.repository.default_branch &&
+        !startsWith(github.event.pull_request.head.ref, 'feature/tag-')
+      )
+    uses: mamepon-developers/toheros/.github/workflows/reusable-release-deploy.yml@b05e6631c63dd3ea1b432853024ff2769dfaf84b # v5.0.0
+    with:
+      discover-only: ${{ inputs.discover_only || false }}
+      gh-app-id: ${{ vars.GH_APP_ID }}
+      anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      anthropic-service-account-id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      anthropic-workspace-id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+      deploy-environment: ${{ vars.DEPLOY_ENVIRONMENT || '' }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GH_APP_PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+      PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+      DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+      DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_SSH_COMMAND: ${{ secrets.DEPLOY_SSH_COMMAND }}
+      DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
