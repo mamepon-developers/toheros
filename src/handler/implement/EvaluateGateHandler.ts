@@ -247,13 +247,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         guardrails: config.guardrails,
         locale,
       }),
-      metaPathViolations =
-        this.riskLogic.resolveGate2RiskFloorMetaPaths?.({
-          guardrailResult,
-          aiJudgeResult,
-          guardrails: config.guardrails,
-          locale,
-        }) ?? [];
+      metaPathViolations = this.riskLogic.resolveGate2RiskFloorMetaPaths({
+        guardrailResult,
+        aiJudgeResult,
+        guardrails: config.guardrails,
+        locale,
+      });
     const skipAiJudge = hardViolation || aiChecksDisabled,
       keepRiskLabels = aiChecksDisabled && !hardViolation,
       aiReason = skipAiJudge
@@ -417,11 +416,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         ),
         PR_DIFF: rawDiff.slice(0, 35_000),
         OUTPUT_LANGUAGE: config.language.getValue(),
-        CURRENT_VERSION_LABEL: (
-          this.versionLogic?.resolveVersionBumpFromLabels([
-            ...pr.labels,
-            ...(linkedIssue?.labels ?? []),
-          ]) ?? VersionBumpVo.fromValue(undefined)
+        CURRENT_VERSION_LABEL: (this.versionLogic
+          ? this.versionLogic.resolveVersionBumpFromLabels([
+              ...pr.labels,
+              ...(linkedIssue?.labels ?? []),
+            ])
+          : VersionBumpVo.fromValue(undefined)
         ).toLabel(),
       }),
     });

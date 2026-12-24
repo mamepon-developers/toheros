@@ -47,6 +47,7 @@ import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresente
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import { createSyncKanbanContext } from "./helpers/mocks.ts";
 
 const repo = new RepositorySlug("mamepon-developers/toheros");
 
@@ -164,14 +165,16 @@ function setup() {
     };
   const handler = c.get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler);
   const run = (over: Partial<SyncKanbanContextDto>) =>
-    handler.handle({
-      issue: staleChild,
-      config,
-      eventAction: "labeled",
-      hasParent: true,
-      loadParentAdvanceContext,
-      ...over,
-    });
+    handler.handle(
+      createSyncKanbanContext({
+        issue: staleChild,
+        config,
+        eventAction: "labeled",
+        hasParent: true,
+        loadParentAdvanceContext,
+        ...over,
+      }),
+    );
   return { run, events, createdPrs, loadCalls: () => loadCalls };
 }
 

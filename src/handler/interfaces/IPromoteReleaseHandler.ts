@@ -33,9 +33,13 @@ export type PromoteReleaseContextDto = {
   readonly hasAnthropicAuth?: boolean;
   readonly commitAuthor?: GitAuthorVo;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
-  readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
-  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
-  readonly readWorkspaceFile?: (filePath: string) => string;
+  readonly loadParentAdvanceContext:
+    | (() => Promise<AdvanceParentProjectContextDto | null>)
+    | null;
+  readonly loadCrossRepoParentTarget:
+    | (() => Promise<CrossRepoParentTargetDto | null>)
+    | null;
+  readonly readWorkspaceFile: ((filePath: string) => string) | null;
   readonly runUrl?: string;
   readonly cwd?: string;
   readonly artifactDir?: string;
@@ -43,7 +47,9 @@ export type PromoteReleaseContextDto = {
 };
 /** apply が書き込み直前に最新状態（PR・承認 commitId・紐付き Issue）を再読込するための関数を保持する実行時コンテキスト。 */
 export type PromoteReleaseReloadableContext = {
-  readonly reloadLatestState?: () => Promise<PromoteReleaseLatestStateDto>;
+  readonly reloadLatestState:
+    | (() => Promise<PromoteReleaseLatestStateDto>)
+    | null;
 };
 export interface IPromoteReleaseHandler {
   /** 昇格判定・rebase 試行と競合判定（外部書き込みは一切しない）。競合時は作業ツリーを競合状態のまま残す。 */
@@ -61,7 +67,7 @@ export interface IPromoteReleaseHandler {
     prepared: PromoteReleasePrepareDto,
     patch: PatchArtifactDto | null,
   ): Promise<LogicResult<PromoteReleaseResultDto>>;
-  failThink?(
+  failThink(
     context: PromoteReleaseContextDto | PromoteReleaseStageContextDto,
     prepared: PromoteReleasePrepareDto,
     reason: TextVo | string,

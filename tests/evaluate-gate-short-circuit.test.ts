@@ -45,6 +45,12 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import {
+  createEvaluateGateContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 type ReviewGateCommentInput = Parameters<
   IIssuePresenter["renderReviewGateComment"]
@@ -67,7 +73,7 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
     },
     runAgent: async () => {},
   };
-  const mockKanban = {
+  const mockKanban = createMockKanbanPresenter({
     async ensureLabel() {},
     async syncIssueLabels(req: KanbanLabelSyncRequestDto) {
       synced.push(req);
@@ -75,8 +81,8 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
     async syncIssueKanban() {
       throw new Error("syncIssueKanban must not be called");
     },
-  } as unknown as IKanbanPresenter;
-  const mockIssue = {
+  });
+  const mockIssue = createMockIssuePresenter({
     renderReviewGateComment: (input: ReviewGateCommentInput) => {
       rendered.push(input);
       return `${input.verdict.verdictHeader.getValue()}\n${input.guardrail.violations.map((v) => v.getValue()).join("\n")}\n${input.aiReason.getValue()}`;
@@ -84,8 +90,15 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
     postComment: async (_r: RepositorySlug, _n: IssueNumber, body: string) => {
       comments.push(body);
     },
-  } as unknown as IIssuePresenter;
-  const mockPr = {
+    postWaitComment: async (
+      _r: RepositorySlug,
+      _n: IssueNumber,
+      body: string,
+    ) => {
+      comments.push(body);
+    },
+  });
+  const mockPr = createMockPullRequestPresenter({
     setAutoReleaseGateLabel: async (
       _r: RepositorySlug,
       _p: PullRequestNumber,
@@ -93,7 +106,7 @@ const createHarness = (judge: unknown, shellOverride?: IShellExecutor) => {
     ) => {
       gateLabels.push(eligible);
     },
-  } as unknown as IPullRequestPresenter;
+  });
   const mockShell =
     shellOverride ??
     new ShellExecutor({
@@ -176,13 +189,16 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
   it("skips Claude and escalates to Wait (High / Medium) on hard guardrail violations", async () => {
     const h = createHarness(LGTM);
     const config = h.configLogic.normalizeConfig({});
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config,
-      numstatOutput: new TextVo("1\t1\tpackage.json\n5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config,
+        numstatOutput: new TextVo("1\t1\tpackage.json\n5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(res.data?.outcome.getValue(), "evaluated");
     assert.equal(h.runJsonCalls.length, 0);
@@ -198,13 +214,16 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
         gate2: { checkRiskMatrix: false, checkSpecAlignment: false },
       },
     });
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config,
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config,
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(h.runJsonCalls.length, 0);
     assert.deepEqual(h.gateLabels, [true]);
@@ -218,13 +237,16 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
   it("calls review-judge exactly once and reflects its verdict in the normal case", async () => {
     const h = createHarness(LGTM);
     const config = h.configLogic.normalizeConfig({});
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config,
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config,
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(res.success, true);
     assert.deepEqual(h.runJsonCalls, ["review-judge.md"]);
     assert.deepEqual(h.gateLabels, [true]);
@@ -234,13 +256,16 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
 
   it("review-judge を haiku・ツール無し・1 ターンで実行する（レイヤー 3, #634）", async () => {
     const h = createHarness(LGTM);
-    await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config: h.configLogic.normalizeConfig({}),
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config: h.configLogic.normalizeConfig({}),
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     const req = h.runJsonRequests[0];
     assert.equal(req?.model?.getValue(), "haiku");
     assert.equal(req?.tools?.getValue(), "");
@@ -250,15 +275,18 @@ describe("EvaluateGateHandler short-circuits review-judge when the verdict is de
 
   it("guardrails.decision.enabled: false では従来の読み取りツール・ターン数で review-judge を実行する", async () => {
     const h = createHarness(LGTM);
-    await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config: h.configLogic.normalizeConfig({
-        guardrails: { decision: { enabled: false } },
+    await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config: h.configLogic.normalizeConfig({
+          guardrails: { decision: { enabled: false } },
+        }),
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
       }),
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    );
     const req = h.runJsonRequests[0];
     assert.equal(req?.tools?.getValue(), "Read,Glob,Grep");
     assert.equal(req?.maxTurns?.getValue(), 8);
@@ -280,11 +308,14 @@ describe("EvaluateGateHandler 関門② CI 失敗コメントに失敗詳細を�
 
   const runGate = async (shell: IShellExecutor) => {
     const h = createHarness(LGTM, shell);
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config: h.configLogic.normalizeConfig({}),
-    });
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config: h.configLogic.normalizeConfig({}),
+      }),
+    );
     return { h, res };
   };
 
@@ -337,20 +368,23 @@ describe("EvaluateGateHandler 関門② CI 失敗コメントに失敗詳細を�
 
   it("実 ShellExecutor の品質ゲート失敗出力（末尾抜粋とバッククォート保護）をコメントに含める", async () => {
     const h = createHarness(LGTM, new ShellExecutor({ captureFn: () => "" }));
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: h.pullRequest,
-      linkedIssue: h.linkedIssue,
-      config: h.configLogic.normalizeConfig({
-        packageManager: "npm",
-        commands: {
-          install: "",
-          lint: "echo 'lint error: ```bad_token```' >&2 && exit 1",
-          typecheck: "",
-          build: "",
-          test: "",
-        },
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: h.pullRequest,
+        linkedIssue: h.linkedIssue,
+        config: h.configLogic.normalizeConfig({
+          packageManager: "npm",
+          commands: {
+            install: "",
+            lint: "echo 'lint error: ```bad_token```' >&2 && exit 1",
+            typecheck: "",
+            build: "",
+            test: "",
+          },
+        }),
       }),
-    });
+    );
     assert.equal(res.success, false);
     const body = h.comments.at(-1) ?? "";
     assert.match(body, /Command failed \(exit 1\):/);

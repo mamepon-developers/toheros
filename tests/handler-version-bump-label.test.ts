@@ -23,6 +23,10 @@ import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresente
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import {
+  createDecomposeProjectContext,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 
 const repo = new RepositorySlug("mamepon-developers/toheros");
 
@@ -109,11 +113,13 @@ describe("version_bump ラベル付与 (#624)", () => {
         version_bump: raw,
         overview: "o",
       });
-      await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
-        issue: makeIssue(1, ["AI"]),
-        config: h.config,
-        eventAction: "labeled",
-      });
+      await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+        createWriteSpecContext({
+          issue: makeIssue(1, ["AI"]),
+          config: h.config,
+          eventAction: "labeled",
+        }),
+      );
       assert.deepEqual(h.synced, [{ n: 1, label: expected }]);
       assert.equal(h.specVars[0].VERSION_BUMP, expected);
     });
@@ -125,11 +131,13 @@ describe("version_bump ラベル付与 (#624)", () => {
       });
       await h.c
         .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-        .handle({
-          issue: makeIssue(2, ["AI", "status:taskgroup"]),
-          config: h.config,
-          defaultBranch: new BranchName("develop"),
-        });
+        .handle(
+          createDecomposeProjectContext({
+            issue: makeIssue(2, ["AI", "status:taskgroup"]),
+            config: h.config,
+            defaultBranch: new BranchName("develop"),
+          }),
+        );
       assert.ok(h.synced.some((s) => s.n === 2 && s.label === expected));
       assert.ok(
         h.synced.some((s) => s.n === 400 && s.label === "version:minor"),
@@ -147,11 +155,13 @@ describe("version_bump ラベル付与 (#624)", () => {
     });
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-      .handle({
-        issue: makeIssue(2, ["AI", "status:taskgroup"]),
-        config: h.config,
-        defaultBranch: new BranchName("develop"),
-      });
+      .handle(
+        createDecomposeProjectContext({
+          issue: makeIssue(2, ["AI", "status:taskgroup"]),
+          config: h.config,
+          defaultBranch: new BranchName("develop"),
+        }),
+      );
     assert.ok(h.synced.some((s) => s.n === 400 && s.label === "version:major"));
   });
 });

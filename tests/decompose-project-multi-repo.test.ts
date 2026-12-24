@@ -7,6 +7,7 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { createDecomposeProjectContext } from "./helpers/mocks.ts";
 
 const PARENT = "mamepon-developers/toheros";
 const CHILD = "mamepon-developers/child-app";
@@ -124,12 +125,14 @@ function harness(claudeOut: unknown, failCreateAfter?: number) {
     versionSync,
     links,
     run: (childRepositories?: string[]) =>
-      c.get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler).handle({
-        issue: parent,
-        defaultBranch: new vo.BranchName("develop"),
-        config: cfg,
-        childRepositories,
-      }),
+      c.get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler).handle(
+        createDecomposeProjectContext({
+          issue: parent,
+          defaultBranch: new vo.BranchName("develop"),
+          config: cfg,
+          childRepositories,
+        }),
+      ),
   };
 }
 

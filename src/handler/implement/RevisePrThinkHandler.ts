@@ -253,38 +253,36 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       if (!prepared.expectedRemote)
         throw new Error("prepare did not record the PR head SHA.");
       if (artifactDir) {
-        if (typeof this.git.remoteBranchSha === "function") {
-          const currentRemote = this.git.remoteBranchSha(
-            ctx.pullRequest.headBranch,
-            { cwd },
+        const currentRemote = this.git.remoteBranchSha(
+          ctx.pullRequest.headBranch,
+          { cwd },
+        );
+        if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
+          const emptyArtifact: PatchArtifactDto = {
+              baseSha: prepared.expectedRemote,
+              patch: new TextVo(""),
+              changedFiles: [],
+              modeChanges: [],
+            },
+            staleThinkResult: ThinkResultDto = {
+              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+              status: ThinkResultStatusVo.Success,
+              qualityGates: [],
+              acceptanceCriteria: [],
+            },
+            paths = resolveRevisePrArtifactPaths(artifactDir);
+          mkdirSync(artifactDir, { recursive: true });
+          writeFileSync(
+            paths.patchPath,
+            serializePatchArtifact(emptyArtifact),
+            "utf8",
           );
-          if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
-            const emptyArtifact: PatchArtifactDto = {
-                baseSha: prepared.expectedRemote,
-                patch: new TextVo(""),
-                changedFiles: [],
-                modeChanges: [],
-              },
-              staleThinkResult: ThinkResultDto = {
-                schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-                status: ThinkResultStatusVo.Success,
-                qualityGates: [],
-                acceptanceCriteria: [],
-              },
-              paths = resolveRevisePrArtifactPaths(artifactDir);
-            mkdirSync(artifactDir, { recursive: true });
-            writeFileSync(
-              paths.patchPath,
-              serializePatchArtifact(emptyArtifact),
-              "utf8",
-            );
-            writeFileSync(
-              paths.thinkResultPath,
-              serializeThinkResult(staleThinkResult),
-              "utf8",
-            );
-            return ok(ErrorCode.Success, emptyArtifact);
-          }
+          writeFileSync(
+            paths.thinkResultPath,
+            serializeThinkResult(staleThinkResult),
+            "utf8",
+          );
+          return ok(ErrorCode.Success, emptyArtifact);
         }
         this.shell.setupPackageManager(
           {

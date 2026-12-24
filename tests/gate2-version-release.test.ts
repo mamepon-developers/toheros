@@ -23,6 +23,11 @@ import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import {
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const repo = new RepositorySlug("o/r"),
@@ -38,7 +43,7 @@ const buildGate = (opts: { judge: unknown; failBase?: boolean }) => {
     statuses: [] as string[],
     gateLabels: [] as boolean[],
   };
-  const prPresenter = {
+  const prPresenter = createMockPullRequestPresenter({
     setAutoReleaseGateLabel: async (_r: unknown, _p: unknown, e: boolean) => {
       log.gateLabels.push(e);
     },
@@ -59,20 +64,20 @@ const buildGate = (opts: { judge: unknown; failBase?: boolean }) => {
       if (opts.failBase) throw new Error("base 切替が競合しました");
       log.bases.push(b.getValue());
     },
-  };
+  });
   const handler = new EvaluateGateHandler(
     new RiskLogic(kanban),
     new DiffGuardrailLogic(),
     kanban,
     { runJson: async () => opts.judge } as never,
-    {
+    createMockIssuePresenter({
       postComment: async () => {},
       postWaitComment: async () => {},
       renderReviewGateComment: () => "c",
-    } as never,
-    prPresenter as never,
-    {
-      syncIssueLabels: async (r: { status?: KanbanStatus }) => {
+    }),
+    prPresenter,
+    createMockKanbanPresenter({
+      syncIssueLabels: async (r) => {
         log.statuses.push(r.status?.getValue() ?? "-");
       },
       syncVersionLabel: async (
@@ -82,7 +87,7 @@ const buildGate = (opts: { judge: unknown; failBase?: boolean }) => {
       ) => {
         log.versionIssue.push(b.toLabel());
       },
-    } as never,
+    }),
     { setupPackageManager() {}, runQualityGates() {} } as never,
     {} as never,
     new VersionLogic(),

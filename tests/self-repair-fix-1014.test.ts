@@ -49,6 +49,11 @@ import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import {
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const SHA_A = "a".repeat(40);
@@ -296,34 +301,40 @@ describe("Issue #1014 Fix 1: 関門②（EvaluateGateHandler）と RevisePr 自�
         runAgent: async () => {},
         runJson: async () => ({ summary: "テスト失敗を修正", replies: [] }),
       } as never,
-      {
+      createMockIssuePresenter({
+        extractUncheckedChecklist: () => [],
         postComment: async () => {},
         postWaitComment: async () => {},
         addLabels: async (
           _r: unknown,
           _n: unknown,
-          labels: readonly LabelName[],
+          labels: readonly (LabelName | string)[],
         ) => {
-          for (const l of labels) opts.addedIssueLabels.push(l.getValue());
+          for (const l of labels)
+            opts.addedIssueLabels.push(
+              typeof l === "string" ? l : l.getValue(),
+            );
         },
-      } as never,
-      {
+      }),
+      createMockPullRequestPresenter({
         clearAutoReleaseGateLabels: async () => {},
         setAutoReleaseGateLabel: async () => {},
         postComment: async () => {},
         requestReviewers: async () => {},
-      } as never,
-      {
-        syncIssueLabels: async (input: { status: KanbanStatus }) => {
-          opts.syncedStatuses.push(input.status.getValue());
+      }),
+      createMockKanbanPresenter({
+        syncIssueLabels: async (input) => {
+          opts.syncedStatuses.push(input.status?.getValue() ?? "");
         },
-      } as never,
+      }),
       {
         setupPackageManager: () => {},
         runQualityGates: () => {},
       } as never,
       {
         checkoutBranch: () => {},
+        checkoutCommit: () => {},
+        remoteBranchSha: () => CommitSha.of(SHA_A),
         headSha: () => CommitSha.of(SHA_A),
         diffAgainst: () => "",
         diffLastCommit: () => "",
@@ -360,21 +371,24 @@ describe("Issue #1014 Fix 1: 関門②（EvaluateGateHandler）と RevisePr 自�
           version_bump: "patch",
         }),
       } as never,
-      {
+      createMockIssuePresenter({
+        renderReviewGateComment: () => "ok",
         postComment: async () => {},
+        postWaitComment: async () => {},
+        addLabels: async () => {},
         removeAiLabel: async () => {
           aiRemoved = true;
         },
-      } as never,
-      {
+      }),
+      createMockPullRequestPresenter({
         setAutoReleaseGateLabel: async () => {},
-        recordCheckRun: async () => {},
-      } as never,
-      {
-        syncIssueLabels: async (input: { status: KanbanStatus }) => {
-          issueStatuses.push(input.status.getValue());
+        recordCheckRun: async () => true,
+      }),
+      createMockKanbanPresenter({
+        syncIssueLabels: async (input) => {
+          issueStatuses.push(input.status?.getValue() ?? "");
         },
-      } as never,
+      }),
       {
         setupPackageManager: () => {},
         runQualityGates: (cmds: Partial<RepoCommandsDto>) => {

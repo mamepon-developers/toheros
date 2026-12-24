@@ -142,7 +142,9 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
       return decomposeResult(DecomposeProjectOutcomeVo.Skipped);
     }
     const configuredRole =
-        this.hierarchyTerm?.resolveRepositoryRole(config.repositories) ??
+        (this.hierarchyTerm
+          ? this.hierarchyTerm.resolveRepositoryRole(config.repositories)
+          : undefined) ??
         this.configLogic.resolveRepositoryRole(config.repositories),
       role =
         !config.repositories?.role && (ctx.childRepositories?.length ?? 0) > 0

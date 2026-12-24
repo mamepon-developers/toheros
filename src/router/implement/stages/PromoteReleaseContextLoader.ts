@@ -5,7 +5,7 @@ import {
 } from "../../../../core/entities/constants/index.ts";
 import type { PromoteReleaseLatestStateDto } from "../../../../core/entities/dto/index.ts";
 import {
-  HeadCiStateVo,
+  type HeadCiStateVo,
   type IssueNumber,
   ItemStateVo,
   type LabelName,
@@ -111,9 +111,10 @@ export class PromoteReleaseContextLoader
             )
           : null,
       loadCrossRepoParentTarget: async () =>
-        (issueNum &&
-          this.parentLoader.resolveCrossRepoParentTarget?.(repo, issueNum)) ??
-        null,
+        issueNum
+          ? this.parentLoader.resolveCrossRepoParentTarget(repo, issueNum)
+          : null,
+      readWorkspaceFile: null,
     };
   }
   createReloader(
@@ -173,18 +174,7 @@ export class PromoteReleaseContextLoader
     headSha: unknown,
   ): Promise<HeadCiStateVo | null> {
     if (!this.needsCiOverrideCheck(prState, labels, headSha)) return null;
-    if (typeof this.prApi.waitForHeadCiState === "function")
-      return this.prApi.waitForHeadCiState(repo, prNum);
-    const fn =
-      this.prApi.waitForHeadCiSucceeded?.bind(this.prApi) ??
-      this.prApi.isHeadCiSucceeded?.bind(this.prApi);
-    if (!fn) return null;
-    const raw: unknown = await fn(repo, prNum),
-      ok =
-        typeof raw === "object" && raw !== null && "getValue" in raw
-          ? Boolean((raw as { getValue(): unknown }).getValue())
-          : Boolean(raw);
-    return ok ? HeadCiStateVo.Succeeded : HeadCiStateVo.Failed;
+    return this.prApi.waitForHeadCiState(repo, prNum);
   }
   private async listTrustedReviews(
     repo: RepositorySlug,

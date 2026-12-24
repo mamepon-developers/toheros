@@ -116,5 +116,6 @@ export function deserializeEvaluateGateBundle(
     config,
     defaultBranch,
     runUrl: new vo.TextVo(str(raw.runUrl) || deps.fallbackRunUrl(repo)),
+    reloadLatestState: null,
   };
 }

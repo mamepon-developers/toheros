@@ -43,6 +43,12 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  createEvaluateGateContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 const SHA = "a".repeat(40);
 const OTHER_SHA = "b".repeat(40);
@@ -79,27 +85,32 @@ const harness = (opts: { failGate?: boolean } = {}) => {
     },
     runAgent: async () => {},
   };
-  const kanban = {
+  const kanban = createMockKanbanPresenter({
     async syncIssueLabels(req: KanbanLabelSyncRequestDto) {
       calls.writes.push("kanban");
       calls.synced.push(req);
     },
-  } as unknown as IKanbanPresenter;
-  const issue = {
+  });
+  const issue = createMockIssuePresenter({
+    renderReviewGateComment: () => "ok",
     postComment: async (_r: unknown, _n: unknown, body: string) => {
       calls.writes.push("comment");
+      calls.comments.push(body);
+    },
+    postWaitComment: async (_r: unknown, _n: unknown, body: string) => {
+      calls.writes.push("removeAi", "comment");
       calls.comments.push(body);
     },
     removeAiLabel: async () => {
       calls.writes.push("removeAi");
     },
-  } as unknown as IIssuePresenter;
-  const pr = {
+  });
+  const pr = createMockPullRequestPresenter({
     setAutoReleaseGateLabel: async (_r: unknown, _p: unknown, e: boolean) => {
       calls.writes.push("gateLabel");
       calls.gateLabels.push(e);
     },
-  } as unknown as IPullRequestPresenter;
+  });
   const c = new Container();
   for (const [t, impl] of [
     [DI_TYPES.BranchLogic, BranchLogic],
@@ -145,13 +156,13 @@ const harness = (opts: { failGate?: boolean } = {}) => {
     headSha: CommitSha.of(SHA),
   };
   const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({});
-  const ctx = {
+  const ctx = createEvaluateGateContext({
     pullRequest,
     linkedIssue,
     config,
     numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
     rawDiffOutput: new TextVo(""),
-  };
+  });
   return {
     calls,
     ctx,

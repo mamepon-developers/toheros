@@ -33,6 +33,7 @@ import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { createDeployAndDiscoverContext } from "./helpers/mocks.ts";
 
 const createLogicContainer = (): Container => {
   const c = new Container();
@@ -219,14 +220,16 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("skips issue-discoverer and createIssue on a plain human push (no discoverOnly, no releases)", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      discoverOnly: false,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        discoverOnly: false,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(res.data?.discoveredIssueNumber, null);
     assert.equal(calls.runJson, 0);
@@ -235,14 +238,16 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("runs issue-discoverer when discoverOnly is true and within quota", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      discoverOnly: true,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        discoverOnly: true,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(res.data?.discoveredIssueNumber?.getValue(), 401);
     assert.equal(calls.runJson, 1);
@@ -251,13 +256,15 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("runs issue-discoverer after successfully releasing at least one AI issue", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      releaseTargets: [{ issueNumber: new IssueNumber(244) }],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        releaseTargets: [{ issueNumber: new IssueNumber(244) }],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.deepEqual(
       res.data?.releasedIssueNumbers.map((n) => n.getValue()),

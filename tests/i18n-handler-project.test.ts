@@ -10,6 +10,7 @@ import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAd
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
+import { createDecomposeProjectContext } from "./helpers/mocks.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 
@@ -127,11 +128,13 @@ describe("Project handlers i18n (#311)", () => {
       impact: null,
       severity: null,
     };
-    const res = await h.dec.handle({
-      issue: parent,
-      defaultBranch: new vo.BranchName("develop"),
-      config: enCfg,
-    });
+    const res = await h.dec.handle(
+      createDecomposeProjectContext({
+        issue: parent,
+        defaultBranch: new vo.BranchName("develop"),
+        config: enCfg,
+      }),
+    );
     assert.equal(res.success && res.data?.outcome.getValue(), "decomposed");
     assert.equal(h.vars[0]?.ISSUE_BODY, "(no body)");
     assert.match(h.bodies[0].body, /\*\*Parent TaskGroup\*\*: #264/);
@@ -149,12 +152,14 @@ describe("Project handlers i18n (#311)", () => {
       { tasks: [{ title: "c1" }, { title: "c2" }] },
       1,
     );
-    const errRes = await hErr.dec.handle({
-      issue: parent,
-      defaultBranch: new vo.BranchName("develop"),
-      config: enCfg,
-      runUrl: "https://e/run/1",
-    });
+    const errRes = await hErr.dec.handle(
+      createDecomposeProjectContext({
+        issue: parent,
+        defaultBranch: new vo.BranchName("develop"),
+        config: enCfg,
+        runUrl: "https://e/run/1",
+      }),
+    );
     assert.equal(errRes.success, false);
     assert.match(
       hErr.comments[0],

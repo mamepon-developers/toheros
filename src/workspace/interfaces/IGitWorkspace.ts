@@ -40,13 +40,13 @@ export interface IGitWorkspace {
   hasUncommittedChanges(options?: GitWorkspaceOptions): boolean;
   headSha(options?: GitWorkspaceOptions): CommitSha;
   /** ローカルに取得済みの `commit` を（必要に応じて `branch` として）ネットワーク通信なしでチェックアウトする。 */
-  checkoutCommit?(
+  checkoutCommit(
     commit: CommitSha,
     branch?: BranchName | string | null,
     options?: GitWorkspaceOptions,
   ): void;
   /** `refs/remotes/origin/<branch>` がローカルに存在すればその SHA、存在しなければ `null` を返す。 */
-  remoteBranchSha?(
+  remoteBranchSha(
     branch: BranchName,
     options?: GitWorkspaceOptions,
   ): CommitSha | null;

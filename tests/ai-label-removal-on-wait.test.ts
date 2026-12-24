@@ -35,6 +35,14 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import {
+  createDecomposeProjectContext,
+  createDeployAndDiscoverContext,
+  createEvaluateGateContext,
+  createImplementContext,
+  createPromoteReleaseContext,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
@@ -251,11 +259,11 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
       "severity:high",
     ]);
     const cfg1 = h1.configLogic.normalizeConfig({ aiLabel: "ai-task" });
-    const ctx1 = {
+    const ctx1 = createImplementContext({
       issue: mkIssue(10, h1.issueLabels),
       config: cfg1,
       defaultBranch: new vo.BranchName("develop"),
-    };
+    });
     const prep1 = await h1.c
       .get<IImplementHandler>(DI_TYPES.ImplementHandler)
       .prepare(ctx1);
@@ -264,14 +272,14 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     assert.ok(prep1.success && prep1.data);
     await h1.c
       .get<IImplementApplyHandler>(DI_TYPES.ImplementApplyHandler)
-      .escalateWait?.(ctx1, prep1.data);
+      .escalateWait(ctx1, prep1.data);
     assert.deepEqual(h1.removedCalls, [{ targetNumber: 10, label: "ai-task" }]);
 
     const h2 = createHarness(["ai-task", "status:inprogress"], ["ai-task"]),
       sha = new vo.CommitSha("b".repeat(40));
     await h2.c
       .get<IImplementApplyHandler>(DI_TYPES.ImplementApplyHandler)
-      .failThink?.(
+      .failThink(
         {
           issue: mkIssue(11, h2.issueLabels, vo.KanbanStatus.InProgress),
           config: cfg1,
@@ -312,21 +320,27 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     const gate = h3.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
       pr12 = mkPr(81, 12),
       iss12 = mkIssue(12, h3.issueLabels, vo.KanbanStatus.InReview);
-    await runEvaluateGate(gate, {
-      pullRequest: pr12,
-      linkedIssue: iss12,
-      config: cfg1,
-      numstatOutput: new vo.TextVo("2\t1\tsrc/a.ts"),
-      rawDiffOutput: new vo.TextVo(""),
-    });
+    await runEvaluateGate(
+      gate,
+      createEvaluateGateContext({
+        pullRequest: pr12,
+        linkedIssue: iss12,
+        config: cfg1,
+        numstatOutput: new vo.TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new vo.TextVo(""),
+      }),
+    );
     assert.deepEqual(h3.removedCalls, []);
-    await runEvaluateGate(gate, {
-      pullRequest: pr12,
-      linkedIssue: iss12,
-      config: cfg1,
-      numstatOutput: new vo.TextVo("1\t1\tpackage.json"),
-      rawDiffOutput: new vo.TextVo(""),
-    });
+    await runEvaluateGate(
+      gate,
+      createEvaluateGateContext({
+        pullRequest: pr12,
+        linkedIssue: iss12,
+        config: cfg1,
+        numstatOutput: new vo.TextVo("1\t1\tpackage.json"),
+        rawDiffOutput: new vo.TextVo(""),
+      }),
+    );
     assert.deepEqual(h3.removedCalls, [{ targetNumber: 12, label: "ai-task" }]);
     assert.deepEqual(h3.prLabels, ["ai-task"]);
 
@@ -341,7 +355,11 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     );
     await runEvaluateGate(
       h3Ci.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
-      { pullRequest: pr12, linkedIssue: iss12, config: cfg1 },
+      createEvaluateGateContext({
+        pullRequest: pr12,
+        linkedIssue: iss12,
+        config: cfg1,
+      }),
     );
     assert.deepEqual(h3Ci.removedCalls, [
       { targetNumber: 12, label: "ai-task" },
@@ -370,18 +388,22 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     });
     const writer = h4.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler),
       blank = { ...mkIssue(13, ["ai-task"], null), body: new vo.BodyVo("") };
-    await writer.handle({
-      issue: blank,
-      config: cfg1,
-      eventAction: "labeled",
-    });
+    await writer.handle(
+      createWriteSpecContext({
+        issue: blank,
+        config: cfg1,
+        eventAction: "labeled",
+      }),
+    );
     assert.deepEqual(h4.removedCalls, []);
     failSpec = true;
-    await writer.handle({
-      issue: blank,
-      config: cfg1,
-      eventAction: "labeled",
-    });
+    await writer.handle(
+      createWriteSpecContext({
+        issue: blank,
+        config: cfg1,
+        eventAction: "labeled",
+      }),
+    );
     assert.deepEqual(h4.removedCalls, [{ targetNumber: 13, label: "ai-task" }]);
 
     const h5 = createHarness(["ai-task", "status:taskgroup"]);
@@ -391,11 +413,13 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     }));
     await h5.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-      .handle({
-        issue: mkIssue(14, h5.issueLabels, vo.KanbanStatus.TaskGroup),
-        config: cfg1,
-        defaultBranch: new vo.BranchName("develop"),
-      });
+      .handle(
+        createDecomposeProjectContext({
+          issue: mkIssue(14, h5.issueLabels, vo.KanbanStatus.TaskGroup),
+          config: cfg1,
+          defaultBranch: new vo.BranchName("develop"),
+        }),
+      );
     assert.deepEqual(h5.removedCalls, [{ targetNumber: 14, label: "ai-task" }]);
 
     // 4. RevisePr, PromoteRelease, DeployAndDiscover Wait escalations
@@ -428,13 +452,13 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     const h7 = createHarness(["ai-task", "status:inreview"], ["ai-task"]);
     await runPromoteFlow(
       h7.c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
-      {
+      createPromoteReleaseContext({
         pullRequest: mkPr(83, 16, ["ai-task", LABEL_AUTO_RELEASE_BLOCKED]),
         prState: vo.ItemStateVo.Open,
         linkedIssue: mkIssue(16, h7.issueLabels, vo.KanbanStatus.InReview),
         config: cfg1,
         defaultBranch: new vo.BranchName("develop"),
-      },
+      }),
     );
     assert.deepEqual(h7.removedCalls, [{ targetNumber: 16, label: "ai-task" }]);
     assert.deepEqual(h7.prLabels, ["ai-task"]);
@@ -450,16 +474,18 @@ describe("AI label automatic removal on Wait / human-decision-required (#510)", 
     );
     await h8.c
       .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)
-      .handle({
-        repository: REPO,
-        config: h8.configLogic.normalizeConfig({
-          aiLabel: "ai-task",
-          commands: { smokeTest: "bash smoke.sh" },
+      .handle(
+        createDeployAndDiscoverContext({
+          repository: REPO,
+          config: h8.configLogic.normalizeConfig({
+            aiLabel: "ai-task",
+            commands: { smokeTest: "bash smoke.sh" },
+          }),
+          releaseTargets: [{ issueNumber: new vo.IssueNumber(17) }],
+          openAiBacklogCount: 0,
+          recentIssueTitles: [],
         }),
-        releaseTargets: [{ issueNumber: new vo.IssueNumber(17) }],
-        openAiBacklogCount: 0,
-        recentIssueTitles: [],
-      });
+      );
     assert.deepEqual(h8.removedCalls, [{ targetNumber: 17, label: "ai-task" }]);
 
     // 5. Normal ImplementApply success preserves Issue AI label and attaches PR AI label

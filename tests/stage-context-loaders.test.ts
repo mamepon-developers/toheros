@@ -99,7 +99,7 @@ describe("SyncKanbanContextLoader", () => {
     );
   it("親なし（明示 false）では loadParentAdvanceContext を持たない", async () => {
     const ctx = await make(false).load();
-    assert.equal(ctx.loadParentAdvanceContext, undefined);
+    assert.equal(ctx.loadParentAdvanceContext, null);
     assert.equal(ctx.eventAction, "labeled");
     assert.equal(ctx.triggerLabel, "AI");
   });

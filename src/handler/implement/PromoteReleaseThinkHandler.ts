@@ -107,13 +107,9 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
           `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
           { cwd },
         );
-        if (this.workspace.checkoutCommit) {
-          this.workspace.checkoutCommit(
-            prepared.expectedRemote,
-            pr.headBranch,
-            { cwd },
-          );
-        }
+        this.workspace.checkoutCommit(prepared.expectedRemote, pr.headBranch, {
+          cwd,
+        });
         let clean = true;
         try {
           this.shell.run(

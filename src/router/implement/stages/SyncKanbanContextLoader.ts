@@ -126,6 +126,8 @@ export class SyncKanbanContextLoader
       }
     }
     const parentInDifferentRepository = new FlagVo(diffRepo);
+    const prApi = this.prApi,
+      issueApi = this.issueApi;
     return {
       issue: { ...dto, parentInDifferentRepository },
       config,
@@ -134,34 +136,22 @@ export class SyncKanbanContextLoader
       issueEvents: events,
       hasParent: hasConfirmedParent,
       subIssueCount: raw.subIssueCount?.getValue() ?? 0,
-      ...(this.configSource.resolveDefaultBranch
-        ? {
-            loadDefaultBranch: () =>
-              this.configSource.resolveDefaultBranch(repo, ev),
-          }
-        : {}),
-      ...(this.prApi?.get
-        ? {
-            checkLinkedPullRequestMerged: (target) =>
-              hasMergedLinkedPullRequest(
-                repo,
-                target.body.getValue(),
-                this.prApi,
-              ),
-          }
-        : {}),
-      ...(this.issueApi?.listByLabels && this.prApi?.get
-        ? {
-            loadStaleWaitMergedIssues: () =>
+      loadDefaultBranch: () => this.configSource.resolveDefaultBranch(repo, ev),
+      checkLinkedPullRequestMerged: prApi
+        ? (target) =>
+            hasMergedLinkedPullRequest(repo, target.body.getValue(), prApi)
+        : null,
+      loadStaleWaitMergedIssues:
+        issueApi && prApi
+          ? () =>
               fetchStaleWaitMergedIssues({
                 repo,
-                issueApi: this.issueApi,
-                prApi: this.prApi,
+                issueApi,
+                prApi,
                 issueResolver: this.issueResolver,
                 parentLoader: this.parentLoader,
-              }),
-          }
-        : {}),
+              })
+          : null,
       // Resolved lazily after the Kanban sync so the hierarchy reflects the updated labels.
       loadLatestIssue: async () => {
         const latest = (await this.issueResolver.fetchIssue(repo, num)).dto;
@@ -178,14 +168,13 @@ export class SyncKanbanContextLoader
               undefined,
               ev,
             )
-        : undefined,
+        : null,
       loadCrossRepoParentTarget: mayHaveParent
         ? () =>
             cachedCrossTarget !== undefined
               ? Promise.resolve(cachedCrossTarget)
-              : (this.parentLoader.resolveCrossRepoParentTarget?.(repo, num) ??
-                Promise.resolve(null))
-        : undefined,
+              : this.parentLoader.resolveCrossRepoParentTarget(repo, num)
+        : null,
     };
   }
 }

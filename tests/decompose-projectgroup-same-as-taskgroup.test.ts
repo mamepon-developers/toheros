@@ -13,6 +13,7 @@ import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { createDecomposeProjectContext } from "./helpers/mocks.ts";
 import {
   parseWorkflowYaml,
   type YamlObject,
@@ -171,15 +172,17 @@ function runDecomposerForStatus(opts: {
 
   return {
     execute: () =>
-      c.get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler).handle({
-        issue,
-        defaultBranch: new vo.BranchName("develop"),
-        config: cfg,
-        triggerLabel: opts.statusLabel,
-        ...(opts.childRepositories
-          ? { childRepositories: opts.childRepositories }
-          : {}),
-      }),
+      c.get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler).handle(
+        createDecomposeProjectContext({
+          issue,
+          defaultBranch: new vo.BranchName("develop"),
+          config: cfg,
+          triggerLabel: opts.statusLabel,
+          ...(opts.childRepositories
+            ? { childRepositories: opts.childRepositories }
+            : {}),
+        }),
+      ),
     createdIssues,
     updatedBodies,
     addedLabels,

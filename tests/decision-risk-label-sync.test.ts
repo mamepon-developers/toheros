@@ -65,6 +65,14 @@ import { serializeRevisePrBundle } from "../src/router/implement/stages/RevisePr
 import type { IWorkflowRouter } from "../src/router/interfaces/IWorkflowRouter.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  createAutoMergeGate3Context,
+  createImplementContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createRevisePrReloadableContext,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const DEV = new BranchName("develop");
@@ -171,7 +179,11 @@ const runImplementDecideAndApply = async (opts: {
   writeFileSync(
     paths.contextPath,
     serializeImplementBundle(
-      { issue: opts.issue, config: opts.config, defaultBranch: DEV },
+      createImplementContext({
+        issue: opts.issue,
+        config: opts.config,
+        defaultBranch: DEV,
+      }),
       prepared,
     ),
     "utf8",
@@ -383,26 +395,28 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
       };
       const gate3Res = await c
         .get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler)
-        .handle({
-          pullRequest: prDto,
-          prState: ItemStateVo.Open,
-          linkedIssue: {
-            ...makeReadyIssue("medium", "medium"),
-            labels: r.currentLabels.map((l) => new LabelName(l)),
-            status: KanbanStatus.InReview,
-          },
-          config,
-          defaultBranch: DEV,
-          mergeable: true,
-          mergeableState: "clean",
-          changedFiles: 2,
-          changedLines: 30,
-          protectedPathChanged: false,
-          ciSucceeded: true,
-          unresolvedReviewComments: 0,
-          isParentProjectPr: false,
-          isProjectChildPr: false,
-        });
+        .handle(
+          createAutoMergeGate3Context({
+            pullRequest: prDto,
+            prState: ItemStateVo.Open,
+            linkedIssue: {
+              ...makeReadyIssue("medium", "medium"),
+              labels: r.currentLabels.map((l) => new LabelName(l)),
+              status: KanbanStatus.InReview,
+            },
+            config,
+            defaultBranch: DEV,
+            mergeable: true,
+            mergeableState: "clean",
+            changedFiles: 2,
+            changedLines: 30,
+            protectedPathChanged: false,
+            ciSucceeded: true,
+            unresolvedReviewComments: 0,
+            isParentProjectPr: false,
+            isProjectChildPr: false,
+          }),
+        );
       assert.ok(gate3Res.success);
       assert.equal(gate3Res.data?.outcome.getValue(), "held");
       assert.equal(gate3Res.data?.reasonCode.getValue(), "risk_not_allowed");
@@ -452,7 +466,7 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
       writeFileSync(
         paths.contextPath,
         serializeRevisePrBundle(
-          {
+          createRevisePrReloadableContext({
             pullRequest: pr,
             prState: ItemStateVo.Open,
             linkedIssue: issue,
@@ -460,7 +474,7 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
             reviews: [review],
             inlineComments: [],
             targetReviewId: new CountVo(10),
-          },
+          }),
           prepared,
         ),
         "utf8",
@@ -676,21 +690,23 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
       });
       const res = await c
         .get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler)
-        .handle({
-          issue: {
-            repository: REPO,
-            issueNumber: new IssueNumber(936),
-            state: ItemStateVo.Open,
-            title: new TextVo("feat: spec merge"),
-            body: new BodyVo(""),
-            labels: [new LabelName("AI")],
-            status: KanbanStatus.Backlog,
-            impact: null,
-            severity: null,
-          },
-          config,
-          eventAction: "labeled",
-        });
+        .handle(
+          createWriteSpecContext({
+            issue: {
+              repository: REPO,
+              issueNumber: new IssueNumber(936),
+              state: ItemStateVo.Open,
+              title: new TextVo("feat: spec merge"),
+              body: new BodyVo(""),
+              labels: [new LabelName("AI")],
+              status: KanbanStatus.Backlog,
+              impact: null,
+              severity: null,
+            },
+            config,
+            eventAction: "labeled",
+          }),
+        );
       return { res, syncs, specVars, addedLabels };
     };
 
@@ -805,37 +821,51 @@ describe("判断モデル（decider）のリスク見積もりの上方向ラベ
           }) as T,
         runAgent: async () => {},
       });
-      c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-        syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
-          syncs.push(req);
-        },
-        syncVersionLabel: async () => {},
-      } as unknown as IKanbanPresenter);
-      c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-        renderSpecBody: () => "spec",
-        updateIssueBody: async () => {},
-        postComment: async () => {},
-        addLabels: async (_r: unknown, _n: unknown, labels: string[]) => {
-          added.push(...labels);
-        },
-      } as unknown as IIssuePresenter);
+      c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+        createMockKanbanPresenter({
+          syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
+            syncs.push(req);
+          },
+          syncVersionLabel: async () => {},
+        }),
+      );
+      c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+        createMockIssuePresenter({
+          renderSpecBody: () => "spec",
+          updateIssueBody: async () => {},
+          postComment: async () => {},
+          postWaitComment: async () => {
+            added.push("human-decision-required");
+          },
+          addLabels: async (
+            _r: unknown,
+            _n: unknown,
+            labels: readonly (LabelName | string)[],
+          ) => {
+            for (const l of labels)
+              added.push(typeof l === "string" ? l : l.getValue());
+          },
+        }),
+      );
       const specFail = await c
         .get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler)
-        .handle({
-          issue: {
-            repository: REPO,
-            issueNumber: new IssueNumber(938),
-            state: ItemStateVo.Open,
-            title: new TextVo("broken decider"),
-            body: new BodyVo(""),
-            labels: [new LabelName("AI")],
-            status: KanbanStatus.Backlog,
-            impact: null,
-            severity: null,
-          },
-          config,
-          eventAction: "labeled",
-        });
+        .handle(
+          createWriteSpecContext({
+            issue: {
+              repository: REPO,
+              issueNumber: new IssueNumber(938),
+              state: ItemStateVo.Open,
+              title: new TextVo("broken decider"),
+              body: new BodyVo(""),
+              labels: [new LabelName("AI")],
+              status: KanbanStatus.Backlog,
+              impact: null,
+              severity: null,
+            },
+            config,
+            eventAction: "labeled",
+          }),
+        );
       assert.equal(specFail.success, false);
       assert.ok(added.includes("human-decision-required"));
       assert.equal(syncs.at(-1)?.impact, undefined);

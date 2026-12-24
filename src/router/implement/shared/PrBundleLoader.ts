@@ -102,7 +102,9 @@ export class PrBundleLoader implements IPrBundleLoader {
         bodyLinkedNum ??
         (() => {
           if (!this.branchLogic) return null;
-          const cfg = this.configSource?.loadConfig?.();
+          const cfg = this.configSource
+            ? this.configSource.loadConfig()
+            : undefined;
           const patterns = [
             ...(cfg
               ? [

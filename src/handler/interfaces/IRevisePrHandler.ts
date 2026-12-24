@@ -11,7 +11,7 @@ import type { TextVo } from "../../../core/entities/vo/index.ts";
 
 /** apply が書き込み直前に PR / 紐付き Issue の最新状態を再読込するための関数を保持する実行時コンテキスト。 */
 export type RevisePrReloadableContext = {
-  readonly reloadLatestState?: () => Promise<RevisePrLatestStateDto>;
+  readonly reloadLatestState: (() => Promise<RevisePrLatestStateDto>) | null;
 };
 
 export interface IRevisePrHandler {
@@ -30,7 +30,7 @@ export interface IRevisePrHandler {
     prepared: RevisePrPrepareDto,
     patch: PatchArtifactDto,
   ): Promise<LogicResult<RevisePrApplyResultDto>>;
-  failThink?(
+  failThink(
     context: RevisePrContextDto,
     reason: TextVo | string,
   ): Promise<LogicResult<RevisePrResultDto>>;

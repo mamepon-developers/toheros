@@ -101,7 +101,7 @@ export interface IIssuePresenter {
     trackerScope?: TrackerScopeVo,
     options?: HumanDecisionCommentOptions,
   ): Promise<void>;
-  removeAiLabel?(
+  removeAiLabel(
     repository: RepositorySlug,
     issueNumber: IssueNumber,
     aiLabel?: LabelName | string,

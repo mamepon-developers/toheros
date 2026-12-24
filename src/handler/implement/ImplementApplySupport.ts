@@ -169,10 +169,9 @@ export class ImplementApplySupport implements IImplementApplySupport {
       if (!thrownMessage) thrownMessage = errText;
     }
     if (input.acceptanceUnmet) {
-      const unchecked =
-        this.issuePresenter.extractUncheckedChecklist?.(
-          input.currentIssueBody,
-        ) ?? [];
+      const unchecked = this.issuePresenter.extractUncheckedChecklist(
+        input.currentIssueBody,
+      );
       const uSet = new Set(unmet);
       const unmetItems =
         unchecked.length > 0 && uSet.size > 0
@@ -280,13 +279,9 @@ export class ImplementApplySupport implements IImplementApplySupport {
         }),
       )
       .catch(() => {});
-    await Promise.resolve(
-      this.prPresenter.recordRevisionCheckRun?.(
-        repo,
-        commitSha,
-        resume.targetReview.id,
-      ),
-    ).catch(() => {});
+    await this.prPresenter
+      .recordRevisionCheckRun(repo, commitSha, resume.targetReview.id)
+      .catch(() => {});
     for (const { commentId, reply } of thought.revisionSummary?.replies ?? []) {
       const id = commentId.getValue();
       await this.prPresenter
@@ -339,22 +334,17 @@ export async function transitionImplementIssueToWait(input: {
     status: failureStatus,
   });
   if (addDiscussionLabel) {
-    await Promise.resolve(
-      issuePresenter.addLabels?.(repo, num, [LABEL_DISCUSSION], ticketScope),
-    ).catch(() => {});
+    await issuePresenter
+      .addLabels(repo, num, [LABEL_DISCUSSION], ticketScope)
+      .catch(() => {});
   }
   if (marker && hasActiveDuplicateWaitMarker(ctx.issueComments, marker)) {
-    await Promise.resolve(
-      issuePresenter.addLabels?.(
-        repo,
-        num,
-        [LABEL_HUMAN_DECISION_REQUIRED],
-        ticketScope,
-      ),
-    ).catch(() => {});
-    await Promise.resolve(
-      issuePresenter.removeAiLabel?.(repo, num, config.aiLabel, ticketScope),
-    ).catch(() => {});
+    await issuePresenter
+      .addLabels(repo, num, [LABEL_HUMAN_DECISION_REQUIRED], ticketScope)
+      .catch(() => {});
+    await issuePresenter
+      .removeAiLabel(repo, num, config.aiLabel, ticketScope)
+      .catch(() => {});
     return;
   }
   await issuePresenter.postWaitComment(
@@ -447,16 +437,16 @@ export async function finalizeMetaPathDraftPullRequest(input: {
     }),
     pr = prRes.pullRequest;
   if (!pr) throw new Error("Pull request was not returned.");
-  await Promise.resolve(
-    prPresenter.setAutoReleaseGateLabel?.(repo, pr.pullRequestNumber, false),
-  ).catch(() => {});
-  await Promise.resolve(
-    prPresenter.addLabels?.(repo, pr.pullRequestNumber, [LABEL_DISCUSSION]),
-  ).catch(() => {});
-  await Promise.resolve(
-    prPresenter.removeAiLabel?.(repo, pr.pullRequestNumber, config.aiLabel),
-  ).catch(() => {});
-  if (versionLogic && typeof prPresenter.syncVersionLabel === "function") {
+  await prPresenter
+    .setAutoReleaseGateLabel(repo, pr.pullRequestNumber, false)
+    .catch(() => {});
+  await prPresenter
+    .addLabels(repo, pr.pullRequestNumber, [LABEL_DISCUSSION])
+    .catch(() => {});
+  await prPresenter
+    .removeAiLabel(repo, pr.pullRequestNumber, config.aiLabel)
+    .catch(() => {});
+  if (versionLogic) {
     await prPresenter
       .syncVersionLabel(
         repo,
@@ -762,15 +752,15 @@ export async function finalizeStandardImplementPullRequest(input: {
   if (failureInput.hasFailure) {
     const failure = support.buildFailureNotice(failureInput);
     onPrFailureNotice(failure.notice);
-    await Promise.resolve(
-      prPresenter.setAutoReleaseGateLabel?.(repo, pr.pullRequestNumber, false),
-    ).catch(() => {});
+    await prPresenter
+      .setAutoReleaseGateLabel(repo, pr.pullRequestNumber, false)
+      .catch(() => {});
     throw new Error(failure.thrownMessage);
   }
   if (continuingWorkBranch && branchProtectedChanges.length > 0) {
-    await Promise.resolve(
-      prPresenter.setAutoReleaseGateLabel?.(repo, pr.pullRequestNumber, false),
-    ).catch(() => {});
+    await prPresenter
+      .setAutoReleaseGateLabel(repo, pr.pullRequestNumber, false)
+      .catch(() => {});
   }
   const resumeLogin = resume?.targetReview.user?.login?.getValue(),
     reviewers = [

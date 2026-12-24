@@ -316,7 +316,9 @@ export class ImplementDecideHandler implements IImplementDecideHandler {
         "utf8",
       );
     }
-    this.actionOutputs?.writeOutputs({ outcome });
+    if (this.actionOutputs) {
+      this.actionOutputs.writeOutputs({ outcome });
+    }
     return ok(ErrorCode.Success, {
       outcome,
       decision,

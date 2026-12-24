@@ -20,6 +20,7 @@ import type { IVersionLogic } from "../src/logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
+import { createSyncKanbanContext } from "./helpers/mocks.ts";
 
 const PARENT_REPO = new vo.RepositorySlug("org/parent"),
   CHILD_REPO = new vo.RepositorySlug("org/child");
@@ -309,13 +310,15 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
     } as unknown as IKanbanPresenter);
     const sh = c.get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler),
       run = (issue: IssueContextDto, eventAction: string, triggerLabel = "") =>
-        sh.handle({
-          issue,
-          config: cfg,
-          eventAction,
-          triggerLabel,
-          subIssueCount: 2,
-        });
+        sh.handle(
+          createSyncKanbanContext({
+            issue,
+            config: cfg,
+            eventAction,
+            triggerLabel,
+            subIssueCount: 2,
+          }),
+        );
     await run(hi, "labeled", "impact:high");
     await run({ ...p, state: vo.ItemStateVo.Closed }, "closed");
     assert.deepEqual(synced, ["projectgroup:High", "done:"]);
@@ -340,12 +343,14 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
         parentRepository: repo,
         parentIssueNumber: new vo.IssueNumber(Number(inp.parent_issue_number)),
       },
-      dRes = await sh.handle({
-        issue: p,
-        config: cfg,
-        eventAction: "workflow_dispatch",
-        dispatchAdvanceParentTarget,
-      }),
+      dRes = await sh.handle(
+        createSyncKanbanContext({
+          issue: p,
+          config: cfg,
+          eventAction: "workflow_dispatch",
+          dispatchAdvanceParentTarget,
+        }),
+      ),
       hA = harness(),
       subs = [issue(CHILD_REPO, 3, vo.KanbanStatus.Done)],
       advRes = await hA.handler.handle(hA.ctx(subs, "ai/project-1", repo));

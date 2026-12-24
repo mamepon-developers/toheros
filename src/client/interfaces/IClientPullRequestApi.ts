@@ -71,7 +71,7 @@ export interface IClientPullRequestApi {
     input: ClientUpdatePullRequestInputDto,
   ): Promise<ClientPullRequestRefDto>;
   /** 既存の Open PR を Draft PR に変換する（既に Draft の場合は何もしない）。 */
-  convertToDraft?(
+  convertToDraft(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<void>;
@@ -97,17 +97,17 @@ export interface IClientPullRequestApi {
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean>;
   /** 実行中の CI check-run が完了するまで待機したうえで成功しているかを返す（失敗確定時は即 false）。 */
-  waitForHeadCiSucceeded?(
+  waitForHeadCiSucceeded(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<boolean>;
   /** 実行中の CI check-run が完了するまで待機したうえで CI 状態（succeeded / pending / failed）を返す。 */
-  waitForHeadCiState?(
+  waitForHeadCiState(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<HeadCiStateVo>;
   /** PR ヘッドコミットで失敗している外部 CI Check Run の要約一覧を返す（Toheros 自身の実行は除外し、マスク・上限切り詰め済み）。 */
-  listFailedCheckRuns?(
+  listFailedCheckRuns(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     headSha?: CommitSha | null,

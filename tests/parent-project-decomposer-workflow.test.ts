@@ -27,6 +27,7 @@ import {
   type IWorkflowRouter,
   WORKFLOW_STAGES,
 } from "../src/router/interfaces/IWorkflowRouter.ts";
+import { createMockClientBoardApi } from "./helpers/mocks.ts";
 import {
   expandLocalCompositeSteps,
   parseWorkflowYaml,
@@ -468,18 +469,20 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
           },
           listLabels: async () => [new vo.LabelName("status:backlog")],
         });
-        c.rebind<IClientBoardApi>(DI_TYPES.ClientBoardApi).toConstantValue({
-          resolveBoard: async () => null,
-          findItemId: async () => null,
-          addItem: async () => ({
-            added: new vo.FlagVo(true),
-            itemId: new vo.TextVo("PVTI_1"),
-            conflictReason: null,
+        c.rebind<IClientBoardApi>(DI_TYPES.ClientBoardApi).toConstantValue(
+          createMockClientBoardApi({
+            resolveBoard: async () => null,
+            findItemId: async () => null,
+            addItem: async () => ({
+              added: new vo.FlagVo(true),
+              itemId: new vo.TextVo("PVTI_1"),
+              conflictReason: null,
+            }),
+            updateSingleSelectField: async (u) => {
+              boardUpdates.push(u.optionId.getValue());
+            },
           }),
-          updateSingleSelectField: async (u) => {
-            boardUpdates.push(u.optionId.getValue());
-          },
-        });
+        );
         c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
           extractJson: <T>(s: string) => JSON.parse(s) as T,
           runAgent: async () => {

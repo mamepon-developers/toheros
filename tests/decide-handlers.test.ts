@@ -41,6 +41,11 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 
 const ROOT = resolve(import.meta.dirname, "..");
 
+import {
+  createImplementContext,
+  createMockActionOutputPresenter,
+} from "./helpers/mocks.ts";
+
 describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
   const baseBranch = new BranchName("develop");
@@ -67,12 +72,14 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
     });
     c.rebind<IActionOutputPresenter>(
       DI_TYPES.ActionOutputPresenter,
-    ).toConstantValue({
-      formatOutputs: (o) => JSON.stringify(o),
-      writeOutputs: (o) => {
-        actionOutputs.push(o);
-      },
-    });
+    ).toConstantValue(
+      createMockActionOutputPresenter({
+        formatOutputs: (o) => JSON.stringify(o),
+        writeOutputs: (o) => {
+          actionOutputs.push(o);
+        },
+      }),
+    );
 
     return {
       c,
@@ -171,27 +178,29 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
         reason: "",
       });
 
-      const res = await h.implementDecider.decide({
-        issue: makeReadyIssue(),
-        config,
-        defaultBranch: baseBranch,
-        artifactDir: dir,
-        issueComments: [
-          {
-            body: new BodyVo("⏸️ **Wait**"),
-            user: ClientActorVo.fromPlain({
-              login: "toheros[bot]",
-              type: "Bot",
-            }),
-          },
-          {
-            body: new BodyVo("仕様 A で進めてください"),
-            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
-            authorAssociation: new AuthorAssociationVo("MEMBER"),
-            createdAt: new TextVo("2026-12-14T00:00:00Z"),
-          },
-        ],
-      });
+      const res = await h.implementDecider.decide(
+        createImplementContext({
+          issue: makeReadyIssue(),
+          config,
+          defaultBranch: baseBranch,
+          artifactDir: dir,
+          issueComments: [
+            {
+              body: new BodyVo("⏸️ **Wait**"),
+              user: ClientActorVo.fromPlain({
+                login: "toheros[bot]",
+                type: "Bot",
+              }),
+            },
+            {
+              body: new BodyVo("仕様 A で進めてください"),
+              user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+              authorAssociation: new AuthorAssociationVo("MEMBER"),
+              createdAt: new TextVo("2026-12-14T00:00:00Z"),
+            },
+          ],
+        }),
+      );
 
       assert.equal(res.success, true);
       assert.equal(res.data?.outcome, "proceed");
@@ -359,13 +368,15 @@ describe("Layer 3 Decide prompts, handlers, and buildDecideContainer (#632)", ()
         candidate_paths: ["src/a.ts"],
         reason: "",
       });
-      await h.implementDecider.decide({
-        issue: makeReadyIssue(),
-        config,
-        defaultBranch: baseBranch,
-        artifactDir: dir,
-        parentIssueNumber: new IssueNumber(600),
-      });
+      await h.implementDecider.decide(
+        createImplementContext({
+          issue: makeReadyIssue(),
+          config,
+          defaultBranch: baseBranch,
+          artifactDir: dir,
+          parentIssueNumber: new IssueNumber(600),
+        }),
+      );
       const iu = h.calls[0]?.usageContext;
       assert.equal(iu?.stage?.getValue(), "Implement");
       assert.equal(iu?.issueNumber?.getValue(), 632);

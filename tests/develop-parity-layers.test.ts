@@ -40,6 +40,12 @@ import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresen
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createImplementContext,
+  createMockIssuePresenter,
+  createMockPullRequestPresenter,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 
 describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () => {
   it("normalizes gate1.maxChangedLines <= gate2.maxChangedLines (#176) and keeps maxTurns=50 (#183)", () => {
@@ -192,78 +198,86 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
         return { projectItemId: "P1" };
       },
     });
-    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      renderSpecBody: () => "spec",
-      renderReviewGateComment: () => "gate",
-      upsertPullRequestSection: (b, u) => `${u}\n${b}`,
-      upsertChildPullRequestLink: (b: string) => b,
-      upsertSubIssueProgressLinks: (b: string) => b,
-      linkChildPullRequestToParent: async () => {},
-      extractUncheckedChecklist: () => [],
-      applyVerifiedChecklist: (b) => b,
-      formatProjectIntegrationPrLine: () => "",
-      upsertProjectIntegrationPrLine: (b) => b,
-      postComment: async (_r, num, body) => {
-        if (num.getValue() === 55) prCommentsPosted.push(body);
-      },
-      postWaitComment: async () => {},
-      updateIssueBody: async () => {},
-      closeIssue: async () => {},
-      addLabels: async () => {},
-      linkSubIssue: async () => {},
-      createIssue: async () => ({
-        id: new CountVo(1),
-        nodeId: new TextVo("N1"),
-        issueNumber: new IssueNumber(1),
-        htmlUrl: new TextVo("https://github.com/o/r/issues/1"),
+    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+      createMockIssuePresenter({
+        renderSpecBody: () => "spec",
+        renderReviewGateComment: () => "gate",
+        upsertPullRequestSection: (b, u) => `${u}\n${b}`,
+        upsertChildPullRequestLink: (b: string) => b,
+        upsertSubIssueProgressLinks: (b: string) => b,
+        linkChildPullRequestToParent: async () => {},
+        extractUncheckedChecklist: () => [],
+        applyVerifiedChecklist: (b) => b,
+        formatProjectIntegrationPrLine: () => "",
+        upsertProjectIntegrationPrLine: (b) => b,
+        postComment: async (_r, num, body) => {
+          if (num.getValue() === 55) prCommentsPosted.push(body);
+        },
+        postWaitComment: async () => {},
+        removeAiLabel: async () => {},
+        updateIssueBody: async () => {},
+        closeIssue: async () => {},
+        addLabels: async () => {},
+        linkSubIssue: async () => {},
+        createIssue: async () => ({
+          id: new CountVo(1),
+          nodeId: new TextVo("N1"),
+          issueNumber: new IssueNumber(1),
+          htmlUrl: new TextVo("https://github.com/o/r/issues/1"),
+        }),
       }),
-    });
+    );
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      recordCheckRun: async () => true,
-      recordRevisionCheckRun: async () => true,
-      renderTitle: () => "t",
-      ensureLinkedIssueReference: (b) => b,
-      renderIssuePr: () => ({
-        title: new TitleVo("t"),
-        body: new BodyVo("Refs #188"),
-      }),
-      renderProjectIntegrationPr: () => ({
-        title: new TitleVo("t"),
-        body: new BodyVo("b"),
-      }),
-      renderReleaseCandidatePr: () => ({ title: "t", body: "b" }),
-      createOrUpdateReleaseCandidatePr: async () => ({
-        pullRequestNumber: new PullRequestNumber(1),
-        htmlUrl: "",
-      }),
-      syncVersionLabel: async () => {},
-      listTags: async () => [],
-      remoteBranchExists: async () => true,
-      createRemoteBranchFromBase: async () => ({ created: true }),
-      pushBranch: () => {},
-      requestReviewers: async () => {},
-      setAutoReleaseGateLabel: async () => {},
-      clearAutoReleaseGateLabels: async () => {},
-      postComment: async (_r, _num, body) => {
-        prCommentsPosted.push(body);
-      },
-      addLabels: async () => {},
-      createOrUpdatePullRequest: async () => ({
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(55),
-          htmlUrl: new TextVo("https://github.com/o/r/pull/55"),
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        recordCheckRun: async () => true,
+        recordRevisionCheckRun: async () => true,
+        renderTitle: () => "t",
+        ensureLinkedIssueReference: (b) => b,
+        renderIssuePr: () => ({
+          title: new TitleVo("t"),
+          body: new BodyVo("Refs #188"),
+        }),
+        renderProjectIntegrationPr: () => ({
+          title: new TitleVo("t"),
+          body: new BodyVo("b"),
+        }),
+        renderReleaseCandidatePr: () => ({ title: "t", body: "b" }),
+        createOrUpdateReleaseCandidatePr: async () => ({
+          pullRequestNumber: new PullRequestNumber(1),
+          htmlUrl: "",
+        }),
+        syncVersionLabel: async () => {},
+        listTags: async () => [],
+        remoteBranchExists: async () => true,
+        createRemoteBranchFromBase: async () => ({ created: true }),
+        pushBranch: () => {},
+        convertToDraft: async () => {},
+        removeAiLabel: async () => {},
+        upsertBodyNotice: async () => {},
+        requestReviewers: async () => {},
+        setAutoReleaseGateLabel: async () => {},
+        clearAutoReleaseGateLabels: async () => {},
+        postComment: async (_r, _num, body) => {
+          prCommentsPosted.push(body);
         },
-        conflictReason: null,
+        addLabels: async () => {},
+        createOrUpdatePullRequest: async () => ({
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(55),
+            htmlUrl: new TextVo("https://github.com/o/r/pull/55"),
+          },
+          conflictReason: null,
+        }),
+        replyToReviewComment: async (_r, _p, id, body) => {
+          replies.push({ id, body });
+        },
+        squashMerge: async () => {},
+        updatePullRequestBase: async () => {},
       }),
-      replyToReviewComment: async (_r, _p, id, body) => {
-        replies.push({ id, body });
-      },
-      squashMerge: async () => {},
-      updatePullRequestBase: async () => {},
-    });
+    );
     c.rebind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({
         runFn: (cmd) => {
@@ -299,9 +313,13 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       impact: null,
       severity: null,
     };
-    await c
-      .get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler)
-      .handle({ issue: specIssue, config, eventAction: "labeled" });
+    await c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+      createWriteSpecContext({
+        issue: specIssue,
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(capturedVars[0]?.MAX_CHANGED_LINES, "250");
 
     const readyIssue: IssueContextDto = {
@@ -319,7 +337,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     };
     const implRes = await runImplementFlow(
       c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
-      {
+      createImplementContext({
         issue: readyIssue,
         config,
         defaultBranch: new BranchName("develop"),
@@ -343,7 +361,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           reviewFeedbackMarkdown: new TextVo("### 指摘\nPlease handle null"),
           iteration: new CountVo(2),
         }),
-      },
+      }),
     );
     assert.equal(
       implRes.success && implRes.data?.resumedFromWait?.getValue(),

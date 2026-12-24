@@ -855,9 +855,7 @@ export class PullRequestPresenter implements IPullRequestPresenter {
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<void> {
-    if (typeof this.prApi.convertToDraft === "function") {
-      await this.prApi.convertToDraft(repository, pullRequestNumber);
-    }
+    await this.prApi.convertToDraft(repository, pullRequestNumber);
   }
   async removeAiLabel(
     repository: RepositorySlug,

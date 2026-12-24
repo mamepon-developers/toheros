@@ -50,6 +50,11 @@ import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogi
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IAcceptanceContextLoader } from "../src/router/interfaces/IAcceptanceContextLoader.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import {
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const SHA_A = "a".repeat(40);
@@ -286,6 +291,9 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Succeeded,
       }),
+      loadParentAdvanceContext: null,
+      loadCrossRepoParentTarget: null,
+      readWorkspaceFile: null,
     };
 
     const prep = await handler.prepare(ctx);
@@ -386,6 +394,9 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Failed,
       }),
+      loadParentAdvanceContext: null,
+      loadCrossRepoParentTarget: null,
+      readWorkspaceFile: null,
     };
 
     const prep = await handler.prepare(ctx);
@@ -645,6 +656,9 @@ describe("Issue #1015 Fix 3: 早期 Approve 時の InReview 維持とマージ�
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Pending,
       }),
+      loadParentAdvanceContext: null,
+      loadCrossRepoParentTarget: null,
+      readWorkspaceFile: null,
     };
 
     const prep = await handler.prepare(ctx);
@@ -805,29 +819,30 @@ describe("Issue #1015 Fix 4: Think / Apply 分離構成での Gate 2 監査コ�
       {
         runJson: async () => opts.judgeJson,
       } as never,
-      {
+      createMockIssuePresenter({
         postComment: async (_r: unknown, _n: unknown, body: string) => {
           opts.comments.push(body);
+        },
+        postWaitComment: async (_r: unknown, _n: unknown, reason: string) => {
+          opts.comments.push(reason);
         },
         removeAiLabel: async () => {},
         addLabels: async (
           _r: unknown,
           _n: unknown,
-          labels: readonly LabelName[],
+          labels: readonly (LabelName | string)[],
         ) => {
-          for (const l of labels) opts.addedLabels.push(l.getValue());
+          for (const l of labels)
+            opts.addedLabels.push(typeof l === "string" ? l : l.getValue());
         },
-        renderReviewGateComment: (input: {
-          verdict: { verdictHeader: TextVo; nextStepGuide: TextVo };
-          aiReason: TextVo;
-        }) =>
+        renderReviewGateComment: (input) =>
           [
             input.verdict.verdictHeader.getValue(),
             input.aiReason.getValue(),
             input.verdict.nextStepGuide.getValue(),
           ].join("\n\n"),
-      } as never,
-      {
+      }),
+      createMockPullRequestPresenter({
         setAutoReleaseGateLabel: async (
           _r: unknown,
           _p: unknown,
@@ -835,21 +850,17 @@ describe("Issue #1015 Fix 4: Think / Apply 分離構成での Gate 2 監査コ�
         ) => {
           opts.gateLabels.push(ok);
         },
-        recordCheckRun: async () => {},
-      } as never,
-      {
-        syncIssueLabels: async (input: {
-          status: KanbanStatus;
-          impact?: RiskImpact | null;
-          severity?: RiskSeverity | null;
-        }) => {
+        recordCheckRun: async () => true,
+      }),
+      createMockKanbanPresenter({
+        syncIssueLabels: async (input) => {
           opts.syncedInputs.push({
-            status: input.status.getValue(),
+            status: input.status?.getValue() ?? "",
             impact: input.impact?.getValue() ?? null,
             severity: input.severity?.getValue() ?? null,
           });
         },
-      } as never,
+      }),
       {
         setupPackageManager: () => {},
         runQualityGates: () => {},

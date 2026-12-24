@@ -17,6 +17,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { createDeployAndDiscoverContext } from "./helpers/mocks.ts";
 
 describe("Security (H3): private temp files for secrets", () => {
   it("writes files with 0600 inside a 0700 dir and removes them afterwards", () => {
@@ -129,14 +130,15 @@ describe("Security (H3): DeployAndDiscoverHandler SSH deploy", () => {
     );
     return { runs, config, handler };
   };
-  const base = (config: ReturnType<typeof setup>["config"]) => ({
-    repository: new RepositorySlug("mamepon-developers/toheros"),
-    config,
-    discoverOnly: false,
-    releaseTargets: [],
-    openAiBacklogCount: 0,
-    recentIssueTitles: [],
-  });
+  const base = (config: ReturnType<typeof setup>["config"]) =>
+    createDeployAndDiscoverContext({
+      repository: new RepositorySlug("mamepon-developers/toheros"),
+      config,
+      discoverOnly: false,
+      releaseTargets: [],
+      openAiBacklogCount: 0,
+      recentIssueTitles: [],
+    });
 
   it("verifies the host key strictly when known_hosts is provided and deletes the key afterwards", async () => {
     const { runs, config, handler } = setup();

@@ -70,10 +70,12 @@ export class TokenScopeHandler implements ITokenScopeHandler {
         const statusMatch = /failed \((\d{3})\):/.exec(rawMsg);
         if (statusMatch?.[1]) {
           const msg = `Failed to list GitHub App installation repositories via GET /installation/repositories (HTTP ${statusMatch[1]}). Verify the GitHub App installation for ${ownerDisplay || "this owner"}.`;
-          this.outputPresenter.writeStepSummary?.(
-            `### Cross-Repo GitHub App Repository Access Error\n\n${msg}\n\n`,
-            ctx.summaryFilePath,
-          );
+          if (ctx.summaryFilePath !== null) {
+            this.outputPresenter.writeStepSummary(
+              `### Cross-Repo GitHub App Repository Access Error\n\n${msg}\n\n`,
+              ctx.summaryFilePath,
+            );
+          }
           return fail(ErrorCode.ExternalServiceError, `::error::${msg}`);
         }
         return fail(
@@ -86,10 +88,12 @@ export class TokenScopeHandler implements ITokenScopeHandler {
     } else {
       const msg =
         "Unable to verify GitHub App installation repositories: diagnostic installation token is unavailable.";
-      this.outputPresenter.writeStepSummary?.(
-        `### Cross-Repo GitHub App Repository Access Error\n\n${msg}\n\n`,
-        ctx.summaryFilePath,
-      );
+      if (ctx.summaryFilePath !== null) {
+        this.outputPresenter.writeStepSummary(
+          `### Cross-Repo GitHub App Repository Access Error\n\n${msg}\n\n`,
+          ctx.summaryFilePath,
+        );
+      }
       return fail(ErrorCode.Unauthorized, `::error::${msg}`);
     }
 
@@ -101,10 +105,12 @@ export class TokenScopeHandler implements ITokenScopeHandler {
       installedEntries,
     });
     if (result.missing.length > 0) {
-      this.outputPresenter.writeStepSummary?.(
-        result.summaryMarkdown,
-        ctx.summaryFilePath,
-      );
+      if (ctx.summaryFilePath !== null) {
+        this.outputPresenter.writeStepSummary(
+          result.summaryMarkdown,
+          ctx.summaryFilePath,
+        );
+      }
       return fail(ErrorCode.ValidationError, result.errorMessage.getValue());
     }
     return ok(ErrorCode.Success, result);

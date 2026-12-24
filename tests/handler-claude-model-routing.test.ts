@@ -45,6 +45,18 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createDecomposeProjectContext,
+  createDeployAndDiscoverContext,
+  createEvaluateGateContext,
+  createImplementContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockOidcAuthProvider,
+  createMockPullRequestPresenter,
+  createPromoteReleaseContext,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
@@ -68,73 +80,83 @@ describe("Handler Claude model and effort routing (#381)", () => {
         calls.push(req);
       },
     });
-    c.rebind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider).toConstantValue({
-      hasConfiguredAuth: () => true,
-    } as unknown as IOidcAuthProvider);
-    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-      ensureLabel: async () => {},
-      syncIssueLabels: async () => {},
-      syncVersionLabel: async () => {},
-      syncIssueKanban: async () => ({ projectItemId: "P_1" }),
-    } as unknown as IKanbanPresenter);
-    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      renderSpecBody: () => "<!-- ai-spec-generated -->\nSpec",
-      renderReviewGateComment: () => "Gate OK",
-      formatProjectIntegrationPrLine: () => "統合 PR: 未作成",
-      extractUncheckedChecklist: () => [
-        {
-          index: new CountVo(0),
-          text: new TextVo("A"),
-          details: new TextVo(""),
-        },
-      ],
-      applyVerifiedChecklist: (md: string) => md.replace("[ ]", "[x]"),
-      upsertPullRequestSection: (md: string) => md,
-      upsertChildPullRequestLink: (b: string) => b,
-      linkChildPullRequestToParent: async () => {},
-      upsertProjectIntegrationPrLine: (md: string) => md,
-      postComment: async () => {},
-      postWaitComment: async () => {},
-      updateIssueBody: async () => {},
-      closeIssue: async () => {},
-      addLabels: async () => {},
-      linkSubIssue: async () => {},
-      createIssue: async () => ({
-        id: new CountVo(1),
-        nodeId: new TextVo("N_1"),
-        issueNumber: new IssueNumber(400),
-        htmlUrl: new TextVo("https://github.com/o/r/issues/400"),
+    c.rebind<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider).toConstantValue(
+      createMockOidcAuthProvider({
+        hasConfiguredAuth: () => true,
       }),
-    } as unknown as IIssuePresenter);
+    );
+    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+      createMockKanbanPresenter({
+        ensureLabel: async () => {},
+        syncIssueLabels: async () => {},
+        syncVersionLabel: async () => {},
+        syncIssueKanban: async () => ({ projectItemId: "P_1" }),
+      }),
+    );
+    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+      createMockIssuePresenter({
+        renderSpecBody: () => "<!-- ai-spec-generated -->\nSpec",
+        renderReviewGateComment: () => "Gate OK",
+        formatProjectIntegrationPrLine: () => "統合 PR: 未作成",
+        extractUncheckedChecklist: () => [
+          {
+            index: new CountVo(0),
+            text: new TextVo("A"),
+            details: new TextVo(""),
+          },
+        ],
+        applyVerifiedChecklist: (md: string) => md.replace("[ ]", "[x]"),
+        upsertPullRequestSection: (md: string) => md,
+        upsertChildPullRequestLink: (b: string) => b,
+        linkChildPullRequestToParent: async () => {},
+        upsertProjectIntegrationPrLine: (md: string) => md,
+        postComment: async () => {},
+        postWaitComment: async () => {},
+        updateIssueBody: async () => {},
+        closeIssue: async () => {},
+        addLabels: async () => {},
+        linkSubIssue: async () => {},
+        createIssue: async () => ({
+          id: new CountVo(1),
+          nodeId: new TextVo("N_1"),
+          issueNumber: new IssueNumber(400),
+          htmlUrl: new TextVo("https://github.com/o/r/issues/400"),
+        }),
+      }),
+    );
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      pushBranch: () => {},
-      requestReviewers: async () => {},
-      setAutoReleaseGateLabel: async () => {},
-      clearAutoReleaseGateLabels: async () => {},
-      postComment: async () => {},
-      addLabels: async () => {},
-      createRemoteBranchFromBase: async () => ({ created: true }),
-      renderIssuePr: () => ({
-        title: new TitleVo("feat"),
-        body: new BodyVo("Closes #1"),
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        pushBranch: () => {},
+        requestReviewers: async () => {},
+        setAutoReleaseGateLabel: async () => {},
+        clearAutoReleaseGateLabels: async () => {},
+        postComment: async () => {},
+        addLabels: async () => {},
+        listTags: async () => [],
+        remoteBranchExists: async () => true,
+        createRemoteBranchFromBase: async () => ({ created: true }),
+        renderIssuePr: () => ({
+          title: new TitleVo("feat"),
+          body: new BodyVo("Closes #1"),
+        }),
+        renderProjectIntegrationPr: () => ({
+          title: new TitleVo("proj"),
+          body: new BodyVo("Closes #2"),
+        }),
+        createOrUpdatePullRequest: async () => ({
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(50),
+            htmlUrl: new TextVo("https://github.com/o/r/pull/50"),
+          },
+          conflictReason: null,
+        }),
+        replyToReviewComment: async () => {},
+        squashMerge: async () => {},
       }),
-      renderProjectIntegrationPr: () => ({
-        title: new TitleVo("proj"),
-        body: new BodyVo("Closes #2"),
-      }),
-      createOrUpdatePullRequest: async () => ({
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(50),
-          htmlUrl: new TextVo("https://github.com/o/r/pull/50"),
-        },
-        conflictReason: null,
-      }),
-      replyToReviewComment: async () => {},
-      squashMerge: async () => {},
-    } as unknown as IPullRequestPresenter);
+    );
     c.rebind<IShellExecutor>(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({
         runFn: (cmd) => {
@@ -207,55 +229,66 @@ describe("Handler Claude model and effort routing (#381)", () => {
     };
 
     h.setJson({ impact: "Low", severity: "Low", overview: "Spec" });
-    await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
-      issue: makeIssue(1, ["AI"], null, ""),
-      config,
-      eventAction: "labeled",
-    });
+    await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+      createWriteSpecContext({
+        issue: makeIssue(1, ["AI"], null, ""),
+        config,
+        eventAction: "labeled",
+      }),
+    );
 
     h.setJson({
       tasks: [{ title: "C", impact: "Low", severity: "Low" }],
     });
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-      .handle({
-        issue: makeIssue(2, ["AI", "status:taskgroup"], KanbanStatus.TaskGroup),
-        config,
-        defaultBranch: baseBranch,
-      });
+      .handle(
+        createDecomposeProjectContext({
+          issue: makeIssue(
+            2,
+            ["AI", "status:taskgroup"],
+            KanbanStatus.TaskGroup,
+          ),
+          config,
+          defaultBranch: baseBranch,
+        }),
+      );
 
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
-    await runImplementFlow(h.implement, {
-      issue: ready,
-      config,
-      defaultBranch: baseBranch,
-      detectReviewResume: async () => ({
-        pullRequestNumber: new PullRequestNumber(30),
-        targetReview: {
-          id: new CountVo(1),
-          state: PullRequestReviewStateVo.ChangesRequested,
-          body: new BodyVo("Fix"),
-          submittedAt: null,
-          htmlUrl: null,
-          authorAssociation: null,
-          user: null,
-        },
-        inlineComments: [],
-        reviewFeedbackMarkdown: new TextVo("Fix"),
-        iteration: new CountVo(1),
+    await runImplementFlow(
+      h.implement,
+      createImplementContext({
+        issue: ready,
+        config,
+        defaultBranch: baseBranch,
+        detectReviewResume: async () => ({
+          pullRequestNumber: new PullRequestNumber(30),
+          targetReview: {
+            id: new CountVo(1),
+            state: PullRequestReviewStateVo.ChangesRequested,
+            body: new BodyVo("Fix"),
+            submittedAt: null,
+            htmlUrl: null,
+            authorAssociation: null,
+            user: null,
+          },
+          inlineComments: [],
+          reviewFeedbackMarkdown: new TextVo("Fix"),
+          iteration: new CountVo(1),
+        }),
       }),
-    });
+    );
 
     h.setJson({ impact: "Low", severity: "Low", spec_aligned: true });
     await runEvaluateGate(
       h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
-      {
+      createEvaluateGateContext({
         pullRequest: prCtx,
         linkedIssue: ready,
         config,
         numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
         rawDiffOutput: new TextVo(""),
-      },
+      }),
     );
 
     h.setJson({ summary: "Revised" });
@@ -281,7 +314,7 @@ describe("Handler Claude model and effort routing (#381)", () => {
     h.setConflict(true);
     await runPromoteFlow(
       h.c.get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler),
-      {
+      createPromoteReleaseContext({
         pullRequest: prCtx,
         prState: ItemStateVo.Open,
         linkedIssue: ready,
@@ -290,20 +323,22 @@ describe("Handler Claude model and effort routing (#381)", () => {
         mergeable: false,
         mergeableState: "dirty",
         readWorkspaceFile: () => "resolved",
-      },
+      }),
     );
 
     h.setJson({ title: "chore: next improvement" });
     await h.c
       .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)
-      .handle({
-        repository: repo,
-        config,
-        releaseTargets: [],
-        discoverOnly: true,
-        openAiBacklogCount: 0,
-        recentIssueTitles: [],
-      });
+      .handle(
+        createDeployAndDiscoverContext({
+          repository: repo,
+          config,
+          releaseTargets: [],
+          discoverOnly: true,
+          openAiBacklogCount: 0,
+          recentIssueTitles: [],
+        }),
+      );
 
     assert.deepEqual(
       h.calls.map((r) => [
@@ -388,11 +423,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
     };
 
     h.setJson({ impact: "Low", severity: "Low", overview: "Spec" });
-    await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
-      issue: makeIssue(1, ["AI"], null, ""),
-      config,
-      eventAction: "labeled",
-    });
+    await h.c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+      createWriteSpecContext({
+        issue: makeIssue(1, ["AI"], null, ""),
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.deepEqual(ctxOf("spec-decider.md"), {
       stage: "Spec",
       issue: 1,
@@ -404,11 +441,17 @@ describe("Handler Claude model and effort routing (#381)", () => {
     h.setJson({ tasks: [{ title: "C", impact: "Low", severity: "Low" }] });
     await h.c
       .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-      .handle({
-        issue: makeIssue(2, ["AI", "status:taskgroup"], KanbanStatus.TaskGroup),
-        config,
-        defaultBranch: baseBranch,
-      });
+      .handle(
+        createDecomposeProjectContext({
+          issue: makeIssue(
+            2,
+            ["AI", "status:taskgroup"],
+            KanbanStatus.TaskGroup,
+          ),
+          config,
+          defaultBranch: baseBranch,
+        }),
+      );
     assert.deepEqual(ctxOf("project-decomposer.md"), {
       stage: "Decompose",
       issue: 2,
@@ -417,27 +460,30 @@ describe("Handler Claude model and effort routing (#381)", () => {
     });
 
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
-    await runImplementFlow(h.implement, {
-      issue: ready,
-      config,
-      defaultBranch: baseBranch,
-      parentIssueNumber: new IssueNumber(9),
-      detectReviewResume: async () => ({
-        pullRequestNumber: new PullRequestNumber(30),
-        targetReview: {
-          id: new CountVo(1),
-          state: PullRequestReviewStateVo.ChangesRequested,
-          body: new BodyVo("Fix"),
-          submittedAt: null,
-          htmlUrl: null,
-          authorAssociation: null,
-          user: null,
-        },
-        inlineComments: [],
-        reviewFeedbackMarkdown: new TextVo("Fix"),
-        iteration: new CountVo(1),
+    await runImplementFlow(
+      h.implement,
+      createImplementContext({
+        issue: ready,
+        config,
+        defaultBranch: baseBranch,
+        parentIssueNumber: new IssueNumber(9),
+        detectReviewResume: async () => ({
+          pullRequestNumber: new PullRequestNumber(30),
+          targetReview: {
+            id: new CountVo(1),
+            state: PullRequestReviewStateVo.ChangesRequested,
+            body: new BodyVo("Fix"),
+            submittedAt: null,
+            htmlUrl: null,
+            authorAssociation: null,
+            user: null,
+          },
+          inlineComments: [],
+          reviewFeedbackMarkdown: new TextVo("Fix"),
+          iteration: new CountVo(1),
+        }),
       }),
-    });
+    );
     for (const prompt of [
       "implementer.md",
       "acceptance-checker.md",
@@ -454,13 +500,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
     h.setJson({ impact: "Low", severity: "Low", spec_aligned: true });
     await runEvaluateGate(
       h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
-      {
+      createEvaluateGateContext({
         pullRequest: makePr(40, "feature/issue-3", 3),
         linkedIssue: ready,
         config,
         numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
         rawDiffOutput: new TextVo(""),
-      },
+      }),
     );
     assert.deepEqual(ctxOf("review-judge.md"), {
       stage: "Review",
@@ -473,13 +519,13 @@ describe("Handler Claude model and effort routing (#381)", () => {
     h.calls.length = 0;
     await runEvaluateGate(
       h.c.get<IEvaluateGateHandler>(DI_TYPES.EvaluateGateHandler),
-      {
+      createEvaluateGateContext({
         pullRequest: makePr(41, "ai/project-7", null),
         linkedIssue: null,
         config,
         numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
         rawDiffOutput: new TextVo(""),
-      },
+      }),
     );
     assert.deepEqual(ctxOf("review-judge.md"), {
       stage: "Review",
@@ -520,14 +566,16 @@ describe("Handler Claude model and effort routing (#381)", () => {
     h.setJson({ title: "chore: next improvement" });
     await h.c
       .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)
-      .handle({
-        repository: repo,
-        config,
-        releaseTargets: [],
-        discoverOnly: true,
-        openAiBacklogCount: 0,
-        recentIssueTitles: [],
-      });
+      .handle(
+        createDeployAndDiscoverContext({
+          repository: repo,
+          config,
+          releaseTargets: [],
+          discoverOnly: true,
+          openAiBacklogCount: 0,
+          recentIssueTitles: [],
+        }),
+      );
     assert.ok(h.calls.length > 0);
     assert.ok(h.calls.every((r) => r.usageContext === undefined));
   });
@@ -550,11 +598,14 @@ describe("Handler Claude model and effort routing (#381)", () => {
     ]);
     h.setJson({ verified_indices: [0], unmet_required_indices: [] });
 
-    await runImplementFlow(h.implement, {
-      issue,
-      config: customConfig,
-      defaultBranch: baseBranch,
-    });
+    await runImplementFlow(
+      h.implement,
+      createImplementContext({
+        issue,
+        config: customConfig,
+        defaultBranch: baseBranch,
+      }),
+    );
     assert.deepEqual(
       h.calls.map((r) => [
         r.promptFileName?.getValue(),
@@ -571,11 +622,14 @@ describe("Handler Claude model and effort routing (#381)", () => {
       ...customConfig,
       anthropic: { oidc: customConfig.anthropic.oidc },
     } as unknown as AiLoopConfigDto;
-    await runImplementFlow(h.implement, {
-      issue,
-      config: partialConfig,
-      defaultBranch: baseBranch,
-    });
+    await runImplementFlow(
+      h.implement,
+      createImplementContext({
+        issue,
+        config: partialConfig,
+        defaultBranch: baseBranch,
+      }),
+    );
     assert.deepEqual(
       h.calls
         .slice(2)

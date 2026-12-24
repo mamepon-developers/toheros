@@ -50,13 +50,16 @@ export class RevisePrContextLoader implements IRevisePrContextLoader {
   private skippedCiContext(
     repo: RepositorySlug,
   ): RevisePrContextDto & RevisePrReloadableContext {
-    return buildSkippedCiRevisePrContext(
-      repo,
-      this.configSource.loadConfig(),
-      this.configSource.commitAuthor(),
-      this.configSource.runUrl(repo),
-      this.env.STAGE_ARTIFACT_DIR?.trim(),
-    );
+    return {
+      ...buildSkippedCiRevisePrContext(
+        repo,
+        this.configSource.loadConfig(),
+        this.configSource.commitAuthor(),
+        this.configSource.runUrl(repo),
+        this.env.STAGE_ARTIFACT_DIR?.trim(),
+      ),
+      reloadLatestState: null,
+    };
   }
   async load(): Promise<RevisePrContextDto & RevisePrReloadableContext> {
     const repo = this.configSource.repo(),
@@ -84,11 +87,7 @@ export class RevisePrContextLoader implements IRevisePrContextLoader {
           wr.pullRequestNumbers[0]?.getValue() ||
           0,
       );
-      if (
-        (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0) &&
-        wr.headBranch &&
-        typeof this.prApi.findOpenByHead === "function"
-      ) {
+      if ((!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0) && wr.headBranch) {
         prNumRaw =
           (
             await this.prApi.findOpenByHead(repo, wr.headBranch)
@@ -122,15 +121,13 @@ export class RevisePrContextLoader implements IRevisePrContextLoader {
             await this.prApi.listReviewComments(repo, prNum),
             this.prApi,
           ),
-          typeof this.prApi.listComments === "function"
-            ? this.prApi.listComments(repo, prNum)
-            : Promise.resolve([]),
-          staleSha || typeof this.prApi.listFailedCheckRuns !== "function"
+          this.prApi.listComments(repo, prNum),
+          staleSha
             ? Promise.resolve([])
             : this.prApi.listFailedCheckRuns(repo, prNum, b.pr.headSha),
         ]),
       artifactDir = this.env.STAGE_ARTIFACT_DIR?.trim(),
-      selfApp = this.prApi.getSelfAppIdentity?.() ?? null;
+      selfApp = this.prApi.getSelfAppIdentity();
     return {
       pullRequest: b.pr,
       prState: b.prState,

@@ -51,22 +51,10 @@ export class AutoMergeGate3ContextLoader
         readonly ciPending: boolean;
       }> => {
         if (!isOpen) return { ciSucceeded: false, ciPending: false };
-        if (this.prApi.waitForHeadCiState) {
-          const state = await this.prApi.waitForHeadCiState(repo, prNum);
-          return {
-            ciSucceeded: state.equals(HeadCiStateVo.Succeeded),
-            ciPending: state.equals(HeadCiStateVo.Pending),
-          };
-        }
-        const raw: unknown = this.prApi.waitForHeadCiSucceeded
-          ? await this.prApi.waitForHeadCiSucceeded(repo, prNum)
-          : await this.prApi.isHeadCiSucceeded(repo, prNum);
+        const state = await this.prApi.waitForHeadCiState(repo, prNum);
         return {
-          ciSucceeded:
-            typeof raw === "object" && raw !== null && "getValue" in raw
-              ? Boolean((raw as { getValue(): unknown }).getValue())
-              : Boolean(raw),
-          ciPending: false,
+          ciSucceeded: state.equals(HeadCiStateVo.Succeeded),
+          ciPending: state.equals(HeadCiStateVo.Pending),
         };
       },
       [files, ci, unresolvedReviewComments] = isOpen
@@ -124,11 +112,12 @@ export class AutoMergeGate3ContextLoader
           : Promise.resolve(null),
       loadCrossRepoParentTarget: () =>
         b.linkedIssue
-          ? (this.parentLoader.resolveCrossRepoParentTarget?.(
+          ? this.parentLoader.resolveCrossRepoParentTarget(
               repo,
               b.linkedIssue.issueNumber,
-            ) ?? Promise.resolve(null))
+            )
           : Promise.resolve(null),
+      readWorkspaceFile: null,
     };
   }
 }

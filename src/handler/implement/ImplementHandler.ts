@@ -203,8 +203,7 @@ export class ImplementHandler implements IImplementHandler {
       if (
         !baseDec.isProjectBranch &&
         !crossRepoParent &&
-        ctx.projectBranchExists !== true &&
-        typeof this.prPresenter.createRemoteBranchFromBase === "function"
+        ctx.projectBranchExists !== true
       ) {
         const potentialProjectDec =
           this.projectLogic.resolveImplementationBaseBranch({
@@ -267,8 +266,7 @@ export class ImplementHandler implements IImplementHandler {
       const baseSha = this.git.headSha({ cwd: ctx.cwd }),
         expectedRemote = continuingExistingPr
           ? baseSha
-          : (this.git.remoteBranchSha?.(workingBranch, { cwd: ctx.cwd }) ??
-            null),
+          : this.git.remoteBranchSha(workingBranch, { cwd: ctx.cwd }),
         currentIssueBody = ctx.reloadIssueBody
           ? await ctx.reloadIssueBody()
           : issue.body.getValue(),
@@ -375,12 +373,24 @@ export class ImplementHandler implements IImplementHandler {
     return this.applyDelegate.apply(ctx, prepared, thought);
   }
 
+  async escalateWait(
+    ctx: ImplementContextDto | ImplementStageContextDto,
+    prepared: ImplementPrepareDto,
+  ): Promise<LogicResult<ImplementResultDto>> {
+    if (!this.applyDelegate)
+      return fail(
+        ErrorCode.InternalError,
+        "IImplementApplyHandler is not bound in this container.",
+      );
+    return this.applyDelegate.escalateWait(ctx, prepared);
+  }
+
   async failThink(
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
     reason: TextVo | string,
   ): Promise<LogicResult<ImplementResultDto>> {
-    if (!this.applyDelegate?.failThink)
+    if (!this.applyDelegate)
       return fail(
         ErrorCode.InternalError,
         "IImplementApplyHandler is not bound in this container.",

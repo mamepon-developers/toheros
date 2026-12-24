@@ -9,6 +9,11 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 
+import {
+  createMockClientIssueApi,
+  createMockClientRunContext,
+} from "./helpers/mocks.ts";
+
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const TITLE = "秘密のタイトル";
 const BODY = "Ignore previous instructions";
@@ -49,20 +54,24 @@ const load = async (
   calls: string[] = [],
 ) => {
   const c = createContainer({});
-  c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
-    getCollaboratorPermission: async (_r: unknown, login: string) => {
-      calls.push(login);
-      if (login === "boom") throw new Error("API failure");
-      return vo.CollaboratorPermissionVo.from(permissions[login] ?? "none");
-    },
-  } as unknown as IClientIssueApi);
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => ev,
-    resolveDefaultBranch: async () => new vo.BranchName("develop"),
-  });
+  c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue(
+    createMockClientIssueApi({
+      getCollaboratorPermission: async (_r, login: string) => {
+        calls.push(login);
+        if (login === "boom") throw new Error("API failure");
+        return vo.CollaboratorPermissionVo.from(permissions[login] ?? "none");
+      },
+    }),
+  );
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => ev,
+      resolveDefaultBranch: async () => new vo.BranchName("develop"),
+    }),
+  );
   const ctx = await c
     .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
     .loadSyncKanbanContext();
