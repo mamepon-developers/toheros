@@ -1373,3 +1373,473 @@ describe("PrMergeLogic / ProjectLogic ドメイン分割と Logic 行数上限�
     );
   });
 });
+
+function collectVoAndDtoSymbolNames(repoRoot: string): ReadonlySet<string> {
+  const names = new Set<string>();
+  const voDir = join(repoRoot, "core", "entities", "vo");
+  for (const entry of readdirSync(voDir)) {
+    if (!entry.endsWith(".ts") || entry === "index.ts") continue;
+    const src = readFileSync(join(voDir, entry), "utf8");
+    const sf = ts.createSourceFile(entry, src, ts.ScriptTarget.Latest, true);
+    for (const stmt of sf.statements) {
+      if (!ts.isClassDeclaration(stmt) || !stmt.name) continue;
+      const isExported = stmt.modifiers?.some(
+        (m) => m.kind === ts.SyntaxKind.ExportKeyword,
+      );
+      if (isExported) names.add(stmt.name.text);
+    }
+  }
+  const dtoDir = join(repoRoot, "core", "entities", "dto");
+  for (const entry of readdirSync(dtoDir)) {
+    if (!entry.endsWith(".ts") || entry === "index.ts") continue;
+    const src = readFileSync(join(dtoDir, entry), "utf8");
+    const sf = ts.createSourceFile(entry, src, ts.ScriptTarget.Latest, true);
+    for (const stmt of sf.statements) {
+      if (
+        (ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt)) &&
+        stmt.name.text.endsWith("Dto")
+      ) {
+        names.add(stmt.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+function collectVoNormalizationExportNames(
+  repoRoot: string,
+): ReadonlySet<string> {
+  const filePath = join(
+    repoRoot,
+    "core",
+    "entities",
+    "utility",
+    "VoNormalization.ts",
+  );
+  const src = readFileSync(filePath, "utf8");
+  const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true);
+  const names = new Set<string>();
+  for (const stmt of sf.statements) {
+    const isExported = ts.canHaveModifiers(stmt)
+      ? ts
+          .getModifiers(stmt)
+          ?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      : false;
+    if (!isExported) continue;
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+      names.add(stmt.name.text);
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name)) names.add(decl.name.text);
+      }
+    } else if (
+      (ts.isTypeAliasDeclaration(stmt) || ts.isInterfaceDeclaration(stmt)) &&
+      stmt.name
+    ) {
+      names.add(stmt.name.text);
+    }
+  }
+  return names;
+}
+
+export function findLogicUnwrapAndGetValueViolations(
+  filePath: string,
+  sourceText: string,
+): string[] {
+  const sf = ts.createSourceFile(
+    filePath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const violations: string[] = [];
+  const report = (node: ts.Node, reason: string): void => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    violations.push(`${filePath}:${line + 1}: ${reason}`);
+  };
+  const isGetValueAccess = (expr: ts.Expression): boolean => {
+    const target = ts.isParenthesizedExpression(expr) ? expr.expression : expr;
+    if (
+      ts.isPropertyAccessExpression(target) &&
+      target.name.text === "getValue"
+    ) {
+      return true;
+    }
+    if (
+      ts.isElementAccessExpression(target) &&
+      ts.isStringLiteralLike(target.argumentExpression) &&
+      target.argumentExpression.text === "getValue"
+    ) {
+      return true;
+    }
+    return false;
+  };
+  const isTypeofGetValue = (expr: ts.Expression): boolean =>
+    ts.isTypeOfExpression(expr) && isGetValueAccess(expr.expression);
+  const isFunctionString = (expr: ts.Expression): boolean =>
+    ts.isStringLiteralLike(expr) && expr.text === "function";
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (
+        (op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+          op === ts.SyntaxKind.EqualsEqualsToken ||
+          op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+          op === ts.SyntaxKind.ExclamationEqualsToken) &&
+        ((isTypeofGetValue(node.left) && isFunctionString(node.right)) ||
+          (isFunctionString(node.left) && isTypeofGetValue(node.right)))
+      ) {
+        report(node, `getValue === "function" 判定は禁止: ${node.getText(sf)}`);
+      }
+      if (
+        op === ts.SyntaxKind.InKeyword &&
+        ts.isStringLiteralLike(node.left) &&
+        node.left.text === "getValue"
+      ) {
+        report(node, `"getValue" in 判定は禁止: ${node.getText(sf)}`);
+      }
+    }
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isVariableDeclaration(node) ||
+        ts.isMethodDeclaration(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name) &&
+      /^unwrap/i.test(node.name.text)
+    ) {
+      report(
+        node.name,
+        `ローカル unwrap* ヘルパー定義は禁止: ${node.name.text}`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+export function findLogicMixedVoUnionViolations(
+  filePath: string,
+  sourceText: string,
+  voAndDtoNames: ReadonlySet<string>,
+): string[] {
+  const sf = ts.createSourceFile(
+    filePath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const unwrapParens = (t: ts.TypeNode): ts.TypeNode =>
+    ts.isParenthesizedTypeNode(t) ? unwrapParens(t.type) : t;
+  const isNullishBranch = (raw: ts.TypeNode): boolean => {
+    const t = unwrapParens(raw);
+    return (
+      t.kind === ts.SyntaxKind.UndefinedKeyword ||
+      (ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword)
+    );
+  };
+
+  // 同一ファイル内の VO/DTO エイリアス（例: `type RiskFloorInput = RiskFloorVo`）も解決する
+  const knownVoOrDto = new Set<string>(voAndDtoNames);
+  const isVoOrDtoBranch = (raw: ts.TypeNode): boolean => {
+    const t = unwrapParens(raw);
+    if (ts.isTypeOperatorNode(t)) {
+      return isVoOrDtoBranch(t.type);
+    }
+    if (ts.isArrayTypeNode(t)) {
+      return isVoOrDtoBranch(t.elementType);
+    }
+    if (ts.isIndexedAccessTypeNode(t)) {
+      return isVoOrDtoBranch(t.objectType);
+    }
+    if (ts.isTypeReferenceNode(t)) {
+      const name = t.typeName.getText(sf).split(".").pop() ?? "";
+      if (knownVoOrDto.has(name)) return true;
+      if (
+        (name === "Nullable" ||
+          name === "NonNullable" ||
+          name === "Partial" ||
+          name === "Readonly" ||
+          name === "Pick" ||
+          name === "Omit" ||
+          name === "Array" ||
+          name === "ReadonlyArray") &&
+        t.typeArguments &&
+        t.typeArguments.length > 0 &&
+        t.typeArguments[0]
+      ) {
+        return isVoOrDtoBranch(t.typeArguments[0]);
+      }
+    }
+    return false;
+  };
+
+  let addedAlias = true;
+  while (addedAlias) {
+    addedAlias = false;
+    for (const stmt of sf.statements) {
+      if (
+        ts.isTypeAliasDeclaration(stmt) &&
+        !knownVoOrDto.has(stmt.name.text)
+      ) {
+        const rhs = unwrapParens(stmt.type);
+        if (ts.isUnionTypeNode(rhs)) {
+          const nonNullish = rhs.types.filter((b) => !isNullishBranch(b));
+          if (nonNullish.length > 0 && nonNullish.every(isVoOrDtoBranch)) {
+            knownVoOrDto.add(stmt.name.text);
+            addedAlias = true;
+          }
+        } else if (isVoOrDtoBranch(rhs)) {
+          knownVoOrDto.add(stmt.name.text);
+          addedAlias = true;
+        }
+      }
+    }
+  }
+
+  const violations: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isUnionTypeNode(node)) {
+      const nonNullish = node.types.filter((b) => !isNullishBranch(b));
+      if (nonNullish.length >= 2) {
+        const hasVo = nonNullish.some(isVoOrDtoBranch);
+        const hasNonVo = nonNullish.some((b) => !isVoOrDtoBranch(b));
+        if (hasVo && hasNonVo) {
+          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          violations.push(`${filePath}:${line + 1}: ${node.getText(sf)}`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+export function findLogicVoNormalizationImportViolations(
+  filePath: string,
+  sourceText: string,
+  voNormalizationExportNames: ReadonlySet<string>,
+): string[] {
+  const sf = ts.createSourceFile(
+    filePath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const violations: string[] = [];
+  const utilityNamespaceIdents = new Set<string>();
+  const report = (node: ts.Node, reason: string): void => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    violations.push(`${filePath}:${line + 1}: ${reason}`);
+  };
+  const isVoNormPath = (spec: string): boolean =>
+    /(?:^|\/)VoNormalization(?:\.[cm]?tsx?)?$/.test(spec);
+  const isUtilityBarrelPath = (spec: string): boolean =>
+    /(?:^|\/)entities\/utility(?:\/index(?:\.[cm]?tsx?)?)?$/.test(spec);
+
+  for (const stmt of sf.statements) {
+    if (
+      (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
+      stmt.moduleSpecifier &&
+      ts.isStringLiteralLike(stmt.moduleSpecifier)
+    ) {
+      const spec = stmt.moduleSpecifier.text;
+      if (isVoNormPath(spec)) {
+        report(stmt, `VoNormalization の直接 import/re-export は禁止: ${spec}`);
+        continue;
+      }
+      if (isUtilityBarrelPath(spec) && ts.isImportDeclaration(stmt)) {
+        const bindings = stmt.importClause?.namedBindings;
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const el of bindings.elements) {
+            const importedName = (el.propertyName ?? el.name).text;
+            if (voNormalizationExportNames.has(importedName)) {
+              report(
+                el,
+                `utility バレル経由での VoNormalization シンボル import は禁止: ${importedName}`,
+              );
+            }
+          }
+        } else if (bindings && ts.isNamespaceImport(bindings)) {
+          utilityNamespaceIdents.add(bindings.name.text);
+        }
+      }
+    }
+  }
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      isVoNormPath(node.arguments[0].text)
+    ) {
+      report(
+        node,
+        `VoNormalization の動的 import は禁止: ${node.arguments[0].text}`,
+      );
+    }
+    if (
+      utilityNamespaceIdents.size > 0 &&
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      utilityNamespaceIdents.has(node.expression.text) &&
+      voNormalizationExportNames.has(node.name.text)
+    ) {
+      report(
+        node,
+        `utility 名前空間経由での VoNormalization シンボル参照は禁止: ${node.getText(sf)}`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+describe("Logic VO 専用化・境界変換集約規約 (#1367)", () => {
+  const repoRoot = resolve(import.meta.dirname, "..");
+  const logicDir = join(repoRoot, "src", "logic");
+  const logicIfaceDir = join(logicDir, "interfaces");
+  const voAndDtoNames = collectVoAndDtoSymbolNames(repoRoot);
+  const voNormExports = collectVoNormalizationExportNames(repoRoot);
+
+  it("src/logic/** および WorkspaceFileReader.ts に getValue === 'function'・'getValue' in・ローカル unwrap* 定義が 0 件である", () => {
+    const targets = [
+      ...collectTsFiles(logicDir),
+      join(repoRoot, "src", "workspace", "implement", "WorkspaceFileReader.ts"),
+    ];
+    const violations = targets.flatMap((abs) =>
+      findLogicUnwrapAndGetValueViolations(
+        abs.slice(repoRoot.length + 1),
+        readFileSync(abs, "utf8"),
+      ),
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it("unwrap* / getValue 判定検査は違反コードが混入すると確実に失敗する", () => {
+    assert.equal(
+      findLogicUnwrapAndGetValueViolations(
+        "src/logic/implement/Bad.ts",
+        'const x = typeof v.getValue === "function" ? v.getValue() : v;',
+      ).length,
+      1,
+    );
+    assert.equal(
+      findLogicUnwrapAndGetValueViolations(
+        "src/logic/implement/Bad.ts",
+        'const x = "getValue" in rawPattern ? rawPattern.getValue() : "";',
+      ).length,
+      1,
+    );
+    assert.equal(
+      findLogicUnwrapAndGetValueViolations(
+        "src/logic/implement/Bad.ts",
+        "const unwrapLimit = (v: unknown) => v; function unwrapStr(s: string) { return s; }",
+      ).length,
+      2,
+    );
+  });
+
+  it("src/logic/interfaces/** に VO とプリミティブ／非 VO の混在ユニオン型が 0 件である", () => {
+    assert.ok(voAndDtoNames.has("PositiveIntVo"));
+    assert.ok(voAndDtoNames.has("RiskMatrixDto"));
+    const ifaceFiles = collectTsFiles(logicIfaceDir);
+    assert.ok(ifaceFiles.length >= 25);
+    const violations = ifaceFiles.flatMap((abs) =>
+      findLogicMixedVoUnionViolations(
+        abs.slice(repoRoot.length + 1),
+        readFileSync(abs, "utf8"),
+        voAndDtoNames,
+      ),
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it("混在ユニオン検査は VO 同士や VO | null | undefined を許可し、VO + プリミティブ／Plain／Value 混在で失敗する", () => {
+    assert.deepEqual(
+      findLogicMixedVoUnionViolations(
+        "src/logic/interfaces/IOkLogic.ts",
+        `
+        export type Mode = "group" | "sync";
+        export interface IOkLogic {
+          a(limit?: PositiveIntVo | null): TitleVo | TextVo;
+          b(body: BodyVo | null | undefined, deps?: readonly (number | string)[]): void;
+        }
+        `,
+        voAndDtoNames,
+      ),
+      [],
+    );
+    for (const badType of [
+      "PositiveIntVo | number | null",
+      "LabelName | string",
+      "FlagVo | boolean",
+      "RiskMatrixDto | RiskMatrixPlain",
+      "RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue",
+      "TextVo | { readonly filePath: TextVo }",
+    ]) {
+      assert.equal(
+        findLogicMixedVoUnionViolations(
+          "src/logic/interfaces/IBadLogic.ts",
+          `export interface IBadLogic { run(x: ${badType}): void; }`,
+          voAndDtoNames,
+        ).length,
+        1,
+        `expected violation for ${badType}`,
+      );
+    }
+  });
+
+  it("src/logic/** から VoNormalization が直接・バレル経由ともに一切 import されていない", () => {
+    assert.ok(voNormExports.has("toPositiveIntVoOrNull"));
+    assert.ok(voNormExports.has("toLabelNameList"));
+    const violations = collectTsFiles(logicDir).flatMap((abs) =>
+      findLogicVoNormalizationImportViolations(
+        abs.slice(repoRoot.length + 1),
+        readFileSync(abs, "utf8"),
+        voNormExports,
+      ),
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it("VoNormalization 参照禁止検査は直接 import・バレル named import・名前空間参照で失敗し、他の utility import は許可する", () => {
+    assert.deepEqual(
+      findLogicVoNormalizationImportViolations(
+        "src/logic/implement/OkLogic.ts",
+        'import { isAcceptanceCriteriaSatisfied } from "../../../core/entities/utility/index.ts";',
+        voNormExports,
+      ),
+      [],
+    );
+    assert.equal(
+      findLogicVoNormalizationImportViolations(
+        "src/logic/implement/Bad1.ts",
+        'import { toPositiveIntVoOrNull } from "../../../core/entities/utility/VoNormalization.ts";',
+        voNormExports,
+      ).length,
+      1,
+    );
+    assert.equal(
+      findLogicVoNormalizationImportViolations(
+        "src/logic/implement/Bad2.ts",
+        'import { toLabelNameList } from "../../../core/entities/utility/index.ts";',
+        voNormExports,
+      ).length,
+      1,
+    );
+    assert.equal(
+      findLogicVoNormalizationImportViolations(
+        "src/logic/implement/Bad3.ts",
+        'import * as util from "../../../core/entities/utility/index.ts"; const v = util.toCountVo(1);',
+        voNormExports,
+      ).length,
+      1,
+    );
+  });
+});
