@@ -9,6 +9,16 @@
 
 ## [Unreleased]
 
+## [4.6.1] - 2026-12-24
+
+破壊的変更: なし
+
+呼び出し側の更新: 不要
+
+### Changed
+
+- Reusable Workflow および `translate-readme.yml` で使用する `actions/create-github-app-token` を v3.4.0 から v3.5.0 に更新 (#1369)
+
 ## [4.6.0] - 2026-12-24
 
 破壊的変更: なし
@@ -783,7 +793,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...HEAD
+[4.6.1]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/mamepon-developers/toheros/compare/v4.3.0...v4.4.0

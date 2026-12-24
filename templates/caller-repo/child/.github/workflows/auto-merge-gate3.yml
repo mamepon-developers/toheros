@@ -54,7 +54,7 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-    uses: mamepon-developers/toheros/.github/workflows/reusable-auto-merge-gate3.yml@df72eaa2b89422950feaaf1dafc790a4f926f070 # v4.6.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-auto-merge-gate3.yml@a8eaf0b6f42dcae4ed0417012fbb747362d314c9 # v4.6.1
     with:
       pr-number: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || '' }}
       gh-app-id: ${{ vars.GH_APP_ID }}
