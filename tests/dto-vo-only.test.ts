@@ -326,10 +326,14 @@ const SRC_DTO_ALLOWLIST: ReadonlySet<string> = new Set([
   "src/handler/interfaces/IPromoteReleaseHandler.ts",
   "src/handler/interfaces/ISyncKanbanHandler.ts",
   "src/handler/interfaces/IWriteSpecHandler.ts",
+  "src/logic/interfaces/IBranchNamingLogic.ts",
+  "src/logic/interfaces/IDecompositionLogic.ts",
+  "src/logic/interfaces/IDiscoveryLogic.ts",
   "src/logic/interfaces/IKanbanLogic.ts",
-  "src/logic/interfaces/IPrMergeLogic.ts",
-  "src/logic/interfaces/IProjectLogic.ts",
+  "src/logic/interfaces/IReleasePromotionLogic.ts",
+  "src/logic/interfaces/IRevisionLogic.ts",
   "src/logic/interfaces/IRiskLogic.ts",
+  "src/logic/interfaces/ISyncLogic.ts",
 ]);
 
 function walkDir(dir: string, out: string[] = []): string[] {

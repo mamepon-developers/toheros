@@ -24,10 +24,7 @@ import { GitHubRepositoryFileApi } from "../src/client/implement/GitHubRepositor
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
-import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { ActionOutputPresenter } from "../src/presenter/implement/ActionOutputPresenter.ts";
 import { IssuePresenter } from "../src/presenter/implement/IssuePresenter.ts";
 import { RouterConfigSource } from "../src/router/implement/shared/RouterConfigSource.ts";
@@ -39,12 +36,7 @@ const PARENT = "owner/parent";
 const SECRET = "ghs_secret_parent_config_token";
 const REPO_ROOT = join(import.meta.dirname, "..");
 
-const kanbanLogic = new KanbanLogic();
-const prMergeLogic = new PrMergeLogic(
-  new RiskLogic(kanbanLogic),
-  kanbanLogic,
-  new DiffGuardrailLogic(),
-);
+const discoveryLogic = new DiscoveryLogic();
 const configLogic = new ConfigLogic(new BranchLogic());
 
 describe("ConfigLogic: loop.discoveredFromChildren.maxOpenPerChild / maxOpenTotal", () => {
@@ -139,12 +131,12 @@ describe("PrMergeLogic.countDiscoveredIssues", () => {
   it("有効な Discovered-From を持つ本文だけを 1 Issue につき 1 件として数える", () => {
     const childA = new RepositorySlug("owner/child-a");
     const childB = new RepositorySlug("owner/child-b");
-    const bodySingle = prMergeLogic.buildDiscoveredIssueBody("詳細", childA);
+    const bodySingle = discoveryLogic.buildDiscoveredIssueBody("詳細", childA);
     const bodyDuplicatedLines = `${bodySingle}\n\n${getMessages("ja").specAuthorNotesBlock(bodySingle)}`;
     const bodies = [
       bodySingle,
       bodyDuplicatedLines,
-      prMergeLogic.buildDiscoveredIssueBody("", childB),
+      discoveryLogic.buildDiscoveredIssueBody("", childB),
       "Discovered-From: Owner/Child-C\r\n",
       "<!-- Discovered-From: owner/commented -->",
       "本文中の言及 Discovered-From: owner/prose",
@@ -154,13 +146,13 @@ describe("PrMergeLogic.countDiscoveredIssues", () => {
       null,
       undefined,
     ];
-    assert.equal(prMergeLogic.countDiscoveredIssues(bodies), 4);
+    assert.equal(discoveryLogic.countDiscoveredIssues(bodies), 4);
   });
 });
 
 describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
   const evalPlain = (
-    input: Parameters<PrMergeLogic["evaluateParentDiscoveryQuota"]>[0],
+    input: Parameters<DiscoveryLogic["evaluateParentDiscoveryQuota"]>[0],
   ) => {
     const frozenInput = Object.freeze({
       ...input,
@@ -172,7 +164,7 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
           }
         : {}),
     });
-    const decision = prMergeLogic.evaluateParentDiscoveryQuota(frozenInput);
+    const decision = discoveryLogic.evaluateParentDiscoveryQuota(frozenInput);
     return {
       canCreate: decision.canCreate.getValue(),
       remainingCount: decision.remainingCount.getValue(),
@@ -580,12 +572,13 @@ async function runScenario(options: RunQuotaScenarioOptions = {}) {
     issueApi,
     env,
     undefined,
-    prMergeLogic,
+    discoveryLogic,
+    undefined,
     { stepSummaryFilePath: () => new TextVo(summaryPath) } as never,
   );
   const handler = new DeployAndDiscoverHandler(
     configLogic,
-    prMergeLogic,
+    discoveryLogic,
     {
       runJson: async (input: { variables: TemplateVariablesVo }) => {
         prompts.push(input.variables.toPlain().RECENT_ISSUES_LIST ?? "");

@@ -40,7 +40,7 @@ import {
   buildThinkContainer,
   runWorkflowStage,
 } from "../src/di.config.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../src/logic/interfaces/IRevisionLogic.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
@@ -688,9 +688,9 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
     assert.equal(sanitizedStraddle.text.includes("ghp_"), false);
     assert.equal(sanitizedStraddle.text.includes("BOUNDARYSECRET"), false);
 
-    // 4. PrMergeLogic.formatCiFailureFeedback の全体サイズ上限とバッククォート無害化
+    // 4. RevisionLogic.formatCiFailureFeedback の全体サイズ上限とバッククォート無害化
     const c = buildThinkContainer({});
-    const logic = c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const logic = c.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
     const manyRuns = Array.from({ length: 8 }, (_, idx) => ({
       name: new TextVo(`job-${idx + 1}`),
       conclusion: new TextVo("failure"),

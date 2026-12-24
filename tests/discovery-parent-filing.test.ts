@@ -15,14 +15,13 @@ import {
   TrackerScopeVo,
 } from "../core/entities/vo/index.ts";
 import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic();
 const risk = new RiskLogic(kanban);
-const logic = new PrMergeLogic(risk, kanban, new DiffGuardrailLogic());
+const logic = new DiscoveryLogic();
 const self = new RepositorySlug("Owner/child");
 const other = new RepositorySlug("owner/other");
 const scope = TrackerScopeVo.github("owner/parent");

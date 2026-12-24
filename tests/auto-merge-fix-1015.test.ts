@@ -44,7 +44,7 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -63,9 +63,8 @@ const kanbanLogic = new KanbanLogic();
 const riskLogic = new RiskLogic(kanbanLogic);
 const diffGuardrailLogic = new DiffGuardrailLogic();
 const configLogic = new ConfigLogic(branchLogic);
-const prMergeLogic = new PrMergeLogic(
+const releasePromotionLogic = new ReleasePromotionLogic(
   riskLogic,
-  kanbanLogic,
   diffGuardrailLogic,
 );
 const defaultConfig = (locale: "ja" | "en" = "ja") =>
@@ -181,7 +180,7 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
   });
 
   it("PrMergeLogic.evaluateReleasePromotion（A案）: auto-release:blocked でも headCiState=succeeded なら昇格許可し、failed なら明確な理由で保留する", () => {
-    const logic = prMergeLogic;
+    const logic = releasePromotionLogic;
     const blockedLabels = [
       new LabelName("AI"),
       new LabelName(LABEL_AUTO_RELEASE_BLOCKED),
@@ -216,7 +215,7 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
 
     const handler = new PromoteReleaseHandler(
       configLogic,
-      prMergeLogic,
+      releasePromotionLogic,
       diffGuardrailLogic,
       { hasConfiguredAuth: () => false } as never,
       { runAgent: async () => {} } as never,
@@ -327,7 +326,7 @@ describe("Issue #1015 Fix 1: Gate 2 Wait 復帰と人間 APPROVED + CI green に
     const waitComments: string[] = [];
     const handler = new PromoteReleaseHandler(
       configLogic,
-      prMergeLogic,
+      releasePromotionLogic,
       diffGuardrailLogic,
       { hasConfiguredAuth: () => false } as never,
       { runAgent: async () => {} } as never,
@@ -577,7 +576,7 @@ describe("Issue #1015 Fix 3: 早期 Approve 時の InReview 維持とマージ�
 
     const handler = new PromoteReleaseHandler(
       configLogic,
-      prMergeLogic,
+      releasePromotionLogic,
       diffGuardrailLogic,
       { hasConfiguredAuth: () => false } as never,
       { runAgent: async () => {} } as never,

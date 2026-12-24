@@ -53,7 +53,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
 import type {
@@ -69,7 +69,8 @@ const toErrText = (e: unknown): string | null =>
 export class RevisePrThinkHandler implements IRevisePrThinkHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
@@ -175,7 +176,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       replyTargets =
         ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId
           ? []
-          : this.prMergeLogic.selectRevisionReplyTargetComments(
+          : this.revisionLogic.selectRevisionReplyTargetComments(
               ctx.inlineComments,
               targetRev?.id ?? ctx.targetReviewId,
             );

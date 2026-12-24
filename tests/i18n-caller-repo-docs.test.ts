@@ -18,7 +18,7 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -335,7 +335,9 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
     const container = createContainer({});
     const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
-    const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const prMergeLogic = container.get<IReleasePromotionLogic>(
+      DI_TYPES.ReleasePromotionLogic,
+    );
 
     const normalized = configLogic.normalizeConfig(
       configLogic.parseConfigJson(raw, "repo config"),

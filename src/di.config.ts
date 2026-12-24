@@ -71,23 +71,30 @@ import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandl
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
 import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateReadmeHandler.ts";
 import { BranchLogic } from "./logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "./logic/implement/BranchNamingLogic.ts";
 import { CacheLogic } from "./logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "./logic/implement/ConfigLogic.ts";
 import { CostDashboardLogic } from "./logic/implement/CostDashboardLogic.ts";
 import { CostDashboardRenderLogic } from "./logic/implement/CostDashboardRenderLogic.ts";
+import { DecompositionLogic } from "./logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "./logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "./logic/implement/DiscoveryLogic.ts";
 import { EngineOriginLogic } from "./logic/implement/EngineOriginLogic.ts";
 import { EvaluateGateThinkResultLogic } from "./logic/implement/EvaluateGateThinkResultLogic.ts";
 import { ExecutionProfileLogic } from "./logic/implement/ExecutionProfileLogic.ts";
 import { FileBundleLogic } from "./logic/implement/FileBundleLogic.ts";
 import { HierarchyTermLogic } from "./logic/implement/HierarchyTermLogic.ts";
 import { KanbanLogic } from "./logic/implement/KanbanLogic.ts";
+import { ParentAggregationLogic } from "./logic/implement/ParentAggregationLogic.ts";
+import { ParentSplitLogic } from "./logic/implement/ParentSplitLogic.ts";
 import { PatchVerificationLogic } from "./logic/implement/PatchVerificationLogic.ts";
-import { PrMergeLogic } from "./logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "./logic/implement/ProjectLogic.ts";
+import { ProtectedPathLogic } from "./logic/implement/ProtectedPathLogic.ts";
 import { ReadmeTranslationLogic } from "./logic/implement/ReadmeTranslationLogic.ts";
+import { ReleasePromotionLogic } from "./logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "./logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "./logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "./logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "./logic/implement/SyncLogic.ts";
 import { TokenScopeLogic } from "./logic/implement/TokenScopeLogic.ts";
 import { VersionLogic } from "./logic/implement/VersionLogic.ts";
 import { WorkflowPinLogic } from "./logic/implement/WorkflowPinLogic.ts";
@@ -295,8 +302,15 @@ export function buildBaseContainer(
     [DI_TYPES.RiskLogic, RiskLogic],
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.HierarchyTermLogic, HierarchyTermLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
-    [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.DiscoveryLogic, DiscoveryLogic],
+    [DI_TYPES.RevisionLogic, RevisionLogic],
+    [DI_TYPES.ReleasePromotionLogic, ReleasePromotionLogic],
+    [DI_TYPES.ProtectedPathLogic, ProtectedPathLogic],
+    [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
+    [DI_TYPES.ParentSplitLogic, ParentSplitLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
     [DI_TYPES.OidcAuthProvider, OidcAuthProviderImpl],
     [DI_TYPES.ClaudeRepository, ClaudeRepositoryImpl],

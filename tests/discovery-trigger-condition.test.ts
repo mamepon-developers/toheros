@@ -20,16 +20,18 @@ import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAd
 import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeployAndDiscoverHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IDiscoveryLogic } from "../src/logic/interfaces/IDiscoveryLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
@@ -46,8 +48,10 @@ const createLogicContainer = (): Container => {
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
-    [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.DiscoveryLogic, DiscoveryLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
   ] as const)
     c.bind(t)
       .to(impl as never)
@@ -56,8 +60,8 @@ const createLogicContainer = (): Container => {
 };
 
 describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / releasedCount)", () => {
-  const logic = createLogicContainer().get<IPrMergeLogic>(
-    DI_TYPES.PrMergeLogic,
+  const logic = createLogicContainer().get<IDiscoveryLogic>(
+    DI_TYPES.DiscoveryLogic,
   );
   const loopConfig = { enabled: true, maxOpenAiBacklogIssues: 2 };
 

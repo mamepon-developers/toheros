@@ -3,6 +3,7 @@ import {
   PARENT_SPLIT_START_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  IssueContextDto,
   ParentSplitMatchDto,
   ParentSplitPlanDto,
   ParentSplitRecordDto,
@@ -11,9 +12,9 @@ import type {
 import {
   BodyVo,
   IssueNumber,
+  type RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { IProjectLogic } from "../interfaces/IProjectLogic.ts";
 import { scanParentBody } from "./ParentSplitParsing.ts";
 
 const RECORD_RE = /^\s*<!-- toheros:parent-split:record (\{.*\}) -->\s*$/;
@@ -118,7 +119,15 @@ export function planParentSplit({
   parentRepository,
   parentBody,
   existingSubIssues = [],
-}: Parameters<IProjectLogic["planParentSplit"]>[0]): ParentSplitPlanDto {
+}: {
+  readonly units: readonly ParentSplitUnitDto[];
+  readonly parentRepository: RepositorySlug;
+  readonly parentBody?: BodyVo | string | null;
+  readonly existingSubIssues?: readonly Pick<
+    IssueContextDto,
+    "repository" | "issueNumber" | "title"
+  >[];
+}): ParentSplitPlanDto {
   const repository = parentRepository.getValue().toLowerCase(),
     // 記録は番号のみを持つため、別リポジトリの Sub-issue は対象外
     subIssues = existingSubIssues

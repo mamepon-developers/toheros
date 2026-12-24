@@ -53,10 +53,12 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import { SyncKanbanHandler } from "../src/handler/implement/SyncKanbanHandler.ts";
+import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
+import type { IParentAggregationLogic } from "../src/logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../src/logic/interfaces/IStateTransitionLogic.ts";
+import type { ISyncLogic } from "../src/logic/interfaces/ISyncLogic.ts";
 import type { IVersionLogic } from "../src/logic/interfaces/IVersionLogic.ts";
 import { KanbanPresenter } from "../src/presenter/implement/KanbanPresenter.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -84,7 +86,11 @@ function makeServices() {
   return {
     configLogic: c.get<IConfigLogic>(DI_TYPES.ConfigLogic),
     kanbanLogic: c.get<IKanbanLogic>(DI_TYPES.KanbanLogic),
-    projectLogic: c.get<IProjectLogic>(DI_TYPES.ProjectLogic),
+    parentAggregationLogic: c.get<IParentAggregationLogic>(
+      DI_TYPES.ParentAggregationLogic,
+    ),
+    syncLogic: c.get<ISyncLogic>(DI_TYPES.SyncLogic),
+    branchNamingLogic: c.get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic),
     stateTransition: c.get<IStateTransitionLogic>(
       DI_TYPES.StateTransitionLogic,
     ),
@@ -529,8 +535,14 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
     readonly parentBody?: string;
     readonly subIssues: readonly IssueContextDto[];
   }) {
-    const { configLogic, projectLogic, stateTransition, versionLogic } =
-      makeServices();
+    const {
+      configLogic,
+      parentAggregationLogic,
+      syncLogic,
+      branchNamingLogic,
+      stateTransition,
+      versionLogic,
+    } = makeServices();
     const config = configLogic.normalizeConfig({
       board: { owner: "acme", projectNumber: 1 },
       repositories: {
@@ -603,7 +615,9 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
     } as unknown as IPullRequestPresenter;
 
     const handler = new AdvanceParentProjectHandler(
-      projectLogic,
+      parentAggregationLogic,
+      syncLogic,
+      branchNamingLogic,
       prPresenter,
       issuePresenter,
       versionLogic,
@@ -928,7 +942,7 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
   });
 
   it("既存の status:* 同期（projectgroup / taskgroup / backlog / ready / inprogress / inreview / release / wait / done）および ProjectGroup / TaskGroup 親挙動に影響がない", async () => {
-    const { kanbanLogic, projectLogic } = makeServices();
+    const { kanbanLogic, syncLogic } = makeServices();
     for (const key of [
       "projectgroup",
       "taskgroup",
@@ -952,14 +966,14 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
 
     // ProjectGroup / TaskGroup は isSyncParentIssue === false のまま維持され、自動クローズ対象にならない
     assert.equal(
-      projectLogic.isSyncParentIssue({
+      syncLogic.isSyncParentIssue({
         parentLabels: [new LabelName("status:projectgroup")],
         parentBody: "<!-- ai-project-decomposed -->",
       }),
       false,
     );
     assert.equal(
-      projectLogic.isSyncParentIssue({
+      syncLogic.isSyncParentIssue({
         parentLabels: [new LabelName("status:taskgroup")],
         parentBody: "<!-- ai-project-decomposed -->",
       }),

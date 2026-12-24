@@ -37,7 +37,7 @@ import type { IAutoMergeGate3Handler } from "../src/handler/interfaces/IAutoMerg
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IProtectedPathLogic } from "../src/logic/interfaces/IProtectedPathLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -356,7 +356,19 @@ describe("Security: untrusted input filtering (author_association)", () => {
         /\b(?:IssueEventInputDto|IssueCommentInputDto)\b/,
       ],
       [
-        "src/logic/interfaces/IPrMergeLogic.ts",
+        "src/logic/interfaces/IDiscoveryLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IRevisionLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IReleasePromotionLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IProtectedPathLogic.ts",
         /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
       ],
       [
@@ -477,7 +489,9 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
 });
 
 describe("Security: protected paths are rejected before push", () => {
-  const logic = createContainer({}).get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  const logic = createContainer({}).get<IProtectedPathLogic>(
+    DI_TYPES.ProtectedPathLogic,
+  );
   it("findProtectedPathChanges detects workflow / config edits", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(

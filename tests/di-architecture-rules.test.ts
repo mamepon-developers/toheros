@@ -69,8 +69,15 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       DI_TYPES.WorkspaceFileReader,
       DI_TYPES.RiskLogic,
       DI_TYPES.KanbanLogic,
-      DI_TYPES.ProjectLogic,
-      DI_TYPES.PrMergeLogic,
+      DI_TYPES.DiscoveryLogic,
+      DI_TYPES.RevisionLogic,
+      DI_TYPES.ReleasePromotionLogic,
+      DI_TYPES.ProtectedPathLogic,
+      DI_TYPES.BranchNamingLogic,
+      DI_TYPES.DecompositionLogic,
+      DI_TYPES.SyncLogic,
+      DI_TYPES.ParentAggregationLogic,
+      DI_TYPES.ParentSplitLogic,
       DI_TYPES.OidcAuthProvider,
       DI_TYPES.ClaudeRepository,
       DI_TYPES.ClientLabelApi,
@@ -995,5 +1002,374 @@ describe("interface の任意メソッド禁止と DI 依存への ?.() 呼び�
       visit(sf);
     }
     assert.deepEqual(offenders, []);
+  });
+});
+
+export const MAX_LOGIC_IMPLEMENT_LINES = 600;
+
+/**
+ * #1365 時点で既に 600 行を超えている既存 Logic 実装ファイルの凍結上限マップ。
+ * これらが現在行数を 1 行でも超えた場合、または 600 行以下に削減されたのに例外リストに残っている場合は違反とする。
+ */
+export const FROZEN_LOGIC_LINE_EXCEPTIONS: Readonly<Record<string, number>> = {
+  "ConfigLogic.ts": 725,
+  "CostDashboardClientAssets.ts": 619,
+  "CostDashboardLogic.ts": 692,
+  "CostDashboardRenderLogic.ts": 601,
+  "FileBundleLogic.ts": 789,
+  "RiskLogic.ts": 812,
+};
+
+export function findLogicLineLimitViolations(
+  filePath: string,
+  sourceText: string,
+  maxLines: number = MAX_LOGIC_IMPLEMENT_LINES,
+  exceptions: Readonly<Record<string, number>> = FROZEN_LOGIC_LINE_EXCEPTIONS,
+): string[] {
+  const fileName = filePath.split("/").pop() ?? filePath;
+  const lines = sourceText.replace(/\n$/, "").split("\n").length;
+  const frozenMax = exceptions[fileName];
+  if (frozenMax !== undefined) {
+    if (lines <= maxLines) {
+      return [
+        `${filePath}: ${lines} 行は通常上限 ${maxLines} 行以下のため FROZEN_LOGIC_LINE_EXCEPTIONS から削除してください`,
+      ];
+    }
+    return lines > frozenMax
+      ? [`${filePath}: ${lines} 行 (凍結上限 ${frozenMax} 行)`]
+      : [];
+  }
+  return lines > maxLines
+    ? [`${filePath}: ${lines} 行 (上限 ${maxLines} 行)`]
+    : [];
+}
+
+function collectInterfaceMethods(filePath: string): string[] {
+  const src = readFileSync(filePath, "utf8");
+  const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true);
+  const methods: string[] = [];
+  for (const stmt of sf.statements) {
+    if (ts.isInterfaceDeclaration(stmt) && stmt.name.text.endsWith("Logic")) {
+      for (const member of stmt.members) {
+        if (ts.isMethodSignature(member)) {
+          methods.push(member.name.getText(sf));
+        }
+      }
+    }
+  }
+  return methods;
+}
+
+describe("PrMergeLogic / ProjectLogic ドメイン分割と Logic 行数上限規約 (#1365)", () => {
+  const repoRoot = resolve(import.meta.dirname, "..");
+  const logicImplDir = join(repoRoot, "src", "logic", "implement");
+  const logicIfaceDir = join(repoRoot, "src", "logic", "interfaces");
+
+  const splitLogicTokens = [
+    DI_TYPES.DiscoveryLogic,
+    DI_TYPES.RevisionLogic,
+    DI_TYPES.ReleasePromotionLogic,
+    DI_TYPES.ProtectedPathLogic,
+    DI_TYPES.BranchNamingLogic,
+    DI_TYPES.DecompositionLogic,
+    DI_TYPES.SyncLogic,
+    DI_TYPES.ParentAggregationLogic,
+    DI_TYPES.ParentSplitLogic,
+  ] as const;
+
+  it("createContainer / buildDecideContainer / buildThinkContainer で 9 つの新 Logic と関連 Handler・ContextLoader がすべて解決できる", () => {
+    for (const [label, container] of [
+      ["createContainer", createContainer({})],
+      ["buildDecideContainer", buildDecideContainer({})],
+      ["buildThinkContainer", buildThinkContainer({})],
+    ] as const) {
+      for (const token of splitLogicTokens) {
+        const a = container.get<unknown>(token);
+        const b = container.get<unknown>(token);
+        assert.ok(a, `${label}: expected binding for ${String(token)}`);
+        assert.equal(a, b, `${label}: expected singleton for ${String(token)}`);
+      }
+      for (const token of [
+        DI_TYPES.AdvanceParentProjectHandler,
+        DI_TYPES.SyncKanbanHandler,
+        DI_TYPES.DecomposeProjectHandler,
+        DI_TYPES.DeployAndDiscoverHandler,
+        DI_TYPES.PrBundleLoader,
+        DI_TYPES.AutoMergeGate3ContextLoader,
+        DI_TYPES.DeployAndDiscoverContextLoader,
+        DI_TYPES.EvaluateGateBundleLoader,
+        DI_TYPES.ImplementBundleLoader,
+        DI_TYPES.ImplementContextLoader,
+        DI_TYPES.PromoteReleaseBundleLoader,
+        DI_TYPES.PromoteReleaseContextLoader,
+        DI_TYPES.RevisePrBundleLoader,
+        DI_TYPES.WorkflowContextLoader,
+      ] as const) {
+        assert.ok(
+          container.get<unknown>(token),
+          `${label}: expected ${String(token)} to resolve`,
+        );
+      }
+    }
+    const decideContainer = buildDecideContainer({});
+    assert.ok(decideContainer.get(DI_TYPES.ReviseDecideHandler));
+
+    const thinkContainer = buildThinkContainer({});
+    for (const token of [
+      DI_TYPES.ImplementThinkHandler,
+      DI_TYPES.ImplementHandler,
+      DI_TYPES.RevisePrThinkHandler,
+      DI_TYPES.RevisePrApplySupport,
+      DI_TYPES.RevisePrHandler,
+      DI_TYPES.PromoteReleaseEffects,
+      DI_TYPES.PromoteReleasePrepareHandler,
+      DI_TYPES.PromoteReleaseThinkHandler,
+      DI_TYPES.PromoteReleaseHandler,
+      DI_TYPES.AutoMergeGate3Handler,
+    ] as const) {
+      assert.ok(thinkContainer.get(token), `think: ${String(token)}`);
+    }
+
+    const fullContainer = createContainer({});
+    assert.ok(fullContainer.get(DI_TYPES.ImplementApplySupport));
+    assert.ok(fullContainer.get(DI_TYPES.ImplementApplyHandler));
+    assert.ok(fullContainer.get(DI_TYPES.PromoteReleaseApplyHandler));
+  });
+
+  it("旧 PrMergeLogic / ProjectLogic ファイル・インターフェース・DI トークンが存在せず、旧 55 公開メソッドが 9 つの新 interface のいずれか 1 つだけに存在する", () => {
+    const diKeys = Object.keys(DI_TYPES);
+    assert.equal(diKeys.includes("PrMergeLogic"), false);
+    assert.equal(diKeys.includes("ProjectLogic"), false);
+    const implFiles = readdirSync(logicImplDir);
+    const ifaceFiles = readdirSync(logicIfaceDir);
+    assert.equal(implFiles.includes("PrMergeLogic.ts"), false);
+    assert.equal(implFiles.includes("ProjectLogic.ts"), false);
+    assert.equal(ifaceFiles.includes("IPrMergeLogic.ts"), false);
+    assert.equal(ifaceFiles.includes("IProjectLogic.ts"), false);
+
+    const expectedFormerMethods = [
+      // Former PrMergeLogic (28 methods)
+      "resolveLatestApprovedCommitId",
+      "countHumanChangesRequestedReviews",
+      "evaluateGate3AutoMerge",
+      "extractLinkedIssueNumber",
+      "selectRevisionReplyTargetComments",
+      "sanitizeRevisionReplies",
+      "selectPendingRevisionReview",
+      "buildRevisionSummaryComment",
+      "formatCiFailureFeedback",
+      "formatReviewFeedback",
+      "evaluateReviewRevision",
+      "evaluateRevisionDecision",
+      "evaluateReleasePromotion",
+      "evaluateMergeConflictAction",
+      "canAttemptAiConflictResolution",
+      "hasUnresolvedConflictMarkers",
+      "findProtectedPathChanges",
+      "shouldExplicitlyCloseLinkedIssueAfterMerge",
+      "classifyLoopMergeTrigger",
+      "buildDiscoveredIssueBody",
+      "extractDiscoveredFrom",
+      "countIssuesDiscoveredFrom",
+      "countDiscoveredIssues",
+      "isDuplicateIssueTitle",
+      "evaluateChildDiscoveryAcceptance",
+      "resolveDiscoveryTargetRepository",
+      "evaluateDiscoveryQuota",
+      "evaluateParentDiscoveryQuota",
+      // Former ProjectLogic (27 methods)
+      "isProjectIssue",
+      "resolveTerminalStatus",
+      "evaluateDecompositionEligibility",
+      "resolveDecompositionMode",
+      "evaluateSyncEligibility",
+      "normalizeSyncChildRepositories",
+      "extractExistingSyncedIssues",
+      "planSyncTargetIssues",
+      "normalizeDecomposedChildTask",
+      "resolveChildTaskDependencyGraph",
+      "resolveTargetRepository",
+      "resolveGroupDecompositionTargets",
+      "formatIssueReference",
+      "buildProjectBaseBranch",
+      "buildIssueWorkingBranch",
+      "resolveImplementationBaseBranch",
+      "aggregateParentStatus",
+      "evaluateParentProjectCompletion",
+      "isSyncParentIssue",
+      "evaluateSyncParentCompletion",
+      "evaluateProjectIntegrationAction",
+      "parseParentSplitUnits",
+      "evaluateParentSplitEligibility",
+      "planParentSplit",
+      "readParentSplitRecords",
+      "writeParentSplitRecords",
+      "resolveSyncParentAssessment",
+    ];
+    assert.equal(expectedFormerMethods.length, 55);
+
+    const splitInterfaces = [
+      "IDiscoveryLogic.ts",
+      "IRevisionLogic.ts",
+      "IReleasePromotionLogic.ts",
+      "IProtectedPathLogic.ts",
+      "IBranchNamingLogic.ts",
+      "IDecompositionLogic.ts",
+      "ISyncLogic.ts",
+      "IParentAggregationLogic.ts",
+      "IParentSplitLogic.ts",
+    ];
+    const methodOwners = new Map<string, string[]>();
+    for (const ifaceFile of splitInterfaces) {
+      for (const m of collectInterfaceMethods(join(logicIfaceDir, ifaceFile))) {
+        const owners = methodOwners.get(m) ?? [];
+        owners.push(ifaceFile);
+        methodOwners.set(m, owners);
+      }
+    }
+    assert.equal(methodOwners.size, 55);
+    for (const expected of expectedFormerMethods) {
+      assert.equal(
+        methodOwners.get(expected)?.length,
+        1,
+        `Method "${expected}" must exist in exactly 1 split interface, found in: ${JSON.stringify(methodOwners.get(expected) ?? [])}`,
+      );
+    }
+  });
+
+  it("ParentAggregationLogic → SyncLogic → DecompositionLogic の単方向依存が守られ、logic 実装間の循環依存が 0 件である", () => {
+    const parentAggImports = extractImports(
+      readFileSync(join(logicImplDir, "ParentAggregationLogic.ts"), "utf8"),
+    );
+    const syncImports = extractImports(
+      readFileSync(join(logicImplDir, "SyncLogic.ts"), "utf8"),
+    );
+    const decompImports = extractImports(
+      readFileSync(join(logicImplDir, "DecompositionLogic.ts"), "utf8"),
+    );
+
+    assert.equal(
+      parentAggImports.some((s) => s.endsWith("/ISyncLogic.ts")),
+      true,
+    );
+    assert.equal(
+      parentAggImports.some((s) => s.includes("DecompositionLogic")),
+      false,
+    );
+    assert.equal(
+      syncImports.some((s) => s.endsWith("/IDecompositionLogic.ts")),
+      true,
+    );
+    assert.equal(
+      syncImports.some((s) => s.includes("ParentAggregationLogic")),
+      false,
+    );
+    assert.equal(
+      decompImports.some(
+        (s) => s.includes("SyncLogic") || s.includes("ParentAggregationLogic"),
+      ),
+      false,
+    );
+
+    // Build adjacency graph among all Logic services (mapping I<Name>Logic -> <Name>Logic)
+    const implFiles = readdirSync(logicImplDir).filter((f) =>
+      f.endsWith(".ts"),
+    );
+    const adj = new Map<string, string[]>();
+    for (const file of implFiles) {
+      const node = file.replace(/\.ts$/, "");
+      const specs = extractImports(
+        readFileSync(join(logicImplDir, file), "utf8"),
+      );
+      const deps: string[] = [];
+      for (const spec of specs) {
+        if (!spec.startsWith(".")) continue;
+        const resolvedBase = (spec.split("/").pop() ?? "").replace(/\.ts$/, "");
+        const targetNode =
+          resolvedBase.startsWith("I") && resolvedBase.endsWith("Logic")
+            ? resolvedBase.slice(1)
+            : resolvedBase;
+        if (targetNode && targetNode !== node) deps.push(targetNode);
+      }
+      adj.set(node, deps);
+    }
+
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const cycles: string[] = [];
+    const dfs = (n: string, stack: string[]): void => {
+      if (visiting.has(n)) {
+        cycles.push([...stack, n].join(" -> "));
+        return;
+      }
+      if (visited.has(n)) return;
+      visiting.add(n);
+      for (const next of adj.get(n) ?? []) {
+        if (adj.has(next)) dfs(next, [...stack, n]);
+      }
+      visiting.delete(n);
+      visited.add(n);
+    };
+    for (const node of adj.keys()) dfs(node, []);
+    assert.deepEqual(cycles, []);
+  });
+
+  it("src/logic/implement/*.ts が 600 行上限（凍結例外を除く）を満たしている", () => {
+    const files = readdirSync(logicImplDir)
+      .filter((f) => f.endsWith(".ts"))
+      .sort();
+    assert.ok(files.length >= 25);
+    for (const exemptName of Object.keys(FROZEN_LOGIC_LINE_EXCEPTIONS)) {
+      assert.equal(
+        files.includes(exemptName),
+        true,
+        `Stale exception entry: ${exemptName}`,
+      );
+    }
+    const violations = files.flatMap((file) =>
+      findLogicLineLimitViolations(
+        `src/logic/implement/${file}`,
+        readFileSync(join(logicImplDir, file), "utf8"),
+      ),
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it("Logic 行数上限検査は上限ちょうど（600 行）で通り、上限 + 1 行（601 行）および凍結上限超過で失敗する", () => {
+    assert.deepEqual(
+      findLogicLineLimitViolations(
+        "src/logic/implement/SampleLogic.ts",
+        "x\n".repeat(600),
+      ),
+      [],
+    );
+    assert.equal(
+      findLogicLineLimitViolations(
+        "src/logic/implement/SampleLogic.ts",
+        "x\n".repeat(601),
+      ).length,
+      1,
+    );
+    assert.deepEqual(
+      findLogicLineLimitViolations(
+        "src/logic/implement/RiskLogic.ts",
+        "x\n".repeat(812),
+      ),
+      [],
+    );
+    assert.equal(
+      findLogicLineLimitViolations(
+        "src/logic/implement/RiskLogic.ts",
+        "x\n".repeat(813),
+      ).length,
+      1,
+    );
+    assert.equal(
+      findLogicLineLimitViolations(
+        "src/logic/implement/RiskLogic.ts",
+        "x\n".repeat(600),
+      ).length,
+      1,
+    );
   });
 });

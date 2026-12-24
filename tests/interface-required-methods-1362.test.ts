@@ -39,18 +39,24 @@ import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDisc
 import { ImplementApplyHandler } from "../src/handler/implement/ImplementApplyHandler.ts";
 import { TokenScopeHandler } from "../src/handler/implement/TokenScopeHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { HierarchyTermLogic } from "../src/logic/implement/HierarchyTermLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
+import { ProtectedPathLogic } from "../src/logic/implement/ProtectedPathLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { TokenScopeLogic } from "../src/logic/implement/TokenScopeLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import type { IParentAggregationLogic } from "../src/logic/interfaces/IParentAggregationLogic.ts";
 import type { IPatchVerificationLogic } from "../src/logic/interfaces/IPatchVerificationLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
+import type { ISyncLogic } from "../src/logic/interfaces/ISyncLogic.ts";
 import { ActionOutputPresenter } from "../src/presenter/implement/ActionOutputPresenter.ts";
 import { TokenScopeContextLoader } from "../src/router/implement/stages/TokenScopeContextLoader.ts";
 import {
@@ -116,17 +122,14 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
       "utf8",
     );
     assert.doesNotMatch(advParentSrc, /isSyncParentIssue\?\./);
-    assert.match(advParentSrc, /this\.projectLogic\.isSyncParentIssue\(\{/);
+    assert.match(advParentSrc, /this\.syncLogic\.isSyncParentIssue\(\{/);
   });
 
   it("検証済みの保護パスで isExecutionDefinitionPath が true の場合、push 直前の最終確認で拒否され push されない", async () => {
     const kanbanLogic = new KanbanLogic();
     const riskLogic = new RiskLogic(kanbanLogic);
-    const prMergeLogic = new PrMergeLogic(
-      riskLogic,
-      kanbanLogic,
-      new DiffGuardrailLogic(),
-    );
+    const protectedPathLogic = new ProtectedPathLogic(new DiffGuardrailLogic());
+    const revisionLogic = new RevisionLogic(riskLogic, kanbanLogic);
     const configLogic = new ConfigLogic(new BranchLogic());
     const config = configLogic.normalizeConfig({
       guardrails: { protectedGlobs: [".github/**"] },
@@ -156,7 +159,8 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
     };
 
     const handler = new ImplementApplyHandler(
-      prMergeLogic,
+      protectedPathLogic,
+      revisionLogic,
       createMockPatchVerificationLogic({
         verify: () =>
           ok(ErrorCode.Success, {
@@ -256,11 +260,8 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
   it("検証済みの保護パスで isExecutionDefinitionPath が false の場合、従来どおり最終確認を通り Draft PR 作成へ進む", async () => {
     const kanbanLogic = new KanbanLogic();
     const riskLogic = new RiskLogic(kanbanLogic);
-    const prMergeLogic = new PrMergeLogic(
-      riskLogic,
-      kanbanLogic,
-      new DiffGuardrailLogic(),
-    );
+    const protectedPathLogic = new ProtectedPathLogic(new DiffGuardrailLogic());
+    const revisionLogic = new RevisionLogic(riskLogic, kanbanLogic);
     const configLogic = new ConfigLogic(new BranchLogic());
     const config = configLogic.normalizeConfig({
       guardrails: { protectedGlobs: [".github/**"] },
@@ -290,7 +291,8 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
     };
 
     const handler = new ImplementApplyHandler(
-      prMergeLogic,
+      protectedPathLogic,
+      revisionLogic,
       createMockPatchVerificationLogic({
         verify: () =>
           ok(ErrorCode.Success, {
@@ -404,15 +406,25 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
 
   it("AdvanceParentProjectHandler が isSyncParentIssue を通常呼び出しで評価する", async () => {
     const kanbanLogic = new KanbanLogic();
-    const realProjectLogic = new ProjectLogic(
-      new BranchLogic(),
+    const riskLogic = new RiskLogic(kanbanLogic);
+    const realSyncLogic = new SyncLogic(
       kanbanLogic,
-      new RiskLogic(kanbanLogic),
+      riskLogic,
+      new DecompositionLogic(kanbanLogic, riskLogic),
+    );
+    const realParentAggregationLogic = new ParentAggregationLogic(
+      kanbanLogic,
+      realSyncLogic,
     );
     let syncChecked = 0;
-    const projectLogic = createStrictMock<IProjectLogic>("IProjectLogic", {
-      aggregateParentStatus: (inp) =>
-        realProjectLogic.aggregateParentStatus(inp),
+    const parentAggregationLogic = createStrictMock<IParentAggregationLogic>(
+      "IParentAggregationLogic",
+      {
+        aggregateParentStatus: (inp) =>
+          realParentAggregationLogic.aggregateParentStatus(inp),
+      },
+    );
+    const syncLogic = createStrictMock<ISyncLogic>("ISyncLogic", {
       isSyncParentIssue: () => {
         syncChecked += 1;
         return true;
@@ -423,7 +435,9 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
       }),
     });
     const handler = new AdvanceParentProjectHandler(
-      projectLogic,
+      parentAggregationLogic,
+      syncLogic,
+      new BranchNamingLogic(new BranchLogic(), kanbanLogic),
       createMockPullRequestPresenter(),
       createMockIssuePresenter({
         formatProjectIntegrationPrLine: () => "",
@@ -520,10 +534,15 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
       // 2) DeployAndDiscoverHandler: stepSummaryFilePath が値あり vs null
       const configLogic = new ConfigLogic(new BranchLogic());
       const kanbanLogic = new KanbanLogic();
-      const prMergeLogic = new PrMergeLogic(
-        new RiskLogic(kanbanLogic),
+      const riskLogic = new RiskLogic(kanbanLogic);
+      const discoveryLogic = new DiscoveryLogic();
+      const parentAggregationLogic = new ParentAggregationLogic(
         kanbanLogic,
-        new DiffGuardrailLogic(),
+        new SyncLogic(
+          kanbanLogic,
+          riskLogic,
+          new DecompositionLogic(kanbanLogic, riskLogic),
+        ),
       );
       const deployConfig = configLogic.normalizeConfig({
         loop: { enabled: true, maxOpenAiBacklogIssues: 2 },
@@ -536,17 +555,13 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
       const deploySummaryFile = join(dir, "deploy-summary.md");
       const deployWithSummary = new DeployAndDiscoverHandler(
         configLogic,
-        prMergeLogic,
+        discoveryLogic,
         createMockClaudeRepository(),
         createMockIssuePresenter(),
         createMockKanbanPresenter(),
         new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
         new StateTransitionLogic(),
-        new ProjectLogic(
-          new BranchLogic(),
-          kanbanLogic,
-          new RiskLogic(kanbanLogic),
-        ),
+        parentAggregationLogic,
         silentLogger,
         realOutputPresenter,
       );
@@ -573,17 +588,13 @@ describe("Issue #1362: interface 必須化・fail-open 解消・Nullable 分岐�
       // stepSummaryFilePath: null の場合は writeStepSummary を呼ばないこと
       const deployWithoutSummary = new DeployAndDiscoverHandler(
         configLogic,
-        prMergeLogic,
+        discoveryLogic,
         createMockClaudeRepository(),
         createMockIssuePresenter(),
         createMockKanbanPresenter(),
         new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
         new StateTransitionLogic(),
-        new ProjectLogic(
-          new BranchLogic(),
-          kanbanLogic,
-          new RiskLogic(kanbanLogic),
-        ),
+        parentAggregationLogic,
         silentLogger,
         createMockActionOutputPresenter(),
       );

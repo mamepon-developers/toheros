@@ -49,7 +49,7 @@ import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteR
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -265,9 +265,11 @@ describe("Unified 9 Workflow Policies Verification", () => {
 
   it("Policy 3: evaluateReleasePromotion requires AI label even for parent integration PRs, and AdvanceParentProjectHandler carries AI label iff parent has AI", async () => {
     const c = newTestContainer();
-    const prMergeLogic = c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const releasePromotionLogic = c.get<IReleasePromotionLogic>(
+      DI_TYPES.ReleasePromotionLogic,
+    );
 
-    const noAiIntegration = prMergeLogic.evaluateReleasePromotion({
+    const noAiIntegration = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(300),
       prState: ItemStateVo.Open,
       prLabels: [LABEL_AUTO_RELEASE_ELIGIBLE],
@@ -279,7 +281,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
     });
     assert.equal(noAiIntegration.shouldPromote.getValue(), false);
 
-    const aiIntegration = prMergeLogic.evaluateReleasePromotion({
+    const aiIntegration = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(300),
       prState: ItemStateVo.Open,
       prLabels: ["AI", LABEL_AUTO_RELEASE_ELIGIBLE],
@@ -793,12 +795,14 @@ describe("Unified 9 Workflow Policies Verification", () => {
 
   it("Policy 9: classifyLoopMergeTrigger matches the 3 merge triggers only, and DeployAndDiscoverHandler creates 0 or 1 Issue via Haiku judgment", async () => {
     const c = newTestContainer();
-    const prMergeLogic = c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const releasePromotionLogic = c.get<IReleasePromotionLogic>(
+      DI_TYPES.ReleasePromotionLogic,
+    );
     const projectBase = "feature/base-issue-{{ISSUE_NUMBER}}";
     const tagPattern = "feature/tag-{{VERSION}}";
 
     assert.equal(
-      prMergeLogic.classifyLoopMergeTrigger({
+      releasePromotionLogic.classifyLoopMergeTrigger({
         headBranch: "feature/child-issue-12",
         baseBranch: "feature/base-issue-10",
         projectBasePattern: projectBase,
@@ -807,7 +811,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
       "child_to_project_base",
     );
     assert.equal(
-      prMergeLogic.classifyLoopMergeTrigger({
+      releasePromotionLogic.classifyLoopMergeTrigger({
         headBranch: "feature/issue-15",
         baseBranch: "feature/tag-1.4.0",
         projectBasePattern: projectBase,
@@ -816,7 +820,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
       "single_to_tag",
     );
     assert.equal(
-      prMergeLogic.classifyLoopMergeTrigger({
+      releasePromotionLogic.classifyLoopMergeTrigger({
         headBranch: "feature/base-issue-10",
         baseBranch: "feature/tag-1.4.0",
         projectBasePattern: projectBase,
@@ -826,7 +830,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
     );
     // tag -> develop の RC PR マージはトリガー外
     assert.equal(
-      prMergeLogic.classifyLoopMergeTrigger({
+      releasePromotionLogic.classifyLoopMergeTrigger({
         headBranch: "feature/tag-1.4.0",
         baseBranch: "develop",
         projectBasePattern: projectBase,

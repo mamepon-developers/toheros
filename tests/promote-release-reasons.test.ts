@@ -15,7 +15,7 @@ import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -23,7 +23,7 @@ import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const kanban = new KanbanLogic(),
   diffLogic = new DiffGuardrailLogic(),
-  logic = new PrMergeLogic(new RiskLogic(kanban), kanban, diffLogic);
+  logic = new ReleasePromotionLogic(new RiskLogic(kanban), diffLogic);
 const newConfigLogic = () => new ConfigLogic(new BranchLogic());
 const evalPromo = (prState: string, prLabels: string[]) =>
   logic.evaluateReleasePromotion({

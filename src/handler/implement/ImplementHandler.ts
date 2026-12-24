@@ -26,12 +26,12 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
@@ -54,9 +54,11 @@ export class ImplementHandler implements IImplementHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
-    @inject(DI_TYPES.ProjectLogic) private readonly projectLogic: IProjectLogic,
+    @inject(DI_TYPES.BranchNamingLogic)
+    private readonly branchNamingLogic: IBranchNamingLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -189,7 +191,7 @@ export class ImplementHandler implements IImplementHandler {
     // 親が別リポジトリなら統合ブランチ・childIssue パターンは使わず、通常 PR とする。
     const crossRepoParent =
       ctx.issue.parentInDifferentRepository?.getValue() ?? false;
-    let baseDec = this.projectLogic.resolveImplementationBaseBranch({
+    let baseDec = this.branchNamingLogic.resolveImplementationBaseBranch({
       defaultBranch: ctx.defaultBranch,
       parentIssueNumber: ctx.parentIssueNumber,
       parentLabels: ctx.parentLabels,
@@ -206,7 +208,7 @@ export class ImplementHandler implements IImplementHandler {
         ctx.projectBranchExists !== true
       ) {
         const potentialProjectDec =
-          this.projectLogic.resolveImplementationBaseBranch({
+          this.branchNamingLogic.resolveImplementationBaseBranch({
             defaultBranch: ctx.defaultBranch,
             parentIssueNumber: ctx.parentIssueNumber,
             parentLabels: ctx.parentLabels,
@@ -235,7 +237,7 @@ export class ImplementHandler implements IImplementHandler {
           tagPattern: config.branches.tag,
         }).catch(() => {});
       }
-      const workingBranch = this.projectLogic.buildIssueWorkingBranch({
+      const workingBranch = this.branchNamingLogic.buildIssueWorkingBranch({
         issueNumber: num,
         hasParentProject: baseDec.isProjectBranch && !crossRepoParent,
         branches: config.branches,
@@ -350,7 +352,7 @@ export class ImplementHandler implements IImplementHandler {
       new ImplementThinkHandler(
         this.configLogic,
         this.kanbanLogic,
-        this.prMergeLogic,
+        this.revisionLogic,
         this.claudeRepo,
         this.issuePresenter,
         this.shell,

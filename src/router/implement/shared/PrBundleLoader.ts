@@ -15,7 +15,7 @@ import {
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type {
   IPrBundleLoader,
@@ -30,7 +30,8 @@ export class PrBundleLoader implements IPrBundleLoader {
   constructor(
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.IssueContextResolver)
     private readonly issueResolver: IIssueContextResolver,
     @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
@@ -94,7 +95,7 @@ export class PrBundleLoader implements IPrBundleLoader {
             ...(evPr.draft ? { draft: evPr.draft } : {}),
           }
         : await this.prApi.get(repo, prNum);
-    const bodyLinkedNum = this.prMergeLogic.extractLinkedIssueNumber(
+    const bodyLinkedNum = this.releasePromotionLogic.extractLinkedIssueNumber(
         raw.body.getValue(),
         issueKeyPrefix.getValue(),
       ),

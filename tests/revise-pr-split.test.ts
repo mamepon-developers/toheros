@@ -162,6 +162,7 @@ function build(
   const h = new RevisePrHandler(
     { buildPromptRepoConfigJson: () => "{}" } as never,
     prMerge as never,
+    prMerge as never,
     {
       isBotLogin: () => false,
       formatHumanIssueComments: () => "",

@@ -18,7 +18,7 @@ import type {
   PromoteReleaseContextDto,
   PromoteReleaseReloadableContext,
 } from "../../../handler/interfaces/IPromoteReleaseHandler.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IPromoteReleaseContextLoader } from "../../interfaces/IPromoteReleaseContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
@@ -31,7 +31,6 @@ import type { ITrustPolicy } from "../../interfaces/shared/ITrustPolicy.ts";
 export class PromoteReleaseContextLoader
   implements IPromoteReleaseContextLoader
 {
-  private readonly env: NodeJS.ProcessEnv;
   constructor(
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
@@ -42,13 +41,12 @@ export class PromoteReleaseContextLoader
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
-  ) {
-    this.env = env;
-  }
+    @inject(DI_TYPES.ProcessEnv) private readonly env: NodeJS.ProcessEnv,
+  ) {}
   async load(): Promise<
     PromoteReleaseContextDto & PromoteReleaseReloadableContext
   > {
@@ -131,7 +129,8 @@ export class PromoteReleaseContextLoader
           : null,
       ]);
       // 最新の有効な（write+ による）APPROVED レビュー。後続の CHANGES_REQUESTED / DISMISSED で失効する。
-      const approved = this.prMergeLogic.resolveLatestApprovedCommitId(reviews),
+      const approved =
+          this.releasePromotionLogic.resolveLatestApprovedCommitId(reviews),
         headCiState = await this.resolveHeadCiStateIfNeeded(
           repo,
           prNum,

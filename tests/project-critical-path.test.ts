@@ -21,18 +21,21 @@ import { DecomposeProjectHandler } from "../src/handler/implement/DecomposeProje
 import { renderCriticalPath } from "../src/handler/implement/DecomposeProjectSupport.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentSplitLogic } from "../src/logic/implement/ParentSplitLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type {
-  IProjectLogic,
+  IDecompositionLogic,
   RawChildTaskInputDto,
-} from "../src/logic/interfaces/IProjectLogic.ts";
+} from "../src/logic/interfaces/IDecompositionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -51,7 +54,10 @@ const createHarness = (nextJson: unknown) => {
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
+    [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentSplitLogic, ParentSplitLogic],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
   ] as const)
     c.bind(t)
@@ -115,18 +121,17 @@ const createHarness = (nextJson: unknown) => {
   };
 };
 
-const logic = (): IProjectLogic => {
+const logic = (): IDecompositionLogic => {
   const c = new Container();
   for (const [t, impl] of [
-    [DI_TYPES.BranchLogic, BranchLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],
     [DI_TYPES.RiskLogic, RiskLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
   ] as const)
     c.bind(t)
       .to(impl as never)
       .inSingletonScope();
-  return c.get<IProjectLogic>(DI_TYPES.ProjectLogic);
+  return c.get<IDecompositionLogic>(DI_TYPES.DecompositionLogic);
 };
 
 const task = (title: string, depends_on?: unknown[]): RawChildTaskInputDto =>

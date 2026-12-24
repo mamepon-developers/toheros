@@ -49,7 +49,8 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -205,27 +206,26 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
   });
 
   it("統一仕様: shouldExplicitlyCloseLinkedIssueAfterMerge は親統合ブランチおよび feature/tag-* で true、defaultBranch で false を返す", () => {
-    const prMerge = new PrMergeLogic(
+    const releasePromo = new ReleasePromotionLogic(
       new RiskLogic(kanbanLogic),
-      kanbanLogic,
       new DiffGuardrailLogic(),
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
         baseBranch: "feature/base-issue-100",
         defaultBranch: "develop",
       }),
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
         baseBranch: "feature/tag-2.3.0",
         defaultBranch: "develop",
       }),
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
         baseBranch: "release/v2.3.0",
         defaultBranch: "develop",
         tagPattern: "release/v{{VERSION}}",
@@ -233,7 +233,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
         baseBranch: "develop",
         defaultBranch: "develop",
       }),
@@ -250,9 +250,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     }> = [];
     const handler = new PromoteReleaseHandler(
       configLogic,
-      new PrMergeLogic(
+      new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
-        kanbanLogic,
         new DiffGuardrailLogic(),
       ),
       new DiffGuardrailLogic(),
@@ -387,9 +386,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const sha = CommitSha.of("a".repeat(40));
     const handler = new PromoteReleaseHandler(
       configLogic,
-      new PrMergeLogic(
+      new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
-        kanbanLogic,
         new DiffGuardrailLogic(),
       ),
       new DiffGuardrailLogic(),
@@ -472,11 +470,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       const thinkHandler = new ImplementThinkHandler(
         configLogic,
         kanbanLogic,
-        new PrMergeLogic(
-          new RiskLogic(kanbanLogic),
-          kanbanLogic,
-          new DiffGuardrailLogic(),
-        ),
+        new RevisionLogic(new RiskLogic(kanbanLogic), kanbanLogic),
         {
           runAgent: async () => {
             claudeCalled = true;

@@ -36,13 +36,14 @@ import {
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
+import type { IDecompositionLogic } from "../../logic/interfaces/IDecompositionLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
+import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type {
   ExistingSyncedIssue,
-  IProjectLogic,
+  ISyncLogic,
   RawSyncTargetInput,
-} from "../../logic/interfaces/IProjectLogic.ts";
-import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+} from "../../logic/interfaces/ISyncLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -51,7 +52,8 @@ import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 export type ProjectSyncDependencies = {
   readonly configLogic: IConfigLogic;
-  readonly projectLogic: IProjectLogic;
+  readonly syncLogic: ISyncLogic;
+  readonly decompositionLogic: IDecompositionLogic;
   readonly kanbanLogic: IKanbanLogic;
   readonly claudeRepo: IClaudeRepository;
   readonly issuePresenter: IIssuePresenter;
@@ -159,7 +161,7 @@ export async function executeProjectSync(
     initialNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
     waitStatus =
       deps.stateTransition.resolveFailureStatus("project-decomposer"),
-    eligibility = deps.projectLogic.evaluateSyncEligibility({
+    eligibility = deps.syncLogic.evaluateSyncEligibility({
       issueState: issue.state,
       currentLabels: issue.labels,
       issueEvents: latest?.issueEvents ?? ctx.issueEvents,
@@ -210,7 +212,7 @@ export async function executeProjectSync(
     });
   };
   const parentSlug = repo.getValue().toLowerCase(),
-    configuredChildren = deps.projectLogic.normalizeSyncChildRepositories(
+    configuredChildren = deps.syncLogic.normalizeSyncChildRepositories(
       parentSlug,
       ctx.childRepositories ??
         config.repositories?.children.map((c) => c.slug.getValue()) ??
@@ -219,7 +221,7 @@ export async function executeProjectSync(
   if (configuredChildren.length === 0) {
     return escalateWait(syncMsg.emptyChildrenWaitReason);
   }
-  const initialExisting = deps.projectLogic.extractExistingSyncedIssues({
+  const initialExisting = deps.syncLogic.extractExistingSyncedIssues({
     parentRepository: parentSlug,
     parentBody: issue.body.getValue(),
     existingSubIssues: latest?.existingSubIssues ?? ctx.existingSubIssues,
@@ -283,7 +285,7 @@ export async function executeProjectSync(
       existingSynced = initialExisting;
     if (ctx.reloadLatestState) {
       const preWrite = await ctx.reloadLatestState(),
-        recheck = deps.projectLogic.evaluateSyncEligibility({
+        recheck = deps.syncLogic.evaluateSyncEligibility({
           issueState: preWrite.issue.state,
           currentLabels: preWrite.issue.labels,
           issueEvents: preWrite.issueEvents,
@@ -306,14 +308,14 @@ export async function executeProjectSync(
       }
       parentNodeId = preWrite.issueNodeId?.getValue() ?? parentNodeId;
       parentSnapshot = preWrite.issue;
-      existingSynced = deps.projectLogic.extractExistingSyncedIssues({
+      existingSynced = deps.syncLogic.extractExistingSyncedIssues({
         parentRepository: parentSlug,
         parentBody: preWrite.issue.body.getValue(),
         existingSubIssues: preWrite.existingSubIssues ?? ctx.existingSubIssues,
         configuredChildren,
       });
     }
-    const plan = deps.projectLogic.planSyncTargetIssues({
+    const plan = deps.syncLogic.planSyncTargetIssues({
       rawTargets: toRawSyncTargets(parsedOut.targets),
       parentRepository: parentSlug,
       configuredChildren,
@@ -348,7 +350,7 @@ export async function executeProjectSync(
     const parentRef = `${parentSlug}#${num.getValue()}`,
       // 親の version ラベルを AI 判定値へ付け替える前に、全子 Issue 共通の値を解決する
       assessmentBlock = renderSyncAssessmentBlock({
-        assessment: deps.projectLogic.resolveSyncParentAssessment({
+        assessment: deps.syncLogic.resolveSyncParentAssessment({
           parentBody: parentSnapshot.body,
           parentLabels: parentSnapshot.labels,
         }),
@@ -365,15 +367,16 @@ export async function executeProjectSync(
     for (const item of plan.toCreate) {
       const target = item.targetRepository,
         targetSlug = target.getValue().toLowerCase(),
-        initialChildStatus = deps.projectLogic.normalizeDecomposedChildTask(
-          {
-            title: item.title.getValue(),
-            impact: item.impact.getValue(),
-            severity: item.severity.getValue(),
-            ai_eligible: false,
-          },
-          config.guardrails.gate1.riskMatrix,
-        ).initialStatus,
+        initialChildStatus =
+          deps.decompositionLogic.normalizeDecomposedChildTask(
+            {
+              title: item.title.getValue(),
+              impact: item.impact.getValue(),
+              severity: item.severity.getValue(),
+              ai_eligible: false,
+            },
+            config.guardrails.gate1.riskMatrix,
+          ).initialStatus,
         childBody = renderSyncedChildIssueBody({
           parentRef,
           overview: item.overview,

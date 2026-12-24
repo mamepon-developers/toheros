@@ -14,7 +14,7 @@ import type {
   RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { LoopMergeTriggerKind } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { LoopMergeTriggerKind } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 
 export type DeployAndDiscoverContextDto = {
   readonly repository: RepositorySlug;

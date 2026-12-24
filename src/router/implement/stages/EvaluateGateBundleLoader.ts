@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import {
   type ClientIssueCommentDto,
   type EvaluateGateThinkResultDto,
@@ -11,7 +11,7 @@ import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPu
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { EvaluateGateReloadableContext } from "../../../handler/interfaces/IEvaluateGateHandler.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type {
   EvaluateGateApplyStageInput,
   IEvaluateGateBundleLoader,
@@ -28,12 +28,12 @@ import {
 /** review-gate（resolve-lock / think / apply）の成果物バンドル読み書き。 */
 @injectable()
 export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
-  private readonly env: NodeJS.ProcessEnv;
   constructor(
     @inject(DI_TYPES.EvaluateGateContextLoader)
     private readonly evaluateGateLoader: IStageContextLoader<EvaluateGateReloadableContext>,
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
     @inject(DI_TYPES.IssueContextResolver)
@@ -42,10 +42,8 @@ export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
     private readonly artifactReader: IThinkPatchArtifactReader,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
-  ) {
-    this.env = env;
-  }
+    @inject(DI_TYPES.ProcessEnv) private readonly env: NodeJS.ProcessEnv,
+  ) {}
 
   private artifactDir(): string {
     return (this.env.STAGE_ARTIFACT_DIR ?? "").trim();
@@ -88,7 +86,7 @@ export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
         this.configSource.resolveDefaultBranch(repo, ev),
         this.prApi.get(repo, prNumber),
       ]),
-      linkedNum = this.prMergeLogic.extractLinkedIssueNumber(
+      linkedNum = this.releasePromotionLogic.extractLinkedIssueNumber(
         livePr.body.getValue(),
         config.issueKeyPrefix.getValue(),
       );
@@ -126,7 +124,7 @@ export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
         fallbackRepo: this.configSource.repo(),
         fallbackRunUrl: (r) => this.configSource.runUrl(r),
         configLogic: this.configLogic,
-        prMergeLogic: this.prMergeLogic,
+        releasePromotionLogic: this.releasePromotionLogic,
         issueResolver: this.issueResolver,
         artifactReader: this.artifactReader,
       },
@@ -161,7 +159,7 @@ export class EvaluateGateBundleLoader implements IEvaluateGateBundleLoader {
       livePr = await this.prApi.get(repo, prNum),
       linkedNum =
         base.pullRequest.linkedIssueNumber ??
-        this.prMergeLogic.extractLinkedIssueNumber(
+        this.releasePromotionLogic.extractLinkedIssueNumber(
           livePr.body.getValue(),
           base.config.issueKeyPrefix.getValue(),
         ),

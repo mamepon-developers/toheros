@@ -13,9 +13,11 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
+import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
+import type { IParentAggregationLogic } from "../src/logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../src/logic/interfaces/IStateTransitionLogic.ts";
+import type { ISyncLogic } from "../src/logic/interfaces/ISyncLogic.ts";
 import type { IVersionLogic } from "../src/logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
@@ -81,7 +83,9 @@ function harness(opts: { prThrows?: string } = {}) {
       remoteBranchExists: async () => true,
     } as unknown as IPullRequestPresenter,
     handler = new AdvanceParentProjectHandler(
-      c.get<IProjectLogic>(DI_TYPES.ProjectLogic),
+      c.get<IParentAggregationLogic>(DI_TYPES.ParentAggregationLogic),
+      c.get<ISyncLogic>(DI_TYPES.SyncLogic),
+      c.get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic),
       prPresenter,
       issuePresenter,
       c.get<IVersionLogic>(DI_TYPES.VersionLogic),
@@ -222,7 +226,9 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
 
 describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連携 (#1256)", () => {
   it("ProjectLogic.aggregateParentStatus が全 8 パターンの子状態集約を正しく判定する", () => {
-    const logic = createContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const logic = createContainer().get<IParentAggregationLogic>(
+      DI_TYPES.ParentAggregationLogic,
+    );
     for (const row of [
       "projectgroup|backlog,inprogress|inprogress",
       "projectgroup|inreview,inreview|inreview",

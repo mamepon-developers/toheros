@@ -22,10 +22,10 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import type {
   ChildTaskDependencyGraphDto,
-  IProjectLogic,
+  IDecompositionLogic,
   RawChildTaskInputDto,
   ResolvedTargetRepositoryDto,
-} from "../../logic/interfaces/IProjectLogic.ts";
+} from "../../logic/interfaces/IDecompositionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 
 /** 統合ブランチを作成しない終了経路の結果を組み立てる。 */
@@ -93,7 +93,7 @@ export function prepareDecomposedChildTasks(input: {
   readonly config: AiLoopConfigDto;
   readonly locale: SupportedLocale;
   readonly msg: ReturnType<typeof getMessages>;
-  readonly projectLogic: IProjectLogic;
+  readonly decompositionLogic: IDecompositionLogic;
   readonly issuePresenter: IIssuePresenter;
   readonly localizeTerm?: (text: string) => string;
 }): PreparedDecomposedChildTask[] {
@@ -105,14 +105,14 @@ export function prepareDecomposedChildTasks(input: {
       config,
       locale,
       msg,
-      projectLogic,
+      decompositionLogic,
       issuePresenter,
       localizeTerm = (t: string) => t,
     } = input,
     aiLabel = config.aiLabel.getValue(),
     g = config.guardrails;
   return rawTasks.map((raw, idx) => {
-    const norm = projectLogic.normalizeDecomposedChildTask(
+    const norm = decompositionLogic.normalizeDecomposedChildTask(
         raw,
         g.gate1.riskMatrix,
       ),

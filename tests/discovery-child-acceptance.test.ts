@@ -4,17 +4,9 @@ import { describe, it } from "node:test";
 import { RepositorySlug } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
-import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 
-const kanban = new KanbanLogic();
-const logic = new PrMergeLogic(
-  new RiskLogic(kanban),
-  kanban,
-  new DiffGuardrailLogic(),
-);
+const logic = new DiscoveryLogic();
 const configLogic = new ConfigLogic(new BranchLogic());
 
 const parentConfig = (
@@ -27,7 +19,7 @@ const parentConfig = (
   });
 
 const evaluate = (
-  config: Parameters<PrMergeLogic["evaluateChildDiscoveryAcceptance"]>[0],
+  config: Parameters<DiscoveryLogic["evaluateChildDiscoveryAcceptance"]>[0],
   child: string,
 ) => {
   const result = logic.evaluateChildDiscoveryAcceptance(

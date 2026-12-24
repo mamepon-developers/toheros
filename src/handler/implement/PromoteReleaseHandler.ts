@@ -13,7 +13,7 @@ import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -52,7 +52,8 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
 
   constructor(
     @inject(DI_TYPES.ConfigLogic) configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
     diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.OidcAuthProvider) oidcAuth: IOidcAuthProvider,
@@ -96,7 +97,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     this.effects =
       effects ??
       new PromoteReleaseEffects(
-        prMergeLogic,
+        releasePromotionLogic,
         issuePresenter,
         prPresenter,
         kanbanPresenter,
@@ -106,7 +107,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     this.prepareHandler =
       prepareHandler ??
       new PromoteReleasePrepareHandler(
-        prMergeLogic,
+        releasePromotionLogic,
         oidcAuth,
         prPresenter,
         shell,
@@ -118,7 +119,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
       thinkHandler ??
       new PromoteReleaseThinkHandler(
         configLogic,
-        prMergeLogic,
+        releasePromotionLogic,
         claudeRepo,
         issuePresenter,
         shell,
@@ -130,7 +131,7 @@ export class PromoteReleaseHandler implements IPromoteReleaseHandler {
     this.applyHandler =
       applyHandler ??
       new PromoteReleaseApplyHandler(
-        prMergeLogic,
+        releasePromotionLogic,
         diffGuardrailLogic,
         issuePresenter,
         prPresenter,
