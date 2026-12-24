@@ -32,6 +32,7 @@ import {
   RepositorySlug,
   TextVo,
 } from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import {
@@ -988,7 +989,14 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
       ),
       "utf8",
     );
-    assert.equal(selfYaml, starterYaml);
+    assert.equal(
+      selfYaml,
+      getExpectedStarterFileText("toheros", ".github/workflows/revise-pr.yml"),
+    );
+    assert.equal(
+      starterYaml,
+      getExpectedStarterFileText("child", ".github/workflows/revise-pr.yml"),
+    );
     const parsed = parseWorkflowYaml(selfYaml);
     const wr = parsed.on?.workflow_run as
       | { workflows?: string[]; types?: string[] }

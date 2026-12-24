@@ -15,27 +15,19 @@ import { describe, it } from "node:test";
 import { DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE } from "../core/entities/constants/index.ts";
 import type { IGitHubHttpClient } from "../core/entities/utility/index.ts";
 import { IssueNumber, RepositorySlug } from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileTextAsync } from "../scripts/build-caller-templates.mjs";
 import { GitHubWorkflowDispatchApi } from "../src/client/implement/GitHubWorkflowDispatchApi.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { WorkflowPinLogic } from "../src/logic/implement/WorkflowPinLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
-const PARENT_GITHUB_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "parent",
-  ".github",
-);
-const CHILD_GITHUB_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "child",
-  ".github",
-);
+const { parentDir: GENERATED_PARENT_DIR, childDir: GENERATED_CHILD_DIR } =
+  await ensureGeneratedStarters();
+const PARENT_GITHUB_DIR = join(GENERATED_PARENT_DIR, ".github");
+const CHILD_GITHUB_DIR = join(GENERATED_CHILD_DIR, ".github");
 
 const EXPECTED_CHILD_WORKFLOWS = [
   "approve-release.yml",
@@ -192,7 +184,7 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
     }
   });
 
-  it("両セットの全 .sh が同一内容で実行権限を持ち、--role 省略時および不正値で非 0 終了し、smoke-test.sh は --role parent|child で正常動作する", () => {
+  it("両セットの全 .sh が同一内容で実行権限を持ち、--role 省略時および不正値で非 0 終了し、smoke-test.sh は --role parent|child で正常動作する", async () => {
     const parentScripts = readdirSync(join(PARENT_GITHUB_DIR, "scripts"))
       .filter((f) => f.endsWith(".sh"))
       .sort();
@@ -225,8 +217,19 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
         );
         assert.equal(
           readFileSync(parentPath, "utf8"),
+          await getExpectedStarterFileTextAsync(
+            "parent",
+            `.github/scripts/${scriptName}`,
+          ),
+          `parent ${scriptName} must match generated caller template output`,
+        );
+        assert.equal(
           readFileSync(childPath, "utf8"),
-          `parent and child ${scriptName} must be byte-for-byte identical`,
+          await getExpectedStarterFileTextAsync(
+            "child",
+            `.github/scripts/${scriptName}`,
+          ),
+          `child ${scriptName} must match generated caller template output`,
         );
 
         for (const [setName, scriptPath] of [

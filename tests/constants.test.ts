@@ -151,7 +151,7 @@ describe("standard label definitions stay in sync across constants and setup-lab
 
   it("matches the starter setup-labels.sh create_label entries (name, color, description)", () => {
     const script = readRepoFile(
-      "templates/caller-repo/child/.github/scripts/setup-labels.sh",
+      "templates/caller-repo/shared/.github/scripts/setup-labels.sh",
     );
     const pattern =
       /^create_label\s+"([^"]+)"\s+"([0-9a-fA-F]{6})"\s+"([^"]*)"\s*$/gm;

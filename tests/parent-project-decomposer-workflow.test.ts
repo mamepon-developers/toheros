@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { isToherosOwnWorkflow } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
 import type { IClientBoardApi } from "../src/client/interfaces/IClientBoardApi.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -287,7 +288,20 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
       join(CHILD_WORKFLOWS_DIR, "project-decomposer.yml"),
       "utf8",
     );
-    assert.equal(selfDecomp, childDecomp);
+    assert.equal(
+      selfDecomp,
+      getExpectedStarterFileText(
+        "toheros",
+        ".github/workflows/project-decomposer.yml",
+      ),
+    );
+    assert.equal(
+      childDecomp,
+      getExpectedStarterFileText(
+        "child",
+        ".github/workflows/project-decomposer.yml",
+      ),
+    );
     assert.match(selfDecomp, /status:projectgroup/);
     assert.match(selfDecomp, /status:taskgroup/);
     assert.match(selfDecomp, /status:sync/);
