@@ -59,9 +59,8 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
       [
         clamped.gate1.maxChangedLines?.getValue() ?? null,
         clamped.gate2.maxChangedLines?.getValue() ?? null,
-        clamped.maxChangedLines?.getValue() ?? null,
       ],
-      [450, 450, 450],
+      [450, 450],
     );
     const separate = cfg.normalizeGuardrails({
       gate1: { maxChangedLines: 250 },

@@ -143,7 +143,7 @@ describe("Execution handlers i18n", () => {
     const dev = new vo.BranchName("develop"),
       lbl = (s: string) => new vo.LabelName(s),
       h = buildHarness(),
-      enCfg = h.cfg.normalizeConfig({ locale: "en" }),
+      enCfg = h.cfg.normalizeConfig({ language: "en" }),
       issue: IssueContextDto = {
         repository: REPO,
         issueNumber: new vo.IssueNumber(303),

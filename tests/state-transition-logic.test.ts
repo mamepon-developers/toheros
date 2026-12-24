@@ -322,20 +322,21 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
     };
     const issueGroup = `toheros-${gha("github.repository")}-issue-${gha("inputs.issue-number")}`;
     assert.equal(
-      readJobs("reusable-spec-writer.yml")["write-spec"]?.concurrency?.group,
+      readJobs("reusable-issue-write-spec.yml")["write-spec"]?.concurrency
+        ?.group,
       issueGroup,
     );
     assert.equal(
-      readJobs("reusable-project-decomposer.yml")["decompose-project"]
+      readJobs("reusable-issue-decompose-project.yml")["decompose-project"]
         ?.concurrency?.group,
       issueGroup,
     );
     assert.equal(
-      readJobs("reusable-kanban-sync.yml")["sync-kanban"]?.concurrency?.group,
+      readJobs("reusable-board-sync.yml")["sync-kanban"]?.concurrency?.group,
       issueGroup,
     );
     assert.equal(
-      readJobs("reusable-deploy-and-loop.yml")["deploy-verify-and-loop"]
+      readJobs("reusable-release-deploy.yml")["deploy-verify-and-loop"]
         ?.concurrency?.group,
       `toheros-${gha("github.repository")}-deploy`,
     );

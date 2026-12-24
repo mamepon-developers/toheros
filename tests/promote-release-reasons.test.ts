@@ -14,7 +14,6 @@ import {
   PullRequestNumber,
   RepositorySlug,
 } from "../core/entities/vo/index.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
@@ -23,6 +22,7 @@ import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLo
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { createWiredPromoteReleaseHandler } from "./helpers/mocks.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const kanban = new KanbanLogic(),
@@ -69,7 +69,7 @@ describe("PromoteReleaseHandler (#408)", () => {
   const build = (labels: string[], squash: () => Promise<void>) => {
     const comments: string[] = [],
       syncs: string[] = [];
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       newConfigLogic() as never,
       logic,
       {} as never,

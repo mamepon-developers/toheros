@@ -16,10 +16,10 @@ import {
   LABEL_DESCRIPTIONS,
   LABEL_STATUS_PROJECTGROUP,
   LABEL_STATUS_TASKGROUP,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_DECOMPOSED_MARKER,
   SPEC_GENERATED_MARKER,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../core/entities/constants/index.ts";
 import * as githubClientModule from "../core/entities/utility/GitHubHttpClient.ts";
 import {
@@ -59,11 +59,11 @@ describe("constants module integrity & backward-compatible re-exports", () => {
     );
     assert.equal(normalizeConfig({}).board.statuses.taskgroup, "TaskGroup");
     assert.equal(
-      DEFAULT_CONFIG.guardrails.maxChangedFiles,
+      DEFAULT_CONFIG.guardrails.gate2.maxChangedFiles,
       DEFAULT_MAX_CHANGED_FILES,
     );
     assert.equal(
-      DEFAULT_CONFIG.guardrails.maxChangedLines,
+      DEFAULT_CONFIG.guardrails.gate2.maxChangedLines,
       DEFAULT_MAX_CHANGED_LINES,
     );
     assert.equal(
@@ -79,8 +79,8 @@ describe("constants module integrity & backward-compatible re-exports", () => {
   it("preserves marker re-exports and positive prompt/turn limits", () => {
     assert.equal(POLICY_SPEC_MARKER, SPEC_GENERATED_MARKER);
     assert.equal(POLICY_PROJECT_DECOMPOSED_MARKER, PROJECT_DECOMPOSED_MARKER);
-    assert.equal(PR_SECTION_START, PR_SECTION_START_MARKER);
-    assert.equal(PR_SECTION_END, PR_SECTION_END_MARKER);
+    assert.equal(PR_SECTION_START, UNIFIED_PR_SECTION_START_MARKER);
+    assert.equal(PR_SECTION_END, UNIFIED_PR_SECTION_END_MARKER);
     assert.ok(MAX_PROMPT_DIFF_CHARS > 0);
     assert.ok(MAX_INLINE_DIFF_HUNK_CHARS > 0);
     assert.ok(CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER > 0);

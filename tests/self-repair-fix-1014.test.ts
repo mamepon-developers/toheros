@@ -39,7 +39,6 @@ import {
 } from "../core/entities/vo/index.ts";
 import { GitHubPullRequestApi } from "../src/client/implement/GitHubPullRequestApi.ts";
 import { EvaluateGateHandler } from "../src/handler/implement/EvaluateGateHandler.ts";
-import { RevisePrHandler } from "../src/handler/implement/RevisePrHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
@@ -54,6 +53,7 @@ import {
   createMockIssuePresenter,
   createMockKanbanPresenter,
   createMockPullRequestPresenter,
+  createWiredRevisePrHandler,
 } from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
@@ -291,7 +291,7 @@ describe("Issue #1014 Fix 1: 関門②（EvaluateGateHandler）と RevisePr 自�
     syncedStatuses: string[];
     addedIssueLabels: string[];
   }) =>
-    new RevisePrHandler(
+    createWiredRevisePrHandler(
       configLogic,
       revisionLogic,
       protectedPathLogic,

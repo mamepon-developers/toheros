@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { PREVIOUS_CONFIG_PATH } from "../core/entities/constants/index.ts";
+import { DEFAULT_CONFIG_PATH } from "../core/entities/constants/index.ts";
 import { getMessages, SUPPORTED_LOCALES } from "../core/entities/i18n/index.ts";
 import {
   GitHubHttpError,
@@ -473,7 +473,7 @@ async function runScenario(options: RunQuotaScenarioOptions = {}) {
       parentConfig = { repositories: { children: [{ slug: SELF }] } },
       parentFiles = parentConfig === null
         ? {}
-        : { [PREVIOUS_CONFIG_PATH]: JSON.stringify(parentConfig) },
+        : { [DEFAULT_CONFIG_PATH]: JSON.stringify(parentConfig) },
       parentIssues = [],
       ownBacklog = 0,
       claudeResponse = {
@@ -931,9 +931,9 @@ describe("DeployAndDiscoverHandler + Loader: 親設定による起票上限と J
     // 親の設定読み込み失敗（404 / 403 / 500 / JSON 破損）は指摘 I と同じく unreadable として安全にスキップして成功終了する
     for (const parentFiles of [
       {},
-      { [PREVIOUS_CONFIG_PATH]: 403 },
-      { [PREVIOUS_CONFIG_PATH]: 500 },
-      { [PREVIOUS_CONFIG_PATH]: `{ broken ${SECRET}` },
+      { [DEFAULT_CONFIG_PATH]: 403 },
+      { [DEFAULT_CONFIG_PATH]: 500 },
+      { [DEFAULT_CONFIG_PATH]: `{ broken ${SECRET}` },
     ] as ReadonlyArray<Readonly<Record<string, string | number>>>) {
       const rFail = await runScenario({ parentFiles });
       assert.ok(rFail.result.success);

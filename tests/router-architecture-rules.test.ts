@@ -55,9 +55,9 @@ export const findConfigSourceViolations = (
 ): string[] => {
   if (basename(path) === "RouterConfigSource.ts") return [];
   const violations: string[] = [];
-  for (const token of ["parseConfigJson", "CONFIG_PATH_CANDIDATES"]) {
+  for (const token of ["parseConfigJson", "DEFAULT_CONFIG_PATH"]) {
     if (
-      token === "CONFIG_PATH_CANDIDATES" &&
+      token === "DEFAULT_CONFIG_PATH" &&
       allowCandidatesIn.includes(basename(path))
     )
       continue;
@@ -119,7 +119,7 @@ describe("router アーキテクチャ規約: 検査ロジックの違反検出"
   });
 
   it("RouterConfigSource 以外の設定読込を検出する", () => {
-    const bad = "configLogic.parseConfigJson(raw, p); CONFIG_PATH_CANDIDATES";
+    const bad = "configLogic.parseConfigJson(raw, p); DEFAULT_CONFIG_PATH";
     assert.equal(findConfigSourceViolations("a/Foo.ts", bad).length, 2);
     assert.equal(
       findConfigSourceViolations("a/RouterConfigSource.ts", bad).length,

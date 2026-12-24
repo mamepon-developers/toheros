@@ -2,10 +2,6 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  CHILD_PR_LINKS_END_MARKER,
-  CHILD_PR_LINKS_START_MARKER,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   UNIFIED_PR_SECTION_END_MARKER,
   UNIFIED_PR_SECTION_START_MARKER,
@@ -106,8 +102,6 @@ describe("parseParentSplitUnits", () => {
   it("エンジンの管理ブロックからは単位を作らない", () => {
     const blocks = [
       [UNIFIED_PR_SECTION_START_MARKER, UNIFIED_PR_SECTION_END_MARKER],
-      [PR_SECTION_START_MARKER, PR_SECTION_END_MARKER],
-      [CHILD_PR_LINKS_START_MARKER, CHILD_PR_LINKS_END_MARKER],
       [
         "<!-- toheros:sub-issue-progress:start -->",
         "<!-- toheros:sub-issue-progress:end -->",

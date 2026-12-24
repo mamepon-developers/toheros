@@ -84,15 +84,15 @@ function evaluateLabeledJobIf(
 }
 
 describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow・親スターター配線", () => {
-  it("reusable-parent-project-decomposer.yml が split-parent-project を決定論実行し、Issue 単位 concurrency・contents: read・Anthropic 非依存を満たす", () => {
+  it("reusable-issue-decompose-group.yml が split-parent-project を決定論実行し、Issue 単位 concurrency・contents: read・Anthropic 非依存を満たす", () => {
     const src = readFileSync(
-      join(SELF_WORKFLOWS_DIR, "reusable-parent-project-decomposer.yml"),
+      join(SELF_WORKFLOWS_DIR, "reusable-issue-decompose-group.yml"),
       "utf8",
     );
     assert.doesNotMatch(
       src,
       /anthropic-|ANTHROPIC_API_KEY|claude-prefix/i,
-      "reusable-parent-project-decomposer.yml must not declare Anthropic inputs or secrets",
+      "reusable-issue-decompose-group.yml must not declare Anthropic inputs or secrets",
     );
 
     const doc = parseWorkflowYaml(src);
@@ -150,7 +150,7 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     );
     assert.doesNotMatch(
       JSON.stringify(deterministicStep.env ?? {}),
-      /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/,
+      /ANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/,
     );
   });
 
@@ -186,7 +186,7 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     assert.ok(splitJob?.if && decompJob?.if);
     assert.match(
       splitJob.uses ?? "",
-      /^mamepon-developers\/toheros\/\.github\/workflows\/reusable-parent-project-decomposer\.yml@[0-9a-f]{40}$/,
+      /^mamepon-developers\/toheros\/\.github\/workflows\/reusable-issue-decompose-group\.yml@[0-9a-f]{40}$/,
     );
 
     const check = (
@@ -344,7 +344,7 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     assert.equal(
       isToherosOwnWorkflow({
         referencedWorkflowPaths: [
-          "mamepon-developers/toheros/.github/workflows/reusable-parent-project-decomposer.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c",
+          "mamepon-developers/toheros/.github/workflows/reusable-issue-decompose-group.yml@ec9d5c5a3308eb99767d603b1dbbc04b4c03180c",
         ],
       }),
       true,

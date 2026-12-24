@@ -4,10 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-  CONFIG_PATH_CANDIDATES,
-  PREVIOUS_CONFIG_PATH,
-} from "../core/entities/constants/index.ts";
+import { DEFAULT_CONFIG_PATH } from "../core/entities/constants/index.ts";
 import { AppError } from "../core/entities/errors/index.ts";
 import {
   GitHubHttpError,
@@ -64,7 +61,7 @@ async function run(options: Options = {}) {
       parentConfig = { repositories: { children: [{ slug: SELF }] } },
       parentFiles = parentConfig === null
         ? {}
-        : { [PREVIOUS_CONFIG_PATH]: JSON.stringify(parentConfig) },
+        : { [DEFAULT_CONFIG_PATH]: JSON.stringify(parentConfig) },
       childAiLabel,
       stageConfigPath,
       ownBacklog = 0,
@@ -310,18 +307,18 @@ describe("DeployAndDiscover の親リポジトリ起票", () => {
   it("親の設定を読めない場合は親の Issue も Claude も実行せず、秘密情報を含まない警告と summary を出して成功する", async () => {
     for (const parentFiles of [
       {},
-      { [PREVIOUS_CONFIG_PATH]: `{ broken json ${SECRET}` },
-      { [PREVIOUS_CONFIG_PATH]: 401 },
-      { [PREVIOUS_CONFIG_PATH]: 403 },
-      { [PREVIOUS_CONFIG_PATH]: 500 },
+      { [DEFAULT_CONFIG_PATH]: `{ broken json ${SECRET}` },
+      { [DEFAULT_CONFIG_PATH]: 401 },
+      { [DEFAULT_CONFIG_PATH]: 403 },
+      { [DEFAULT_CONFIG_PATH]: 500 },
       {
-        [PREVIOUS_CONFIG_PATH]: JSON.stringify({
+        [DEFAULT_CONFIG_PATH]: JSON.stringify({
           repositories: { children: [{ slug: SELF }] },
           loop: { discoveredFromChildren: { aiLabel: "false" } },
         }),
       },
       {
-        [PREVIOUS_CONFIG_PATH]: JSON.stringify({
+        [DEFAULT_CONFIG_PATH]: JSON.stringify({
           repositories: { children: [{ slug: SELF }] },
           loop: { discoveredFromChildren: SECRET },
         }),
@@ -342,43 +339,45 @@ describe("DeployAndDiscover の親リポジトリ起票", () => {
     }
   });
 
-  it("親の設定ファイルは CONFIG_PATH_CANDIDATES の順にフォールバックし、子の STAGE_CONFIG_PATH は使わない", async () => {
-    const [first, second, third] = CONFIG_PATH_CANDIDATES;
-    assert.ok(first && second && third);
+  it("親の設定ファイルは DEFAULT_CONFIG_PATH のみを参照し、旧パスや子の STAGE_CONFIG_PATH は使わない", async () => {
     const valid = JSON.stringify({
       repositories: { children: [{ slug: SELF }] },
     });
 
-    // 全候補 404 の場合は CONFIG_PATH_CANDIDATES の順にすべて試す（STAGE_CONFIG_PATH は読まない）
+    // 旧パスや子の STAGE_CONFIG_PATH しか無い場合は DEFAULT_CONFIG_PATH のみを試してスキップする
     const rNone = await run({
-      parentFiles: { ".github/custom-child.json": valid },
+      parentFiles: {
+        ".github/custom-child.json": valid,
+        ".github/toheros.json": valid,
+        ".github/ai-loop.config.json": valid,
+      },
       stageConfigPath: ".github/custom-child.json",
     });
-    assert.deepEqual(
-      rNone.parentContentReads,
-      CONFIG_PATH_CANDIDATES.map((p) => `/repos/${PARENT}/contents/${p}`),
-    );
+    assert.deepEqual(rNone.parentContentReads, [
+      `/repos/${PARENT}/contents/${DEFAULT_CONFIG_PATH}`,
+    ]);
     assert.deepEqual(rNone.created, []);
 
-    // 3 番目の候補だけ存在する場合は 1 -> 2 -> 3 の順に読んで成功する
-    const rThird = await run({
-      parentFiles: { [third]: valid },
+    // DEFAULT_CONFIG_PATH が存在する場合は子の STAGE_CONFIG_PATH に関わらず読んで成功する
+    const rValid = await run({
+      parentFiles: { [DEFAULT_CONFIG_PATH]: valid },
       stageConfigPath: ".github/custom-child.json",
     });
-    assert.deepEqual(rThird.parentContentReads, [
-      `/repos/${PARENT}/contents/${first}`,
-      `/repos/${PARENT}/contents/${second}`,
-      `/repos/${PARENT}/contents/${third}`,
+    assert.deepEqual(rValid.parentContentReads, [
+      `/repos/${PARENT}/contents/${DEFAULT_CONFIG_PATH}`,
     ]);
-    assert.equal(rThird.created.length, 1);
+    assert.equal(rValid.created.length, 1);
 
-    // 先頭候補が存在するが JSON 破損（または API エラー）の場合は後続候補へ進まず読めない扱いになる
+    // DEFAULT_CONFIG_PATH が JSON 破損（または API エラー）の場合は読めない扱いになる
     for (const brokenFirst of [`{${SECRET}`, 500] as const) {
       const rBroken = await run({
-        parentFiles: { [first]: brokenFirst, [second]: valid },
+        parentFiles: {
+          [DEFAULT_CONFIG_PATH]: brokenFirst,
+          ".github/toheros.json": valid,
+        },
       });
       assert.deepEqual(rBroken.parentContentReads, [
-        `/repos/${PARENT}/contents/${first}`,
+        `/repos/${PARENT}/contents/${DEFAULT_CONFIG_PATH}`,
       ]);
       assert.deepEqual(rBroken.created, []);
     }

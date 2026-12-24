@@ -76,9 +76,9 @@ const REPO_ROOT = join(import.meta.dirname, "..");
 const BASE_SHA = "a".repeat(40);
 const NEW_SHA = "b".repeat(40);
 
-describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
+describe("reusable-issue-implement.yml 3-job security isolation (#475)", () => {
   const reusableYaml = readFileSync(
-    join(REPO_ROOT, ".github", "workflows", "reusable-implementer.yml"),
+    join(REPO_ROOT, ".github", "workflows", "reusable-issue-implement.yml"),
     "utf8",
   );
   const selfCallerYaml = readFileSync(
@@ -145,7 +145,7 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     });
     assert.deepEqual(doc.jobs?.apply?.permissions, { contents: "read" });
 
-    // OIDC-only: ANTHROPIC_API_KEY is not even accepted as a workflow_call secret on reusable-implementer.yml
+    // OIDC-only: ANTHROPIC_API_KEY is not even accepted as a workflow_call secret on reusable-issue-implement.yml
     const wfCallSecrets = (
       doc.on?.workflow_call as { secrets?: Record<string, unknown> } | undefined
     )?.secrets;
@@ -639,11 +639,11 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
   });
 });
 
-describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security isolation (#476)", () => {
+describe("reusable-pr-revise.yml & reusable-release-promote.yml 3-job security isolation (#476)", () => {
   const ghaExpr = (inner: string) => `${"$"}{{ ${inner} }}`;
   const targets = [
     {
-      reusable: "reusable-revise-pr.yml",
+      reusable: "reusable-pr-revise.yml",
       caller: "pr-revise.yml",
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
@@ -652,7 +652,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
       expectedJobs: ["prepare", "decide", "think", "apply"],
     },
     {
-      reusable: "reusable-approve-release.yml",
+      reusable: "reusable-release-promote.yml",
       caller: "release-promote.yml",
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
@@ -988,7 +988,7 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
     const thinkEnv = JSON.stringify(
       runSteps.find((s) => s.id === "run-think")?.env ?? {},
     );
-    assert.doesNotMatch(detEnv, /ANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/);
+    assert.doesNotMatch(detEnv, /ANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/);
     assert.doesNotMatch(thinkEnv, /GH_TOKEN|PROJECT_PAT|GH_APP_SLUG/);
     assert.doesNotMatch(JSON.stringify(runDoc), /\bANTHROPIC_API_KEY\b/);
 
@@ -1030,9 +1030,9 @@ describe("4 composite actions & 3-job OIDC bootstrap / ./caller separation (#693
 
   it("shares Prepare OIDC engine tarball across Think & Apply, isolates ./caller from read-only ./.toheros, and removes legacy orchestrator-* inputs", () => {
     const workflows = [
-      { file: "reusable-implementer.yml", prefix: "implement" },
-      { file: "reusable-revise-pr.yml", prefix: "revise-pr" },
-      { file: "reusable-approve-release.yml", prefix: "promote-release" },
+      { file: "reusable-issue-implement.yml", prefix: "implement" },
+      { file: "reusable-pr-revise.yml", prefix: "revise-pr" },
+      { file: "reusable-release-promote.yml", prefix: "promote-release" },
     ] as const;
 
     for (const wf of workflows) {
@@ -1763,7 +1763,7 @@ function mkdirSyncForTestFile(baseDir: string, relPath: string, body: string) {
   writeFileSync(full, body, "utf8");
 }
 
-describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲート分離 (#893)", () => {
+describe("reusable-pr-review.yml / reusable-release-promote.yml の品質ゲート分離 (#893)", () => {
   const QUALITY_GATE_PATTERN =
     /\bpnpm\s+(?:install|i|lint|typecheck|build|test)\b|\bnpm\s+(?:ci|install|run|test)\b|smoke-?test|commands\.(?:install|lint|typecheck|build|test|smokeTest)|--frozen-lockfile/i;
 
@@ -1780,8 +1780,8 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
       QUALITY_GATE_PATTERN.test(`${s.name ?? ""}\n${s.run ?? ""}`),
     );
 
-  it("reusable-approve-release.yml の apply ジョブに品質ゲート step が無い", () => {
-    const apply = loadDoc("reusable-approve-release.yml").jobs?.apply;
+  it("reusable-release-promote.yml の apply ジョブに品質ゲート step が無い", () => {
+    const apply = loadDoc("reusable-release-promote.yml").jobs?.apply;
     assert.ok(apply);
     assert.deepEqual(
       qualityGateSteps(apply).map((s) => s.name),
@@ -1790,12 +1790,12 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
   });
 
   // 3 ジョブ化（親 Project #876 の子 Issue 4: resolve-lock / think / apply）
-  const reviewGateDoc = loadDoc("reusable-review-gate.yml");
+  const reviewGateDoc = loadDoc("reusable-pr-review.yml");
   const isThreeJob = ["resolve-lock", "think", "apply"].every(
     (id) => reviewGateDoc.jobs?.[id] !== undefined,
   );
 
-  it("reusable-review-gate.yml が validateThreeJobWorkflowIsolation の違反ゼロである", {
+  it("reusable-pr-review.yml が validateThreeJobWorkflowIsolation の違反ゼロである", {
     skip: !isThreeJob,
   }, () => {
     assert.deepEqual(
@@ -1809,7 +1809,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     );
   });
 
-  it("reusable-review-gate.yml の apply ジョブに品質ゲート step が無い", {
+  it("reusable-pr-review.yml の apply ジョブに品質ゲート step が無い", {
     skip: !isThreeJob,
   }, () => {
     const apply = reviewGateDoc.jobs?.apply;
@@ -1820,7 +1820,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     );
   });
 
-  it("reusable-review-gate.yml の think ジョブに secrets / 書き込みトークンが無く credential helper が false である", {
+  it("reusable-pr-review.yml の think ジョブに secrets / 書き込みトークンが無く credential helper が false である", {
     skip: !isThreeJob,
   }, () => {
     const think = reviewGateDoc.jobs?.think;
@@ -1850,22 +1850,22 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
   it("4 つの複数ジョブ reusable が初段で 1 回だけ esbuild バンドルを生成し node_modules 非同梱 artifact を配布して後続の pnpm install / tsx を廃止する (#1006)", () => {
     const specs = [
       {
-        file: "reusable-review-gate.yml",
+        file: "reusable-pr-review.yml",
         initJob: "resolve-lock",
         downstream: ["think", "apply"],
       },
       {
-        file: "reusable-implementer.yml",
+        file: "reusable-issue-implement.yml",
         initJob: "prepare",
         downstream: ["decide", "think", "apply"],
       },
       {
-        file: "reusable-revise-pr.yml",
+        file: "reusable-pr-revise.yml",
         initJob: "prepare",
         downstream: ["decide", "think", "apply"],
       },
       {
-        file: "reusable-approve-release.yml",
+        file: "reusable-release-promote.yml",
         initJob: "prepare",
         downstream: ["think", "apply", "advance-parent"],
       },
@@ -1925,7 +1925,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     }
 
     // End-to-end bash simulation: initial archive -> downstream extract -> stage-prep & resolve-cache without corepack / pnpm / tsx
-    const rgDoc = loadDoc("reusable-review-gate.yml");
+    const rgDoc = loadDoc("reusable-pr-review.yml");
     const rgInitExpanded = expandLocalCompositeSteps(
       rgDoc.jobs?.["resolve-lock"] ?? {},
       REPO_ROOT,
@@ -2277,9 +2277,9 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     );
   });
 
-  it("reusable-implementer.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#992)", () => {
+  it("reusable-issue-implement.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#992)", () => {
     const src = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "reusable-implementer.yml"),
+      join(REPO_ROOT, ".github", "workflows", "reusable-issue-implement.yml"),
       "utf8",
     );
     const lines = src.trimEnd().split("\n").length;
@@ -2325,9 +2325,9 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     );
   });
 
-  it("reusable-revise-pr.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#993)", () => {
+  it("reusable-pr-revise.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#993)", () => {
     const src = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "reusable-revise-pr.yml"),
+      join(REPO_ROOT, ".github", "workflows", "reusable-pr-revise.yml"),
       "utf8",
     );
     const lines = src.trimEnd().split("\n").length;
@@ -2355,17 +2355,17 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     }
   });
 
-  it("reusable-review-gate.yml / reusable-deploy-and-loop.yml が新 composite action へ移行し DEPLOY_SSH_* 境界と合計行数削減を満たす (#994)", () => {
+  it("reusable-pr-review.yml / reusable-release-deploy.yml が新 composite action へ移行し DEPLOY_SSH_* 境界と合計行数削減を満たす (#994)", () => {
     const readWf = (f: string) =>
       readFileSync(join(REPO_ROOT, ".github", "workflows", f), "utf8");
-    const rgSrc = readWf("reusable-review-gate.yml");
-    const dlSrc = readWf("reusable-deploy-and-loop.yml");
+    const rgSrc = readWf("reusable-pr-review.yml");
+    const dlSrc = readWf("reusable-release-deploy.yml");
     const totalLines =
       rgSrc.trimEnd().split("\n").length + dlSrc.trimEnd().split("\n").length;
     assert.ok(totalLines < 701, `expected < 701 lines, got ${totalLines}`);
     for (const [f, src] of [
-      ["reusable-review-gate.yml", rgSrc],
-      ["reusable-deploy-and-loop.yml", dlSrc],
+      ["reusable-pr-review.yml", rgSrc],
+      ["reusable-release-deploy.yml", dlSrc],
     ] as const) {
       assert.doesNotMatch(
         src,
@@ -2404,9 +2404,9 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
     }
   });
 
-  it("reusable-approve-release.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#997)", () => {
+  it("reusable-release-promote.yml が新 4 action のみを使用し先頭ジョブのみ fetch・隔離境界維持・大幅な行数削減を満たす (#997)", () => {
     const src = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "reusable-approve-release.yml"),
+      join(REPO_ROOT, ".github", "workflows", "reusable-release-promote.yml"),
       "utf8",
     );
     const lines = src.trimEnd().split("\n").length;
@@ -2474,7 +2474,7 @@ describe("reusable-review-gate.yml / reusable-approve-release.yml の品質ゲ�
         // deploy-and-loop shares one YAML-anchored step list across two mutually exclusive 1-job variants
         const isFirstEntrypoint =
           i === 0 ||
-          (file === "reusable-deploy-and-loop.yml" &&
+          (file === "reusable-release-deploy.yml" &&
             jobId === "deploy-verify-and-loop-protected");
         assert.equal(hasOidc, isFirstEntrypoint, `${file} ${jobId} OIDC`);
         assert.equal(hasFetch, isFirstEntrypoint, `${file} ${jobId} fetch`);

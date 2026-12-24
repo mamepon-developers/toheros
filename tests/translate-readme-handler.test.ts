@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
-import type { AiLoopConfigDto } from "../core/entities/dto/index.ts";
+import type { ToherosConfigDto } from "../core/entities/dto/index.ts";
 import type { IShellExecutor } from "../core/entities/utility/index.ts";
 import { CommitSha, TextVo, TitleVo } from "../core/entities/vo/index.ts";
 import { TranslateReadmeHandler } from "../src/handler/implement/TranslateReadmeHandler.ts";
@@ -14,7 +14,7 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 const config = {
   anthropic: {},
   language: new TitleVo("Japanese"),
-} as unknown as AiLoopConfigDto;
+} as unknown as ToherosConfigDto;
 const LINK = "[English](README.en.md)";
 const TRANSLATED_LINK = "[日本語](README.md)";
 const SRC = `${LINK}\n\n# 見出し\n\n本文\n`;

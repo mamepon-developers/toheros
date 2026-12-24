@@ -509,8 +509,6 @@ describe("GuardrailsVo 構造体 VO 単体テスト（等価性・不変性・�
       gate1: g1a,
       gate2: g2,
       gate3: g3,
-      maxChangedFiles: new PositiveIntVo(15),
-      maxChangedLines: null,
       maxReviewIterations: new PositiveIntVo(3),
       autoRebaseOnConflict: new FlagVo(true),
       protectedGlobs: [new TextVo(".github/**")],

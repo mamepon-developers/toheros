@@ -740,7 +740,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
       extraFiles: ["src/1.ts", "src/2.ts"],
       rawConfig: {
         guardrails: {
-          maxChangedFiles: 2,
+          gate2: { maxChangedFiles: 2 },
           protectedGlobs: ["CLAUDE.md"],
         },
       },

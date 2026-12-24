@@ -177,9 +177,9 @@ describe("reusable workflow のエンジン取得認証", () => {
     });
   }
 
-  it("reusable-kanban-sync.yml に permissions: { contents: read, id-token: write } を明記し、spec-writer / kanban-sync の App トークンを contents: read に限定する (#694)", () => {
+  it("reusable-board-sync.yml に permissions: { contents: read, id-token: write } を明記し、spec-writer / kanban-sync の App トークンを contents: read に限定する (#694)", () => {
     const kanbanDoc = parseWorkflowYaml(
-      readFileSync(join(WORKFLOWS_DIR, "reusable-kanban-sync.yml"), "utf8"),
+      readFileSync(join(WORKFLOWS_DIR, "reusable-board-sync.yml"), "utf8"),
     );
     assert.deepEqual(kanbanDoc.jobs?.["sync-kanban"]?.permissions, {
       contents: "read",
@@ -187,8 +187,8 @@ describe("reusable workflow のエンジン取得認証", () => {
     });
 
     for (const [file, jobId, expectedContents] of [
-      ["reusable-spec-writer.yml", "write-spec", "read"],
-      ["reusable-kanban-sync.yml", "sync-kanban", "write"],
+      ["reusable-issue-write-spec.yml", "write-spec", "read"],
+      ["reusable-board-sync.yml", "sync-kanban", "write"],
     ] as const) {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
@@ -231,9 +231,9 @@ describe("reusable workflow のエンジン取得認証", () => {
     }
 
     for (const [file, jobId] of [
-      ["reusable-spec-writer.yml", "write-spec"],
-      ["reusable-project-decomposer.yml", "decompose-project"],
-      ["reusable-deploy-and-loop.yml", "deploy-verify-and-loop"],
+      ["reusable-issue-write-spec.yml", "write-spec"],
+      ["reusable-issue-decompose-project.yml", "decompose-project"],
+      ["reusable-release-deploy.yml", "deploy-verify-and-loop"],
     ] as const) {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
@@ -250,10 +250,7 @@ describe("reusable workflow のエンジン取得認証", () => {
     }
 
     const gate3Doc = parseWorkflowYaml(
-      readFileSync(
-        join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
-        "utf8",
-      ),
+      readFileSync(join(WORKFLOWS_DIR, "reusable-pr-auto-merge.yml"), "utf8"),
     );
     const gate3Job = gate3Doc.jobs?.["auto-merge-gate3"];
     assert.ok(gate3Job);
@@ -265,7 +262,7 @@ describe("reusable workflow のエンジン取得認証", () => {
     );
 
     const deployDoc = parseWorkflowYaml(
-      readFileSync(join(WORKFLOWS_DIR, "reusable-deploy-and-loop.yml"), "utf8"),
+      readFileSync(join(WORKFLOWS_DIR, "reusable-release-deploy.yml"), "utf8"),
     );
     for (const jobId of [
       "deploy-verify-and-loop",
@@ -292,10 +289,10 @@ describe("reusable workflow のエンジン取得認証", () => {
 
   it("4 つの複数ジョブ reusable がバンドル生成前の ENGINE_SHA 再検証と後続ジョブでの ENGINE_SHA 一致検証を維持する (#1006)", () => {
     for (const [file, initJobId] of [
-      ["reusable-review-gate.yml", "resolve-lock"],
-      ["reusable-implementer.yml", "prepare"],
-      ["reusable-revise-pr.yml", "prepare"],
-      ["reusable-approve-release.yml", "prepare"],
+      ["reusable-pr-review.yml", "resolve-lock"],
+      ["reusable-issue-implement.yml", "prepare"],
+      ["reusable-pr-revise.yml", "prepare"],
+      ["reusable-release-promote.yml", "prepare"],
     ] as const) {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
@@ -340,11 +337,11 @@ describe("reusable workflow のエンジン取得認証", () => {
     }
   });
 
-  it("reusable-spec-writer.yml / reusable-project-decomposer.yml が旧 3 action を直接呼ばず prepare-trusted-stage を使用し合計行数が削減されている (#991)", () => {
+  it("reusable-issue-write-spec.yml / reusable-issue-decompose-project.yml が旧 3 action を直接呼ばず prepare-trusted-stage を使用し合計行数が削減されている (#991)", () => {
     let totalLines = 0;
     for (const [file, jobId, expectedContentsPerm] of [
-      ["reusable-spec-writer.yml", "write-spec", "read"],
-      ["reusable-project-decomposer.yml", "decompose-project", "write"],
+      ["reusable-issue-write-spec.yml", "write-spec", "read"],
+      ["reusable-issue-decompose-project.yml", "decompose-project", "write"],
     ] as const) {
       const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
       totalLines += src.trimEnd().split("\n").length;

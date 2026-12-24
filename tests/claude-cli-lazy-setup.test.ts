@@ -200,7 +200,7 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
             return claudePath;
           },
         }),
-        { CLAUDE_CLI_CACHE_PREFIX: prefix ?? "/cache/cli" },
+        { TOHEROS_CLAUDE_CLI_PREFIX: prefix ?? "/cache/cli" },
         () => cached,
         pathEnv,
       )();
@@ -228,7 +228,7 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
     assert.equal(typeof setup, "function");
   });
 
-  it("prefers AI_LOOP_CLAUDE_CLI_PREFIX (set by reusable-*.yml) over CLAUDE_CLI_CACHE_PREFIX", () => {
+  it("prefers TOHEROS_CLAUDE_CLI_PREFIX (set by reusable-*.yml) and ignores legacy CLAUDE_CLI_CACHE_PREFIX", () => {
     const run = (env: NodeJS.ProcessEnv) => {
       const pathEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
       const shell = new ShellExecutor({ runFn: () => {}, captureFn: () => "" });
@@ -236,9 +236,9 @@ describe("Lazy Claude CLI setup (ClaudeRepositoryImpl + DI_TYPES.ClaudeCliSetup)
       return pathEnv.PATH;
     };
     const legacy = { CLAUDE_CLI_CACHE_PREFIX: "/legacy/cli" };
-    assert.equal(run(legacy), "/legacy/cli/bin:/usr/bin");
+    assert.equal((run(legacy) ?? "").includes("/legacy/cli/bin"), false);
     assert.equal(
-      run({ ...legacy, AI_LOOP_CLAUDE_CLI_PREFIX: "/wf/cli" }),
+      run({ ...legacy, TOHEROS_CLAUDE_CLI_PREFIX: "/wf/cli" }),
       "/wf/cli/bin:/usr/bin",
     );
   });

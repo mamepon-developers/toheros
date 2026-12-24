@@ -78,9 +78,9 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
 
   it("3 ジョブ系 3 本で prepare はロックなし、think は <lock-key>-think、apply は <lock-key> を取得し、直行・スキップ条件と権限分離を維持する", () => {
     const threeJobSpecs = [
-      { file: "reusable-implementer.yml", allowReadyDirect: false },
-      { file: "reusable-revise-pr.yml", allowReadyDirect: false },
-      { file: "reusable-approve-release.yml", allowReadyDirect: true },
+      { file: "reusable-issue-implement.yml", allowReadyDirect: false },
+      { file: "reusable-pr-revise.yml", allowReadyDirect: false },
+      { file: "reusable-release-promote.yml", allowReadyDirect: true },
     ] as const;
 
     for (const spec of threeJobSpecs) {
@@ -162,13 +162,13 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
   it("PR 起点 1 ジョブ系 (review-gate / auto-merge-gate3) は先頭にロックなし・Read-Only の resolve-lock を持ち、後続が lock-key で排他される", () => {
     for (const [file, mainJobId, targetStage, expectedNeeds] of [
       [
-        "reusable-review-gate.yml",
+        "reusable-pr-review.yml",
         "apply",
         "review-gate",
         ["resolve-lock", "think"],
       ],
       [
-        "reusable-auto-merge-gate3.yml",
+        "reusable-pr-auto-merge.yml",
         "auto-merge-gate3",
         "auto-merge-gate3",
         ["resolve-lock"],
@@ -230,9 +230,9 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     }
   });
 
-  it("reusable-review-gate.yml は resolve-lock / think / apply の 3 ジョブ構成で think が <lock-key>-think、apply が <lock-key> を取得し権限分離を満たす (#892)", () => {
+  it("reusable-pr-review.yml は resolve-lock / think / apply の 3 ジョブ構成で think が <lock-key>-think、apply が <lock-key> を取得し権限分離を満たす (#892)", () => {
     const src = readFileSync(
-      join(WORKFLOWS_DIR, "reusable-review-gate.yml"),
+      join(WORKFLOWS_DIR, "reusable-pr-review.yml"),
       "utf8",
     );
     const doc = parseWorkflowYaml(src);
@@ -250,7 +250,7 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
       }),
       [],
     );
-    const { jobs } = readReusable("reusable-review-gate.yml");
+    const { jobs } = readReusable("reusable-pr-review.yml");
     const { think, apply } = jobs;
     assert.ok(think && apply);
     assert.deepEqual(think.needs, ["resolve-lock"]);
@@ -269,10 +269,10 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
   it("Issue 起点 1 ジョブ系 (spec-writer / project-decomposer / kanban-sync) が toheros-<repo>-issue-<N> と cancel-in-progress: false を使う", () => {
     const expectedGroup = `toheros-${gha("github.repository")}-issue-${gha("inputs.issue-number")}`;
     for (const [file, jobId] of [
-      ["reusable-spec-writer.yml", "write-spec"],
-      ["reusable-project-decomposer.yml", "decompose-project"],
-      ["reusable-parent-project-decomposer.yml", "split-parent-project"],
-      ["reusable-kanban-sync.yml", "sync-kanban"],
+      ["reusable-issue-write-spec.yml", "write-spec"],
+      ["reusable-issue-decompose-project.yml", "decompose-project"],
+      ["reusable-issue-decompose-group.yml", "split-parent-project"],
+      ["reusable-board-sync.yml", "sync-kanban"],
     ] as const) {
       const { jobs } = readReusable(file);
       assert.deepEqual(
@@ -287,7 +287,7 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
   });
 
   it("deploy-and-loop の両ジョブが toheros-<repo>-deploy と cancel-in-progress: false で直列化される", () => {
-    const { jobs } = readReusable("reusable-deploy-and-loop.yml");
+    const { jobs } = readReusable("reusable-release-deploy.yml");
     const expected = {
       group: `toheros-${gha("github.repository")}-deploy`,
       "cancel-in-progress": false,
@@ -301,9 +301,9 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
 
   it("approve-release / auto-merge-gate3 / kanban-sync 末尾の advance-parent ジョブが親 Issue キーで排他される", () => {
     for (const [file, prevJobId] of [
-      ["reusable-approve-release.yml", "apply"],
-      ["reusable-auto-merge-gate3.yml", "auto-merge-gate3"],
-      ["reusable-kanban-sync.yml", "sync-kanban"],
+      ["reusable-release-promote.yml", "apply"],
+      ["reusable-pr-auto-merge.yml", "auto-merge-gate3"],
+      ["reusable-board-sync.yml", "sync-kanban"],
     ] as const) {
       const { jobs } = readReusable(file);
       const prev = jobs[prevJobId];
@@ -337,15 +337,15 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
   });
 
   it("reusable-*.yml の未使用入出力・デッド分岐と toheros.config.json の build 二重実行が整理されている (#905)", () => {
-    // 1. reusable-auto-merge-gate3.yml: anthropic-* inputs / ANTHROPIC_API_KEY / claude-prefix を持たない
+    // 1. reusable-pr-auto-merge.yml: anthropic-* inputs / ANTHROPIC_API_KEY / claude-prefix を持たない
     const gate3Src = readFileSync(
-      join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+      join(WORKFLOWS_DIR, "reusable-pr-auto-merge.yml"),
       "utf8",
     );
     assert.doesNotMatch(gate3Src, /anthropic-|ANTHROPIC_API_KEY|claude-prefix/);
 
-    // 2. reusable-deploy-and-loop.yml: 未使用の parent-issue-number 出力を持たない
-    const deployLoop = readReusable("reusable-deploy-and-loop.yml");
+    // 2. reusable-release-deploy.yml: 未使用の parent-issue-number 出力を持たない
+    const deployLoop = readReusable("reusable-release-deploy.yml");
     assert.equal(
       deployLoop.jobs["deploy-verify-and-loop"]?.outputs?.[
         "parent-issue-number"
@@ -361,17 +361,17 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
 
     // 3. reusable-{implementer,revise-pr,approve-release}.yml: 到達不能な escalate_wait 分岐を持たない
     for (const file of [
-      "reusable-implementer.yml",
-      "reusable-revise-pr.yml",
-      "reusable-approve-release.yml",
+      "reusable-issue-implement.yml",
+      "reusable-pr-revise.yml",
+      "reusable-release-promote.yml",
     ] as const) {
       const src = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
       assert.doesNotMatch(src, /'escalate_wait'/, file);
       assert.match(src, /'escalated_wait'/, file);
     }
 
-    // 4. reusable-spec-writer.yml: event-action の既定値が labeled である
-    const specWriter = readReusable("reusable-spec-writer.yml");
+    // 4. reusable-issue-write-spec.yml: event-action の既定値が labeled である
+    const specWriter = readReusable("reusable-issue-write-spec.yml");
     const inputs = (
       (specWriter.raw.on as YamlObject | undefined)?.workflow_call as
         | YamlObject
@@ -390,10 +390,10 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
 
   it("複数ジョブ 4 reusable でバンドル生成ステップが成果物アップロードと同じ進行条件でガードされ skipped 時は実行されない (#1006)", () => {
     for (const [file, initJobId] of [
-      ["reusable-review-gate.yml", "resolve-lock"],
-      ["reusable-implementer.yml", "prepare"],
-      ["reusable-revise-pr.yml", "prepare"],
-      ["reusable-approve-release.yml", "prepare"],
+      ["reusable-pr-review.yml", "resolve-lock"],
+      ["reusable-issue-implement.yml", "prepare"],
+      ["reusable-pr-revise.yml", "prepare"],
+      ["reusable-release-promote.yml", "prepare"],
     ] as const) {
       const doc = parseWorkflowYaml(
         readFileSync(join(WORKFLOWS_DIR, file), "utf8"),
@@ -432,9 +432,9 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     }
   });
 
-  it("reusable-auto-merge-gate3.yml が先頭 resolve-lock のみ fetch し後続 2 ジョブは tarball 展開のみで id-token 権限を持たない (#995)", () => {
+  it("reusable-pr-auto-merge.yml が先頭 resolve-lock のみ fetch し後続 2 ジョブは tarball 展開のみで id-token 権限を持たない (#995)", () => {
     const src = readFileSync(
-      join(WORKFLOWS_DIR, "reusable-auto-merge-gate3.yml"),
+      join(WORKFLOWS_DIR, "reusable-pr-auto-merge.yml"),
       "utf8",
     );
     const lines = src.trimEnd().split("\n").length;
@@ -482,9 +482,9 @@ describe("reusable-*.yml 単一ロック設計 (#734)", () => {
     }
   });
 
-  it("reusable-kanban-sync.yml が parent-issue-number != '' 時のみ archive し advance-parent は tarball 展開のみで id-token を持たない (#996)", () => {
+  it("reusable-board-sync.yml が parent-issue-number != '' 時のみ archive し advance-parent は tarball 展開のみで id-token を持たない (#996)", () => {
     const src = readFileSync(
-      join(WORKFLOWS_DIR, "reusable-kanban-sync.yml"),
+      join(WORKFLOWS_DIR, "reusable-board-sync.yml"),
       "utf8",
     );
     const lines = src.trimEnd().split("\n").length;

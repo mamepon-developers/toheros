@@ -22,10 +22,10 @@ import {
   RepositorySlug,
   TextVo,
 } from "../core/entities/vo/index.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { createWiredPromoteReleaseHandler } from "./helpers/mocks.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
 const dataOf = <T>(r: { success: boolean; data?: T }) => r.data;
@@ -105,7 +105,7 @@ function build(
       return { rebased: new FlagVo(true) };
     },
   };
-  const h = new PromoteReleaseHandler(
+  const h = createWiredPromoteReleaseHandler(
     { buildPromptRepoConfigJson: () => "{}" } as never,
     {
       evaluateReleasePromotion: () => ({

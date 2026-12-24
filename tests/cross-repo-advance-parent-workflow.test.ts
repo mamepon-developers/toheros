@@ -585,7 +585,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
 
     const reusableKs = parseWorkflowYaml(
       readFileSync(
-        join(REPO_ROOT, ".github", "workflows", "reusable-kanban-sync.yml"),
+        join(REPO_ROOT, ".github", "workflows", "reusable-board-sync.yml"),
         "utf8",
       ),
     );

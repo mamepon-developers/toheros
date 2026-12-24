@@ -243,7 +243,7 @@ describe("auto-merge-gate3 workflows", () => {
       "workflows",
       "pr-auto-merge.yml",
     ),
-    reusable = read(".github", "workflows", "reusable-auto-merge-gate3.yml");
+    reusable = read(".github", "workflows", "reusable-pr-auto-merge.yml");
   it("keeps the self-hosted caller identical to the caller-repo template", () => {
     assert.equal(
       caller,
