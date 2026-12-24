@@ -13,6 +13,7 @@ export {
   CI_FAILURE_TRUNCATION_MARKER,
   isFailedCiConclusion,
   isToherosOwnWorkflow,
+  LEGACY_TOHEROS_WORKFLOW_PATHS,
   maskCiSecrets,
   sanitizeCiFailureText,
   stripCiLogNoise,

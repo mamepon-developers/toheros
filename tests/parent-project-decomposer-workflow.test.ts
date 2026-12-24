@@ -154,19 +154,19 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     );
   });
 
-  it("親スターターの parent-project-decomposer.yml と project-decomposer.yml の起動条件が排他になり、付与順に依存せず status:sync を除外する", () => {
+  it("親スターターの issue-decompose-group.yml と issue-decompose-project.yml の起動条件が排他になり、付与順に依存せず status:sync を除外する", () => {
     const parentSplitSrc = readFileSync(
-      join(PARENT_WORKFLOWS_DIR, "parent-project-decomposer.yml"),
+      join(PARENT_WORKFLOWS_DIR, "issue-decompose-group.yml"),
       "utf8",
     );
     const parentDecompSrc = readFileSync(
-      join(PARENT_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(PARENT_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
     assert.doesNotMatch(
       parentSplitSrc,
       /anthropic-|ANTHROPIC_API_KEY/i,
-      "parent-project-decomposer.yml must not pass Anthropic vars/secrets",
+      "issue-decompose-group.yml must not pass Anthropic vars/secrets",
     );
     assert.doesNotMatch(
       parentSplitSrc,
@@ -270,36 +270,36 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     });
   });
 
-  it("子スターターと toheros 自身の呼び出し側 project-decomposer.yml は変更されず、parent-project-decomposer.yml を持たない", () => {
+  it("子スターターと toheros 自身の呼び出し側 issue-decompose-project.yml は変更されず、issue-decompose-group.yml を持たない", () => {
     assert.equal(
-      existsSync(join(CHILD_WORKFLOWS_DIR, "parent-project-decomposer.yml")),
+      existsSync(join(CHILD_WORKFLOWS_DIR, "issue-decompose-group.yml")),
       false,
     );
     assert.equal(
-      existsSync(join(SELF_WORKFLOWS_DIR, "parent-project-decomposer.yml")),
+      existsSync(join(SELF_WORKFLOWS_DIR, "issue-decompose-group.yml")),
       false,
     );
 
     const selfDecomp = readFileSync(
-      join(SELF_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(SELF_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
     const childDecomp = readFileSync(
-      join(CHILD_WORKFLOWS_DIR, "project-decomposer.yml"),
+      join(CHILD_WORKFLOWS_DIR, "issue-decompose-project.yml"),
       "utf8",
     );
     assert.equal(
       selfDecomp,
       getExpectedStarterFileText(
         "toheros",
-        ".github/workflows/project-decomposer.yml",
+        ".github/workflows/issue-decompose-project.yml",
       ),
     );
     assert.equal(
       childDecomp,
       getExpectedStarterFileText(
         "child",
-        ".github/workflows/project-decomposer.yml",
+        ".github/workflows/issue-decompose-project.yml",
       ),
     );
     assert.match(selfDecomp, /status:projectgroup/);
@@ -320,6 +320,12 @@ describe("Issue #1318: 親 Repo 専用の分割ステージ・Reusable Workflow�
     assert.equal(
       isToherosOwnWorkflow({
         name: "AI Parent Project Decomposer (ProjectGroup + AI -> Sub-issues)",
+      }),
+      true,
+    );
+    assert.equal(
+      isToherosOwnWorkflow({
+        path: ".github/workflows/issue-decompose-group.yml",
       }),
       true,
     );

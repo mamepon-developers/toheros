@@ -16,6 +16,7 @@ import {
   GitHubHttpClient,
   type IShellExecutor,
   isToherosOwnWorkflow,
+  LEGACY_TOHEROS_WORKFLOW_PATHS,
   maskCiSecrets,
   sanitizeCiFailureText,
   TOHEROS_WORKFLOW_NAMES,
@@ -768,7 +769,11 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
     for (const wfName of TOHEROS_WORKFLOW_NAMES) {
       assert.equal(isToherosOwnWorkflow({ name: wfName }), true, wfName);
     }
-    for (const wfPath of TOHEROS_WORKFLOW_PATHS) {
+    for (const wfPath of [
+      ...TOHEROS_WORKFLOW_PATHS,
+      ".github/workflows/issue-decompose-group.yml",
+      ...LEGACY_TOHEROS_WORKFLOW_PATHS,
+    ]) {
       assert.equal(isToherosOwnWorkflow({ path: wfPath }), true, wfPath);
     }
     assert.equal(
@@ -789,12 +794,12 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
       false,
     );
 
-    // 2. Toheros 自身の workflow_run（review-gate.yml / revise-pr.yml 等）が失敗しても prepare が outcome=skipped で終了する
+    // 2. Toheros 自身の workflow_run（pr-review.yml / pr-revise.yml 等）が失敗しても prepare が outcome=skipped で終了する
     const ownWfRun = await runRevisePipeline({
       eventName: "workflow_run",
       eventPayload: makeWorkflowRunEvent({
         name: "AI Review Gate (InReview / Wait)",
-        path: ".github/workflows/review-gate.yml",
+        path: ".github/workflows/pr-review.yml",
       }),
     });
     assert.match(ownWfRun.prepOutput, /outcome=skipped\b/);
@@ -972,9 +977,9 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
     );
   });
 
-  it("revise-pr.yml と templates/caller-repo/.github/workflows/revise-pr.yml が一致し、失敗 workflow_run と Toheros ワークフロー除外を備える", () => {
+  it("pr-revise.yml と templates/caller-repo/child/.github/workflows/pr-revise.yml が一致し、失敗 workflow_run と Toheros ワークフロー除外を備える", () => {
     const selfYaml = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "revise-pr.yml"),
+      join(REPO_ROOT, ".github", "workflows", "pr-revise.yml"),
       "utf8",
     );
     const starterYaml = readFileSync(
@@ -985,17 +990,17 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
         "child",
         ".github",
         "workflows",
-        "revise-pr.yml",
+        "pr-revise.yml",
       ),
       "utf8",
     );
     assert.equal(
       selfYaml,
-      getExpectedStarterFileText("toheros", ".github/workflows/revise-pr.yml"),
+      getExpectedStarterFileText("toheros", ".github/workflows/pr-revise.yml"),
     );
     assert.equal(
       starterYaml,
-      getExpectedStarterFileText("child", ".github/workflows/revise-pr.yml"),
+      getExpectedStarterFileText("child", ".github/workflows/pr-revise.yml"),
     );
     const parsed = parseWorkflowYaml(selfYaml);
     const wr = parsed.on?.workflow_run as
@@ -1016,7 +1021,7 @@ describe("CI の失敗結果をもとにした自己修正 (#938)", () => {
     for (const ownPath of TOHEROS_WORKFLOW_PATHS) {
       assert.ok(
         jobIf.includes(ownPath),
-        `revise-pr.yml if: should exclude ${ownPath}`,
+        `pr-revise.yml if: should exclude ${ownPath}`,
       );
     }
   });

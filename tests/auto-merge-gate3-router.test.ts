@@ -234,14 +234,14 @@ describe("auto-merge-gate3 trust boundary", () => {
 describe("auto-merge-gate3 workflows", () => {
   const root = join(import.meta.dirname, ".."),
     read = (...p: string[]) => readFileSync(join(root, ...p), "utf8"),
-    caller = read(".github", "workflows", "auto-merge-gate3.yml"),
+    caller = read(".github", "workflows", "pr-auto-merge.yml"),
     template = read(
       "templates",
       "caller-repo",
       "child",
       ".github",
       "workflows",
-      "auto-merge-gate3.yml",
+      "pr-auto-merge.yml",
     ),
     reusable = read(".github", "workflows", "reusable-auto-merge-gate3.yml");
   it("keeps the self-hosted caller identical to the caller-repo template", () => {
@@ -249,14 +249,14 @@ describe("auto-merge-gate3 workflows", () => {
       caller,
       getExpectedStarterFileText(
         "toheros",
-        ".github/workflows/auto-merge-gate3.yml",
+        ".github/workflows/pr-auto-merge.yml",
       ),
     );
     assert.equal(
       template,
       getExpectedStarterFileText(
         "child",
-        ".github/workflows/auto-merge-gate3.yml",
+        ".github/workflows/pr-auto-merge.yml",
       ),
     );
   });

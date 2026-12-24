@@ -3,16 +3,29 @@ export const CI_FAILURE_TOTAL_MAX_CHARS = 12_000;
 export const CI_FAILURE_TRUNCATION_MARKER = "\n...(truncated)...\n";
 
 export const TOHEROS_WORKFLOW_PATHS: readonly string[] = [
+  ".github/workflows/board-sync.yml",
+  ".github/workflows/issue-decompose-project.yml",
+  ".github/workflows/issue-implement.yml",
+  ".github/workflows/issue-write-spec.yml",
+  ".github/workflows/pr-auto-merge.yml",
+  ".github/workflows/pr-review.yml",
+  ".github/workflows/pr-revise.yml",
+  ".github/workflows/release-deploy.yml",
+  ".github/workflows/release-promote.yml",
+  ".github/workflows/translate-readme.yml",
+];
+
+export const LEGACY_TOHEROS_WORKFLOW_PATHS: readonly string[] = [
   ".github/workflows/approve-release.yml",
   ".github/workflows/auto-merge-gate3.yml",
   ".github/workflows/deploy-and-loop.yml",
   ".github/workflows/implementer.yml",
   ".github/workflows/kanban-sync.yml",
+  ".github/workflows/parent-project-decomposer.yml",
   ".github/workflows/project-decomposer.yml",
   ".github/workflows/review-gate.yml",
   ".github/workflows/revise-pr.yml",
   ".github/workflows/spec-writer.yml",
-  ".github/workflows/translate-readme.yml",
 ];
 
 export const TOHEROS_WORKFLOW_NAMES: readonly string[] = [
@@ -30,7 +43,7 @@ export const TOHEROS_WORKFLOW_NAMES: readonly string[] = [
 ];
 
 const TOHEROS_WORKFLOW_SLUG_GROUP =
-  "(?:approve-release|auto-merge-gate3|deploy-and-loop|implementer|kanban-sync|parent-project-decomposer|project-decomposer|review-gate|revise-pr|spec-writer|translate-readme)";
+  "(?:board-sync|issue-decompose-group|issue-decompose-project|issue-implement|issue-write-spec|pr-auto-merge|pr-review|pr-revise|release-deploy|release-promote|approve-release|auto-merge-gate3|deploy-and-loop|implementer|kanban-sync|parent-project-decomposer|project-decomposer|review-gate|revise-pr|spec-writer|translate-readme)";
 
 const TOHEROS_PATH_RE = new RegExp(
   `^(?:[^/]+/[^/]+/)?\\.github/workflows/(?:reusable-)?${TOHEROS_WORKFLOW_SLUG_GROUP}\\.yml(?:@.*)?$`,

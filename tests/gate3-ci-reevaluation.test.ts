@@ -454,9 +454,9 @@ describe("Gate 3 CI 完了時再評価 (#937)", () => {
     assert.deepEqual(preEligibleRun.prComments, []);
   });
 
-  it("auto-merge-gate3.yml が workflow_run: completed・自己除外・同一リポジトリフィルタを備える", () => {
+  it("pr-auto-merge.yml が workflow_run: completed・自己除外・同一リポジトリフィルタを備える", () => {
     const caller = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "auto-merge-gate3.yml"),
+      join(REPO_ROOT, ".github", "workflows", "pr-auto-merge.yml"),
       "utf8",
     );
     const starter = readFileSync(
@@ -467,7 +467,7 @@ describe("Gate 3 CI 完了時再評価 (#937)", () => {
         "child",
         ".github",
         "workflows",
-        "auto-merge-gate3.yml",
+        "pr-auto-merge.yml",
       ),
       "utf8",
     );

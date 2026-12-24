@@ -150,11 +150,11 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       .map((e) => e.outputRelPath)
       .sort();
     assert.deepEqual(overlapWorkflows, [
-      ".github/workflows/kanban-sync.yml",
-      ".github/workflows/spec-writer.yml",
+      ".github/workflows/board-sync.yml",
+      ".github/workflows/issue-write-spec.yml",
     ]);
 
-    // 3. 1 つしかないファイル: parent-project-decomposer.yml
+    // 3. 1 つしかないファイル: issue-decompose-group.yml
     const singleTargets = CALLER_TEMPLATE_MANIFEST.filter(
       (e) => e.category === "single-target",
     );
@@ -165,13 +165,13 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       })),
       [
         {
-          source: "parent/.github/workflows/parent-project-decomposer.yml",
+          source: "parent/.github/workflows/issue-decompose-group.yml",
           targets: ["parent"],
         },
       ],
     );
 
-    // 4. 同名で差分があるファイル: project-decomposer.yml と toheros.config.json の 2 組（4 元ファイル）
+    // 4. 同名で差分があるファイル: issue-decompose-project.yml と toheros.config.json の 2 組（4 元ファイル）
     const sameNameDiffs = CALLER_TEMPLATE_MANIFEST.filter(
       (e) => e.category === "same-name-diff",
     );
@@ -180,7 +180,7 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       [...new Set(sameNameDiffs.map((e) => e.outputRelPath))].sort(),
       [
         ".github/toheros.config.json",
-        ".github/workflows/project-decomposer.yml",
+        ".github/workflows/issue-decompose-project.yml",
       ],
     );
 
@@ -355,7 +355,7 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       const sharedSource = join(
         sandboxRoot,
         CALLER_TEMPLATE_SRC_DIR,
-        "shared/.github/workflows/kanban-sync.yml",
+        "shared/.github/workflows/board-sync.yml",
       );
       const updatedYaml = `${readFileSync(sharedSource, "utf8")}# propagation-marker\n`;
       writeFileSync(sharedSource, updatedYaml, "utf8");
@@ -367,9 +367,9 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       });
       assert.equal(staleCheck.ok, false);
       assert.deepEqual(staleCheck.discrepancies.map((d) => d.path).sort(), [
-        ".github/workflows/kanban-sync.yml",
-        "dist/caller-repo/child/.github/workflows/kanban-sync.yml",
-        "dist/caller-repo/parent/.github/workflows/kanban-sync.yml",
+        ".github/workflows/board-sync.yml",
+        "dist/caller-repo/child/.github/workflows/board-sync.yml",
+        "dist/caller-repo/parent/.github/workflows/board-sync.yml",
       ]);
 
       // 1 回の生成で 3 つの出力先すべてに反映される
@@ -380,9 +380,9 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
         true,
       );
       for (const outPath of [
-        join(sandboxRoot, ".github/workflows/kanban-sync.yml"),
-        join(starterOutDir, "child/.github/workflows/kanban-sync.yml"),
-        join(starterOutDir, "parent/.github/workflows/kanban-sync.yml"),
+        join(sandboxRoot, ".github/workflows/board-sync.yml"),
+        join(starterOutDir, "child/.github/workflows/board-sync.yml"),
+        join(starterOutDir, "parent/.github/workflows/board-sync.yml"),
       ]) {
         assert.equal(readFileSync(outPath, "utf8"), updatedYaml);
       }
@@ -397,7 +397,7 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       await writeCallerTemplates({ repoRoot: sandboxRoot, starterOutDir });
 
       // 1. コミット対象の toheros 出力ファイルを手で書き換えた場合
-      const editedRel = ".github/workflows/review-gate.yml";
+      const editedRel = ".github/workflows/pr-review.yml";
       const editedAbs = join(sandboxRoot, editedRel);
       const originalContent = readFileSync(editedAbs, "utf8");
       const tamperedContent = `${originalContent}# hand-edited\n`;
@@ -430,7 +430,7 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       );
 
       // 2. 出力先のファイルを削除した場合
-      const deletedRel = ".github/workflows/spec-writer.yml";
+      const deletedRel = ".github/workflows/issue-write-spec.yml";
       const deletedAbs = join(sandboxRoot, deletedRel);
       unlinkSync(deletedAbs);
 
@@ -453,10 +453,10 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       const childWfSrc = join(
         sandboxRoot,
         CALLER_TEMPLATE_SRC_DIR,
-        "child/.github/workflows/implementer.yml",
+        "child/.github/workflows/issue-implement.yml",
       );
       const originalImplOut = readFileSync(
-        join(sandboxRoot, ".github/workflows/implementer.yml"),
+        join(sandboxRoot, ".github/workflows/issue-implement.yml"),
         "utf8",
       );
       writeFileSync(childWfSrc, `${originalImplOut}# unregenerated\n`, "utf8");
@@ -467,11 +467,11 @@ describe("親用・子用・toheros 用テンプレート共通生成・重複�
       assert.equal(unregeneratedRes.ok, false);
       assert.deepEqual(
         unregeneratedRes.discrepancies.map((d) => d.path),
-        [".github/workflows/implementer.yml"],
+        [".github/workflows/issue-implement.yml"],
       );
       assert.equal(
         readFileSync(
-          join(sandboxRoot, ".github/workflows/implementer.yml"),
+          join(sandboxRoot, ".github/workflows/issue-implement.yml"),
           "utf8",
         ),
         originalImplOut,

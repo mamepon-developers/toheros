@@ -9,6 +9,22 @@
 
 ## [Unreleased]
 
+破壊的変更: あり
+
+- 呼び出し側ワークフロー（`templates/caller-repo/**`）のファイル名を `<対象ドメイン>-<動作>.yml` 形式に統一し、子リポジトリ完了時の親リポジトリ通知（`advance-parent`）の `workflow_dispatch` 先を `kanban-sync.yml` から `board-sync.yml` に変更しました（旧ファイル名へのフォールバックはありません）。
+- **移行手順（旧ファイル名で導入済みのリポジトリ）**:
+  1. 実行中のワークフロー Run や進行中の Project がないことを確認したうえで、`.github/workflows/` 配下の呼び出し側ワークフローを `git mv` 等で対応する新ファイル名へリネームし、あわせて `uses:` のエンジン参照 SHA（および子・単体リポジトリの `pr-revise.yml` の除外パス一覧）を本版のスターター内容に合わせてデフォルトブランチへ反映してください（ファイル名変更により GitHub Actions 上は別ワークフロー扱いとなり、実行履歴や無効化状態は引き継がれません）。
+  2. **親子連携（`repositories.parents` / `repositories.children`）の切り替え順序**: 子リポジトリ側を本版へ更新すると親リポジトリの `board-sync.yml` に対して `workflow_dispatch` を送信するため、**必ず先に親リポジトリのワークフローを新ファイル名（`board-sync.yml` ほか 4 本）へリネームしてデフォルトブランチへ反映してから、各子リポジトリを更新**してください（親が旧 `kanban-sync.yml` のまま子を先に更新すると完了通知が失敗します）。
+
+呼び出し側の更新: 必要
+- 親用: `kanban-sync.yml` → `board-sync.yml`、`spec-writer.yml` → `issue-write-spec.yml`、`project-decomposer.yml` → `issue-decompose-project.yml`、`parent-project-decomposer.yml` → `issue-decompose-group.yml` へリネーム (#1373)
+- 子用: `kanban-sync.yml` → `board-sync.yml`、`spec-writer.yml` → `issue-write-spec.yml`、`project-decomposer.yml` → `issue-decompose-project.yml`、`implementer.yml` → `issue-implement.yml`、`review-gate.yml` → `pr-review.yml`、`revise-pr.yml` → `pr-revise.yml`、`auto-merge-gate3.yml` → `pr-auto-merge.yml`、`approve-release.yml` → `release-promote.yml`、`deploy-and-loop.yml` → `release-deploy.yml` へリネーム（`pr-revise.yml` の除外パス更新を含む） (#1373)
+
+### Changed
+
+- 親用・子用の単一生成元テンプレートを `templates/caller-repo/{shared,child,parent}` に集約し、単一マニフェスト（`scripts/build-caller-templates.mjs`）からの一括生成・一致検証に移行 (#1370, #1372)
+- 呼び出し側ワークフロー（`child` 9 件・`parent` 4 件・本リポジトリ 9 件）のファイル名を `<対象ドメイン>-<動作>.yml` 形式に統一し、Cross-Repo `advance-parent` の dispatch 先（`board-sync.yml`）、CI 失敗要約の除外対象（新旧両対応）、およびコストダッシュボードの非 Claude ワークフロー判定（新旧両対応）を更新 (#1373)
+
 ## [4.6.1] - 2026-12-24
 
 破壊的変更: なし

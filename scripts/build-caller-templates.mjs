@@ -57,16 +57,16 @@ export const CALLER_TEMPLATE_MANIFEST = Object.freeze(
     },
     {
       sourceKind: "file",
-      source: "shared/.github/workflows/kanban-sync.yml",
-      outputRelPath: ".github/workflows/kanban-sync.yml",
+      source: "shared/.github/workflows/board-sync.yml",
+      outputRelPath: ".github/workflows/board-sync.yml",
       targets: Object.freeze(["parent", "child", "toheros"]),
       executable: false,
       category: "shared-all",
     },
     {
       sourceKind: "file",
-      source: "shared/.github/workflows/spec-writer.yml",
-      outputRelPath: ".github/workflows/spec-writer.yml",
+      source: "shared/.github/workflows/issue-write-spec.yml",
+      outputRelPath: ".github/workflows/issue-write-spec.yml",
       targets: Object.freeze(["parent", "child", "toheros"]),
       executable: false,
       category: "shared-all",
@@ -114,51 +114,51 @@ export const CALLER_TEMPLATE_MANIFEST = Object.freeze(
       category: "shared-parent-child",
     },
 
-    // 3. Identical across child starter and toheros caller workflows (6 entries -> 12 outputs; +2 in group 1 +1 project-decomposer.yml below = 9 workflows)
+    // 3. Identical across child starter and toheros caller workflows (6 entries -> 12 outputs; +2 in group 1 +1 issue-decompose-project.yml below = 9 workflows)
     {
       sourceKind: "file",
-      source: "child/.github/workflows/approve-release.yml",
-      outputRelPath: ".github/workflows/approve-release.yml",
+      source: "child/.github/workflows/issue-implement.yml",
+      outputRelPath: ".github/workflows/issue-implement.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/auto-merge-gate3.yml",
-      outputRelPath: ".github/workflows/auto-merge-gate3.yml",
+      source: "child/.github/workflows/pr-auto-merge.yml",
+      outputRelPath: ".github/workflows/pr-auto-merge.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/deploy-and-loop.yml",
-      outputRelPath: ".github/workflows/deploy-and-loop.yml",
+      source: "child/.github/workflows/pr-review.yml",
+      outputRelPath: ".github/workflows/pr-review.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/implementer.yml",
-      outputRelPath: ".github/workflows/implementer.yml",
+      source: "child/.github/workflows/pr-revise.yml",
+      outputRelPath: ".github/workflows/pr-revise.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/review-gate.yml",
-      outputRelPath: ".github/workflows/review-gate.yml",
+      source: "child/.github/workflows/release-deploy.yml",
+      outputRelPath: ".github/workflows/release-deploy.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/revise-pr.yml",
-      outputRelPath: ".github/workflows/revise-pr.yml",
+      source: "child/.github/workflows/release-promote.yml",
+      outputRelPath: ".github/workflows/release-promote.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "shared-child-toheros",
@@ -167,8 +167,8 @@ export const CALLER_TEMPLATE_MANIFEST = Object.freeze(
     // 4. Single-target file (exists only in parent starter: 1 entry -> 1 output)
     {
       sourceKind: "file",
-      source: "parent/.github/workflows/parent-project-decomposer.yml",
-      outputRelPath: ".github/workflows/parent-project-decomposer.yml",
+      source: "parent/.github/workflows/issue-decompose-group.yml",
+      outputRelPath: ".github/workflows/issue-decompose-group.yml",
       targets: Object.freeze(["parent"]),
       executable: false,
       category: "single-target",
@@ -177,16 +177,16 @@ export const CALLER_TEMPLATE_MANIFEST = Object.freeze(
     // 5. Same-name files with role-specific differences between parent and child (2 pairs = 4 entries -> 5 outputs)
     {
       sourceKind: "file",
-      source: "parent/.github/workflows/project-decomposer.yml",
-      outputRelPath: ".github/workflows/project-decomposer.yml",
+      source: "parent/.github/workflows/issue-decompose-project.yml",
+      outputRelPath: ".github/workflows/issue-decompose-project.yml",
       targets: Object.freeze(["parent"]),
       executable: false,
       category: "same-name-diff",
     },
     {
       sourceKind: "file",
-      source: "child/.github/workflows/project-decomposer.yml",
-      outputRelPath: ".github/workflows/project-decomposer.yml",
+      source: "child/.github/workflows/issue-decompose-project.yml",
+      outputRelPath: ".github/workflows/issue-decompose-project.yml",
       targets: Object.freeze(["child", "toheros"]),
       executable: false,
       category: "same-name-diff",
@@ -597,7 +597,7 @@ export async function getExpectedStarterFileTextAsync(
 }
 
 /**
- * Convenience lookup for committed `toheros` repo outputs (e.g. `.github/workflows/spec-writer.yml`).
+ * Convenience lookup for committed `toheros` repo outputs (e.g. `.github/workflows/issue-write-spec.yml`).
  */
 export function getExpectedCallerTemplateText(repoRelOutputPath, options = {}) {
   return getExpectedStarterFileText("toheros", repoRelOutputPath, options);

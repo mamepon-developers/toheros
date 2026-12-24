@@ -3123,6 +3123,8 @@ var PULLS_SCHEMA_VERSION = 4;
 var LEGACY_PROJECT_BRANCH_RE2 = /^(?:feature\/base-issue|ai\/project|chore\/sync-base-issue)-(\d+)(?:[-/].*)?$/;
 var LEGACY_ISSUE_BRANCH_RE2 = /^(?:ai|feature|feat|fix|chore|refactor|docs|test|perf|ci|build|security)\/issue-(\d+)(?:[-/].*)?$/;
 var NON_CLAUDE_WORKFLOW_FILES = /* @__PURE__ */ new Set([
+  "board-sync.yml",
+  "pr-auto-merge.yml",
   "auto-merge-gate3.yml",
   "kanban-sync.yml",
   "lint.yml",

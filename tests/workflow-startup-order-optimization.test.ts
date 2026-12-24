@@ -83,11 +83,11 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const readWf = (f: string) =>
       readFileSync(join(REPO_ROOT, ".github", "workflows", f), "utf8");
 
-    const pd = readWf("project-decomposer.yml");
+    const pd = readWf("issue-decompose-project.yml");
     assert.match(pd, /types:\s*\[labeled\]/);
     assert.doesNotMatch(pd, /\bopened\b/);
 
-    const sw = readWf("spec-writer.yml");
+    const sw = readWf("issue-write-spec.yml");
     for (const excluded of [
       "human-decision-required",
       "status:projectgroup",
@@ -103,15 +103,15 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         sw.includes(
           `!contains(github.event.issue.labels.*.name, '${excluded}')`,
         ),
-        `spec-writer.yml must exclude ${excluded}`,
+        `issue-write-spec.yml must exclude ${excluded}`,
       );
     }
 
-    const ks = readWf("kanban-sync.yml");
+    const ks = readWf("board-sync.yml");
     assert.ok(ks.includes("!endsWith(github.event.sender.login, '[bot]')"));
     assert.ok(ks.includes("github.event.sender.type != 'Bot'"));
 
-    const ar = readWf("approve-release.yml");
+    const ar = readWf("release-promote.yml");
     assert.match(ar, /pull_request:\s*\n\s+types:\s*\[closed\]/);
     assert.ok(ar.includes("github.event.pull_request.merged == true"));
   });
