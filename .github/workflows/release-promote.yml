@@ -10,7 +10,7 @@ permissions:
   id-token: write
   contents: read
 
-# NOTE: 排他制御（Issue / PR 単位の単一ロック）は reusable-approve-release.yml 側のジョブ単位 concurrency に集約している
+# NOTE: 排他制御（Issue / PR 単位の単一ロック）は reusable-release-promote.yml 側のジョブ単位 concurrency に集約している
 # （jobs.*.if 評価前の不要なロック参入・キャンセルを防ぐため、呼び出し側ではワークフローレベル concurrency を持たない）。
 # セキュリティ: エンジンは可変ブランチ（develop）ではなく 40 桁コミット SHA（# vX.Y.Z コメント付き）で固定する。
 # develop が汚染されても導入先のシークレット付きで即座に実行されないようにするため。
@@ -43,7 +43,7 @@ jobs:
         !endsWith(github.event.sender.login, '[bot]') &&
         github.event.sender.type != 'Bot'
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-approve-release.yml@a8eaf0b6f42dcae4ed0417012fbb747362d314c9 # v4.6.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-release-promote.yml@a8eaf0b6f42dcae4ed0417012fbb747362d314c9 # v4.6.1
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
