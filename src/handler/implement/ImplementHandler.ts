@@ -13,7 +13,6 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
-  type IShellExecutor,
   resolveImplementArtifactPaths,
   toLabelNameList,
   toOptionalTextVo,
@@ -31,17 +30,11 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
-import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
-import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
-import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
-import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
-import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
 import type { IWorkspaceFileReader } from "../../workspace/interfaces/IWorkspaceFileReader.ts";
 import type {
@@ -50,33 +43,21 @@ import type {
   IImplementThinkHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
-import { ImplementThinkHandler } from "./ImplementThinkHandler.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
 export class ImplementHandler implements IImplementHandler {
   constructor(
-    @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.BranchNamingLogic)
     private readonly branchNamingLogic: IBranchNamingLogic,
-    @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.RevisionLogic)
-    private readonly revisionLogic: IRevisionLogic,
-    @inject(DI_TYPES.ClaudeRepository)
-    private readonly claudeRepo: IClaudeRepository,
-    @inject(DI_TYPES.IssuePresenter)
-    private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter: IPullRequestPresenter,
-    @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.ImplementThinkHandler)
-    // 任意: 隔離コンテナ側で解決されるデリゲートで、未指定時は自身で処理するため
-    @optional()
-    private readonly thinkDelegate: IImplementThinkHandler | undefined,
+    private readonly thinkDelegate: IImplementThinkHandler,
     @inject(DI_TYPES.ImplementApplyHandler)
-    // 任意: 隔離コンテナ側で解決されるデリゲートで、未指定時は自身で処理するため
+    // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
     @optional()
     private readonly applyDelegate: IImplementApplyHandler | undefined,
     @inject(DI_TYPES.VersionLogic)
@@ -87,8 +68,6 @@ export class ImplementHandler implements IImplementHandler {
     private readonly fileBundleLogic: IFileBundleLogic,
     @inject(DI_TYPES.WorkspaceFileReader)
     private readonly fileReader: IWorkspaceFileReader,
-    @inject(DI_TYPES.ExecutionProfileLogic)
-    private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
   private collectFileBundle(
@@ -96,7 +75,6 @@ export class ImplementHandler implements IImplementHandler {
     config: ImplementContextDto["config"],
     cwd?: TextVo | string,
   ): TextVo {
-    if (!this.fileBundleLogic || !this.fileReader) return new TextVo("");
     try {
       const extracted = this.fileBundleLogic.extractCandidatePaths(
         toTextVo(issueBody),
@@ -122,9 +100,6 @@ export class ImplementHandler implements IImplementHandler {
   }
 
   private failureStatus(): KanbanStatus {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     return this.stateTransition.resolveFailureStatus("implementer");
   }
 
@@ -149,9 +124,6 @@ export class ImplementHandler implements IImplementHandler {
     ctx: ImplementContextDto,
   ): Promise<LogicResult<ImplementPrepareDto>> {
     // prepare は外部書き込みを一切行わない（書き込みは apply が最新状態の再読込後に行う）。
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     const { issue, config } = ctx,
       locale = config.locale.getValue(),
       repo = issue.repository,
@@ -359,19 +331,7 @@ export class ImplementHandler implements IImplementHandler {
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
   ): Promise<LogicResult<ImplementThinkOutputDto>> {
-    const delegate =
-      this.thinkDelegate ??
-      new ImplementThinkHandler(
-        this.configLogic,
-        this.kanbanLogic,
-        this.revisionLogic,
-        this.claudeRepo,
-        this.issuePresenter,
-        this.shell,
-        this.git,
-        this.executionProfileLogic,
-      );
-    return delegate.think(ctx, prepared);
+    return this.thinkDelegate.think(ctx, prepared);
   }
 
   async apply(
