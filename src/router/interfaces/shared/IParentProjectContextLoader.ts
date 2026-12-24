@@ -1,9 +1,9 @@
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   ClientEventPayloadDto,
   CrossRepoParentTargetDto,
   IssueContextDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import type {
   BranchName,
@@ -26,7 +26,7 @@ export interface IParentProjectContextLoader {
   ): Promise<ParentHierarchy>;
   buildParentAdvanceContext(
     repo: RepositorySlug,
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
     childNum: IssueNumber,
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
@@ -38,7 +38,7 @@ export interface IParentProjectContextLoader {
   ): Promise<CrossRepoParentTargetDto | null>;
   buildAdvanceContext(
     repo: RepositorySlug,
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
     parent: IssueContextDto,
     subIssues: IssueContextDto[],
     defaultBranch?: BranchName,

@@ -1,6 +1,5 @@
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   ClientItemStateDto,
   CrossRepoParentTargetDto,
   IssueContextDto,
@@ -12,6 +11,7 @@ import type {
   PromoteReleaseStageContextDto,
   PullRequestContextDto,
   ThinkResultDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
@@ -24,7 +24,7 @@ export type PromoteReleaseContextDto = {
   readonly pullRequest: PullRequestContextDto;
   readonly prState: ClientItemStateDto;
   readonly linkedIssue: IssueContextDto | null;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: BranchName;
   readonly mergeable?: boolean | null;
   readonly mergeableState?: string | null;

@@ -128,7 +128,7 @@ export interface RepositoryHierarchyConfigDto {
 }
 
 /** Fully-resolved `.github/toheros.config.json` passed between layers. */
-export interface AiLoopConfigDto {
+export interface ToherosConfigDto {
   readonly aiLabel: LabelName;
   readonly language: TitleVo;
   /** 外部チケットキー接頭辞（例: `PROJ`）。空文字は従来の `#123` 形式。 */

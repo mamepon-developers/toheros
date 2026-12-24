@@ -143,8 +143,8 @@ import { WorkspaceFileReader } from "./workspace/implement/WorkspaceFileReader.t
 /**
  * Builds the lazy Claude Code CLI setup: detects `claude` on PATH, plans via
  * `ICacheLogic.planClaudeCliInstall`, installs when needed and prepends the bin dir to `PATH`.
- * The cache prefix honours `AI_LOOP_CLAUDE_CLI_PREFIX` (passed by `reusable-*.yml`) first, then the
- * legacy `CLAUDE_CLI_CACHE_PREFIX`. `pathEnv` stays `process.env` because the OIDC auth env is built from it.
+ * The cache prefix honours `TOHEROS_CLAUDE_CLI_PREFIX` (passed by `reusable-*.yml`).
+ * `pathEnv` stays `process.env` because the OIDC auth env is built from it.
  */
 export function createClaudeCliSetup(
   cacheLogic: ICacheLogic,
@@ -155,8 +155,7 @@ export function createClaudeCliSetup(
 ): ClaudeCliSetupFn {
   return () => {
     const prefix = (
-      env.AI_LOOP_CLAUDE_CLI_PREFIX ??
-      env.CLAUDE_CLI_CACHE_PREFIX ??
+      env.TOHEROS_CLAUDE_CLI_PREFIX ??
       `${homedir()}${CLAUDE_CLI_CACHE_DIR_SUFFIX}`
     ).trim();
     let claudeOnPath = false;
@@ -493,18 +492,11 @@ export function buildFullContainer(
   return buildApplyContainer(env);
 }
 
-/** 互換用: 従来の 1 ジョブ構成（Think + Apply の全バインド）。 */
-export function buildLegacyContainer(
-  env: NodeJS.ProcessEnv = process.env,
-): Container {
-  return buildFullContainer(env);
-}
-
-/** 既存呼び出し互換: 統合コンテナを返す。 */
+/** 統合コンテナを返す。 */
 export function createContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return buildLegacyContainer(env);
+  return buildFullContainer(env);
 }
 
 export type RunWorkflowStageOptions = {

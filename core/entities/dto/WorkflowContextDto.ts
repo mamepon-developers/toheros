@@ -14,12 +14,9 @@ import type {
   RiskSeverity,
   TextVo,
 } from "../vo/index.ts";
-import type { BoardConfigDto } from "./AiLoopConfigDto.ts";
 import type { ClientItemStateDto } from "./ClientDto.ts";
 import type { PresenterTrackerTargetDto } from "./PresenterDto.ts";
-
-/** @deprecated Use `ClientItemStateDto` instead. */
-export type GitHubItemStateDto = ClientItemStateDto;
+import type { BoardConfigDto } from "./ToherosConfigDto.ts";
 
 /** Issue being processed by a workflow stage. */
 export interface IssueContextDto {

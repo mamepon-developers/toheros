@@ -1,8 +1,8 @@
 import type {
-  AiLoopConfigDto,
   ClientIssueCommentDto,
   ClientPullRequestDto,
   IssueContextDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
 import type { EvaluateGateReloadableContext } from "../../../handler/interfaces/IEvaluateGateHandler.ts";
@@ -21,7 +21,7 @@ export function serializeEvaluateGateBundle(input: {
   readonly livePr: ClientPullRequestDto;
   readonly linkedIssue: IssueContextDto | null;
   readonly linkedIssueComments: readonly ClientIssueCommentDto[];
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: vo.BranchName;
   readonly runUrl: string;
 }): string {

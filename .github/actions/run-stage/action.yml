@@ -188,7 +188,7 @@ runs:
       shell: bash
       env:
         STAGE_NAME: ${{ inputs.stage }}
-        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        TOHEROS_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
         ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
         ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
         ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}
@@ -224,7 +224,7 @@ runs:
       shell: bash
       env:
         STAGE_NAME: ${{ inputs.stage }}
-        AI_LOOP_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
+        TOHEROS_CLAUDE_CLI_PREFIX: ${{ inputs.claude-prefix }}
         ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic-federation-rule-id }}
         ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic-organization-id }}
         ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic-service-account-id }}

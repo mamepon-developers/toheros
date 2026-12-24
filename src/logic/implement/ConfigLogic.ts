@@ -22,12 +22,12 @@ import {
   DEFAULT_TRACKER_PROVIDER,
 } from "../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   DiscoveredFromChildrenConfigDto,
   GuardrailsConfigDto,
   RepositoryHierarchyConfigDto,
   RepositoryLinkDto,
   RiskMatrixDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   DEFAULT_LOCALE,
@@ -533,7 +533,7 @@ export class ConfigLogic implements IConfigLogic {
   normalizeConfig(
     raw: Readonly<Record<string, unknown>> = {},
     options?: NormalizeConfigOptions,
-  ): AiLoopConfigDto {
+  ): ToherosConfigDto {
     const s = rec(raw),
       language = this.normalizeOutputLanguage(s.language),
       displayLocale = this.resolveDisplayLocale(s.language),
@@ -629,16 +629,16 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  private resolvePlainCommands(config: AiLoopConfigDto): RepoCommandsPlain {
+  private resolvePlainCommands(config: ToherosConfigDto): RepoCommandsPlain {
     return config.commands.toPlain();
   }
 
-  private resolvePlainGuardrails(config: AiLoopConfigDto): GuardrailsPlain {
+  private resolvePlainGuardrails(config: ToherosConfigDto): GuardrailsPlain {
     return guardrailsToPlain(config.guardrails);
   }
 
   private resolvePlainRepositories(
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
   ): PromptRepoConfigPlain["repositories"] {
     const r = config.repositories;
     if (!r || (!r.role && r.children.length === 0 && r.parents.length === 0))
@@ -655,7 +655,7 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {
+  buildPromptConfig(config: ToherosConfigDto): PromptRepoConfigPlain {
     const repositories = this.resolvePlainRepositories(config);
     return {
       aiLabel: config.aiLabel.getValue(),
@@ -671,7 +671,7 @@ export class ConfigLogic implements IConfigLogic {
     };
   }
 
-  buildPromptRepoConfigJson(config: AiLoopConfigDto): string {
+  buildPromptRepoConfigJson(config: ToherosConfigDto): string {
     const repositories = this.resolvePlainRepositories(config);
     return JSON.stringify({
       aiLabel: config.aiLabel.getValue(),

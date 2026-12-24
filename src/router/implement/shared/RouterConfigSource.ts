@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { inject, injectable } from "inversify";
 import { DEFAULT_CONFIG_PATH } from "../../../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   ClientEventPayloadDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import { AppError, ErrorCode } from "../../../../core/entities/errors/index.ts";
 import {
@@ -44,7 +44,7 @@ export class RouterConfigSource implements IRouterConfigSource {
   ) {
     this.env = env;
   }
-  normalizeRawConfig(raw: unknown): AiLoopConfigDto {
+  normalizeRawConfig(raw: unknown): ToherosConfigDto {
     for (const w of this.configLogic.collectRiskFloorWarnings(raw as never)) {
       this.logger.warn(`[config] ${w}`);
     }
@@ -59,7 +59,7 @@ export class RouterConfigSource implements IRouterConfigSource {
       return undefined;
     }
   }
-  loadConfig(): AiLoopConfigDto {
+  loadConfig(): ToherosConfigDto {
     const p = this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     return existsSync(p)
       ? this.normalizeRawConfig(
@@ -72,7 +72,7 @@ export class RouterConfigSource implements IRouterConfigSource {
    * PR 自身が設定を書き換えてガードレールを改変できないようにするため。
    * 取得できない場合は既定値（安全側）を使う。
    */
-  private loadConfigFromBaseRef(baseRef: string): AiLoopConfigDto {
+  private loadConfigFromBaseRef(baseRef: string): ToherosConfigDto {
     const p = (this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH).replace(
       /^\.\//,
       "",
@@ -126,12 +126,12 @@ export class RouterConfigSource implements IRouterConfigSource {
   async loadPrStageConfig(
     repo: RepositorySlug,
     ev: ClientEventPayloadDto | null,
-  ): Promise<AiLoopConfigDto> {
+  ): Promise<ToherosConfigDto> {
     return this.loadConfigFromBaseRef(await this.resolvePrBaseRef(repo, ev));
   }
   async loadRemoteConfig(
     repo: RepositorySlug,
-  ): Promise<AiLoopConfigDto | null> {
+  ): Promise<ToherosConfigDto | null> {
     if (!this.repositoryFileApi)
       throw new AppError(
         ErrorCode.InternalError,
