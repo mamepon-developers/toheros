@@ -26,6 +26,9 @@ import {
   ShellExecutor,
   sanitizeEnvForUntrusted,
   snapshotGitConfig,
+  toLabelNameList,
+  toOptionalAuthorAssociationVo,
+  toTrimmedTextVoList,
 } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
@@ -151,7 +154,11 @@ describe("Security: untrusted input filtering (author_association)", () => {
 
   it("treats only OWNER / MEMBER / COLLABORATOR as trusted", () => {
     for (const a of ["OWNER", "MEMBER", "COLLABORATOR", "member"])
-      assert.equal(kanban.isTrustedAuthorAssociation(a), true, a);
+      assert.equal(
+        kanban.isTrustedAuthorAssociation(toOptionalAuthorAssociationVo(a)),
+        true,
+        a,
+      );
     for (const a of [
       "CONTRIBUTOR",
       "FIRST_TIME_CONTRIBUTOR",
@@ -161,7 +168,11 @@ describe("Security: untrusted input filtering (author_association)", () => {
       null,
       undefined,
     ])
-      assert.equal(kanban.isTrustedAuthorAssociation(a), false, String(a));
+      assert.equal(
+        kanban.isTrustedAuthorAssociation(toOptionalAuthorAssociationVo(a)),
+        false,
+        String(a),
+      );
   });
 
   it("filterTrustedAuthors drops outside users but keeps bots and collaborators", () => {
@@ -388,7 +399,7 @@ describe("Security: untrusted input filtering (author_association)", () => {
       false,
     );
     const status = kanban.resolveLatestStatus(
-      ["status:backlog", "status:ready"],
+      toLabelNameList(["status:backlog", "status:ready"]),
       [
         {
           id: new vo.CountVo(1),
@@ -496,7 +507,7 @@ describe("Security: protected paths are rejected before push", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(
         "src/a.ts\n.github/workflows/evil.yml\n.github/toheros.config.json\npackage.json\n",
-        [".github/**", "package.json"],
+        toTrimmedTextVoList([".github/**", "package.json"]),
       ),
       [
         ".github/workflows/evil.yml",
@@ -505,7 +516,9 @@ describe("Security: protected paths are rejected before push", () => {
       ],
     );
     assert.deepEqual(
-      logic.findProtectedPathChanges("src/a.ts\n", [".github/**"]),
+      logic.findProtectedPathChanges("src/a.ts\n", [
+        new vo.TextVo(".github/**"),
+      ]),
       [],
     );
   });
@@ -573,17 +586,12 @@ describe("Security: protected paths are rejected before push", () => {
     const configLogic = createContainer({}).get<IConfigLogic>(
       DI_TYPES.ConfigLogic,
     );
-    const repoGlobs = configLogic
-      .normalizeConfig(
-        configLogic.parseConfigJson(
-          readFileSync(
-            join(repoRoot, ".github", "toheros.config.json"),
-            "utf8",
-          ),
-          "repo config",
-        ),
-      )
-      .guardrails.protectedGlobs.map((g) => g.getValue());
+    const repoGlobs = configLogic.normalizeConfig(
+      configLogic.parseConfigJson(
+        readFileSync(join(repoRoot, ".github", "toheros.config.json"), "utf8"),
+        "repo config",
+      ),
+    ).guardrails.protectedGlobs;
 
     assert.deepEqual(
       logic.findProtectedPathChanges(
@@ -611,7 +619,7 @@ describe("Security: protected paths are rejected before push", () => {
     );
     const globs = [
       ...configLogic.normalizeConfig({}).guardrails.protectedGlobs,
-      ...CONFIG_PATH_CANDIDATES,
+      ...toTrimmedTextVoList(CONFIG_PATH_CANDIDATES),
     ];
 
     assert.deepEqual(

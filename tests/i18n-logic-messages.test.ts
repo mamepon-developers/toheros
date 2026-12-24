@@ -6,7 +6,12 @@ import {
   MESSAGES,
   type MessageCatalog,
 } from "../core/entities/constants/MessagesConst.ts";
-import { CommitSha, DisplayLocale } from "../core/entities/vo/index.ts";
+import {
+  CommitSha,
+  DisplayLocale,
+  FlagVo,
+  RiskMatrixVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
@@ -68,7 +73,7 @@ describe("MessagesConst and logic-layer i18n (#308)", () => {
     assert.match(enSummary, /### Changed Files/);
 
     const conflictEn = releasePromotionLogic.evaluateMergeConflictAction(
-      { mergeable: false, autoRebaseOnConflict: false },
+      { mergeable: false, autoRebaseOnConflict: new FlagVo(false) },
       "en",
     );
     assert.equal(conflictEn.action.getValue(), "escalate_wait");
@@ -81,11 +86,11 @@ describe("MessagesConst and logic-layer i18n (#308)", () => {
     assert.equal(authEn.allowed, false);
     assert.match(authEn.reason, /Anthropic/i);
 
-    const emptyMatrix = {
+    const emptyMatrix = RiskMatrixVo.fromPlain({
       Low: { Low: false, Medium: false, High: false },
       Medium: { Low: false, Medium: false, High: false },
       High: { Low: false, Medium: false, High: false },
-    };
+    });
     assert.equal(
       riskLogic.formatAllowedRiskCells(emptyMatrix),
       riskLogic.formatAllowedRiskCells(emptyMatrix, "ja"),

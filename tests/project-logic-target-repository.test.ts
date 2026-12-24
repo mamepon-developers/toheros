@@ -65,7 +65,10 @@ describe("ProjectLogic.resolveTargetRepository", () => {
 
 describe("ProjectLogic.formatIssueReference", () => {
   it("自リポジトリは #N を返す", () => {
-    assert.equal(logic.formatIssueReference(5, "Acme/Parent", parent), "#5");
+    assert.equal(
+      logic.formatIssueReference(new IssueNumber(5), "Acme/Parent", parent),
+      "#5",
+    );
     assert.equal(
       logic.formatIssueReference(new IssueNumber(7), parent, parent),
       "#7",
@@ -73,7 +76,7 @@ describe("ProjectLogic.formatIssueReference", () => {
   });
   it("他リポジトリは owner/repo#N を返す", () => {
     assert.equal(
-      logic.formatIssueReference(5, "Acme/Child-A", parent),
+      logic.formatIssueReference(new IssueNumber(5), "Acme/Child-A", parent),
       "acme/child-a#5",
     );
   });

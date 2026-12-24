@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TextVo } from "../core/entities/vo/index.ts";
+import { PositiveIntVo, TextVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
@@ -278,7 +278,7 @@ describe("evaluateDiffGuardrails gate2.maxChangedFiles (#401)", () => {
     const res = logic.evaluate({
       numstatOutput,
       guardrails: {
-        maxChangedFiles: 5,
+        maxChangedFiles: new PositiveIntVo(5),
         protectedGlobs: [],
       },
     });
@@ -626,14 +626,15 @@ describe("IDiffGuardrailLogic.isTestPath", () => {
 
   it("プレフィックス指定（tests, tests/, ./tests）に一致する", () => {
     for (const dir of ["tests", "tests/", "./tests", "./tests/"]) {
-      assert.equal(logic.isTestPath("tests/a.test.ts", [dir]), true);
-      assert.equal(logic.isTestPath("tests/sub/b.test.ts", [dir]), true);
-      assert.equal(logic.isTestPath("./tests/a.test.ts", [dir]), true);
+      const dirs = [new TextVo(dir)];
+      assert.equal(logic.isTestPath("tests/a.test.ts", dirs), true);
+      assert.equal(logic.isTestPath("tests/sub/b.test.ts", dirs), true);
+      assert.equal(logic.isTestPath("./tests/a.test.ts", dirs), true);
     }
   });
 
   it("glob 指定（src/**/__tests__）に一致する", () => {
-    const dirs = ["src/**/__tests__"];
+    const dirs = [new TextVo("src/**/__tests__")];
     assert.equal(logic.isTestPath("src/__tests__/a.test.ts", dirs), true);
     assert.equal(logic.isTestPath("src/logic/__tests__/a.test.ts", dirs), true);
     assert.equal(
@@ -643,31 +644,35 @@ describe("IDiffGuardrailLogic.isTestPath", () => {
   });
 
   it("境界一致: tests-extra/x.ts などの類似プレフィックスや別階層は一致しない", () => {
-    assert.equal(logic.isTestPath("tests-extra/x.ts", ["tests"]), false);
-    assert.equal(logic.isTestPath("tests-extra", ["tests"]), false);
-    assert.equal(logic.isTestPath("src/tests/a.test.ts", ["tests"]), false);
+    const testsDir = [new TextVo("tests")];
+    const srcTestsDir = [new TextVo("src/**/__tests__")];
+    assert.equal(logic.isTestPath("tests-extra/x.ts", testsDir), false);
+    assert.equal(logic.isTestPath("tests-extra", testsDir), false);
+    assert.equal(logic.isTestPath("src/tests/a.test.ts", testsDir), false);
     assert.equal(
-      logic.isTestPath("src/logic/__tests__-extra/a.ts", ["src/**/__tests__"]),
+      logic.isTestPath("src/logic/__tests__-extra/a.ts", srcTestsDir),
       false,
     );
     assert.equal(
-      logic.isTestPath("packages/foo/__tests__/a.test.ts", [
-        "src/**/__tests__",
-      ]),
+      logic.isTestPath("packages/foo/__tests__/a.test.ts", srcTestsDir),
       false,
     );
   });
 
   it("TextVo 配列を受け取り、空配列や不正パスのときは false を返す", () => {
-    assert.equal(
-      logic.isTestPath("tests/a.test.ts", [new TextVo("tests")]),
-      true,
-    );
+    const testsDir = [new TextVo("tests")];
+    assert.equal(logic.isTestPath("tests/a.test.ts", testsDir), true);
     assert.equal(logic.isTestPath("tests/a.test.ts", []), false);
-    assert.equal(logic.isTestPath("", ["tests"]), false);
-    assert.equal(logic.isTestPath("tests/../src/a.ts", ["tests"]), false);
-    assert.equal(logic.isTestPath("../tests/a.test.ts", ["tests"]), false);
-    assert.equal(logic.isTestPath("src/a.ts", ["", ".", "./", ".."]), false);
+    assert.equal(logic.isTestPath("", testsDir), false);
+    assert.equal(logic.isTestPath("tests/../src/a.ts", testsDir), false);
+    assert.equal(logic.isTestPath("../tests/a.test.ts", testsDir), false);
+    assert.equal(
+      logic.isTestPath(
+        "src/a.ts",
+        ["", ".", "./", ".."].map((d) => new TextVo(d)),
+      ),
+      false,
+    );
   });
 });
 

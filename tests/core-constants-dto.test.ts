@@ -223,7 +223,7 @@ test("IssueContextDto / PullRequestContextDto の title と body は VO で保�
 test("WorkflowDecisionDto: DiffGuardrailLogic.evaluate は VO で構成された結果を返す (#591)", () => {
   const res = new DiffGuardrailLogic().evaluate({
     numstatOutput: "1\t1\t.github/a.yml",
-    guardrails: { protectedGlobs: [".github/**"] },
+    guardrails: { protectedGlobs: [new TextVo(".github/**")] },
   });
   assert.ok(res.passed instanceof FlagVo);
   assert.equal(res.passed.getValue(), false);

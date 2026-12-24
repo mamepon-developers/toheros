@@ -244,11 +244,11 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
         subIssues = raw
           ? raw.split(",").map((s, i) => ({
               issueNumber: new vo.IssueNumber(i + 1),
-              labels: [`status:${s}`],
+              labels: [new vo.LabelName(`status:${s}`)],
             }))
           : [],
         got = logic.aggregateParentStatus({
-          parentLabels: [`status:${p}`],
+          parentLabels: [new vo.LabelName(`status:${p}`)],
           subIssues,
         });
       assert.equal(got.status?.getValue() ?? "", exp);

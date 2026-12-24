@@ -152,7 +152,7 @@ describe("status:sync カンバン Status（青系統固定）同期と board.st
 
     const syncIntent = kanbanLogic.resolveKanbanSyncIntent({
       eventAction: "labeled",
-      triggerLabel: "status:sync",
+      triggerLabel: new LabelName("status:sync"),
       currentLabels: [
         new LabelName("status:backlog"),
         new LabelName("status:sync"),
@@ -957,7 +957,7 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
     ] as const) {
       const decision = kanbanLogic.resolveKanbanSyncIntent({
         eventAction: "labeled",
-        triggerLabel: `status:${key}`,
+        triggerLabel: new LabelName(`status:${key}`),
         currentLabels: [new LabelName(`status:${key}`)],
       });
       assert.equal(decision.shouldSync, true, key);
@@ -968,14 +968,14 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
     assert.equal(
       syncLogic.isSyncParentIssue({
         parentLabels: [new LabelName("status:projectgroup")],
-        parentBody: "<!-- ai-project-decomposed -->",
+        parentBody: new BodyVo("<!-- ai-project-decomposed -->"),
       }),
       false,
     );
     assert.equal(
       syncLogic.isSyncParentIssue({
         parentLabels: [new LabelName("status:taskgroup")],
-        parentBody: "<!-- ai-project-decomposed -->",
+        parentBody: new BodyVo("<!-- ai-project-decomposed -->"),
       }),
       false,
     );

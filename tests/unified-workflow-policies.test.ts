@@ -17,14 +17,17 @@ import {
   type IGitHubHttpClient,
   type IShellExecutor,
   ShellExecutor,
+  toLabelNameList,
 } from "../core/entities/utility/index.ts";
 import {
   AuthorAssociationVo,
   BodyVo,
   BranchName,
+  BranchPatternVo,
   CommitSha,
   CountVo,
   FlagVo,
+  HeadCiStateVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
@@ -34,6 +37,7 @@ import {
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
+  TagBranchPatternVo,
   TextVo,
   TitleVo,
 } from "../core/entities/vo/index.ts";
@@ -272,24 +276,24 @@ describe("Unified 9 Workflow Policies Verification", () => {
     const noAiIntegration = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(300),
       prState: ItemStateVo.Open,
-      prLabels: [LABEL_AUTO_RELEASE_ELIGIBLE],
-      linkedIssueLabels: ["status:taskgroup"],
-      isProjectIntegrationPr: true,
-      headCiState: "succeeded",
-      headBranch: "feature/base-issue-300",
-      tagPattern: "feature/tag-{{VERSION}}",
+      prLabels: toLabelNameList([LABEL_AUTO_RELEASE_ELIGIBLE]),
+      linkedIssueLabels: toLabelNameList(["status:taskgroup"]),
+      isProjectIntegrationPr: new FlagVo(true),
+      headCiState: HeadCiStateVo.Succeeded,
+      headBranch: new BranchName("feature/base-issue-300"),
+      tagPattern: new TagBranchPatternVo("feature/tag-{{VERSION}}"),
     });
     assert.equal(noAiIntegration.shouldPromote.getValue(), false);
 
     const aiIntegration = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(300),
       prState: ItemStateVo.Open,
-      prLabels: ["AI", LABEL_AUTO_RELEASE_ELIGIBLE],
-      linkedIssueLabels: ["status:taskgroup"],
-      isProjectIntegrationPr: true,
-      headCiState: "succeeded",
-      headBranch: "feature/base-issue-300",
-      tagPattern: "feature/tag-{{VERSION}}",
+      prLabels: toLabelNameList(["AI", LABEL_AUTO_RELEASE_ELIGIBLE]),
+      linkedIssueLabels: toLabelNameList(["status:taskgroup"]),
+      isProjectIntegrationPr: new FlagVo(true),
+      headCiState: HeadCiStateVo.Succeeded,
+      headBranch: new BranchName("feature/base-issue-300"),
+      tagPattern: new TagBranchPatternVo("feature/tag-{{VERSION}}"),
     });
     assert.equal(aiIntegration.shouldPromote.getValue(), true);
 
@@ -798,13 +802,15 @@ describe("Unified 9 Workflow Policies Verification", () => {
     const releasePromotionLogic = c.get<IReleasePromotionLogic>(
       DI_TYPES.ReleasePromotionLogic,
     );
-    const projectBase = "feature/base-issue-{{ISSUE_NUMBER}}";
-    const tagPattern = "feature/tag-{{VERSION}}";
+    const projectBase = new BranchPatternVo(
+      "feature/base-issue-{{ISSUE_NUMBER}}",
+    );
+    const tagPattern = new TagBranchPatternVo("feature/tag-{{VERSION}}");
 
     assert.equal(
       releasePromotionLogic.classifyLoopMergeTrigger({
-        headBranch: "feature/child-issue-12",
-        baseBranch: "feature/base-issue-10",
+        headBranch: new BranchName("feature/child-issue-12"),
+        baseBranch: new BranchName("feature/base-issue-10"),
         projectBasePattern: projectBase,
         tagPattern,
       }),
@@ -812,8 +818,8 @@ describe("Unified 9 Workflow Policies Verification", () => {
     );
     assert.equal(
       releasePromotionLogic.classifyLoopMergeTrigger({
-        headBranch: "feature/issue-15",
-        baseBranch: "feature/tag-1.4.0",
+        headBranch: new BranchName("feature/issue-15"),
+        baseBranch: new BranchName("feature/tag-1.4.0"),
         projectBasePattern: projectBase,
         tagPattern,
       }),
@@ -821,8 +827,8 @@ describe("Unified 9 Workflow Policies Verification", () => {
     );
     assert.equal(
       releasePromotionLogic.classifyLoopMergeTrigger({
-        headBranch: "feature/base-issue-10",
-        baseBranch: "feature/tag-1.4.0",
+        headBranch: new BranchName("feature/base-issue-10"),
+        baseBranch: new BranchName("feature/tag-1.4.0"),
         projectBasePattern: projectBase,
         tagPattern,
       }),
@@ -831,8 +837,8 @@ describe("Unified 9 Workflow Policies Verification", () => {
     // tag -> develop の RC PR マージはトリガー外
     assert.equal(
       releasePromotionLogic.classifyLoopMergeTrigger({
-        headBranch: "feature/tag-1.4.0",
-        baseBranch: "develop",
+        headBranch: new BranchName("feature/tag-1.4.0"),
+        baseBranch: new BranchName("develop"),
         projectBasePattern: projectBase,
         tagPattern,
       }),

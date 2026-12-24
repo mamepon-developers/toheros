@@ -6,6 +6,7 @@ import {
   ClientActorVo,
   CommitSha,
   CountVo,
+  LabelName,
   PullRequestReviewStateVo,
 } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
@@ -83,28 +84,31 @@ describe("BranchLogic 追加メソッド", () => {
 });
 
 describe("KanbanLogic.needsEventsForDisambiguation", () => {
+  const lbls = (...names: string[]) => names.map((n) => new LabelName(n));
   it("空配列・単一ラベルは false", () => {
     assert.equal(kanban.needsEventsForDisambiguation([]), false);
     assert.equal(
-      kanban.needsEventsForDisambiguation(["status:ready", "impact:low"]),
+      kanban.needsEventsForDisambiguation(lbls("status:ready", "impact:low")),
       false,
     );
   });
   it("同一プレフィックスが複数なら true", () => {
     assert.equal(
-      kanban.needsEventsForDisambiguation(["status:ready", "Status:wait"]),
+      kanban.needsEventsForDisambiguation(lbls("status:ready", "Status:wait")),
       true,
     );
     assert.equal(
-      kanban.needsEventsForDisambiguation(["version:patch", "version:minor"]),
+      kanban.needsEventsForDisambiguation(
+        lbls("version:patch", "version:minor"),
+      ),
       true,
     );
   });
   it("トリガーラベルが競合側に含まれる場合は false", () => {
     assert.equal(
       kanban.needsEventsForDisambiguation(
-        ["status:ready", "status:wait"],
-        " status:wait ",
+        lbls("status:ready", "status:wait"),
+        new LabelName(" status:wait "),
       ),
       false,
     );

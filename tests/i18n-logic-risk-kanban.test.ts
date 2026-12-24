@@ -2,6 +2,8 @@ import {
   BodyVo,
   ClientActorVo,
   FlagVo,
+  ItemStateVo,
+  LabelName,
   RiskMatrixVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
@@ -44,7 +46,10 @@ describe("RiskLogic and KanbanLogic i18n (ja / en)", () => {
       "none (all require human decision)",
     );
 
-    const g1HumanLabels = ["AI", LABEL_HUMAN_DECISION_REQUIRED];
+    const g1HumanLabels = [
+      new LabelName("AI"),
+      new LabelName(LABEL_HUMAN_DECISION_REQUIRED),
+    ];
     const g1HumanDefault = risk.evaluateGate1({ labels: g1HumanLabels });
     const g1HumanEn = risk.evaluateGate1({ labels: g1HumanLabels }, "en");
     assert.deepEqual(
@@ -55,7 +60,13 @@ describe("RiskLogic and KanbanLogic i18n (ja / en)", () => {
     assert.match(g1HumanEn.reason, /Human action is required/);
 
     const g1RiskEn = risk.evaluateGate1(
-      { labels: ["AI", "impact:high", "severity:high"] },
+      {
+        labels: [
+          new LabelName("AI"),
+          new LabelName("impact:high"),
+          new LabelName("severity:high"),
+        ],
+      },
       "en",
     );
     assert.equal(g1RiskEn.eligible, false);
@@ -87,9 +98,9 @@ describe("RiskLogic and KanbanLogic i18n (ja / en)", () => {
     const specRes = risk.evaluateSpecWriteEligibility(
       {
         eventAction: "labeled",
-        issueState: "open",
-        issueBody: "",
-        currentLabels: ["AI", "status:backlog"],
+        issueState: ItemStateVo.Open,
+        issueBody: new BodyVo(""),
+        currentLabels: [new LabelName("AI"), new LabelName("status:backlog")],
       },
       "en",
     );

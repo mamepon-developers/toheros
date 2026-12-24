@@ -10,6 +10,7 @@ import {
 } from "../core/entities/utility/index.ts";
 import {
   CountVo,
+  FlagVo,
   IssueNumber,
   RepositorySlug,
   TextVo,
@@ -63,37 +64,44 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
   const logic = createLogicContainer().get<IDiscoveryLogic>(
     DI_TYPES.DiscoveryLogic,
   );
-  const loopConfig = { enabled: true, maxOpenAiBacklogIssues: 2 };
+  const loopConfig = {
+    enabled: new FlagVo(true),
+    maxOpenAiBacklogIssues: new CountVo(2),
+  };
 
   it("keeps legacy behavior when discoverOnly and releasedCount are omitted", () => {
     assert.equal(
-      logic.evaluateDiscoveryQuota({ loopConfig, openAiBacklogCount: 0 })
-        .shouldDiscover,
+      logic.evaluateDiscoveryQuota({
+        loopConfig,
+        openAiBacklogCount: new CountVo(0),
+      }).shouldDiscover,
       true,
     );
     assert.equal(
-      logic.evaluateDiscoveryQuota({ loopConfig, openAiBacklogCount: 2 })
-        .shouldDiscover,
+      logic.evaluateDiscoveryQuota({
+        loopConfig,
+        openAiBacklogCount: new CountVo(2),
+      }).shouldDiscover,
       false,
     );
   });
 
   it("discoverOnPush: false では通常デプロイ時に探索せず discoverOnly 時のみ探索する", () => {
-    const cfg = { ...loopConfig, discoverOnPush: false };
+    const cfg = { ...loopConfig, discoverOnPush: new FlagVo(false) };
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig: cfg,
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 1,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       false,
     );
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig: cfg,
-        openAiBacklogCount: 0,
-        discoverOnly: true,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(true),
       }).shouldDiscover,
       true,
     );
@@ -102,10 +110,10 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
   it("discoverOnPush 既定（true）では従来どおり released があれば探索する", () => {
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { ...loopConfig, discoverOnPush: true },
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 1,
+        loopConfig: { ...loopConfig, discoverOnPush: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       true,
     );
@@ -115,9 +123,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 0,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(0),
       }).shouldDiscover,
       false,
     );
@@ -127,9 +135,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 1,
-        discoverOnly: true,
-        releasedCount: 0,
+        openAiBacklogCount: new CountVo(1),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(0),
       }).shouldDiscover,
       true,
     );
@@ -139,9 +147,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 1,
-        discoverOnly: false,
-        releasedCount: 1,
+        openAiBacklogCount: new CountVo(1),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       true,
     );
@@ -151,18 +159,18 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 2,
-        discoverOnly: true,
-        releasedCount: 3,
+        openAiBacklogCount: new CountVo(2),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(3),
       }).shouldDiscover,
       false,
     );
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: false },
-        openAiBacklogCount: 0,
-        discoverOnly: true,
-        releasedCount: 1,
+        loopConfig: { enabled: new FlagVo(false) },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       false,
     );

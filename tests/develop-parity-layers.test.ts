@@ -92,9 +92,9 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
   });
 
   it("preserves rename path prefixes in parseNumstat (#185) and evaluates gate2.maxChangedLines (#176)", () => {
-    const guard = createContainer({}).get<IDiffGuardrailLogic>(
-      DI_TYPES.DiffGuardrailLogic,
-    );
+    const c = createContainer({});
+    const guard = c.get<IDiffGuardrailLogic>(DI_TYPES.DiffGuardrailLogic);
+    const cfg = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const stats = guard.parseNumstat(
       [
         "5\t2\t.github/{old => new}/ci.yml",
@@ -108,7 +108,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
     );
     const blocked = guard.evaluate({
       numstatOutput: "450\t10\tsrc/a.ts",
-      guardrails: {
+      guardrails: cfg.normalizeGuardrails({
         gate1: { enabled: true, requireRiskLabels: true, maxChangedLines: 300 },
         gate2: {
           enabled: true,
@@ -116,7 +116,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
           checkSpecAlignment: true,
           maxChangedLines: 400,
         },
-      },
+      }),
     });
     assert.equal(blocked.passed.getValue(), false);
     assert.match(

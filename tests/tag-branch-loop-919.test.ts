@@ -22,6 +22,7 @@ import {
   PromoteReleasePrepareOutcomeVo,
   PullRequestNumber,
   RepositorySlug,
+  TagBranchPatternVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
@@ -121,13 +122,14 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
   });
 
   it("ReleasePromotionLogic.evaluateReleasePromotion はリリース候補 PR (feature/tag-*) と AI ラベル無し PR を拒否し、AI 付き親統合 PR は CI 成功で昇格・CI 失敗でも親を Wait 退避しない", () => {
+    const tagPattern = new TagBranchPatternVo("feature/tag-{{VERSION}}");
     const rcDecision = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(999),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/tag-3.2.2",
-      tagPattern: "feature/tag-{{VERSION}}",
+      headBranch: new BranchName("feature/tag-3.2.2"),
+      tagPattern,
     });
     assert.equal(rcDecision.shouldPromote.getValue(), false);
     assert.equal(rcDecision.escalateToWait.getValue(), false);
@@ -138,9 +140,9 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       prLabels: [new LabelName("version:patch")],
       linkedIssueLabels: [new LabelName("status:taskgroup")],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentNoAi.shouldPromote.getValue(), false);
     assert.equal(parentNoAi.escalateToWait.getValue(), false);
@@ -154,9 +156,9 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         new LabelName("status:taskgroup"),
       ],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentOk.shouldPromote.getValue(), true);
     assert.equal(parentOk.escalateToWait.getValue(), false);
@@ -170,9 +172,9 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         new LabelName("status:taskgroup"),
       ],
       headCiState: HeadCiStateVo.Failed,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentCiFail.shouldPromote.getValue(), false);
     assert.equal(parentCiFail.escalateToWait.getValue(), false);

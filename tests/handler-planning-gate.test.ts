@@ -27,6 +27,7 @@ import {
   ItemStateVo,
   KanbanStatus,
   LabelName,
+  PositiveIntVo,
   PullRequestNumber,
   RepositorySlug,
   RiskImpact,
@@ -1199,33 +1200,51 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     }
 
     // 3. 英語ロケールおよび上限無制限（null）時のフォーマット確認
+    const testsDirVo = [new TextVo("tests")];
     assert.equal(
-      h.riskLogic.formatGate1Limit(25, ["tests"], "en"),
+      h.riskLogic.formatGate1Limit(new PositiveIntVo(25), testsDirVo, "en"),
       "25 (excluding testDirs: tests)",
     );
     assert.equal(
-      h.riskLogic.formatGate1Limit(null, ["tests"], "ja"),
+      h.riskLogic.formatGate1Limit(null, testsDirVo, "ja"),
       "上限なし",
     );
     assert.equal(
-      h.riskLogic.formatGate1Limit(null, ["tests"], "en"),
+      h.riskLogic.formatGate1Limit(null, testsDirVo, "en"),
       "unlimited",
     );
     assert.equal(h.riskLogic.formatTestDirs([], "en"), "(none)");
 
     // 4. RiskLogic.evaluateGate1 の見積もり規模判定で testDirs 配下を除外し、境界外や本体超過は検出する
-    const readyLabels = ["AI", "impact:low", "severity:low"];
+    const readyLabels = [
+      new LabelName("AI"),
+      new LabelName("impact:low"),
+      new LabelName("severity:low"),
+    ];
+    const gate1Limits = {
+      maxChangedFiles: new PositiveIntVo(2),
+      maxChangedLines: new PositiveIntVo(50),
+    };
     const heavyTestsPass = h.riskLogic.evaluateGate1({
       labels: readyLabels,
       guardrails: {
-        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
-        testDirs: ["tests", "src/**/__tests__"],
+        gate1: gate1Limits,
+        testDirs: [new TextVo("tests"), new TextVo("src/**/__tests__")],
       },
       estimatedFiles: [
-        { filePath: "src/a.ts", changedLines: 30 },
-        { filePath: "tests/a.test.ts", changedLines: 400 },
-        { filePath: "tests/b.test.ts", changedLines: 300 },
-        { filePath: "src/foo/__tests__/c.test.ts", changedLines: 200 },
+        { filePath: new TextVo("src/a.ts"), changedLines: new CountVo(30) },
+        {
+          filePath: new TextVo("tests/a.test.ts"),
+          changedLines: new CountVo(400),
+        },
+        {
+          filePath: new TextVo("tests/b.test.ts"),
+          changedLines: new CountVo(300),
+        },
+        {
+          filePath: new TextVo("src/foo/__tests__/c.test.ts"),
+          changedLines: new CountVo(200),
+        },
       ],
     });
     assert.equal(heavyTestsPass.eligible, true);
@@ -1234,13 +1253,19 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const emptyTestDirsReject = h.riskLogic.evaluateGate1({
       labels: readyLabels,
       guardrails: {
-        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
+        gate1: gate1Limits,
         testDirs: [],
       },
       estimatedFiles: [
-        { filePath: "src/a.ts", changedLines: 30 },
-        { filePath: "tests/a.test.ts", changedLines: 400 },
-        { filePath: "tests/b.test.ts", changedLines: 300 },
+        { filePath: new TextVo("src/a.ts"), changedLines: new CountVo(30) },
+        {
+          filePath: new TextVo("tests/a.test.ts"),
+          changedLines: new CountVo(400),
+        },
+        {
+          filePath: new TextVo("tests/b.test.ts"),
+          changedLines: new CountVo(300),
+        },
       ],
     });
     assert.equal(emptyTestDirsReject.eligible, false);
@@ -1253,12 +1278,15 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const boundaryReject = h.riskLogic.evaluateGate1({
       labels: readyLabels,
       guardrails: {
-        gate1: { maxChangedFiles: 2, maxChangedLines: 50 },
-        testDirs: ["tests"],
+        gate1: gate1Limits,
+        testDirs: testsDirVo,
       },
       estimatedFiles: [
-        { filePath: "src/a.ts", changedLines: 30 },
-        { filePath: "tests-extra/helper.ts", changedLines: 30 },
+        { filePath: new TextVo("src/a.ts"), changedLines: new CountVo(30) },
+        {
+          filePath: new TextVo("tests-extra/helper.ts"),
+          changedLines: new CountVo(30),
+        },
       ],
     });
     assert.equal(boundaryReject.eligible, false);

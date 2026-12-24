@@ -2,6 +2,10 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  toItemStateVo,
+  toLabelNameList,
+} from "../core/entities/utility/index.ts";
+import {
   BranchName,
   IssueNumber,
   ItemStateVo,
@@ -28,8 +32,8 @@ const newConfigLogic = () => new ConfigLogic(new BranchLogic());
 const evalPromo = (prState: string, prLabels: string[]) =>
   logic.evaluateReleasePromotion({
     issueNumber: new IssueNumber(1),
-    prState,
-    prLabels,
+    prState: toItemStateVo(prState),
+    prLabels: toLabelNameList(prLabels),
   });
 
 describe("evaluateReleasePromotion (#408)", () => {

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TextVo } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 
 const logic = new DiffGuardrailLogic();
-const guardrails = { protectedGlobs: [".github/**", "package.json"] };
+const guardrails = {
+  protectedGlobs: [new TextVo(".github/**"), new TextVo("package.json")],
+};
 const run = (numstatOutput: string, rawDiffOutput = "") =>
   logic.evaluate({ numstatOutput, rawDiffOutput, guardrails });
 

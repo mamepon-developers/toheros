@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PatchModeChangeDto } from "../core/entities/dto/index.ts";
-import { CommitSha, TextVo } from "../core/entities/vo/index.ts";
+import { CommitSha, PositiveIntVo, TextVo } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
 import type { PatchGuardrailOverrides } from "../src/logic/interfaces/IPatchVerificationLogic.ts";
@@ -153,9 +153,12 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
     const patch = `${manyTests}${bigTestPatch()}${simple("src/a.ts")}`;
     const r = run(patch, {
       guardrails: {
-        testDirs: ["tests"],
+        testDirs: [new TextVo("tests")],
         protectedGlobs: [],
-        gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(5),
+          maxChangedLines: new PositiveIntVo(100),
+        },
       },
     });
     assert.equal(r.success, true);
@@ -177,7 +180,7 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
         guardrails: {
           testDirs: [],
           protectedGlobs: [],
-          gate2: { maxChangedLines: 500 },
+          gate2: { maxChangedLines: new PositiveIntVo(500) },
         },
       }),
       /maxChangedLines/,
@@ -191,9 +194,12 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
     rejected(
       run(`${manySrc}${simple("tests/a.test.ts")}`, {
         guardrails: {
-          testDirs: ["tests"],
+          testDirs: [new TextVo("tests")],
           protectedGlobs: [],
-          gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+          gate2: {
+            maxChangedFiles: new PositiveIntVo(5),
+            maxChangedLines: new PositiveIntVo(100),
+          },
         },
       }),
       /maxChangedFiles/,
@@ -202,9 +208,12 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
     rejected(
       run(`${bigSrc}${simple("tests/a.test.ts")}`, {
         guardrails: {
-          testDirs: ["tests"],
+          testDirs: [new TextVo("tests")],
           protectedGlobs: [],
-          gate2: { maxChangedFiles: 5, maxChangedLines: 100 },
+          gate2: {
+            maxChangedFiles: new PositiveIntVo(5),
+            maxChangedLines: new PositiveIntVo(100),
+          },
         },
       }),
       /maxChangedLines/,
@@ -215,8 +224,8 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
     rejected(
       run(simple("tests/protected/secret.test.ts"), {
         guardrails: {
-          testDirs: ["tests"],
-          protectedGlobs: ["tests/protected/**"],
+          testDirs: [new TextVo("tests")],
+          protectedGlobs: [new TextVo("tests/protected/**")],
         },
       }),
       /Protected path/,
@@ -229,9 +238,9 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
     rejected(
       run(renamePatch("src/a.ts", "tests/a.ts", 200), {
         guardrails: {
-          testDirs: ["tests"],
+          testDirs: [new TextVo("tests")],
           protectedGlobs: [],
-          gate2: { maxChangedLines: 100 },
+          gate2: { maxChangedLines: new PositiveIntVo(100) },
         },
       }),
       /maxChangedLines/,
@@ -240,9 +249,9 @@ describe("PatchVerificationLogic with guardrails.testDirs (#825)", () => {
       renamePatch("tests/old.test.ts", "tests/new.test.ts", 200),
       {
         guardrails: {
-          testDirs: ["tests"],
+          testDirs: [new TextVo("tests")],
           protectedGlobs: [],
-          gate2: { maxChangedLines: 100 },
+          gate2: { maxChangedLines: new PositiveIntVo(100) },
         },
       },
     );

@@ -27,6 +27,7 @@ import {
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
+  TagBranchPatternVo,
   TextVo,
   ThinkResultStatusVo,
   TitleVo,
@@ -212,30 +213,30 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     );
     assert.equal(
       releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "feature/base-issue-100",
-        defaultBranch: "develop",
+        baseBranch: new BranchName("feature/base-issue-100"),
+        defaultBranch: new BranchName("develop"),
       }),
       true,
     );
     assert.equal(
       releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "feature/tag-2.3.0",
-        defaultBranch: "develop",
+        baseBranch: new BranchName("feature/tag-2.3.0"),
+        defaultBranch: new BranchName("develop"),
       }),
       true,
     );
     assert.equal(
       releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "release/v2.3.0",
-        defaultBranch: "develop",
-        tagPattern: "release/v{{VERSION}}",
+        baseBranch: new BranchName("release/v2.3.0"),
+        defaultBranch: new BranchName("develop"),
+        tagPattern: new TagBranchPatternVo("release/v{{VERSION}}"),
       }),
       true,
     );
     assert.equal(
       releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "develop",
-        defaultBranch: "develop",
+        baseBranch: new BranchName("develop"),
+        defaultBranch: new BranchName("develop"),
       }),
       false,
     );
