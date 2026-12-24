@@ -19,16 +19,9 @@ import type {
 } from "../interfaces/IWorkspaceFileReader.ts";
 
 const LOCKFILE_SET = new Set<string>(LOCKFILES);
-
-const unwrapStr = (v?: TextVo | string): string | undefined =>
-  v instanceof TextVo ? v.getValue() : v;
-
-const unwrapCap = (v?: PositiveIntVo | number): number => {
-  const n = v instanceof PositiveIntVo ? v.getValue() : v;
-  return typeof n === "number" && Number.isInteger(n) && n > 0
-    ? n
-    : DEFAULT_FILE_BUNDLE_READ_CAP_BYTES;
-};
+const DEFAULT_READ_CAP_VO = new PositiveIntVo(
+  DEFAULT_FILE_BUNDLE_READ_CAP_BYTES,
+);
 
 /**
  * 読み取り上限で途中切断されたバッファ末尾の不完全な UTF-8 マルチバイトシーケンスを切り詰める。
@@ -59,16 +52,18 @@ function trimIncompleteUtf8Tail(buf: Buffer): Buffer {
 @injectable()
 export class WorkspaceFileReader implements IWorkspaceFileReader {
   readSafeTextFiles(
-    candidatePaths: readonly (TextVo | string)[],
+    candidatePaths: readonly TextVo[],
     options?: WorkspaceFileReadOptions,
   ): readonly FileBundleCandidateInputDto[] {
-    const root = unwrapStr(options?.cwd)?.trim() || process.cwd();
-    const maxReadBytes = unwrapCap(options?.maxReadBytes);
+    const root = options?.cwd?.getValue().trim() || process.cwd();
+    const maxReadBytes = (
+      options?.maxReadBytes ?? DEFAULT_READ_CAP_VO
+    ).getValue();
     const seen = new Set<string>();
     const results: FileBundleCandidateInputDto[] = [];
 
     for (const raw of candidatePaths) {
-      const rel = (unwrapStr(raw) ?? "").trim().replace(/\\/g, "/");
+      const rel = raw.getValue().trim().replace(/\\/g, "/");
       if (!rel || seen.has(rel)) continue;
       seen.add(rel);
       if (LOCKFILE_SET.has(basename(rel))) continue;

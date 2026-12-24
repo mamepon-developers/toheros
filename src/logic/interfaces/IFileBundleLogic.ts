@@ -4,11 +4,11 @@ import type {
   FileBundleLimitsDto,
   FileBundleResultDto,
 } from "../../../core/entities/dto/index.ts";
-import type { TextVo } from "../../../core/entities/vo/index.ts";
+import type { PositiveIntVo, TextVo } from "../../../core/entities/vo/index.ts";
 
 export interface BuildFileBundleInput {
   readonly candidates: readonly FileBundleCandidateInputDto[];
-  readonly protectedGlobs?: readonly (TextVo | string)[];
+  readonly protectedGlobs?: readonly TextVo[];
   readonly limits?: FileBundleLimitsDto;
 }
 
@@ -18,17 +18,17 @@ export interface BuildFileBundleInput {
  */
 export interface IFileBundleLogic {
   /** Issue 本文全体から相対ファイルパス候補を出現順・重複なしで抽出する（URL・絶対パス・`..`・拡張子なし・バイナリ拡張子・ロックファイルを除外）。 */
-  extractCandidatePaths(issueBody: TextVo | string): readonly string[];
+  extractCandidatePaths(issueBody: TextVo): readonly string[];
   /** 候補パス一覧から `protectedGlobs` に一致する保護パスを除外して返す。 */
   filterEditablePaths(
-    candidatePaths: readonly (TextVo | string)[],
-    protectedGlobs: readonly (TextVo | string)[],
+    candidatePaths: readonly TextVo[],
+    protectedGlobs: readonly TextVo[],
   ): readonly string[];
   /** 単一ファイル本文から型定義・シグネチャ抜粋を `maxBytes`（UTF-8）以内で生成する。 */
   extractSignatureExcerpt(
     filePath: string,
     content: string,
-    maxBytes?: number,
+    maxBytes?: PositiveIntVo | null,
   ): { readonly excerpt: string; readonly isExcerpted: boolean };
   /** 読み取り済み候補群から保護パス除外・件数／バイト上限を適用した抜粋エントリ一覧を選定する。 */
   selectBundleEntries(

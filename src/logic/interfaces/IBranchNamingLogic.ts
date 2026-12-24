@@ -1,7 +1,4 @@
-import type {
-  BranchPatternsDto,
-  ClientIssueEventDto,
-} from "../../../core/entities/dto/index.ts";
+import type { ClientIssueEventDto } from "../../../core/entities/dto/index.ts";
 import type {
   BodyVo,
   BranchName,
@@ -19,28 +16,25 @@ export type ImplementationBaseBranchDecisionDto = {
 export interface IBranchNamingLogic {
   buildProjectBaseBranch(
     parentIssueNumber: IssueNumber,
-    pattern?: BranchPatternVo | string,
+    pattern?: BranchPatternVo | null,
   ): BranchName;
   buildIssueWorkingBranch(input: {
     readonly issueNumber: IssueNumber;
     readonly hasParentProject: boolean;
-    readonly branches?:
-      | Partial<BranchPatternsDto>
-      | Partial<
-          Record<
-            "projectBase" | "issue" | "childIssue",
-            BranchPatternVo | string
-          >
-        >;
+    readonly branches?: {
+      readonly projectBase?: BranchPatternVo | null;
+      readonly issue?: BranchPatternVo | null;
+      readonly childIssue?: BranchPatternVo | null;
+    };
   }): BranchName;
   resolveImplementationBaseBranch(input: {
     readonly defaultBranch: BranchName;
     readonly parentIssueNumber?: IssueNumber | null;
-    readonly parentLabels?: readonly (LabelName | string)[];
+    readonly parentLabels?: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
     readonly projectBranchExists?: boolean;
-    readonly projectBranchPattern?: BranchPatternVo | string;
+    readonly projectBranchPattern?: BranchPatternVo | null;
     readonly parentInDifferentRepository?: boolean;
   }): ImplementationBaseBranchDecisionDto;
 }

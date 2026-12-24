@@ -44,17 +44,10 @@ export class BranchLogic implements IBranchLogic {
       .join(replacement);
   }
 
-  expandPattern(
-    pattern: string,
-    issueNumber: IssueNumber | number,
-  ): BranchName {
-    const vo =
-      issueNumber instanceof IssueNumber
-        ? issueNumber
-        : new IssueNumber(issueNumber);
-    if (!vo.isValid())
+  expandPattern(pattern: string, issueNumber: IssueNumber): BranchName {
+    if (!issueNumber.isValid())
       throw new Error(
-        `Invalid issue number for branch name pattern: ${String(vo.getValue())}`,
+        `Invalid issue number for branch name pattern: ${String(issueNumber.getValue())}`,
       );
     if (
       typeof pattern !== "string" ||
@@ -66,7 +59,7 @@ export class BranchLogic implements IBranchLogic {
     }
     const expanded = pattern
       .split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
-      .join(String(vo.getValue()));
+      .join(String(issueNumber.getValue()));
     if (/\{\{|\}\}/.test(expanded))
       throw new Error(
         `Branch name pattern contains unresolved placeholder: ${pattern}`,

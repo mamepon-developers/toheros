@@ -1,5 +1,4 @@
 import type {
-  GuardrailsConfigDto,
   PatchArtifactDto,
   PatchSecretFindingDto,
   PatchVerificationDto,
@@ -12,13 +11,13 @@ import type {
 } from "../../../core/entities/vo/index.ts";
 
 export type PatchGuardrailOverrides = {
-  readonly protectedGlobs?: readonly (TextVo | string)[];
-  readonly testDirs?: readonly (TextVo | string)[];
-  readonly maxChangedFiles?: PositiveIntVo | number | null;
-  readonly maxChangedLines?: PositiveIntVo | number | null;
+  readonly protectedGlobs?: readonly TextVo[];
+  readonly testDirs?: readonly TextVo[];
+  readonly maxChangedFiles?: PositiveIntVo | null;
+  readonly maxChangedLines?: PositiveIntVo | null;
   readonly gate2?: {
-    readonly maxChangedFiles?: PositiveIntVo | number | null;
-    readonly maxChangedLines?: PositiveIntVo | number | null;
+    readonly maxChangedFiles?: PositiveIntVo | null;
+    readonly maxChangedLines?: PositiveIntVo | null;
   };
 };
 
@@ -28,7 +27,7 @@ export type VerifyPatchInput = {
   readonly artifact: PatchArtifactDto;
   /** 信頼できない結果 JSON（パース済みの unknown または ThinkResultDto） */
   readonly thinkResult: unknown;
-  readonly guardrails?: GuardrailsConfigDto | PatchGuardrailOverrides;
+  readonly guardrails?: PatchGuardrailOverrides;
   /**
    * true の場合、他のハード違反が併存しない `protectedGlobs` 一致を fail にせず
    * `PatchVerificationDto.metaPathMatches` / `blockedExecutionPaths` / `secretFindings` として分類する。

@@ -12,7 +12,7 @@ export class ProtectedPathLogic implements IProtectedPathLogic {
   ) {}
   findProtectedPathChanges(
     nameOnlyDiffOutput: string,
-    protectedGlobs: readonly (TextVo | string)[],
+    protectedGlobs: readonly TextVo[],
   ): readonly string[] {
     return String(nameOnlyDiffOutput ?? "")
       .split("\n")

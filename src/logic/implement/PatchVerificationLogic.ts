@@ -8,6 +8,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import {
   type PatchMetaPathMatchDto,
+  type PatchModeChangeDto,
   type PatchSecretFindingDto,
   type PatchVerificationDto,
   parseThinkResult,
@@ -18,13 +19,30 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
-import { CountVo, TextVo } from "../../../core/entities/vo/index.ts";
+import {
+  CountVo,
+  PositiveIntVo,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../interfaces/IDiffGuardrailLogic.ts";
 import type {
   IPatchVerificationLogic,
   VerifyPatchInput,
 } from "../interfaces/IPatchVerificationLogic.ts";
+
+const DEFAULT_MAX_CHANGED_FILES_VO = new PositiveIntVo(
+  DEFAULT_MAX_CHANGED_FILES,
+);
+const DEFAULT_MAX_CHANGED_LINES_VO = new PositiveIntVo(
+  DEFAULT_MAX_CHANGED_LINES,
+);
+const DEFAULT_PROTECTED_GLOB_VOS: readonly TextVo[] =
+  DEFAULT_PROTECTED_GLOBS.map((g) => new TextVo(g));
+const EXECUTION_DEFINITION_GLOB_VOS: readonly TextVo[] = [
+  ...EXECUTION_DEFINITION_GLOBS,
+  ...CONFIG_PATH_CANDIDATES,
+].map((g) => new TextVo(g));
 
 type FileBlock = {
   readonly paths: readonly string[];
@@ -126,10 +144,10 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
   isExecutionDefinitionPath(filePath: string): boolean {
     if (isGitPath(filePath)) return true;
     return (
-      this.diffGuardrailLogic.matchesAnyGlob(filePath, [
-        ...EXECUTION_DEFINITION_GLOBS,
-        ...CONFIG_PATH_CANDIDATES,
-      ]).length > 0
+      this.diffGuardrailLogic.matchesAnyGlob(
+        filePath,
+        EXECUTION_DEFINITION_GLOB_VOS,
+      ).length > 0
     );
   }
 
@@ -187,23 +205,16 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
         `Base SHA mismatch: expected ${expectedBaseSha.getValue()}, got ${artifact.baseSha.getValue()}.`,
       );
 
-    const patchText =
-      typeof artifact.patch === "string"
-        ? artifact.patch
-        : artifact.patch.getValue();
+    const patchText = artifact.patch.getValue();
     const blocks = String(patchText ?? "")
       .split(/^diff --git /m)
       .slice(1)
       .map(parseBlock);
     if (blocks.length === 0) recordHard("Patch contains no file changes.");
     const paths = new Set<string>(
-      artifact.changedFiles.map((f) =>
-        typeof f === "string" ? f : f.getValue(),
-      ),
+      artifact.changedFiles.map((f) => f.getValue()),
     );
-    const testDirs = Array.isArray(guardrails.testDirs)
-      ? guardrails.testDirs
-      : [];
+    const testDirs = guardrails.testDirs ?? [];
     let countedFiles = 0;
     let totalLines = 0;
     for (const b of blocks) {
@@ -218,14 +229,9 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
         totalLines += b.lines;
       }
     }
-    const isRegularAddOrDelete = (m: {
-      oldMode: string | { getValue(): string };
-      newMode: string | { getValue(): string };
-    }) => {
-      const om =
-        typeof m.oldMode === "string" ? m.oldMode : m.oldMode.getValue();
-      const nm =
-        typeof m.newMode === "string" ? m.newMode : m.newMode.getValue();
+    const isRegularAddOrDelete = (m: PatchModeChangeDto): boolean => {
+      const om = m.oldMode.getValue();
+      const nm = m.newMode.getValue();
       return (
         (om === "000000" && nm === "100644") ||
         (om === "100644" && nm === "000000")
@@ -234,11 +240,8 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     if (artifact.modeChanges.some((m) => !isRegularAddOrDelete(m)))
       recordHard("File mode changes are not allowed.");
 
-    const globs: readonly string[] = Array.isArray(guardrails.protectedGlobs)
-      ? guardrails.protectedGlobs.map((g) =>
-          typeof g === "string" ? g : g.getValue(),
-        )
-      : DEFAULT_PROTECTED_GLOBS;
+    const globs: readonly TextVo[] =
+      guardrails.protectedGlobs ?? DEFAULT_PROTECTED_GLOB_VOS;
     for (const p of paths) {
       if (isUnsafePath(p)) {
         recordHard(`Unsafe path: ${p}`);
@@ -257,27 +260,25 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       }
     }
 
-    const unwrapLimit = (
-      v: number | { getValue(): number } | null | undefined,
-    ): number | null | undefined =>
-      v === null || v === undefined
-        ? v
-        : typeof v === "number"
-          ? v
-          : v.getValue();
-    const maxFiles =
-      unwrapLimit(guardrails.gate2?.maxChangedFiles) ??
-      unwrapLimit(guardrails.maxChangedFiles) ??
-      DEFAULT_MAX_CHANGED_FILES;
-    const maxLines =
-      unwrapLimit(guardrails.gate2?.maxChangedLines) ??
-      unwrapLimit(guardrails.maxChangedLines) ??
-      DEFAULT_MAX_CHANGED_LINES;
-    if (maxFiles !== null && maxFiles > 0 && countedFiles > maxFiles)
+    const maxFilesVo =
+        guardrails.gate2?.maxChangedFiles !== undefined
+          ? guardrails.gate2.maxChangedFiles
+          : guardrails.maxChangedFiles !== undefined
+            ? guardrails.maxChangedFiles
+            : DEFAULT_MAX_CHANGED_FILES_VO,
+      maxFiles = maxFilesVo?.getValue() ?? null;
+    const maxLinesVo =
+        guardrails.gate2?.maxChangedLines !== undefined
+          ? guardrails.gate2.maxChangedLines
+          : guardrails.maxChangedLines !== undefined
+            ? guardrails.maxChangedLines
+            : DEFAULT_MAX_CHANGED_LINES_VO,
+      maxLines = maxLinesVo?.getValue() ?? null;
+    if (maxFiles !== null && countedFiles > maxFiles)
       recordHard(
         `Changed files (${countedFiles}) exceeds gate2.maxChangedFiles (${maxFiles}).`,
       );
-    if (maxLines !== null && maxLines > 0 && totalLines > maxLines)
+    if (maxLines !== null && totalLines > maxLines)
       recordHard(
         `Total changed lines (${totalLines}) exceeds gate2.maxChangedLines (${maxLines}).`,
       );
