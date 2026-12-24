@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runCostDashboardCli } from "../scripts/cost-dashboard/cli.ts";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const BUILD_DASHBOARD_SCRIPT = join(
@@ -53,23 +54,30 @@ describe("cost-dashboard.sh esbuild generator (Issue #1081)", () => {
     const second = await buildCostDashboardScript({ repoRoot: REPO_ROOT });
     assert.equal(first, second, "buildCostDashboardScript must be idempotent");
 
-    const [selfPath, childPath, parentPath] =
-      getCostDashboardOutputPaths(REPO_ROOT);
-    assert.ok(selfPath && childPath && parentPath);
+    const [selfPath] = getCostDashboardOutputPaths(REPO_ROOT);
+    assert.ok(selfPath);
     assert.equal(
       readFileSync(selfPath, "utf8"),
       first,
       ".github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
     );
+
+    const { parentDir, childDir } = await ensureGeneratedStarters();
     assert.equal(
-      readFileSync(childPath, "utf8"),
+      readFileSync(
+        join(childDir, ".github", "scripts", "cost-dashboard.sh"),
+        "utf8",
+      ),
       first,
-      "templates/caller-repo/child/.github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
+      "generated child starter cost-dashboard.sh must match buildCostDashboardScript byte-for-byte",
     );
     assert.equal(
-      readFileSync(parentPath, "utf8"),
+      readFileSync(
+        join(parentDir, ".github", "scripts", "cost-dashboard.sh"),
+        "utf8",
+      ),
       first,
-      "templates/caller-repo/parent/.github/scripts/cost-dashboard.sh is out of date; run `pnpm build:cost-dashboard`",
+      "generated parent starter cost-dashboard.sh must match buildCostDashboardScript byte-for-byte",
     );
   });
 

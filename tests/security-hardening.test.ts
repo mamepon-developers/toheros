@@ -596,16 +596,19 @@ describe("Security: protected paths are rejected before push", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(
         [
-          "templates/caller-repo/child/.github/workflows/spec-writer.yml",
+          "templates/caller-repo/shared/.github/workflows/spec-writer.yml",
+          "templates/caller-repo/child/.github/workflows/implementer.yml",
           "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
-          "templates/caller-repo/child/.github/scripts/setup-labels.sh",
-          "templates/caller-repo/parent/.github/scripts/setup-board.sh",
+          "templates/caller-repo/shared/.github/scripts/setup-labels.sh",
+          "templates/caller-repo/shared/.github/scripts/setup-board.sh",
           "templates/caller-repo/parent/.github/toheros.config.json",
+          "templates/caller-repo/shared/CLAUDE.md",
         ].join("\n"),
         repoGlobs,
       ),
       [
-        "templates/caller-repo/child/.github/workflows/spec-writer.yml",
+        "templates/caller-repo/shared/.github/workflows/spec-writer.yml",
+        "templates/caller-repo/child/.github/workflows/implementer.yml",
         "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
       ],
     );

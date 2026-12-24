@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
 import { WorkflowPinLogic } from "../src/logic/implement/WorkflowPinLogic.ts";
 import {
   DEFAULT_CONFIG,
@@ -10,23 +11,14 @@ import {
   type PartialAiLoopConfig,
   parseConfigJson,
 } from "./helpers/di-policy-adapters.ts";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
-const CALLER_GITHUB_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "child",
-  ".github",
-);
-const CALLER_PARENT_GITHUB_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "parent",
-  ".github",
-);
+const { parentDir: GENERATED_PARENT_DIR, childDir: GENERATED_CHILD_DIR } =
+  await ensureGeneratedStarters();
+const CALLER_GITHUB_DIR = join(GENERATED_CHILD_DIR, ".github");
+const CALLER_PARENT_GITHUB_DIR = join(GENERATED_PARENT_DIR, ".github");
 
 function readRepoFile(...segments: string[]): string {
   return readFileSync(join(...segments), "utf8");
@@ -100,19 +92,23 @@ describe("templates/caller-repo starter spec-writer.yml", () => {
   it("self-hosted .github/workflows/spec-writer.yml omits opened and matches starter trigger", () => {
     assert.match(selfWorkflow, /types:\s*\[labeled\]/);
     assert.doesNotMatch(selfWorkflow, /\bopened\b/);
-    assert.equal(selfWorkflow, workflow);
+    assert.equal(
+      selfWorkflow,
+      getExpectedStarterFileText(
+        "toheros",
+        ".github/workflows/spec-writer.yml",
+      ),
+    );
+    assert.equal(
+      workflow,
+      getExpectedStarterFileText("child", ".github/workflows/spec-writer.yml"),
+    );
   });
 });
 
 describe("branch naming / PR template documentation", () => {
   it("starter CLAUDE.md describes branch names via branches.* settings", () => {
-    const claudeMd = readRepoFile(
-      REPO_ROOT,
-      "templates",
-      "caller-repo",
-      "child",
-      "CLAUDE.md",
-    );
+    const claudeMd = readRepoFile(GENERATED_CHILD_DIR, "CLAUDE.md");
     assert.match(claudeMd, /branches\.\*/);
     assert.match(claudeMd, /branches\.projectBase/);
     assert.match(claudeMd, /統合 PR は人間がレビューしてマージします/);
@@ -148,13 +144,7 @@ describe("branch naming / PR template documentation", () => {
     assert.match(enTemplate, /^## 5\.\s+Initial Risk Rationale/m);
     assert.match(enTemplate, /^- \[ \] /m);
 
-    const starterClaude = readRepoFile(
-      REPO_ROOT,
-      "templates",
-      "caller-repo",
-      "child",
-      "CLAUDE.md",
-    );
+    const starterClaude = readRepoFile(GENERATED_CHILD_DIR, "CLAUDE.md");
     assert.ok(starterClaude.includes("Claude の出力言語"));
     assert.ok(starterClaude.includes("language"));
   });
@@ -206,8 +196,13 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
       const selfContent = readFileSync(join(selfWorkflowsDir, file), "utf8");
       assert.equal(
         selfContent,
+        getExpectedStarterFileText("toheros", `.github/workflows/${file}`),
+        `self-hosted ${file} should match generated template output`,
+      );
+      assert.equal(
         starterContent,
-        `self-hosted ${file} should match starter template`,
+        getExpectedStarterFileText("child", `.github/workflows/${file}`),
+        `starter ${file} should match generated template output`,
       );
 
       const verified = pinLogic.verifyPins(
@@ -412,7 +407,17 @@ describe("kanban-sync concurrency (#423)", () => {
       .filter((l) => !/^\s*#/.test(l));
 
   it("keeps the self-hosted and starter kanban-sync.yml identical", () => {
-    assert.equal(callerWorkflow, starterWorkflow);
+    assert.equal(
+      callerWorkflow,
+      getExpectedStarterFileText(
+        "toheros",
+        ".github/workflows/kanban-sync.yml",
+      ),
+    );
+    assert.equal(
+      starterWorkflow,
+      getExpectedStarterFileText("child", ".github/workflows/kanban-sync.yml"),
+    );
   });
 
   it("does not declare concurrency in the caller kanban-sync.yml so skipped non-target label runs cannot cancel an in-flight sync", () => {
@@ -516,13 +521,7 @@ describe("starter workflows security posture (#444)", () => {
   }
 
   it("導入先 CLAUDE.md が toheros.config.json と private 運用の置換手順を記載している", () => {
-    const doc = readRepoFile(
-      REPO_ROOT,
-      "templates",
-      "caller-repo",
-      "child",
-      "CLAUDE.md",
-    );
+    const doc = readRepoFile(GENERATED_CHILD_DIR, "CLAUDE.md");
     assert.ok(doc.includes(".github/toheros.config.json"));
     assert.ok(!doc.includes("toheros.config.json の"));
     assert.ok(doc.includes("`uses:`"));
@@ -582,13 +581,7 @@ describe("language-neutral starter templates (#790)", () => {
   });
 
   it("keeps starter CLAUDE.md, smoke-test.sh, and all localized task-spec templates free of pnpm / nodeVersion / npm", () => {
-    const claudeMd = readRepoFile(
-      REPO_ROOT,
-      "templates",
-      "caller-repo",
-      "child",
-      "CLAUDE.md",
-    );
+    const claudeMd = readRepoFile(GENERATED_CHILD_DIR, "CLAUDE.md");
     for (const cmdKey of [
       "commands.lint",
       "commands.typecheck",
@@ -701,8 +694,13 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
       );
       assert.equal(
         parentYaml,
+        getExpectedStarterFileText("parent", `.github/workflows/${file}`),
+        `parent ${file} must match generated caller template output`,
+      );
+      assert.equal(
         childYaml,
-        `parent ${file} must match child ${file}`,
+        getExpectedStarterFileText("child", `.github/workflows/${file}`),
+        `child ${file} must match generated caller template output`,
       );
     }
     for (const file of [

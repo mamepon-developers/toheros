@@ -2,21 +2,17 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 import {
   parseWorkflowYaml,
   type YamlObject,
 } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
+const { childDir: GENERATED_CHILD_DIR } = await ensureGeneratedStarters();
 const SELF_WORKFLOWS_DIR = join(REPO_ROOT, ".github", "workflows");
-const STARTER_WORKFLOWS_DIR = join(
-  REPO_ROOT,
-  "templates",
-  "caller-repo",
-  "child",
-  ".github",
-  "workflows",
-);
+const STARTER_WORKFLOWS_DIR = join(GENERATED_CHILD_DIR, ".github", "workflows");
 const gha = (inner: string) => `${"$"}{{ ${inner} }}`;
 
 const EXPECTED_CALLER_FILES = [
@@ -83,6 +79,7 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
     assert.equal(targets.length, 18);
 
     for (const file of EXPECTED_CALLER_FILES) {
+      const rel = `.github/workflows/${file}`;
       const selfSrc = readFileSync(join(SELF_WORKFLOWS_DIR, file), "utf8");
       const starterSrc = readFileSync(
         join(STARTER_WORKFLOWS_DIR, file),
@@ -90,8 +87,13 @@ describe("呼び出し側ワークフロー 18 本の concurrency 除去と単�
       );
       assert.equal(
         selfSrc,
+        getExpectedStarterFileText("toheros", rel),
+        `.github/workflows/${file} must match generated caller template output`,
+      );
+      assert.equal(
         starterSrc,
-        `.github/workflows/${file} and templates/caller-repo/child/.github/workflows/${file} must be byte-for-byte identical`,
+        getExpectedStarterFileText("child", rel),
+        `generated child ${rel} must match generated caller template output`,
       );
     }
 

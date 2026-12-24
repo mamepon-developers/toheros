@@ -12,23 +12,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
+const { parentDir: GENERATED_PARENT_DIR, childDir: GENERATED_CHILD_DIR } =
+  await ensureGeneratedStarters();
 const SCRIPT_PATH = join(
-  import.meta.dirname,
-  "..",
-  "templates",
-  "caller-repo",
-  "child",
+  GENERATED_CHILD_DIR,
   ".github",
   "scripts",
   "setup-board.sh",
 );
 const PARENT_SCRIPT_PATH = join(
-  import.meta.dirname,
-  "..",
-  "templates",
-  "caller-repo",
-  "parent",
+  GENERATED_PARENT_DIR,
   ".github",
   "scripts",
   "setup-board.sh",
@@ -136,7 +132,14 @@ describe("templates/caller-repo setup-board.sh board view creation", () => {
   });
 
   it("keeps self-hosted .github/scripts/setup-board.sh synced with starter template", () => {
-    assert.equal(selfScript, script);
+    assert.equal(
+      selfScript,
+      getExpectedStarterFileText("toheros", ".github/scripts/setup-board.sh"),
+    );
+    assert.equal(
+      script,
+      getExpectedStarterFileText("child", ".github/scripts/setup-board.sh"),
+    );
   });
 
   it("audits built-in workflows via --check-workflows (passes when valid, exits 1 with details when misconfigured)", () => {
@@ -394,7 +397,14 @@ describe("setup-board.sh --role 必須オプション (#1224)", () => {
   it("parent / child 両セットの setup-board.sh が同一内容で実行権限を維持している", () => {
     const childSrc = readFileSync(SCRIPT_PATH, "utf8");
     const parentSrc = readFileSync(PARENT_SCRIPT_PATH, "utf8");
-    assert.equal(parentSrc, childSrc);
+    assert.equal(
+      parentSrc,
+      getExpectedStarterFileText("parent", ".github/scripts/setup-board.sh"),
+    );
+    assert.equal(
+      childSrc,
+      getExpectedStarterFileText("child", ".github/scripts/setup-board.sh"),
+    );
     assert.notEqual(statSync(SCRIPT_PATH).mode & 0o111, 0);
     assert.notEqual(statSync(PARENT_SCRIPT_PATH).mode & 0o111, 0);
   });

@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import type { ClientEventPayloadDto } from "../core/entities/dto/index.ts";
 import { ShellExecutor } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileText } from "../scripts/build-caller-templates.mjs";
 import type { IClientPullRequestApi } from "../src/client/interfaces/IClientPullRequestApi.ts";
 import type { IClientRunContext } from "../src/client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
@@ -244,7 +245,20 @@ describe("auto-merge-gate3 workflows", () => {
     ),
     reusable = read(".github", "workflows", "reusable-auto-merge-gate3.yml");
   it("keeps the self-hosted caller identical to the caller-repo template", () => {
-    assert.equal(caller, template);
+    assert.equal(
+      caller,
+      getExpectedStarterFileText(
+        "toheros",
+        ".github/workflows/auto-merge-gate3.yml",
+      ),
+    );
+    assert.equal(
+      template,
+      getExpectedStarterFileText(
+        "child",
+        ".github/workflows/auto-merge-gate3.yml",
+      ),
+    );
   });
   it("triggers on labeled via pull_request and filters on auto-release:eligible", () => {
     assert.match(

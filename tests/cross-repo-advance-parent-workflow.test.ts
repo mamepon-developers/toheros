@@ -562,7 +562,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         REPO_ROOT,
         "templates",
         "caller-repo",
-        "child",
+        "shared",
         ".github",
         "workflows",
       ),

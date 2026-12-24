@@ -25,6 +25,7 @@ import {
   PullRequestNumber,
   TextVo,
 } from "../core/entities/vo/index.ts";
+import { getExpectedStarterFileTextAsync } from "../scripts/build-caller-templates.mjs";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import {
   COST_DASHBOARD_SCRIPT,
@@ -32,7 +33,9 @@ import {
 } from "../src/logic/implement/CostDashboardClientAssets.ts";
 import { CostDashboardLogic } from "../src/logic/implement/CostDashboardLogic.ts";
 import { CostDashboardRenderLogic } from "../src/logic/implement/CostDashboardRenderLogic.ts";
+import { ensureGeneratedStarters } from "./helpers/generated-starters.ts";
 
+const { childDir: GENERATED_CHILD_DIR } = await ensureGeneratedStarters();
 const SELF_SCRIPT_PATH = join(
   import.meta.dirname,
   "..",
@@ -41,11 +44,7 @@ const SELF_SCRIPT_PATH = join(
   "cost-dashboard.sh",
 );
 const TEMPLATE_SCRIPT_PATH = join(
-  import.meta.dirname,
-  "..",
-  "templates",
-  "caller-repo",
-  "child",
+  GENERATED_CHILD_DIR,
   ".github",
   "scripts",
   "cost-dashboard.sh",
@@ -60,10 +59,23 @@ function extractNodeHeredoc(source: string): string {
 }
 
 describe("cost-dashboard.sh (.github & caller-repo template)", () => {
-  it("keeps .github/scripts/cost-dashboard.sh and templates/caller-repo/.github/scripts/cost-dashboard.sh identical, executable, and syntactically valid", () => {
+  it("keeps .github/scripts/cost-dashboard.sh and templates/caller-repo/.github/scripts/cost-dashboard.sh identical, executable, and syntactically valid", async () => {
     const selfSrc = readFileSync(SELF_SCRIPT_PATH, "utf8");
     const tmplSrc = readFileSync(TEMPLATE_SCRIPT_PATH, "utf8");
-    assert.equal(selfSrc, tmplSrc);
+    assert.equal(
+      selfSrc,
+      await getExpectedStarterFileTextAsync(
+        "toheros",
+        ".github/scripts/cost-dashboard.sh",
+      ),
+    );
+    assert.equal(
+      tmplSrc,
+      await getExpectedStarterFileTextAsync(
+        "child",
+        ".github/scripts/cost-dashboard.sh",
+      ),
+    );
     assert.notEqual(statSync(SELF_SCRIPT_PATH).mode & 0o111, 0);
     assert.notEqual(statSync(TEMPLATE_SCRIPT_PATH).mode & 0o111, 0);
 
