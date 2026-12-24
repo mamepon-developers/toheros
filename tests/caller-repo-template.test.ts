@@ -43,11 +43,11 @@ describe("templates/caller-repo starter toheros.config.json", () => {
   });
 });
 
-describe("templates/caller-repo starter review-gate.yml", () => {
+describe("templates/caller-repo starter pr-review.yml", () => {
   const workflow = readRepoFile(
     CALLER_GITHUB_DIR,
     "workflows",
-    "review-gate.yml",
+    "pr-review.yml",
   );
 
   it("triggers on AI-labeled PRs or default ai/issue-* branches", () => {
@@ -65,17 +65,17 @@ describe("templates/caller-repo starter review-gate.yml", () => {
   });
 });
 
-describe("templates/caller-repo starter spec-writer.yml", () => {
+describe("templates/caller-repo starter issue-write-spec.yml", () => {
   const workflow = readRepoFile(
     CALLER_GITHUB_DIR,
     "workflows",
-    "spec-writer.yml",
+    "issue-write-spec.yml",
   );
   const selfWorkflow = readRepoFile(
     REPO_ROOT,
     ".github",
     "workflows",
-    "spec-writer.yml",
+    "issue-write-spec.yml",
   );
 
   it("triggers only on labeled events without opened", () => {
@@ -89,19 +89,22 @@ describe("templates/caller-repo starter spec-writer.yml", () => {
     assert.match(workflow, /github\.event\.label\.name == 'AI'/);
   });
 
-  it("self-hosted .github/workflows/spec-writer.yml omits opened and matches starter trigger", () => {
+  it("self-hosted .github/workflows/issue-write-spec.yml omits opened and matches starter trigger", () => {
     assert.match(selfWorkflow, /types:\s*\[labeled\]/);
     assert.doesNotMatch(selfWorkflow, /\bopened\b/);
     assert.equal(
       selfWorkflow,
       getExpectedStarterFileText(
         "toheros",
-        ".github/workflows/spec-writer.yml",
+        ".github/workflows/issue-write-spec.yml",
       ),
     );
     assert.equal(
       workflow,
-      getExpectedStarterFileText("child", ".github/workflows/spec-writer.yml"),
+      getExpectedStarterFileText(
+        "child",
+        ".github/workflows/issue-write-spec.yml",
+      ),
     );
   });
 });
@@ -360,7 +363,7 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
   it("fails verification when a referenced release tag does not exist or its commit SHA mismatches", () => {
     const tagToCommitSha = loadGitTagCommitMap();
     const sample = readFileSync(
-      join(REPO_ROOT, ".github", "workflows", "implementer.yml"),
+      join(REPO_ROOT, ".github", "workflows", "issue-implement.yml"),
       "utf8",
     );
 
@@ -390,11 +393,11 @@ describe("repository slug consistency (mamepon-developers/toheros)", () => {
 
 describe("kanban-sync concurrency (#423)", () => {
   const selfWorkflowsDir = join(REPO_ROOT, ".github", "workflows");
-  const callerWorkflow = readRepoFile(selfWorkflowsDir, "kanban-sync.yml");
+  const callerWorkflow = readRepoFile(selfWorkflowsDir, "board-sync.yml");
   const starterWorkflow = readRepoFile(
     CALLER_GITHUB_DIR,
     "workflows",
-    "kanban-sync.yml",
+    "board-sync.yml",
   );
   const reusableWorkflow = readRepoFile(
     selfWorkflowsDir,
@@ -406,21 +409,18 @@ describe("kanban-sync concurrency (#423)", () => {
       .map((l) => l.replace(/\r$/, ""))
       .filter((l) => !/^\s*#/.test(l));
 
-  it("keeps the self-hosted and starter kanban-sync.yml identical", () => {
+  it("keeps the self-hosted and starter board-sync.yml identical", () => {
     assert.equal(
       callerWorkflow,
-      getExpectedStarterFileText(
-        "toheros",
-        ".github/workflows/kanban-sync.yml",
-      ),
+      getExpectedStarterFileText("toheros", ".github/workflows/board-sync.yml"),
     );
     assert.equal(
       starterWorkflow,
-      getExpectedStarterFileText("child", ".github/workflows/kanban-sync.yml"),
+      getExpectedStarterFileText("child", ".github/workflows/board-sync.yml"),
     );
   });
 
-  it("does not declare concurrency in the caller kanban-sync.yml so skipped non-target label runs cannot cancel an in-flight sync", () => {
+  it("does not declare concurrency in the caller board-sync.yml so skipped non-target label runs cannot cancel an in-flight sync", () => {
     for (const yml of [callerWorkflow, starterWorkflow]) {
       const lines = activeLines(yml);
       assert.equal(
@@ -481,7 +481,7 @@ describe("starter workflows security posture (#444)", () => {
     const text = readRepoFile(dir, f);
     it(`${f}: does not use privileged triggers (pull_request_target / issue_comment / workflow_run)`, () => {
       assert.doesNotMatch(text, /^\s*(pull_request_target|issue_comment)\s*:/m);
-      if (f === "auto-merge-gate3.yml" || f === "revise-pr.yml") {
+      if (f === "pr-auto-merge.yml" || f === "pr-revise.yml") {
         // Gate 3 の CI 完了再評価（#937）および RevisePr の CI 失敗自己修正（#938）のみ workflow_run: completed を許可するが、fork 除外と自己再帰防止を必須とする。
         assert.match(
           text,
@@ -662,13 +662,13 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
     return map;
   }
 
-  it("keeps all 9 workflows including project-decomposer.yml in child and 4 workflows in parent", () => {
+  it("keeps all 9 workflows including issue-decompose-project.yml in child and 4 workflows in parent", () => {
     const childWorkflows = readdirSync(join(CALLER_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
     assert.equal(childWorkflows.length, 9);
-    assert.ok(childWorkflows.includes("project-decomposer.yml"));
-    assert.ok(childWorkflows.includes("spec-writer.yml"));
+    assert.ok(childWorkflows.includes("issue-decompose-project.yml"));
+    assert.ok(childWorkflows.includes("issue-write-spec.yml"));
 
     const parentWorkflows = readdirSync(
       join(CALLER_PARENT_GITHUB_DIR, "workflows"),
@@ -676,16 +676,16 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
       .filter((f) => f.endsWith(".yml"))
       .sort();
     assert.deepEqual(parentWorkflows, [
-      "kanban-sync.yml",
-      "parent-project-decomposer.yml",
-      "project-decomposer.yml",
-      "spec-writer.yml",
+      "board-sync.yml",
+      "issue-decompose-group.yml",
+      "issue-decompose-project.yml",
+      "issue-write-spec.yml",
     ]);
   });
 
   it("pins parent workflows to 40-char SHA + # vX.Y.Z and keeps shared workflows identical to child", () => {
     const tagToCommitSha = loadGitTagCommitMap();
-    for (const file of ["kanban-sync.yml", "spec-writer.yml"] as const) {
+    for (const file of ["board-sync.yml", "issue-write-spec.yml"] as const) {
       const childYaml = readRepoFile(CALLER_GITHUB_DIR, "workflows", file);
       const parentYaml = readRepoFile(
         CALLER_PARENT_GITHUB_DIR,
@@ -704,10 +704,10 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
       );
     }
     for (const file of [
-      "kanban-sync.yml",
-      "parent-project-decomposer.yml",
-      "project-decomposer.yml",
-      "spec-writer.yml",
+      "board-sync.yml",
+      "issue-decompose-group.yml",
+      "issue-decompose-project.yml",
+      "issue-write-spec.yml",
     ] as const) {
       const parentYaml = readRepoFile(
         CALLER_PARENT_GITHUB_DIR,
@@ -727,11 +727,11 @@ describe("templates/caller-repo {parent,child} starter split (#1222)", () => {
     }
   });
 
-  it("includes workflow_dispatch parent inputs in parent kanban-sync.yml (#1256)", () => {
+  it("includes workflow_dispatch parent inputs in parent board-sync.yml (#1256)", () => {
     const y = readRepoFile(
       CALLER_PARENT_GITHUB_DIR,
       "workflows",
-      "kanban-sync.yml",
+      "board-sync.yml",
     );
     assert.match(y, /parent_issue_number:[\s\S]*parent_repository:/);
   });

@@ -89,6 +89,18 @@ describe("cost-dashboard.sh (.github & caller-repo template)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
 
+    for (const nonClaudeWf of [
+      "board-sync.yml",
+      "pr-auto-merge.yml",
+      "kanban-sync.yml",
+      "auto-merge-gate3.yml",
+    ]) {
+      assert.ok(
+        selfSrc.includes(`"${nonClaudeWf}"`),
+        `cost-dashboard.sh NON_CLAUDE_WORKFLOW_FILES must include ${nonClaudeWf}`,
+      );
+    }
+
     const gitignore = readFileSync(
       join(import.meta.dirname, "..", ".gitignore"),
       "utf8",
@@ -257,27 +269,27 @@ process.exit(2);
           {
             id: 1,
             name: "AI Project Decomposer",
-            path: ".github/workflows/project-decomposer.yml",
+            path: ".github/workflows/issue-decompose-project.yml",
           },
           {
             id: 2,
             name: "AI Implementer",
-            path: ".github/workflows/implementer.yml",
+            path: ".github/workflows/issue-implement.yml",
           },
           {
             id: 3,
             name: "AI Review Gate",
-            path: ".github/workflows/review-gate.yml",
+            path: ".github/workflows/pr-review.yml",
           },
           {
             id: 4,
             name: "Release Deploy, Verify & Autonomous Loop",
-            path: ".github/workflows/deploy-and-loop.yml",
+            path: ".github/workflows/release-deploy.yml",
           },
           {
             id: 5,
             name: "Kanban Label Sync",
-            path: ".github/workflows/kanban-sync.yml",
+            path: ".github/workflows/board-sync.yml",
           },
         ],
         runs: [

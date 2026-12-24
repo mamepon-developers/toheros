@@ -503,7 +503,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         if (
           req.method === "POST" &&
           req.url ===
-            "/repos/my-org/parent-repo/actions/workflows/kanban-sync.yml/dispatches"
+            "/repos/my-org/parent-repo/actions/workflows/board-sync.yml/dispatches"
         ) {
           res.writeHead(204);
           res.end();
@@ -540,7 +540,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       assert.equal(received[1]?.method, "POST");
       assert.equal(
         received[1]?.url,
-        "/repos/my-org/parent-repo/actions/workflows/kanban-sync.yml/dispatches",
+        "/repos/my-org/parent-repo/actions/workflows/board-sync.yml/dispatches",
       );
       assert.deepEqual(JSON.parse(received[1]?.body ?? "{}"), {
         ref: "develop",
@@ -555,7 +555,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
     }
   });
 
-  it("kanban-sync.yml & spec-writer.yml support Cross-Repo bot triggers while blocking in-repo bot loops", () => {
+  it("board-sync.yml & issue-write-spec.yml support Cross-Repo bot triggers while blocking in-repo bot loops", () => {
     for (const base of [
       join(REPO_ROOT, ".github", "workflows"),
       join(
@@ -567,7 +567,7 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
         "workflows",
       ),
     ]) {
-      const ks = readFileSync(join(base, "kanban-sync.yml"), "utf8");
+      const ks = readFileSync(join(base, "board-sync.yml"), "utf8");
       const ksDoc = parseWorkflowYaml(ks) as YamlObject;
       const wfDispatch = (ksDoc.on as YamlObject | undefined)
         ?.workflow_dispatch as YamlObject | undefined;
@@ -577,8 +577,8 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       assert.match(ks, /github\.event_name == 'workflow_dispatch'/);
       assert.match(ks, /github\.event_name == 'issues'/);
 
-      // spec-writer.yml does NOT block [bot] senders so parent-repo GitHub App Issue creation + AI labeling chain-triggers child spec-writer
-      const sw = readFileSync(join(base, "spec-writer.yml"), "utf8");
+      // issue-write-spec.yml does NOT block [bot] senders so parent-repo GitHub App Issue creation + AI labeling chain-triggers child issue-write-spec
+      const sw = readFileSync(join(base, "issue-write-spec.yml"), "utf8");
       assert.doesNotMatch(sw, /sender\.login|sender\.type/);
       assert.match(sw, /github\.event\.label\.name == 'AI'/);
     }

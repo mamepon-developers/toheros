@@ -30,22 +30,22 @@ const PARENT_GITHUB_DIR = join(GENERATED_PARENT_DIR, ".github");
 const CHILD_GITHUB_DIR = join(GENERATED_CHILD_DIR, ".github");
 
 const EXPECTED_CHILD_WORKFLOWS = [
-  "approve-release.yml",
-  "auto-merge-gate3.yml",
-  "deploy-and-loop.yml",
-  "implementer.yml",
-  "kanban-sync.yml",
-  "project-decomposer.yml",
-  "review-gate.yml",
-  "revise-pr.yml",
-  "spec-writer.yml",
+  "board-sync.yml",
+  "issue-decompose-project.yml",
+  "issue-implement.yml",
+  "issue-write-spec.yml",
+  "pr-auto-merge.yml",
+  "pr-review.yml",
+  "pr-revise.yml",
+  "release-deploy.yml",
+  "release-promote.yml",
 ] as const;
 
 const EXPECTED_PARENT_WORKFLOWS = [
-  "kanban-sync.yml",
-  "parent-project-decomposer.yml",
-  "project-decomposer.yml",
-  "spec-writer.yml",
+  "board-sync.yml",
+  "issue-decompose-group.yml",
+  "issue-decompose-project.yml",
+  "issue-write-spec.yml",
 ] as const;
 
 const EXPECTED_SCRIPTS = [
@@ -123,7 +123,7 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
     );
   });
 
-  it("親用セットのワークフロー集合がちょうど kanban-sync.yml / parent-project-decomposer.yml / project-decomposer.yml / spec-writer.yml である", () => {
+  it("親用セットのワークフロー集合がちょうど board-sync.yml / issue-decompose-group.yml / issue-decompose-project.yml / issue-write-spec.yml である", () => {
     const parentWorkflows = readdirSync(join(PARENT_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
@@ -144,15 +144,15 @@ describe("templates/caller-repo/{parent,child} スターターセット整合検
     };
     await new GitHubWorkflowDispatchApi(http).dispatchParentAdvance(target);
     const wf = paths[1]?.split("/workflows/")[1]?.split("/")[0] ?? "";
-    assert.equal(wf, "kanban-sync.yml");
+    assert.equal(wf, "board-sync.yml");
     assert.equal(existsSync(join(PARENT_GITHUB_DIR, "workflows", wf)), true);
   });
 
-  it("子用セットに project-decomposer.yml を含む全 9 ワークフローが含まれる", () => {
+  it("子用セットに issue-decompose-project.yml を含む全 9 ワークフローが含まれる", () => {
     const childWorkflows = readdirSync(join(CHILD_GITHUB_DIR, "workflows"))
       .filter((f) => f.endsWith(".yml"))
       .sort();
-    assert.ok(childWorkflows.includes("project-decomposer.yml"));
+    assert.ok(childWorkflows.includes("issue-decompose-project.yml"));
     assert.deepEqual(childWorkflows, [...EXPECTED_CHILD_WORKFLOWS]);
   });
 

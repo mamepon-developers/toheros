@@ -82,7 +82,7 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
     "utf8",
   );
   const selfCallerYaml = readFileSync(
-    join(REPO_ROOT, ".github", "workflows", "implementer.yml"),
+    join(REPO_ROOT, ".github", "workflows", "issue-implement.yml"),
     "utf8",
   );
   const starterCallerYaml = readFileSync(
@@ -93,7 +93,7 @@ describe("reusable-implementer.yml 3-job security isolation (#475)", () => {
       "child",
       ".github",
       "workflows",
-      "implementer.yml",
+      "issue-implement.yml",
     ),
     "utf8",
   );
@@ -644,7 +644,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
   const targets = [
     {
       reusable: "reusable-revise-pr.yml",
-      caller: "revise-pr.yml",
+      caller: "pr-revise.yml",
       callerJob: "call-revise-pr",
       stagePrefix: "revise-pr",
       artifactPrefix: "revise-pr",
@@ -653,7 +653,7 @@ describe("reusable-revise-pr.yml & reusable-approve-release.yml 3-job security i
     },
     {
       reusable: "reusable-approve-release.yml",
-      caller: "approve-release.yml",
+      caller: "release-promote.yml",
       callerJob: "call-approve-release",
       stagePrefix: "promote-release",
       artifactPrefix: "promote-release",

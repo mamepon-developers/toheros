@@ -343,7 +343,7 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
       repository: PARENT_REPO,
       parentIssueNumber: new vo.IssueNumber(1),
     });
-    assert.match(urls[1] ?? "", /\/workflows\/kanban-sync\.yml\/dispatches$/);
+    assert.match(urls[1] ?? "", /\/workflows\/board-sync\.yml\/dispatches$/);
     const repo = new vo.RepositorySlug(inp.parent_repository),
       dispatchAdvanceParentTarget = {
         parentRepository: repo,

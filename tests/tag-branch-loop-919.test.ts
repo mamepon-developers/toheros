@@ -75,10 +75,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
   const stateTransition = new StateTransitionLogic();
   const versionLogic = new VersionLogic();
 
-  it("deploy-and-loop.yml（self / starter）は非デフォルトブランチへの PR マージ（3 トリガー）と workflow_dispatch で起動し、feature/tag-* リリース候補 PR を除外する", () => {
+  it("release-deploy.yml（self / starter）は非デフォルトブランチへの PR マージ（3 トリガー）と workflow_dispatch で起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
-      ".github/workflows/deploy-and-loop.yml",
-      "templates/caller-repo/child/.github/workflows/deploy-and-loop.yml",
+      ".github/workflows/release-deploy.yml",
+      "templates/caller-repo/child/.github/workflows/release-deploy.yml",
     ]) {
       const body = stripComments(
         readFileSync(join(REPO_ROOT, relPath), "utf8"),
@@ -98,10 +98,10 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     }
   });
 
-  it("approve-release.yml（self / starter）は AI ラベル付き PR の Approve と非デフォルトブランチ手動マージで起動し、feature/tag-* リリース候補 PR を除外する", () => {
+  it("release-promote.yml（self / starter）は AI ラベル付き PR の Approve と非デフォルトブランチ手動マージで起動し、feature/tag-* リリース候補 PR を除外する", () => {
     for (const relPath of [
-      ".github/workflows/approve-release.yml",
-      "templates/caller-repo/child/.github/workflows/approve-release.yml",
+      ".github/workflows/release-promote.yml",
+      "templates/caller-repo/child/.github/workflows/release-promote.yml",
     ]) {
       const body = stripComments(
         readFileSync(join(REPO_ROOT, relPath), "utf8"),

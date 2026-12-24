@@ -596,9 +596,9 @@ describe("Security: protected paths are rejected before push", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(
         [
-          "templates/caller-repo/shared/.github/workflows/spec-writer.yml",
-          "templates/caller-repo/child/.github/workflows/implementer.yml",
-          "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
+          "templates/caller-repo/shared/.github/workflows/issue-write-spec.yml",
+          "templates/caller-repo/child/.github/workflows/issue-implement.yml",
+          "templates/caller-repo/parent/.github/workflows/issue-decompose-project.yml",
           "templates/caller-repo/shared/.github/scripts/setup-labels.sh",
           "templates/caller-repo/shared/.github/scripts/setup-board.sh",
           "templates/caller-repo/parent/.github/toheros.config.json",
@@ -607,9 +607,9 @@ describe("Security: protected paths are rejected before push", () => {
         repoGlobs,
       ),
       [
-        "templates/caller-repo/shared/.github/workflows/spec-writer.yml",
-        "templates/caller-repo/child/.github/workflows/implementer.yml",
-        "templates/caller-repo/parent/.github/workflows/project-decomposer.yml",
+        "templates/caller-repo/shared/.github/workflows/issue-write-spec.yml",
+        "templates/caller-repo/child/.github/workflows/issue-implement.yml",
+        "templates/caller-repo/parent/.github/workflows/issue-decompose-project.yml",
       ],
     );
   });

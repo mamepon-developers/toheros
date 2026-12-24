@@ -544,10 +544,10 @@ describe("Issue #1015 Fix 2: Head CI 判定での Toheros 自身ワークフロ�
     assert.equal(stateFailed.equals(HeadCiStateVo.Failed), true);
   });
 
-  it("review-gate.yml（本体および caller-repo テンプレート）: opened は ai/issue-* のみに限定し、カスタムブランチでの opened + labeled 二重起動を防ぐ", () => {
+  it("pr-review.yml（本体および caller-repo テンプレート）: opened は ai/issue-* のみに限定し、カスタムブランチでの opened + labeled 二重起動を防ぐ", () => {
     for (const rel of [
-      ".github/workflows/review-gate.yml",
-      "templates/caller-repo/child/.github/workflows/review-gate.yml",
+      ".github/workflows/pr-review.yml",
+      "templates/caller-repo/child/.github/workflows/pr-review.yml",
     ]) {
       const content = readFileSync(
         join(import.meta.dirname, "..", rel),
