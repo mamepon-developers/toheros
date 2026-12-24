@@ -72,8 +72,9 @@ export class WriteSpecContextLoader
     );
     const reloadLatestState = async (): Promise<WriteSpecLatestStateDto> => {
       const fresh = await this.issueResolver.fetchIssue(repo, num),
-        names = fresh.dto.labels.map((l) => l.getValue()),
-        freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
+        freshEvents = this.kanbanLogic.needsEventsForDisambiguation(
+          fresh.dto.labels,
+        )
           ? await this.issueResolver.fetchIssueEvents(repo, num)
           : [];
       const issue =
@@ -85,7 +86,7 @@ export class WriteSpecContextLoader
                 title: fresh.raw.title?.getValue(),
                 body: fresh.raw.body?.getValue(),
                 state: fresh.raw.state,
-                labels: names,
+                labels: fresh.dto.labels,
               },
               freshEvents,
             )

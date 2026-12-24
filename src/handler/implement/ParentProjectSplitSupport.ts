@@ -10,7 +10,11 @@ import type {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import { getParentSplitMessages } from "../../../core/entities/i18n/index.ts";
-import type { ILogger } from "../../../core/entities/utility/index.ts";
+import {
+  type ILogger,
+  toBodyVo,
+  toOptionalLabelName,
+} from "../../../core/entities/utility/index.ts";
 import type {
   IssueNumber,
   KanbanStatus,
@@ -64,7 +68,7 @@ export async function executeParentProjectSplit(
       issueState: issue.state,
       currentLabels: issue.labels,
       issueEvents,
-      triggerLabel: ctx.triggerLabel,
+      triggerLabel: toOptionalLabelName(ctx.triggerLabel),
       aiLabel: config.aiLabel,
       hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
       parentInDifferentRepository: (
@@ -202,7 +206,7 @@ export async function executeParentProjectSplit(
       try {
         if (ctx.reloadParentBody) parentBody = await ctx.reloadParentBody();
         parentBody = deps.parentSplitLogic
-          .writeParentSplitRecords(parentBody, records)
+          .writeParentSplitRecords(toBodyVo(parentBody), records)
           .getValue();
         await deps.issuePresenter.updateIssueBody(repo, num, parentBody);
       } catch (err) {

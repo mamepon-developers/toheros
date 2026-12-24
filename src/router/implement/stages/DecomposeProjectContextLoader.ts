@@ -76,10 +76,11 @@ export class DecomposeProjectContextLoader
           this.issueApi.getIssue(tracker, num),
           this.parentLoader.fetchHierarchy(repo, num),
         ]);
-        const names = freshIssue.labels.map((l) => l.getValue()),
-          freshEvents = this.kanbanLogic.needsEventsForDisambiguation(names)
-            ? await this.issueResolver.fetchIssueEvents(repo, num)
-            : [];
+        const freshEvents = this.kanbanLogic.needsEventsForDisambiguation(
+          freshIssue.labels,
+        )
+          ? await this.issueResolver.fetchIssueEvents(repo, num)
+          : [];
         const screenAuthor =
           wasUntrusted ||
           freshIssue.authorAssociation !== undefined ||

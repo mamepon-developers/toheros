@@ -107,7 +107,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     const elig = this.riskLogic.evaluateSpecWriteEligibility({
       eventAction: ctx.eventAction,
       issueState: issue.state,
-      issueBody: issue.body.getValue(),
+      issueBody: issue.body,
       currentLabels: issue.labels,
       issueEvents: ctx.issueEvents,
       aiLabel: config.aiLabel,
@@ -308,7 +308,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           recheck = this.riskLogic.evaluateSpecWriteEligibility({
             eventAction: ctx.eventAction,
             issueState: l.issue.state,
-            issueBody: l.issue.body.getValue(),
+            issueBody: l.issue.body,
             currentLabels: l.issue.labels,
             issueEvents: l.issueEvents ?? ctx.issueEvents,
             aiLabel: config.aiLabel,

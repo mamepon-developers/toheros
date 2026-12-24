@@ -28,9 +28,12 @@ import {
   type IShellExecutor,
   Logger,
   shellQuote,
+  toCountVo,
+  toFlagVo,
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
+  BodyVo,
   ChildDiscoveryRejectionVo,
   CountVo,
   type IssueNumber,
@@ -211,24 +214,33 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           : {}),
         discoveredIssueNumber,
       });
+    const discoverOnlyVo = toFlagVo(ctx.discoverOnly, false),
+      releasedCountVo = toCountVo(releasedIssueNumbers.length),
+      mergeTriggerVo =
+        ctx.mergeTriggerMatched !== undefined
+          ? toFlagVo(ctx.mergeTriggerMatched, false)
+          : undefined;
     const hasDiscoveryQuota = (openAiBacklogCount: number): boolean =>
       this.discoveryLogic.evaluateDiscoveryQuota({
         loopConfig: config.loop,
-        openAiBacklogCount,
-        discoverOnly: Boolean(ctx.discoverOnly),
-        releasedCount: releasedIssueNumbers.length,
-        ...(ctx.mergeTriggerMatched !== undefined
-          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+        openAiBacklogCount: toCountVo(openAiBacklogCount),
+        discoverOnly: discoverOnlyVo,
+        releasedCount: releasedCountVo,
+        ...(mergeTriggerVo !== undefined
+          ? { mergeTriggerMatched: mergeTriggerVo }
           : {}),
       }).shouldDiscover;
     const hasDiscoveryTrigger = (): boolean =>
       this.discoveryLogic.evaluateDiscoveryQuota({
-        loopConfig: { ...config.loop, maxOpenAiBacklogIssues: 1 },
-        openAiBacklogCount: 0,
-        discoverOnly: Boolean(ctx.discoverOnly),
-        releasedCount: releasedIssueNumbers.length,
-        ...(ctx.mergeTriggerMatched !== undefined
-          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+        loopConfig: {
+          ...config.loop,
+          maxOpenAiBacklogIssues: new CountVo(1),
+        },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: discoverOnlyVo,
+        releasedCount: releasedCountVo,
+        ...(mergeTriggerVo !== undefined
+          ? { mergeTriggerMatched: mergeTriggerVo }
           : {}),
       }).shouldDiscover;
     const target = this.discoveryLogic.resolveDiscoveryTargetRepository(
@@ -256,8 +268,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       this.discoveryLogic.evaluateParentDiscoveryQuota({
         childMaxOpenIssues: config.loop.maxOpenAiBacklogIssues,
         parentDiscoveredFromChildren: parentConfig?.loop.discoveredFromChildren,
-        openPerChildCount,
-        openTotalCount,
+        openPerChildCount: toCountVo(openPerChildCount),
+        openTotalCount: toCountVo(openTotalCount),
       });
     if (toParent) {
       if (!ctx.loadParentConfig)
@@ -346,10 +358,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       const candidateTitle = candidate.getValue().trim();
       if (
         !candidateTitle ||
-        this.discoveryLogic.isDuplicateIssueTitle(
-          candidateTitle,
-          knownParentTitles,
-        )
+        this.discoveryLogic.isDuplicateIssueTitle(candidate, knownParentTitles)
       )
         continue;
       const stepQuota = evaluateParentQuota();
@@ -360,7 +369,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       try {
         const created = await this.issuePresenter.createIssue(target, {
           title: candidateTitle,
-          body: this.discoveryLogic.buildDiscoveredIssueBody("", repo),
+          body: this.discoveryLogic.buildDiscoveredIssueBody(
+            new BodyVo(""),
+            repo,
+          ),
           labels: applyAiLabel
             ? [config.aiLabel, LABEL_AI_DISCOVERED]
             : [LABEL_AI_DISCOVERED],

@@ -7,11 +7,13 @@ import type {
   AiLoopConfigDto,
   WorkflowAcceptanceDto,
 } from "../../../../core/entities/dto/index.ts";
+import { toOptionalLabelName } from "../../../../core/entities/utility/index.ts";
 import {
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   type LabelName,
+  PullRequestNumber,
   TextVo,
   TransitionEvaluationOutcomeVo,
   type TransitionEventVo,
@@ -108,10 +110,10 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
     if (isWfCompleted && (!Number.isSafeInteger(prNumRaw) || prNumRaw <= 0))
       return skip("skipped_unmatched");
     let issueNum: IssueNumber | null = null,
-      prNum: number | null = null,
-      labels: readonly (LabelName | string)[] = [];
+      prNum: PullRequestNumber | null = null,
+      labels: readonly LabelName[] = [];
     if (Number.isSafeInteger(prNumRaw) && prNumRaw > 0) {
-      prNum = prNumRaw;
+      prNum = new PullRequestNumber(prNumRaw);
       const config = await this.configSource.loadPrStageConfig(repo, ev),
         b = await this.prBundleLoader.resolvePrBundle(
           repo,
@@ -170,7 +172,7 @@ export class AcceptanceContextLoader implements IAcceptanceContextLoader {
       resolvedStatus = this.kanbanLogic.resolveLatestStatus(
         labels,
         [],
-        triggerLabel,
+        toOptionalLabelName(triggerLabel),
       );
     if (
       (input.stage === "review-gate" || input.stage === "revise-pr") &&

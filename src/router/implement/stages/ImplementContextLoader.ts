@@ -75,9 +75,7 @@ export class ImplementContextLoader
     const diffRepo = Boolean(h?.parent && !h.parent.repository.equals(repo));
     const parentEvents =
       h?.parent &&
-      (this.kanbanLogic.needsEventsForDisambiguation(
-        h.parent.labels.map((l) => l.getValue()),
-      ) ||
+      (this.kanbanLogic.needsEventsForDisambiguation(h.parent.labels) ||
         (!diffRepo && Boolean(h.parent.status && !h.parent.status.isGroup())))
         ? await this.issueResolver
             .fetchIssueEvents(h.parent.repository, h.parent.issueNumber)

@@ -352,7 +352,9 @@ export class PromoteReleasePrepareHandler
       headCiState: ctx.headCiState ?? null,
       headBranch: pr.headBranch,
       tagPattern: config.branches?.tag,
-      isProjectIntegrationPr: this.support.isProjectIntegrationPr(ctx),
+      isProjectIntegrationPr: new FlagVo(
+        this.support.isProjectIntegrationPr(ctx),
+      ),
       isDraft: pr.draft,
       locale,
     });

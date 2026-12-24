@@ -26,6 +26,7 @@ import {
 import {
   buildClaudeUsageContext,
   type ILogger,
+  toOptionalLabelName,
 } from "../../../core/entities/utility/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import {
@@ -159,13 +160,14 @@ export async function executeProjectSync(
     num = ctx.issue.issueNumber,
     issue = latest?.issue ?? ctx.issue,
     initialNodeId = latest?.issueNodeId?.getValue() ?? ctx.issueNodeId,
+    triggerLabelVo = toOptionalLabelName(ctx.triggerLabel),
     waitStatus =
       deps.stateTransition.resolveFailureStatus("project-decomposer"),
     eligibility = deps.syncLogic.evaluateSyncEligibility({
       issueState: issue.state,
       currentLabels: issue.labels,
       issueEvents: latest?.issueEvents ?? ctx.issueEvents,
-      triggerLabel: ctx.triggerLabel,
+      triggerLabel: triggerLabelVo,
       hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
       parentInDifferentRepository: diffRepo(
         latest?.parentInDifferentRepository ??
@@ -223,7 +225,7 @@ export async function executeProjectSync(
   }
   const initialExisting = deps.syncLogic.extractExistingSyncedIssues({
     parentRepository: parentSlug,
-    parentBody: issue.body.getValue(),
+    parentBody: issue.body,
     existingSubIssues: latest?.existingSubIssues ?? ctx.existingSubIssues,
     configuredChildren,
   });
@@ -289,7 +291,7 @@ export async function executeProjectSync(
           issueState: preWrite.issue.state,
           currentLabels: preWrite.issue.labels,
           issueEvents: preWrite.issueEvents,
-          triggerLabel: ctx.triggerLabel,
+          triggerLabel: triggerLabelVo,
           hasParent: preWrite.hasParent.getValue(),
           parentInDifferentRepository: diffRepo(
             preWrite.parentInDifferentRepository ??
@@ -310,7 +312,7 @@ export async function executeProjectSync(
       parentSnapshot = preWrite.issue;
       existingSynced = deps.syncLogic.extractExistingSyncedIssues({
         parentRepository: parentSlug,
-        parentBody: preWrite.issue.body.getValue(),
+        parentBody: preWrite.issue.body,
         existingSubIssues: preWrite.existingSubIssues ?? ctx.existingSubIssues,
         configuredChildren,
       });

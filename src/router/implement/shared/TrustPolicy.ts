@@ -172,8 +172,7 @@ export class TrustPolicy implements ITrustPolicy {
       if (actors.length === 0) return "Ignored: workflow_run actor is unknown.";
       for (const actor of actors) {
         const login = (actor.login?.getValue() ?? "").trim();
-        if (this.kanbanLogic.isBotLogin(login, actor.type?.getValue()))
-          continue;
+        if (this.kanbanLogic.isBotLogin(actor.login, actor.type)) continue;
         const permission = await this.lookupPermission(repo, login, api);
         if (!permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS))
           return `Ignored workflow_run by untrusted user "${login}" (permission=${permission.getValue()}).`;
@@ -187,7 +186,7 @@ export class TrustPolicy implements ITrustPolicy {
       return `Ignored label "${labelName || "unknown"}" (only \`${LABEL_AUTO_RELEASE_ELIGIBLE}\` triggers Gate 3).`;
     const login = (ev.sender?.login?.getValue() ?? "").trim();
     if (!login) return "Ignored: label sender is unknown.";
-    if (this.kanbanLogic.isBotLogin(login, ev.sender?.type?.getValue()))
+    if (this.kanbanLogic.isBotLogin(ev.sender?.login, ev.sender?.type))
       return null;
     const permission = await this.lookupPermission(repo, login, api);
     return permission.isTrusted(TRUSTED_COLLABORATOR_PERMISSIONS)
