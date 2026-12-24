@@ -131,11 +131,7 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
   >[0]): ParentProjectCompletionDecisionDto {
     if (subIssues.length === 0)
       return { shouldComplete: false, reason: "No sub-issues." };
-    if (
-      String(parentState ?? "")
-        .trim()
-        .toLowerCase() === "closed"
-    )
+    if (parentState.getValue().trim().toLowerCase() === "closed")
       return { shouldComplete: false, reason: "Parent issue is closed." };
     const agg = this.aggregateParentStatus({
       parentLabels,
@@ -157,11 +153,11 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
     return pending.length > 0
       ? {
           shouldComplete: false,
-          reason: `Pending: ${pending.map((c) => `${c.repository ? c.repository : ""}#${c.issueNumber.getValue()}`).join(", ")}.`,
+          reason: `Pending: ${pending.map((c) => `${c.repository ? c.repository.getValue() : ""}#${c.issueNumber.getValue()}`).join(", ")}.`,
         }
       : {
           shouldComplete: true,
-          reason: `All ${subIssues.length} sub-issue(s) released or done (state="${parentState}").`,
+          reason: `All ${subIssues.length} sub-issue(s) released or done (state="${parentState.getValue()}").`,
         };
   }
   evaluateProjectIntegrationAction({

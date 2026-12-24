@@ -10,6 +10,12 @@ import type {
   ParentSplitRecordDto,
 } from "../core/entities/dto/index.ts";
 import {
+  toItemStateVo,
+  toLabelNameList,
+  toOptionalLabelName,
+} from "../core/entities/utility/index.ts";
+import {
+  BodyVo,
   IssueNumber,
   RepositorySlug,
   TextVo,
@@ -32,10 +38,10 @@ const sub = (issue: number, title: string, slug = "owner/repo") => ({
   title: new TextVo(title),
 });
 const write = (body: string, ...records: ParentSplitRecordDto[]): string =>
-  logic.writeParentSplitRecords(body, records).getValue();
+  logic.writeParentSplitRecords(new BodyVo(body), records).getValue();
 const read = (body: string): [string, number][] =>
   logic
-    .readParentSplitRecords(body)
+    .readParentSplitRecords(new BodyVo(body))
     .map((r) => [r.key.getValue(), r.issueNumber.getValue()]);
 const matches = (list: readonly ParentSplitMatchDto[]): [string, number][] =>
   list.map((m) => [m.unit.key.getValue(), m.issueNumber.getValue()]);
@@ -43,14 +49,19 @@ const matches = (list: readonly ParentSplitMatchDto[]): [string, number][] =>
 describe("evaluateParentSplitEligibility", () => {
   const evaluate = (
     labels: string[],
-    extra: Partial<
-      Parameters<ParentSplitLogic["evaluateParentSplitEligibility"]>[0]
-    > = {},
+    extra: {
+      issueState?: string;
+      triggerLabel?: string;
+      hasParent?: boolean;
+      parentInDifferentRepository?: boolean;
+    } = {},
   ): boolean =>
     logic.evaluateParentSplitEligibility({
-      issueState: "open",
-      currentLabels: labels,
-      ...extra,
+      issueState: toItemStateVo(extra.issueState),
+      currentLabels: toLabelNameList(labels),
+      triggerLabel: toOptionalLabelName(extra.triggerLabel),
+      hasParent: extra.hasParent,
+      parentInDifferentRepository: extra.parentInDifferentRepository,
     }).eligible;
   const labels = ["AI", "status:projectgroup"];
 
@@ -80,14 +91,14 @@ describe("evaluateParentSplitEligibility", () => {
 
 describe("planParentSplit", () => {
   const units = logic.parseParentSplitUnits(
-    text("## a", "## b", "## a", "## c"),
+    new BodyVo(text("## a", "## b", "## a", "## c")),
   );
 
   it("作成・リンクのみ・スキップを区別し、同名は件数で対応付ける", () => {
     const plan = logic.planParentSplit({
       units,
       parentRepository: repository,
-      parentBody: write("", record("a#2", 5), record("b#1", 6)),
+      parentBody: new BodyVo(write("", record("a#2", 5), record("b#1", 6))),
       existingSubIssues: [
         sub(5, "a"),
         sub(7, "c", "owner/other"),
@@ -141,10 +152,10 @@ describe("分割記録の管理ブロック", () => {
     const body = "## A --> <!-- B";
     const source = "- [ ] x --> y";
     for (const original of [body, source]) {
-      const units = logic.parseParentSplitUnits(original);
+      const units = logic.parseParentSplitUnits(new BodyVo(original));
       const written = write(original, record("x --> <!-- ## z#1", 4));
       assert.deepEqual(read(written), [["x --> <!-- ## z#1", 4]]);
-      assert.deepEqual(logic.parseParentSplitUnits(written), units);
+      assert.deepEqual(logic.parseParentSplitUnits(new BodyVo(written)), units);
     }
   });
 
@@ -155,8 +166,8 @@ describe("分割記録の管理ブロック", () => {
       assert.equal(write(once, record("a#1", 1)), once);
       assert.deepEqual(read(once), [["a#1", 1]]);
       assert.deepEqual(
-        logic.parseParentSplitUnits(once),
-        logic.parseParentSplitUnits(body),
+        logic.parseParentSplitUnits(new BodyVo(once)),
+        logic.parseParentSplitUnits(new BodyVo(body)),
       );
     }
   });

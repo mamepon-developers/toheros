@@ -7,7 +7,6 @@ import type {
   IssueNumber,
   KanbanStatus,
   PullRequestNumber,
-  RepositoryHierarchyRoleValue,
   RepositoryHierarchyRoleVo,
   RepositorySlug,
   TextVo,
@@ -27,7 +26,7 @@ export type ResolveLockKeyInput = {
   readonly stage: string;
   readonly repository: RepositorySlug;
   readonly issueNumber?: IssueNumber | null;
-  readonly pullRequestNumber?: PullRequestNumber | number | null;
+  readonly pullRequestNumber?: PullRequestNumber | null;
   readonly parentIssueNumber?: IssueNumber | null;
 };
 
@@ -76,11 +75,7 @@ export interface IStateTransitionLogic {
     to: KanbanStatus,
   ): StateTransitionRuleDto;
   /** Issue 本文の受け入れ条件（対象外 `~~...~~` / `(N/A)` 除外）がすべて満たされているか判定する。 */
-  isAcceptanceCriteriaSatisfied(
-    issueBody: BodyVo | string | null | undefined,
-  ): boolean;
+  isAcceptanceCriteriaSatisfied(issueBody: BodyVo | null | undefined): boolean;
   /** STATE_TRANSITIONS から README 用の 8 ステータス Mermaid flowchart(コードブロック)を決定論的に生成する（role 未指定は `child` = TaskGroup）。 */
-  renderReadmeStateDiagramMermaid(
-    role?: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo,
-  ): string;
+  renderReadmeStateDiagramMermaid(role?: RepositoryHierarchyRoleVo): string;
 }

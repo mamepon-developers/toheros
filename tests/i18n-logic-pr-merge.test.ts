@@ -6,7 +6,11 @@ import {
   ClientActorVo,
   CommitSha,
   CountVo,
+  FlagVo,
   IssueNumber,
+  ItemStateVo,
+  LabelName,
+  PositiveIntVo,
   PullRequestReviewStateVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
@@ -109,9 +113,9 @@ describe("PrMergeLogic i18n (ja / en)", () => {
       user: ClientActorVo.fromPlain({ login: "u" }),
     });
     const overInput = {
-      prState: "open",
-      prLabels: ["AI"],
-      maxReviewIterations: 1,
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI")],
+      maxReviewIterations: new PositiveIntVo(1),
       reviews: [mkRev(1, "a"), mkRev(2, "b")],
     };
     const overJa = logic.evaluateReviewRevision(overInput);
@@ -125,8 +129,8 @@ describe("PrMergeLogic i18n (ja / en)", () => {
     );
 
     const emptyInput = {
-      prState: "open",
-      prLabels: ["AI"],
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI")],
       reviews: [mkRev(1, "   ")],
       locale: "en" as const,
     };
@@ -137,11 +141,11 @@ describe("PrMergeLogic i18n (ja / en)", () => {
 
     const rebJa = promoLogic.evaluateMergeConflictAction({
       mergeable: false,
-      autoRebaseOnConflict: false,
+      autoRebaseOnConflict: new FlagVo(false),
     });
     const rebEn = promoLogic.evaluateMergeConflictAction({
       mergeable: false,
-      autoRebaseOnConflict: false,
+      autoRebaseOnConflict: new FlagVo(false),
       locale: "en",
     });
     assert.equal(rebJa.action.getValue(), rebEn.action.getValue());
@@ -149,7 +153,7 @@ describe("PrMergeLogic i18n (ja / en)", () => {
 
     const prot = {
       conflictedFiles: [".github/workflows/ci.yml"],
-      protectedGlobs: [".github/**"],
+      protectedGlobs: [new TextVo(".github/**")],
       hasAnthropicAuth: true,
     };
     const protJa = promoLogic.canAttemptAiConflictResolution(prot);
@@ -170,8 +174,8 @@ describe("PrMergeLogic i18n (ja / en)", () => {
 
     const promoEn = promoLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1),
-      prState: "open",
-      prLabels: ["AI", "auto-release:eligible"],
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
       locale: "en",
     });
     assert.equal(promoEn.shouldPromote.getValue(), true);

@@ -7,6 +7,6 @@ export interface IProtectedPathLogic {
    */
   findProtectedPathChanges(
     nameOnlyDiffOutput: string,
-    protectedGlobs: readonly (TextVo | string)[],
+    protectedGlobs: readonly TextVo[],
   ): readonly string[];
 }

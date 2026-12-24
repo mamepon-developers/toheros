@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { toLabelNameList } from "../core/entities/utility/index.ts";
 import {
   AuthorAssociationVo,
   BodyVo,
   ClientActorVo,
+  RiskMatrixVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
@@ -39,7 +41,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("proceed 相当でもラベルが許可内かつ判定も許可内なら proceed", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:low", "severity:low"],
+      labels: toLabelNameList(["impact:low", "severity:low"]),
       decision: { impact: "Low", severity: "Medium", can_implement: true },
     });
     assert.equal(r.action, "proceed");
@@ -57,7 +59,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ラベルが High ならディシジョンが Low でも riskMatrix 外で Wait", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:high", "severity:low"],
+      labels: toLabelNameList(["impact:high", "severity:low"]),
       decision: { impact: "Low", severity: "Low", can_implement: true },
     });
     assert.equal(r.action, "wait");
@@ -67,7 +69,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ディシジョンの推定が厳しければ統合後 riskMatrix 外で Wait", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:low", "severity:low"],
+      labels: toLabelNameList(["impact:low", "severity:low"]),
       decision: { impact: "High", severity: "Low" },
     });
     assert.equal(r.action, "wait");
@@ -83,7 +85,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
     const run = (labels: string[], impact: string, severity: string) =>
       risk.evaluateImplementDecision({
         gate1: ok,
-        labels,
+        labels: toLabelNameList(labels),
         decision: { impact, severity },
       });
     const a = run(["impact:low", "severity:low"], "Medium", "Medium");
@@ -103,7 +105,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ディシジョンの方が緩くてもラベルが厳しければラベル側が採用される", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:medium", "severity:medium"],
+      labels: toLabelNameList(["impact:medium", "severity:medium"]),
       decision: { impact: "Low", severity: "Low" },
     });
     assert.equal(r.impact?.getValue(), "Medium");
@@ -114,7 +116,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ラベルのみの場合はラベルがそのまま採用される", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:medium", "severity:low"],
+      labels: toLabelNameList(["impact:medium", "severity:low"]),
       decision: null,
     });
     assert.equal(r.impact?.getValue(), "Medium");
@@ -144,7 +146,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ディシジョンの impact / severity が不正値なら High として統合され Wait", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:low", "severity:low"],
+      labels: toLabelNameList(["impact:low", "severity:low"]),
       decision: { impact: "bogus", severity: "???" },
     });
     assert.equal(r.impact?.getValue(), "High");
@@ -155,7 +157,7 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("ディシジョンの片側のみ不正値・欠落でもその側は High になる", () => {
     const r = risk.evaluateImplementDecision({
       gate1: ok,
-      labels: ["impact:low", "severity:low"],
+      labels: toLabelNameList(["impact:low", "severity:low"]),
       decision: { impact: "Low", severity: "bogus" },
     });
     assert.equal(r.impact?.getValue(), "Low");
@@ -172,16 +174,16 @@ describe("RiskLogic レイヤー 3 統合", () => {
   it("統合結果が gate1.riskMatrix に反映される（カスタム matrix）", () => {
     const strict = {
       gate1: {
-        riskMatrix: {
+        riskMatrix: RiskMatrixVo.fromPlain({
           Low: { Low: true, Medium: false, High: false },
           Medium: { Low: false, Medium: false, High: false },
           High: { Low: false, Medium: false, High: false },
-        },
+        }),
       },
     };
     const base = {
       gate1: ok,
-      labels: ["impact:low", "severity:low"],
+      labels: toLabelNameList(["impact:low", "severity:low"]),
       decision: { impact: "Low", severity: "Medium" },
     };
     const def = risk.evaluateImplementDecision(base);
@@ -189,13 +191,16 @@ describe("RiskLogic レイヤー 3 統合", () => {
     const r = risk.evaluateImplementDecision({
       ...base,
       guardrails: strict,
-    } as Parameters<typeof risk.evaluateImplementDecision>[0]);
+    });
     assert.equal(r.action, "wait");
     assert.equal(r.waitReason, "gate_rejected");
     assert.equal(r.severity?.getValue(), "Medium");
   });
   it("protected パス・should_wait・can_implement:false は Wait", () => {
-    const base = { gate1: ok, labels: ["impact:low", "severity:low"] };
+    const base = {
+      gate1: ok,
+      labels: toLabelNameList(["impact:low", "severity:low"]),
+    };
     for (const decision of [
       { touches_protected_paths: true },
       { should_wait: true },
@@ -213,7 +218,7 @@ describe("DiffGuardrailLogic.findProtectedCandidatePaths", () => {
     assert.deepEqual(
       diff.findProtectedCandidatePaths(
         ["src/a.ts", ".github/workflows/x.yml", "package.json"],
-        [".github/**", "package.json"],
+        [new TextVo(".github/**"), new TextVo("package.json")],
       ),
       [".github/workflows/x.yml", "package.json"],
     );
@@ -300,11 +305,13 @@ describe("PrMergeLogic.evaluateRevisionDecision", () => {
 describe("RiskLogic.resolveRiskElevation (#935)", () => {
   it("ラベルより高い推定のみ引き上げ、同値・低い推定は変更しない", () => {
     const up = risk.resolveRiskElevation({
-      currentLabels: ["AI", "impact:low", "severity:low"],
+      currentLabels: toLabelNameList(["AI", "impact:low", "severity:low"]),
       decidedImpact: risk.normalizeImpact("Medium"),
       decidedSeverity: risk.normalizeSeverity("Medium"),
-      reason: "変更影響が複数層に跨るため",
-      candidatePaths: ["src/handler/implement/ImplementApplyHandler.ts"],
+      reason: new TextVo("変更影響が複数層に跨るため"),
+      candidatePaths: [
+        new TextVo("src/handler/implement/ImplementApplyHandler.ts"),
+      ],
       locale: "ja",
     });
     assert.equal(up.elevated, true);
@@ -319,7 +326,11 @@ describe("RiskLogic.resolveRiskElevation (#935)", () => {
     );
 
     const noDown = risk.resolveRiskElevation({
-      currentLabels: ["AI", "impact:medium", "severity:medium"],
+      currentLabels: toLabelNameList([
+        "AI",
+        "impact:medium",
+        "severity:medium",
+      ]),
       decidedImpact: risk.normalizeImpact("Low"),
       decidedSeverity: risk.normalizeImpact("Low") as never,
       locale: "ja",
@@ -330,7 +341,7 @@ describe("RiskLogic.resolveRiskElevation (#935)", () => {
     assert.equal(noDown.comment, null);
 
     const partial = risk.resolveRiskElevation({
-      currentLabels: ["AI", "impact:low", "severity:medium"],
+      currentLabels: toLabelNameList(["AI", "impact:low", "severity:medium"]),
       decidedImpact: risk.normalizeImpact("Medium"),
       decidedSeverity: risk.normalizeSeverity("Low"),
       locale: "en",

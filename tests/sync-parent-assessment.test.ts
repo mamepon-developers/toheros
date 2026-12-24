@@ -9,6 +9,10 @@ import {
   SUPPORTED_LOCALES,
 } from "../core/entities/i18n/index.ts";
 import {
+  toLabelNameList,
+  toOptionalBodyVo,
+} from "../core/entities/utility/index.ts";
+import {
   BodyVo,
   RiskImpact,
   RiskSeverity,
@@ -30,7 +34,10 @@ function resolve(
   parentBody: BodyVo | string | null,
   parentLabels: readonly string[] = [],
 ): readonly (string | null)[] {
-  const r = logic.resolveSyncParentAssessment({ parentBody, parentLabels });
+  const r = logic.resolveSyncParentAssessment({
+    parentBody: toOptionalBodyVo(parentBody),
+    parentLabels: toLabelNameList(parentLabels),
+  });
   return [
     r.impact?.getValue() ?? null,
     r.severity?.getValue() ?? null,

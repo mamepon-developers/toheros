@@ -2,8 +2,8 @@ import type { FileBundleCandidateInputDto } from "../../../core/entities/dto/ind
 import type { PositiveIntVo, TextVo } from "../../../core/entities/vo/index.ts";
 
 export type WorkspaceFileReadOptions = {
-  readonly cwd?: TextVo | string;
-  readonly maxReadBytes?: PositiveIntVo | number;
+  readonly cwd?: TextVo | null;
+  readonly maxReadBytes?: PositiveIntVo | null;
 };
 
 /**
@@ -12,7 +12,7 @@ export type WorkspaceFileReadOptions = {
  */
 export interface IWorkspaceFileReader {
   readSafeTextFiles(
-    candidatePaths: readonly (TextVo | string)[],
+    candidatePaths: readonly TextVo[],
     options?: WorkspaceFileReadOptions,
   ): readonly FileBundleCandidateInputDto[];
 }

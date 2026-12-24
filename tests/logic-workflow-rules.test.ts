@@ -4,20 +4,26 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
+import { toLabelNameList } from "../core/entities/utility/index.ts";
 import {
   BodyVo,
   BranchName,
+  BranchPatternVo,
   ClientActorVo,
   CountVo,
   FlagVo,
   IssueEventTypeVo,
   IssueNumber,
+  ItemStateVo,
   KanbanStatus,
   LabelName,
+  PositiveIntVo,
   PullRequestNumber,
   PullRequestReviewStateVo,
+  RepositorySlug,
   RiskImpact,
   RiskSeverity,
+  TextVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
@@ -111,30 +117,34 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       disc = c.get<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic),
       num = new IssueNumber(158);
     assert.equal(
-      risk.evaluateGate1({ labels: ["status:ready"] }).skipWithoutEscalation,
+      risk.evaluateGate1({ labels: toLabelNameList(["status:ready"]) })
+        .skipWithoutEscalation,
       true,
     );
     assert.equal(
       risk
         .evaluateGate1({
-          labels: [
+          labels: toLabelNameList([
             "AI",
             "human-decision-required",
             "impact:low",
             "severity:low",
-          ],
+          ]),
         })
         .nextStatusOnReject?.equals(KanbanStatus.Wait),
       true,
     );
     assert.equal(
-      risk.evaluateGate1({ labels: ["AI", "impact:low", "severity:medium"] })
-        .eligible,
+      risk.evaluateGate1({
+        labels: toLabelNameList(["AI", "impact:low", "severity:medium"]),
+      }).eligible,
       true,
     );
     assert.equal(
       risk
-        .evaluateGate1({ labels: ["AI", "impact:high", "severity:low"] })
+        .evaluateGate1({
+          labels: toLabelNameList(["AI", "impact:high", "severity:low"]),
+        })
         .nextStatusOnReject?.equals(KanbanStatus.Wait),
       true,
     );
@@ -160,32 +170,36 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       risk.evaluateSpecInitialStatus().equals(KanbanStatus.Backlog) &&
         risk.shouldDeferBlankIssueSpec({
           needsHumanDecision: true,
-          issueBody: "<!-- note -->",
+          issueBody: new BodyVo("<!-- note -->"),
         }),
       true,
     );
     assert.equal(
       risk.evaluateSpecWriteEligibility({
         eventAction: "labeled",
-        issueState: "open",
-        issueBody: "",
-        currentLabels: ["AI", "status:backlog"],
+        issueState: ItemStateVo.Open,
+        issueBody: new BodyVo(""),
+        currentLabels: toLabelNameList(["AI", "status:backlog"]),
       }).eligible,
       true,
     );
     assert.equal(
       risk.evaluateSpecWriteEligibility({
         eventAction: "labeled",
-        issueState: "open",
-        issueBody: "",
-        currentLabels: ["AI", "status:backlog", "human-decision-required"],
+        issueState: ItemStateVo.Open,
+        issueBody: new BodyVo(""),
+        currentLabels: toLabelNameList([
+          "AI",
+          "status:backlog",
+          "human-decision-required",
+        ]),
       }).eligible,
       false,
     );
     assert.equal(
       kanban
         .resolveLatestStatus(
-          ["status:ready", "status:inprogress"],
+          toLabelNameList(["status:ready", "status:inprogress"]),
           [
             {
               id: new CountVo(10),
@@ -206,7 +220,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       kanban
         .resolveKanbanSyncIntent({
           eventAction: "closed",
-          currentLabels: ["status:taskgroup"],
+          currentLabels: toLabelNameList(["status:taskgroup"]),
           subIssueCount: 2,
         })
         .status?.equals(KanbanStatus.Done),
@@ -216,7 +230,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       kanban
         .resolveKanbanSyncIntent({
           eventAction: "closed",
-          currentLabels: ["status:inreview"],
+          currentLabels: toLabelNameList(["status:inreview"]),
           hasParent: true,
         })
         .status?.equals(KanbanStatus.Release),
@@ -241,8 +255,8 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     );
     assert.equal(
       decomp.evaluateDecompositionEligibility({
-        issueState: "open",
-        currentLabels: ["AI", "status:taskgroup"],
+        issueState: ItemStateVo.Open,
+        currentLabels: toLabelNameList(["AI", "status:taskgroup"]),
       }).eligible,
       true,
     );
@@ -264,19 +278,24 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .resolveImplementationBaseBranch({
           defaultBranch: new BranchName("develop"),
           parentIssueNumber: new IssueNumber(152),
-          parentLabels: ["status:taskgroup"],
+          parentLabels: toLabelNameList(["status:taskgroup"]),
           projectBranchExists: true,
-          projectBranchPattern: "feature/base-issue-{{ISSUE_NUMBER}}",
+          projectBranchPattern: new BranchPatternVo(
+            "feature/base-issue-{{ISSUE_NUMBER}}",
+          ),
         })
         .baseBranch.getValue(),
       "feature/base-issue-152",
     );
     assert.equal(
       parentAgg.evaluateParentProjectCompletion({
-        parentState: "open",
-        parentLabels: ["status:taskgroup"],
+        parentState: ItemStateVo.Open,
+        parentLabels: toLabelNameList(["status:taskgroup"]),
         subIssues: [
-          { issueNumber: new IssueNumber(154), labels: ["status:release"] },
+          {
+            issueNumber: new IssueNumber(154),
+            labels: toLabelNameList(["status:release"]),
+          },
         ],
       }).shouldComplete,
       true,
@@ -300,37 +319,40 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       "already_open",
     );
     const mixed = parentAgg.evaluateParentProjectCompletion({
-      parentState: "open",
-      parentLabels: ["status:taskgroup"],
+      parentState: ItemStateVo.Open,
+      parentLabels: toLabelNameList(["status:taskgroup"]),
       subIssues: [
         {
           issueNumber: new IssueNumber(1),
-          labels: ["status:release"],
-          repository: "o/a",
+          labels: toLabelNameList(["status:release"]),
+          repository: new RepositorySlug("o/a"),
         },
         {
           issueNumber: new IssueNumber(2),
-          labels: ["status:done"],
-          repository: "o/b",
+          labels: toLabelNameList(["status:done"]),
+          repository: new RepositorySlug("o/b"),
         },
       ],
     });
     assert.equal(mixed.shouldComplete, true);
     const pendingRepo = parentAgg.evaluateParentProjectCompletion({
-      parentState: "open",
-      parentLabels: ["status:taskgroup"],
+      parentState: ItemStateVo.Open,
+      parentLabels: toLabelNameList(["status:taskgroup"]),
       subIssues: [
         {
           issueNumber: new IssueNumber(1),
-          labels: ["status:done"],
-          repository: "o/a",
+          labels: toLabelNameList(["status:done"]),
+          repository: new RepositorySlug("o/a"),
         },
         {
           issueNumber: new IssueNumber(3),
-          labels: ["status:inreview"],
-          repository: "o/b",
+          labels: toLabelNameList(["status:inreview"]),
+          repository: new RepositorySlug("o/b"),
         },
-        { issueNumber: new IssueNumber(4), labels: ["status:inreview"] },
+        {
+          issueNumber: new IssueNumber(4),
+          labels: toLabelNameList(["status:inreview"]),
+        },
       ],
     });
     assert.equal(pendingRepo.shouldComplete, false);
@@ -351,28 +373,28 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     });
     assert.equal(
       rev.evaluateReviewRevision({
-        prState: "open",
-        prLabels: ["AI"],
+        prState: ItemStateVo.Open,
+        prLabels: toLabelNameList(["AI"]),
         reviews: [mkRev(1, "Split interface")],
-        maxReviewIterations: 2,
+        maxReviewIterations: new PositiveIntVo(2),
       }).shouldRevise,
       true,
     );
     assert.equal(
       rev.evaluateReviewRevision({
-        prState: "open",
-        prLabels: ["AI"],
+        prState: ItemStateVo.Open,
+        prLabels: toLabelNameList(["AI"]),
         reviews: [mkRev(1, "a"), mkRev(2, "b")],
-        maxReviewIterations: 1,
+        maxReviewIterations: new PositiveIntVo(1),
       }).escalateToWait,
       true,
     );
     assert.equal(
       relPromo
         .evaluateReleasePromotion({
-          issueNumber: new IssueNumber(158),
-          prState: "open",
-          prLabels: ["AI", "auto-release:eligible"],
+          issueNumber: num,
+          prState: ItemStateVo.Open,
+          prLabels: toLabelNameList(["AI", "auto-release:eligible"]),
         })
         .shouldPromote.getValue(),
       true,
@@ -382,7 +404,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
         .evaluateMergeConflictAction({
           mergeable: false,
           mergeableState: "dirty",
-          autoRebaseOnConflict: true,
+          autoRebaseOnConflict: new FlagVo(true),
         })
         .action.getValue(),
       "rebase_and_merge",
@@ -390,22 +412,25 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       relPromo.canAttemptAiConflictResolution({
         conflictedFiles: [".github/workflows/ci.yml"],
-        protectedGlobs: [".github/**"],
+        protectedGlobs: [new TextVo(".github/**")],
         hasAnthropicAuth: true,
       }).allowed,
       false,
     );
     assert.equal(
       relPromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "feature/base-issue-152",
-        defaultBranch: "develop",
+        baseBranch: new BranchName("feature/base-issue-152"),
+        defaultBranch: new BranchName("develop"),
       }),
       true,
     );
     assert.equal(
       disc.evaluateDiscoveryQuota({
-        loopConfig: { enabled: true, maxOpenAiBacklogIssues: 2 },
-        openAiBacklogCount: 2,
+        loopConfig: {
+          enabled: new FlagVo(true),
+          maxOpenAiBacklogIssues: new CountVo(2),
+        },
+        openAiBacklogCount: new CountVo(2),
       }).shouldDiscover,
       false,
     );
@@ -413,7 +438,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
   it("renders Gate 1 Wait reasons in Japanese without the legacy English sentences", () => {
     const risk = buildContainer().get<IRiskLogic>(DI_TYPES.RiskLogic);
     const matrixReject = risk.evaluateGate1({
-      labels: ["AI", "impact:high", "severity:low"],
+      labels: toLabelNameList(["AI", "impact:high", "severity:low"]),
     });
     assert.equal(matrixReject.eligible, false);
     assert.equal(matrixReject.skipWithoutEscalation, false);
@@ -426,7 +451,12 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.ok(matrixReject.reason.includes("`Low × Low`"));
 
     const humanDecision = risk.evaluateGate1({
-      labels: ["AI", "human-decision-required", "impact:low", "severity:low"],
+      labels: toLabelNameList([
+        "AI",
+        "human-decision-required",
+        "impact:low",
+        "severity:low",
+      ]),
     });
     assert.equal(humanDecision.eligible, false);
     assert.equal(humanDecision.skipWithoutEscalation, false);
@@ -443,8 +473,8 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       DI_TYPES.DecompositionLogic,
     );
     const base = {
-      issueState: "open",
-      currentLabels: ["AI", "status:taskgroup"],
+      issueState: ItemStateVo.Open,
+      currentLabels: toLabelNameList(["AI", "status:taskgroup"]),
       hasParent: true,
       existingSubIssueCount: 0,
     };
@@ -468,9 +498,9 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     );
     for (const override of [
       { existingSubIssueCount: 1 },
-      { issueState: "closed" },
-      { currentLabels: ["status:taskgroup"] },
-      { currentLabels: ["AI", "status:backlog"] },
+      { issueState: ItemStateVo.Closed },
+      { currentLabels: toLabelNameList(["status:taskgroup"]) },
+      { currentLabels: toLabelNameList(["AI", "status:backlog"]) },
     ])
       assert.equal(
         proj.evaluateDecompositionEligibility({
@@ -486,7 +516,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
       DI_TYPES.ParentAggregationLogic,
     );
     const childProject = {
-      currentLabels: ["status:taskgroup"],
+      currentLabels: toLabelNameList(["status:taskgroup"]),
       hasParent: true,
       subIssueCount: 2,
     };
@@ -502,7 +532,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       proj
         .resolveTerminalStatus({
-          currentLabels: ["status:taskgroup"],
+          currentLabels: toLabelNameList(["status:taskgroup"]),
           hasParent: true,
           subIssueCount: 0,
           parentInDifferentRepository: true,
@@ -521,7 +551,7 @@ describe("Logic workflow rules layer (Risk / Kanban / Project / PrMerge)", () =>
     assert.equal(
       proj
         .resolveTerminalStatus({
-          currentLabels: ["AI", "status:inreview"],
+          currentLabels: toLabelNameList(["AI", "status:inreview"]),
           hasParent: true,
           subIssueCount: 0,
           parentInDifferentRepository: true,

@@ -1,7 +1,10 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { KanbanStatus } from "../core/entities/vo/index.ts";
+import {
+  KanbanStatus,
+  RepositoryHierarchyRoleVo,
+} from "../core/entities/vo/index.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 
 const logic = new StateTransitionLogic();
@@ -28,7 +31,9 @@ describe("renderReadmeStateDiagramMermaid", () => {
     ]) {
       assert.ok(a.includes(`"${n}"`), n);
     }
-    const parentDiag = logic.renderReadmeStateDiagramMermaid("parent");
+    const parentDiag = logic.renderReadmeStateDiagramMermaid(
+      RepositoryHierarchyRoleVo.Parent,
+    );
     assert.ok(parentDiag.includes('"ProjectGroup"'));
     assert.ok(parentDiag.includes('B ==>|"👤 status:projectgroup"| PRJ'));
   });

@@ -200,9 +200,9 @@ describe("Issue #1285: status:projectgroup の分解仕様を status:taskgroup �
   it("ProjectLogic: status:projectgroup と status:taskgroup の適格性判定・分解先解決が完全に同一結果になる", () => {
     for (const label of ["status:projectgroup", "status:taskgroup"] as const) {
       const okRes = logic.evaluateDecompositionEligibility({
-        issueState: "open",
-        currentLabels: ["AI", label],
-        triggerLabel: label,
+        issueState: vo.ItemStateVo.Open,
+        currentLabels: [new vo.LabelName("AI"), new vo.LabelName(label)],
+        triggerLabel: new vo.LabelName(label),
         hasParent: false,
         existingSubIssueCount: 0,
       });

@@ -57,7 +57,7 @@ describe("FileBundleLogic.extractCandidatePaths (#980)", () => {
       "- テンプレート: `templates/caller-repo/child/.github/toheros.config.json`",
     ].join("\n");
 
-    assert.deepEqual(logic.extractCandidatePaths(body), [
+    assert.deepEqual(logic.extractCandidatePaths(new TextVo(body)), [
       "src/handler/implement/ImplementHandler.ts",
       "core/entities/vo/index.ts",
       "src/handler/implement/ImplementThinkHandler.ts",
@@ -79,7 +79,7 @@ describe("FileBundleLogic.extractCandidatePaths (#980)", () => {
       "有効な唯一のパス: `src/logic/implement/FileBundleLogic.ts`",
     ].join("\n");
 
-    assert.deepEqual(logic.extractCandidatePaths(body), [
+    assert.deepEqual(logic.extractCandidatePaths(new TextVo(body)), [
       "src/logic/implement/FileBundleLogic.ts",
     ]);
   });
@@ -101,7 +101,10 @@ describe("FileBundleLogic 保護パス除外・シグネチャ抜粋・バイト
       "src/logic/implement/ConfigLogic.ts",
     ];
 
-    assert.deepEqual(logic.filterEditablePaths(paths, protectedGlobs), [
+    const protectedGlobVos = protectedGlobs.map((g) => new TextVo(g));
+    const pathVos = paths.map((p) => new TextVo(p));
+
+    assert.deepEqual(logic.filterEditablePaths(pathVos, protectedGlobVos), [
       "src/logic/implement/ConfigLogic.ts",
     ]);
 
@@ -109,7 +112,7 @@ describe("FileBundleLogic 保護パス除外・シグネチャ抜粋・バイト
       candidates: paths.map((p) =>
         makeCandidate(p, `export const marker = "${p}";`),
       ),
-      protectedGlobs,
+      protectedGlobs: protectedGlobVos,
     });
     assert.deepEqual(
       bundle.entries.map((e) => e.path.getValue()),
@@ -196,7 +199,7 @@ describe("FileBundleLogic 保護パス除外・シグネチャ抜粋・バイト
     const single = logic.extractSignatureExcerpt(
       "src/types/ja.ts",
       longJapanese,
-      400,
+      new PositiveIntVo(400),
     );
     assert.equal(single.isExcerpted, true);
     assert.ok(utf8Len(single.excerpt) <= 400);
@@ -280,8 +283,8 @@ describe("WorkspaceFileReader 安全読み取り・除外ルール (#980)", () =
           "src/nul-binary.dat",
           "src/bad-utf8.dat",
           "src/huge.ts",
-        ],
-        { cwd: root, maxReadBytes: 100 },
+        ].map((p) => new TextVo(p)),
+        { cwd: new TextVo(root), maxReadBytes: new PositiveIntVo(100) },
       );
 
       assert.deepEqual(

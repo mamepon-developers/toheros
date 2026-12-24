@@ -11,8 +11,11 @@ import {
   type IGitHubHttpClient,
   type ILogger,
   ShellExecutor,
+  toCountVoOrNull,
+  toOptionalBodyVo,
 } from "../core/entities/utility/index.ts";
 import {
+  BodyVo,
   CountVo,
   DiscoveryLimitKeyVo,
   RepositorySlug,
@@ -131,12 +134,15 @@ describe("PrMergeLogic.countDiscoveredIssues", () => {
   it("有効な Discovered-From を持つ本文だけを 1 Issue につき 1 件として数える", () => {
     const childA = new RepositorySlug("owner/child-a");
     const childB = new RepositorySlug("owner/child-b");
-    const bodySingle = discoveryLogic.buildDiscoveredIssueBody("詳細", childA);
+    const bodySingle = discoveryLogic.buildDiscoveredIssueBody(
+      new BodyVo("詳細"),
+      childA,
+    );
     const bodyDuplicatedLines = `${bodySingle}\n\n${getMessages("ja").specAuthorNotesBlock(bodySingle)}`;
     const bodies = [
       bodySingle,
       bodyDuplicatedLines,
-      discoveryLogic.buildDiscoveredIssueBody("", childB),
+      discoveryLogic.buildDiscoveredIssueBody(new BodyVo(""), childB),
       "Discovered-From: Owner/Child-C\r\n",
       "<!-- Discovered-From: owner/commented -->",
       "本文中の言及 Discovered-From: owner/prose",
@@ -145,7 +151,7 @@ describe("PrMergeLogic.countDiscoveredIssues", () => {
       "",
       null,
       undefined,
-    ];
+    ].map((b) => (b === undefined ? undefined : toOptionalBodyVo(b)));
     assert.equal(discoveryLogic.countDiscoveredIssues(bodies), 4);
   });
 });
@@ -180,8 +186,8 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     assert.deepEqual(
       evalPlain({
         childMaxOpenIssues: new CountVo(2),
-        openPerChildCount: 1,
-        openTotalCount: 10,
+        openPerChildCount: new CountVo(1),
+        openTotalCount: new CountVo(10),
       }),
       {
         canCreate: true,
@@ -191,10 +197,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     );
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 2,
+        childMaxOpenIssues: new CountVo(2),
         parentDiscoveredFromChildren: {},
-        openPerChildCount: 2,
-        openTotalCount: 2,
+        openPerChildCount: new CountVo(2),
+        openTotalCount: new CountVo(2),
       }),
       {
         canCreate: false,
@@ -214,10 +220,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 子の上限 5、maxOpenPerChild 2、当該の子 2 件 -> 起票しない
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 2 },
-        openPerChildCount: 2,
-        openTotalCount: 2,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: { maxOpenPerChild: new CountVo(2) },
+        openPerChildCount: new CountVo(2),
+        openTotalCount: new CountVo(2),
       }),
       {
         canCreate: false,
@@ -235,10 +241,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 子の上限 2、maxOpenPerChild 5、当該の子 2 件 -> 起票しない
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 2,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 5 },
-        openPerChildCount: 2,
-        openTotalCount: 2,
+        childMaxOpenIssues: new CountVo(2),
+        parentDiscoveredFromChildren: { maxOpenPerChild: new CountVo(5) },
+        openPerChildCount: new CountVo(2),
+        openTotalCount: new CountVo(2),
       }),
       {
         canCreate: false,
@@ -256,10 +262,13 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // maxOpenTotal 3 で合計 3 件の場合、当該の子が 0 件でも起票しない
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 2, maxOpenTotal: 3 },
-        openPerChildCount: 0,
-        openTotalCount: 3,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: {
+          maxOpenPerChild: new CountVo(2),
+          maxOpenTotal: new CountVo(3),
+        },
+        openPerChildCount: new CountVo(0),
+        openTotalCount: new CountVo(3),
       }),
       {
         canCreate: false,
@@ -277,10 +286,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 子の上限 5、maxOpenPerChild 2、当該の子 1 件、他の子 10 件（合計 11）、maxOpenTotal 未設定 -> 残り 1 件で起票できる
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 2 },
-        openPerChildCount: 1,
-        openTotalCount: 11,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: { maxOpenPerChild: new CountVo(2) },
+        openPerChildCount: new CountVo(1),
+        openTotalCount: new CountVo(11),
       }),
       {
         canCreate: true,
@@ -292,10 +301,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 子の上限 5、当該の子 1 件、他の子 2 件（合計 3）、maxOpenTotal 3 -> 起票しない
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenTotal: 3 },
-        openPerChildCount: 1,
-        openTotalCount: 3,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: { maxOpenTotal: new CountVo(3) },
+        openPerChildCount: new CountVo(1),
+        openTotalCount: new CountVo(3),
       }),
       {
         canCreate: false,
@@ -313,10 +322,13 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 超過（currentCount > limit）でも残り 0 件・実際の件数を返す
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 2, maxOpenTotal: 4 },
-        openPerChildCount: 3,
-        openTotalCount: 6,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: {
+          maxOpenPerChild: new CountVo(2),
+          maxOpenTotal: new CountVo(4),
+        },
+        openPerChildCount: new CountVo(3),
+        openTotalCount: new CountVo(6),
       }),
       {
         canCreate: false,
@@ -340,10 +352,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
   it("0 は「起票しない」として扱い、複数上限への同時到達では到達したすべての上限を返す", () => {
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenPerChild: 0 },
-        openPerChildCount: 0,
-        openTotalCount: 0,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: { maxOpenPerChild: new CountVo(0) },
+        openPerChildCount: new CountVo(0),
+        openTotalCount: new CountVo(0),
       }),
       {
         canCreate: false,
@@ -360,10 +372,10 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
 
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 5,
-        parentDiscoveredFromChildren: { maxOpenTotal: 0 },
-        openPerChildCount: 0,
-        openTotalCount: 0,
+        childMaxOpenIssues: new CountVo(5),
+        parentDiscoveredFromChildren: { maxOpenTotal: new CountVo(0) },
+        openPerChildCount: new CountVo(0),
+        openTotalCount: new CountVo(0),
       }),
       {
         canCreate: false,
@@ -381,7 +393,7 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     // 3 つすべて同時に到達
     assert.deepEqual(
       evalPlain({
-        childMaxOpenIssues: 2,
+        childMaxOpenIssues: new CountVo(2),
         parentDiscoveredFromChildren: {
           maxOpenPerChild: new CountVo(2),
           maxOpenTotal: new CountVo(5),
@@ -417,13 +429,13 @@ describe("PrMergeLogic.evaluateParentDiscoveryQuota（純粋関数）", () => {
     for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, null]) {
       assert.deepEqual(
         evalPlain({
-          childMaxOpenIssues: bad as number | null,
+          childMaxOpenIssues: toCountVoOrNull(bad),
           parentDiscoveredFromChildren: {
-            maxOpenPerChild: bad as number | null,
-            maxOpenTotal: bad as number | null,
+            maxOpenPerChild: bad === null ? undefined : new CountVo(bad),
+            maxOpenTotal: toCountVoOrNull(bad) ?? undefined,
           },
-          openPerChildCount: 1,
-          openTotalCount: 99,
+          openPerChildCount: new CountVo(1),
+          openTotalCount: new CountVo(99),
         }),
         {
           canCreate: true,

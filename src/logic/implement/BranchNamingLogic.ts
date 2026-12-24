@@ -26,13 +26,11 @@ export class BranchNamingLogic implements IBranchNamingLogic {
   ) {}
   buildProjectBaseBranch(
     parentIssueNumber: IssueNumber,
-    pattern: BranchPatternVo | string = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+    pattern?: BranchPatternVo | null,
   ): BranchName {
-    const raw =
-      typeof pattern === "string" ? pattern : (pattern?.getValue() ?? "");
     return this.branchLogic.expandPattern(
       this.branchLogic.normalizePattern(
-        raw,
+        pattern?.getValue() ?? "",
         DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
       ),
       parentIssueNumber,
@@ -43,21 +41,16 @@ export class BranchNamingLogic implements IBranchNamingLogic {
     hasParentProject,
     branches,
   }: Parameters<IBranchNamingLogic["buildIssueWorkingBranch"]>[0]): BranchName {
-    const rawIssue =
-        typeof branches?.issue === "string"
-          ? branches.issue
-          : branches?.issue?.getValue(),
-      rawChild =
-        typeof branches?.childIssue === "string"
-          ? branches.childIssue
-          : branches?.childIssue?.getValue(),
-      issuePat = this.branchLogic.normalizePattern(
-        rawIssue,
-        DEFAULT_ISSUE_BRANCH_PATTERN,
-      );
+    const issuePat = this.branchLogic.normalizePattern(
+      branches?.issue?.getValue(),
+      DEFAULT_ISSUE_BRANCH_PATTERN,
+    );
     return this.branchLogic.expandPattern(
       hasParentProject
-        ? this.branchLogic.normalizePattern(rawChild, issuePat)
+        ? this.branchLogic.normalizePattern(
+            branches?.childIssue?.getValue(),
+            issuePat,
+          )
         : issuePat,
       issueNumber,
     );
@@ -69,7 +62,7 @@ export class BranchNamingLogic implements IBranchNamingLogic {
     parentEvents = [],
     parentBody,
     projectBranchExists = false,
-    projectBranchPattern = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
+    projectBranchPattern,
     parentInDifferentRepository = false,
   }: Parameters<
     IBranchNamingLogic["resolveImplementationBaseBranch"]

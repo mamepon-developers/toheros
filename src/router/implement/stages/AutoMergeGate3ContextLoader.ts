@@ -1,5 +1,6 @@
 import { inject, injectable } from "inversify";
 import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import { toTrimmedTextVoList } from "../../../../core/entities/utility/index.ts";
 import {
   EventActionVo,
   HeadCiStateVo,
@@ -68,7 +69,10 @@ export class AutoMergeGate3ContextLoader
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
       protectedChanged = this.protectedPathLogic.findProtectedPathChanges(
         files.map((f) => f.filename.getValue()).join("\n"),
-        [...config.guardrails.protectedGlobs, ...CONFIG_PATH_CANDIDATES],
+        [
+          ...config.guardrails.protectedGlobs,
+          ...toTrimmedTextVoList(CONFIG_PATH_CANDIDATES),
+        ],
       );
     return {
       pullRequest: b.pr,

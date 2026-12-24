@@ -18,9 +18,9 @@ import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const text = (...lines: string[]): string => lines.join("\n");
 const titles = (body: string): string[] =>
-  parseParentSplitUnits(body).map((u) => u.title.getValue());
+  parseParentSplitUnits(new BodyVo(body)).map((u) => u.title.getValue());
 const bodies = (body: string): unknown[] =>
-  parseParentSplitUnits(body).map((u) => u.body.getValue());
+  parseParentSplitUnits(new BodyVo(body)).map((u) => u.body.getValue());
 
 describe("parseParentSplitUnits", () => {
   it("## 見出しごとに 1 単位を返し、配下のチェックリストは分割しない", () => {
@@ -131,7 +131,10 @@ describe("parseParentSplitUnits", () => {
 
   it("空本文と対象なしの本文では空配列を返す", () => {
     for (const body of [null, undefined, "", "説明のみ", "- [x] a", "##a"]) {
-      assert.deepEqual(parseParentSplitUnits(body), []);
+      assert.deepEqual(
+        parseParentSplitUnits(body == null ? body : new BodyVo(body)),
+        [],
+      );
     }
   });
 
@@ -140,23 +143,23 @@ describe("parseParentSplitUnits", () => {
       "分割単位 1",
       "分割単位 2",
     ]);
-    const [unit] = parseParentSplitUnits(`## ${"😀".repeat(300)}`);
+    const [unit] = parseParentSplitUnits(new BodyVo(`## ${"😀".repeat(300)}`));
     assert.equal(Array.from(String(unit?.title.getValue())).length, 256);
     assert.equal(unit?.title.isValid(), true);
   });
 
   it("同名の単位は出現順のキーで区別する", () => {
-    const keys = parseParentSplitUnits(text("## a", "## b", "## a")).map((u) =>
-      u.key.getValue(),
-    );
+    const keys = parseParentSplitUnits(
+      new BodyVo(text("## a", "## b", "## a")),
+    ).map((u) => u.key.getValue());
     assert.deepEqual(keys, ["a#1", "b#1", "a#2"]);
   });
 
   it("CRLF でも同じ結果になる", () => {
     const body = text("## a", "```", "## x", "```", "<!--", "-->", "## b", "c");
     assert.deepEqual(
-      parseParentSplitUnits(body.replaceAll("\n", "\r\n")),
-      parseParentSplitUnits(body),
+      parseParentSplitUnits(new BodyVo(body.replaceAll("\n", "\r\n"))),
+      parseParentSplitUnits(new BodyVo(body)),
     );
   });
 
@@ -165,7 +168,7 @@ describe("parseParentSplitUnits", () => {
       logic = new ParentSplitLogic(kanban, new RiskLogic(kanban));
     assert.deepEqual(
       logic.parseParentSplitUnits(new BodyVo("## a")),
-      parseParentSplitUnits("## a"),
+      parseParentSplitUnits(new BodyVo("## a")),
     );
   });
 });

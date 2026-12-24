@@ -56,8 +56,8 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       gate3: {
         enabled: gate3.enabled,
         riskMatrix: gate3.riskMatrix,
-        maxChangedFiles: gate3.maxChangedFiles?.getValue() ?? 0,
-        maxChangedLines: gate3.maxChangedLines?.getValue() ?? 0,
+        maxChangedFiles: gate3.maxChangedFiles,
+        maxChangedLines: gate3.maxChangedLines,
         excludeProjectChildPr: gate3.excludeProjectChildPr,
       },
       prLabels: pr.labels,
@@ -74,9 +74,9 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       unresolvedReviewComments: ctx.unresolvedReviewComments,
       isParentProjectPr: ctx.isParentProjectPr,
       isProjectChildPr: ctx.isProjectChildPr,
-      headBranch: pr.headBranch.getValue(),
+      headBranch: pr.headBranch,
       tagPattern: config.branches.tag,
-      aiLabel: config.aiLabel.getValue(),
+      aiLabel: config.aiLabel,
       isDraft: pr.draft,
     });
     const prNum = pr.pullRequestNumber;

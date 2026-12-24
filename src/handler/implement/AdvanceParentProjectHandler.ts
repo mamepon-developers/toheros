@@ -106,7 +106,7 @@ export class AdvanceParentProjectHandler
         issueNumber: s.issueNumber,
         labels: s.labels,
         state: s.state,
-        ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
+        ...(isCrossRepo(s) ? { repository: s.repository } : {}),
       })),
       agg = this.parentAggregationLogic.aggregateParentStatus({
         parentLabels: parent.labels,

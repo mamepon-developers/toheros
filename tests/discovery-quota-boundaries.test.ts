@@ -2,6 +2,8 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
+import { toCountVoOrNull } from "../core/entities/utility/index.ts";
+import { CountVo, FlagVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import type { IDiscoveryLogic } from "../src/logic/interfaces/IDiscoveryLogic.ts";
@@ -18,8 +20,11 @@ const logic = resolveDiscoveryLogic();
 
 const quota = (max: unknown, count: number) =>
   logic.evaluateDiscoveryQuota({
-    loopConfig: { enabled: true, maxOpenAiBacklogIssues: max as number },
-    openAiBacklogCount: count,
+    loopConfig: {
+      enabled: new FlagVo(true),
+      maxOpenAiBacklogIssues: toCountVoOrNull(max),
+    },
+    openAiBacklogCount: new CountVo(count),
   });
 
 describe("PrMergeLogic.evaluateDiscoveryQuota boundaries", () => {
@@ -44,8 +49,8 @@ describe("PrMergeLogic.evaluateDiscoveryQuota fallback to default (2)", () => {
   it("unspecified max, count=1 → true (1/2)", () => {
     assert.deepEqual(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: true },
-        openAiBacklogCount: 1,
+        loopConfig: { enabled: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(1),
       }),
       { shouldDiscover: true, reason: "1/2" },
     );
@@ -53,8 +58,8 @@ describe("PrMergeLogic.evaluateDiscoveryQuota fallback to default (2)", () => {
   it("unspecified max, count=2 → false", () => {
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: true },
-        openAiBacklogCount: 2,
+        loopConfig: { enabled: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(2),
       }).shouldDiscover,
       false,
     );
@@ -90,8 +95,11 @@ describe("PrMergeLogic.evaluateDiscoveryQuota disabled / defaults", () => {
     it(`enabled=false returns disabled regardless of max=${max}`, () => {
       assert.deepEqual(
         logic.evaluateDiscoveryQuota({
-          loopConfig: { enabled: false, maxOpenAiBacklogIssues: max },
-          openAiBacklogCount: 0,
+          loopConfig: {
+            enabled: new FlagVo(false),
+            maxOpenAiBacklogIssues: toCountVoOrNull(max),
+          },
+          openAiBacklogCount: new CountVo(0),
         }),
         { shouldDiscover: false, reason: "Discovery disabled." },
       );

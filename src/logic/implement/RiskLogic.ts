@@ -13,18 +13,19 @@ import {
   getMessages,
   type SupportedLocale,
 } from "../../../core/entities/i18n/index.ts";
-import type { RiskLevelValue } from "../../../core/entities/vo/index.ts";
+import type {
+  BodyVo,
+  PositiveIntVo,
+  RiskLevelValue,
+} from "../../../core/entities/vo/index.ts";
 import {
-  CountVo,
   DEFAULT_RISK_MATRIX_DTO,
   FlagVo,
   KANBAN_STATUS_VALUES,
   KanbanStatus,
   LabelName,
-  PositiveIntVo,
   RISK_LEVEL_VALUES,
   RiskImpact,
-  RiskMatrixVo,
   RiskSeverity,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -33,7 +34,6 @@ import type { IDiffGuardrailLogic } from "../interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../interfaces/IKanbanLogic.ts";
 import type {
   Gate1DecisionDto,
-  Gate1EstimatedFileInput,
   ImplementDecisionEvaluationDto,
   IRiskLogic,
   RiskElevationResolution,
@@ -44,50 +44,20 @@ import type {
 } from "../interfaces/IRiskLogic.ts";
 import { DiffGuardrailLogic } from "./DiffGuardrailLogic.ts";
 
-const strOf = (l: LabelName | string): string =>
-  l instanceof LabelName ? l.getValue() : String(l);
-const unwrapBool = (v: FlagVo | boolean | undefined): boolean | undefined =>
-  v instanceof FlagVo ? v.getValue() : v;
-const unwrapLimit = (
-  v: PositiveIntVo | number | null | undefined,
-): number | null | undefined => (v instanceof PositiveIntVo ? v.getValue() : v);
-const normalizeTestDirList = (
-  testDirs?: readonly (TextVo | string)[],
+const DEFAULT_AI_LABEL_VO = new LabelName(DEFAULT_AI_LABEL);
+const LABEL_HUMAN_DECISION_REQUIRED_VO = new LabelName(
+  LABEL_HUMAN_DECISION_REQUIRED,
+);
+
+const normalizeTestDirNames = (
+  testDirs?: readonly TextVo[],
 ): readonly string[] =>
   Array.isArray(testDirs)
-    ? testDirs
-        .map((d) => (d instanceof TextVo ? d.getValue() : String(d)).trim())
-        .filter((d) => d !== "")
+    ? testDirs.map((d) => d.getValue().trim()).filter((d) => d !== "")
     : [];
-const unwrapEstimatedFile = (
-  item: Gate1EstimatedFileInput,
-): { readonly filePath: string; readonly changedLines: number } => {
-  if (typeof item === "string" || item instanceof TextVo) {
-    return {
-      filePath: item instanceof TextVo ? item.getValue() : item,
-      changedLines: 0,
-    };
-  }
-  const rawLines =
-    item.changedLines instanceof CountVo
-      ? item.changedLines.getValue()
-      : (item.changedLines ?? 0);
-  return {
-    filePath:
-      item.filePath instanceof TextVo
-        ? item.filePath.getValue()
-        : item.filePath,
-    changedLines: Number.isFinite(rawLines) && rawLines > 0 ? rawLines : 0,
-  };
-};
-const cellAllowed = (
-  matrix: RiskMatrixInput,
-  impact: RiskLevelValue,
-  severity: RiskLevelValue,
-): boolean =>
-  matrix instanceof RiskMatrixVo
-    ? matrix.isAllowed(impact, severity)
-    : Boolean(matrix[impact]?.[severity]);
+const validLimitOrNull = (
+  vo: PositiveIntVo | null | undefined,
+): number | null => (vo?.isValid() ? vo.getValue() : null);
 const parseLevel = (
   raw: string | null | undefined,
   fb: RiskLevelValue,
@@ -102,13 +72,6 @@ const parseLevel = (
       : v === "high"
         ? "High"
         : fb;
-};
-
-const toLimit = (
-  v: PositiveIntVo | number | null | undefined,
-): number | null => {
-  const n = v instanceof PositiveIntVo ? v.getValue() : v;
-  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 ? n : null;
 };
 
 @injectable()
@@ -138,8 +101,8 @@ export class RiskLogic implements IRiskLogic {
     changedPaths,
     riskFloors,
   }: Parameters<IRiskLogic["deriveMinimumImpact"]>[0]): RiskImpact {
-    const maxFiles = toLimit(maxChangedFiles),
-      maxLines = toLimit(maxChangedLines),
+    const maxFiles = validLimitOrNull(maxChangedFiles),
+      maxLines = validLimitOrNull(maxChangedLines),
       files = guardrailResult?.changedFilesCount?.getValue(),
       lines = guardrailResult?.totalLinesChanged?.getValue(),
       violated = guardrailResult?.passed?.getValue() === false,
@@ -166,14 +129,12 @@ export class RiskLogic implements IRiskLogic {
   /** 変更パスに一致する riskFloors の指定軸の最大値（一致なしは Low）。 */
   private floorLevel(
     axis: "impact" | "severity",
-    changedPaths: readonly (TextVo | string)[] | undefined,
+    changedPaths: readonly TextVo[] | undefined,
     riskFloors: readonly RiskFloorInput[] | undefined,
   ): RiskLevelValue {
     let level: RiskLevelValue = "Low";
     if (!riskFloors?.length || !changedPaths?.length) return level;
-    const paths = changedPaths.map((p) =>
-      p instanceof TextVo ? p.getValue() : String(p ?? ""),
-    );
+    const paths = changedPaths.map((p) => p.getValue());
     for (const floor of riskFloors) {
       const globs = floor.globs;
       const value = floor[axis];
@@ -199,17 +160,12 @@ export class RiskLogic implements IRiskLogic {
       ? b
       : a;
   }
-  hasLabel(
-    labels: readonly (LabelName | string)[],
-    target: LabelName | string,
-  ): boolean {
-    const t = (strOf(target).trim() || DEFAULT_AI_LABEL).toLowerCase();
-    return labels.some((l) => strOf(l).trim().toLowerCase() === t);
+  hasLabel(labels: readonly LabelName[], target: LabelName): boolean {
+    const t = (target.getValue().trim() || DEFAULT_AI_LABEL).toLowerCase();
+    return labels.some((l) => l.getValue().trim().toLowerCase() === t);
   }
-  hasHumanDecisionRequiredLabel(
-    labels: readonly (LabelName | string)[],
-  ): boolean {
-    return this.hasLabel(labels, LABEL_HUMAN_DECISION_REQUIRED);
+  hasHumanDecisionRequiredLabel(labels: readonly LabelName[]): boolean {
+    return this.hasLabel(labels, LABEL_HUMAN_DECISION_REQUIRED_VO);
   }
   isAllowedInMatrix(
     impact: RiskImpact | null,
@@ -219,7 +175,7 @@ export class RiskLogic implements IRiskLogic {
     return Boolean(
       impact &&
         severity &&
-        cellAllowed(matrix, impact.getValue(), severity.getValue()),
+        matrix.isAllowed(impact.getValue(), severity.getValue()),
     );
   }
   formatAllowedRiskCells(
@@ -228,7 +184,7 @@ export class RiskLogic implements IRiskLogic {
   ): string {
     const msg = getMessages(locale),
       cells = RISK_LEVEL_VALUES.flatMap((i) =>
-        RISK_LEVEL_VALUES.filter((s) => cellAllowed(matrix, i, s)).map(
+        RISK_LEVEL_VALUES.filter((s) => matrix.isAllowed(i, s)).map(
           (s) => `\`${i} × ${s}\``,
         ),
       );
@@ -237,14 +193,14 @@ export class RiskLogic implements IRiskLogic {
       : msg.noAllowedRiskCells;
   }
   formatGate1Limit(
-    limit: PositiveIntVo | number | null | undefined,
-    testDirs: readonly (TextVo | string)[] = [],
+    limit: PositiveIntVo | null | undefined,
+    testDirs: readonly TextVo[] = [],
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
     const msg = getMessages(locale),
-      n = unwrapLimit(limit);
-    if (n === null || n === undefined || n <= 0) return msg.unlimited;
-    const dirs = normalizeTestDirList(testDirs);
+      n = validLimitOrNull(limit);
+    if (n === null) return msg.unlimited;
+    const dirs = normalizeTestDirNames(testDirs);
     if (dirs.length === 0) return String(n);
     const joined = dirs.join(", ");
     return locale === "ja"
@@ -252,17 +208,17 @@ export class RiskLogic implements IRiskLogic {
       : `${n} (excluding testDirs: ${joined})`;
   }
   formatTestDirs(
-    testDirs: readonly (TextVo | string)[] = [],
+    testDirs: readonly TextVo[] = [],
     locale: SupportedLocale = DEFAULT_LOCALE,
   ): string {
-    const dirs = normalizeTestDirList(testDirs);
+    const dirs = normalizeTestDirNames(testDirs);
     return dirs.length > 0 ? dirs.join(", ") : getMessages(locale).none;
   }
-  extractRiskFromLabels(labels: readonly (LabelName | string)[]): {
+  extractRiskFromLabels(labels: readonly LabelName[]): {
     readonly impact: RiskImpact | null;
     readonly severity: RiskSeverity | null;
   } {
-    const set = new Set(labels.map((l) => strOf(l).trim().toLowerCase())),
+    const set = new Set(labels.map((l) => l.getValue().trim().toLowerCase())),
       pick = (p: "impact" | "severity"): RiskLevelValue | null =>
         set.has(`${p}:high`)
           ? "High"
@@ -278,9 +234,9 @@ export class RiskLogic implements IRiskLogic {
       severity: s ? new RiskSeverity(s) : null,
     };
   }
-  isIssueBodyEmptyOrCommentsOnly(body?: string | null): boolean {
+  isIssueBodyEmptyOrCommentsOnly(body?: BodyVo | null): boolean {
     return (
-      String(body ?? "")
+      (body?.getValue() ?? "")
         .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/<!--[\s\S]*$/, "")
         .replace(DISCOVERED_FROM_LINE_PATTERN, "")
@@ -292,7 +248,7 @@ export class RiskLogic implements IRiskLogic {
     issueBody,
   }: {
     readonly needsHumanDecision: boolean;
-    readonly issueBody?: string | null;
+    readonly issueBody?: BodyVo | null;
   }): boolean {
     return (
       needsHumanDecision === true &&
@@ -347,11 +303,9 @@ export class RiskLogic implements IRiskLogic {
         `Severity: \`${from}\` → \`${nextSeverity.getValue()}\``,
       );
     }
-    const reasonStr = (
-        reason instanceof TextVo ? reason.getValue() : String(reason ?? "")
-      ).trim(),
+    const reasonStr = (reason?.getValue() ?? "").trim(),
       paths = (candidatePaths ?? [])
-        .map((p) => (p instanceof TextVo ? p.getValue() : String(p)).trim())
+        .map((p) => p.getValue().trim())
         .filter(Boolean),
       detailLines: string[] = [];
     if (reasonStr) detailLines.push(reasonStr);
@@ -456,7 +410,7 @@ export class RiskLogic implements IRiskLogic {
   evaluateGate1(
     {
       labels,
-      aiLabel = DEFAULT_AI_LABEL,
+      aiLabel = DEFAULT_AI_LABEL_VO,
       guardrails,
       estimatedFiles,
       locale: inputLocale,
@@ -465,8 +419,9 @@ export class RiskLogic implements IRiskLogic {
   ): Gate1DecisionDto {
     const resolvedLocale = locale ?? inputLocale ?? DEFAULT_LOCALE,
       msg = getMessages(resolvedLocale),
-      aiName = strOf(aiLabel).trim() || DEFAULT_AI_LABEL;
-    if (!this.hasLabel(labels, aiName))
+      aiName = aiLabel.getValue().trim() || DEFAULT_AI_LABEL,
+      aiLabelVo = new LabelName(aiName);
+    if (!this.hasLabel(labels, aiLabelVo))
       return {
         eligible: false,
         skipWithoutEscalation: true,
@@ -483,7 +438,7 @@ export class RiskLogic implements IRiskLogic {
         ),
       };
     const g1 = guardrails?.gate1;
-    if (unwrapBool(g1?.enabled) === false)
+    if (g1?.enabled?.getValue() === false)
       return {
         eligible: true,
         skipWithoutEscalation: false,
@@ -491,7 +446,7 @@ export class RiskLogic implements IRiskLogic {
         reason: "Gate 1 disabled.",
       };
     const { impact, severity } = this.extractRiskFromLabels(labels);
-    if ((!impact || !severity) && unwrapBool(g1?.requireRiskLabels) !== false) {
+    if ((!impact || !severity) && g1?.requireRiskLabels?.getValue() !== false) {
       const matrix = g1?.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO;
       return {
         eligible: false,
@@ -515,37 +470,32 @@ export class RiskLogic implements IRiskLogic {
         };
     }
     if (Array.isArray(estimatedFiles)) {
-      const testDirs = normalizeTestDirList(guardrails?.testDirs),
-        counted = estimatedFiles
-          .map(unwrapEstimatedFile)
-          .filter(
-            (f) =>
-              !(
-                testDirs.length > 0 &&
-                this.diffGuardrailLogic.isTestPath(f.filePath, testDirs)
-              ),
-          ),
-        maxFiles = unwrapLimit(g1?.maxChangedFiles),
-        maxLines = unwrapLimit(g1?.maxChangedLines);
-      if (
-        maxFiles !== null &&
-        maxFiles !== undefined &&
-        maxFiles > 0 &&
-        counted.length > maxFiles
-      )
+      const testDirs = guardrails?.testDirs ?? [],
+        counted = estimatedFiles.filter(
+          (f) =>
+            !(
+              testDirs.length > 0 &&
+              this.diffGuardrailLogic.isTestPath(
+                f.filePath.getValue(),
+                testDirs,
+              )
+            ),
+        ),
+        maxFiles = validLimitOrNull(g1?.maxChangedFiles),
+        maxLines = validLimitOrNull(g1?.maxChangedLines);
+      if (maxFiles !== null && counted.length > maxFiles)
         return {
           eligible: false,
           skipWithoutEscalation: false,
           nextStatusOnReject: KanbanStatus.Wait,
           reason: `Estimated changed files (${counted.length}) exceeds gate1.maxChangedFiles (${maxFiles}).`,
         };
-      const totalLines = counted.reduce((s, f) => s + f.changedLines, 0);
-      if (
-        maxLines !== null &&
-        maxLines !== undefined &&
-        maxLines > 0 &&
-        totalLines > maxLines
-      )
+      const totalLines = counted.reduce(
+        (s, f) =>
+          s + (f.changedLines?.isValid() ? f.changedLines.getValue() : 0),
+        0,
+      );
+      if (maxLines !== null && totalLines > maxLines)
         return {
           eligible: false,
           skipWithoutEscalation: false,
@@ -558,7 +508,7 @@ export class RiskLogic implements IRiskLogic {
       skipWithoutEscalation: false,
       nextStatusOnReject: null,
       reason:
-        (!impact || !severity) && unwrapBool(g1?.requireRiskLabels) === false
+        (!impact || !severity) && g1?.requireRiskLabels?.getValue() === false
           ? "Missing risk labels allowed."
           : "AI-eligible risk.",
     };
@@ -601,7 +551,7 @@ export class RiskLogic implements IRiskLogic {
       specAligned = aiJudgeResult?.spec_aligned === true,
       hardPassed = guardrailResult?.passed?.getValue() === true;
     const riskPassed =
-      unwrapBool(g2?.checkRiskMatrix) === false
+      g2?.checkRiskMatrix?.getValue() === false
         ? true
         : this.isAllowedInMatrix(
             impact,
@@ -609,11 +559,11 @@ export class RiskLogic implements IRiskLogic {
             g2?.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO,
           );
     const eligible =
-      unwrapBool(g2?.enabled) === false
+      g2?.enabled?.getValue() === false
         ? true
         : hardPassed &&
           riskPassed &&
-          (unwrapBool(g2?.checkSpecAlignment) === false ? true : specAligned);
+          (g2?.checkSpecAlignment?.getValue() === false ? true : specAligned);
     return {
       eligible: new FlagVo(eligible),
       nextStatus: eligible ? KanbanStatus.InReview : KanbanStatus.Wait,
@@ -644,10 +594,10 @@ export class RiskLogic implements IRiskLogic {
       riskFloors = guardrails?.riskFloors ?? [],
       changedFiles = guardrailResult?.changedFiles ?? [];
     if (
-      unwrapBool(g2?.enabled) === false ||
-      unwrapBool(g2?.checkRiskMatrix) === false ||
+      g2?.enabled?.getValue() === false ||
+      g2?.checkRiskMatrix?.getValue() === false ||
       guardrailResult?.passed?.getValue() !== true ||
-      (unwrapBool(g2?.checkSpecAlignment) !== false &&
+      (g2?.checkSpecAlignment?.getValue() !== false &&
         aiJudgeResult?.spec_aligned !== true) ||
       riskFloors.length === 0 ||
       changedFiles.length === 0
@@ -707,8 +657,7 @@ export class RiskLogic implements IRiskLogic {
     }
     const out: TextVo[] = [];
     for (const rawPath of changedFiles) {
-      const filePath =
-          rawPath instanceof TextVo ? rawPath.getValue() : String(rawPath),
+      const filePath = rawPath.getValue(),
         matchedGlobs = new Set<string>();
       for (const floor of riskFloors) {
         const elevates =
@@ -740,10 +689,10 @@ export class RiskLogic implements IRiskLogic {
   evaluateSpecWriteEligibility({
     eventAction,
     issueState,
-    issueBody = "",
+    issueBody,
     currentLabels,
     issueEvents = [],
-    aiLabel = DEFAULT_AI_LABEL,
+    aiLabel = DEFAULT_AI_LABEL_VO,
     hasParent = false,
     subIssueCount = 0,
     parentInDifferentRepository = false,
@@ -780,7 +729,7 @@ export class RiskLogic implements IRiskLogic {
         (labelStatus?.isGroup() ||
           labelStatus?.equals(KanbanStatus.Done) ||
           subIssueCount > 0),
-      hasMarker = String(issueBody ?? "").includes(SPEC_GENERATED_MARKER),
+      hasMarker = (issueBody?.getValue() ?? "").includes(SPEC_GENERATED_MARKER),
       isUnsetOrBacklog =
         (effectiveStatus === null ||
           effectiveStatus.equals(KanbanStatus.Backlog)) &&
@@ -791,9 +740,7 @@ export class RiskLogic implements IRiskLogic {
           issueEvents,
         ) !== "sync";
     const ok =
-      String(issueState ?? "")
-        .trim()
-        .toLowerCase() === "open" &&
+      issueState.getValue().trim().toLowerCase() === "open" &&
       this.hasLabel(currentLabels, aiLabel) &&
       !isProject &&
       !parentExcludes &&

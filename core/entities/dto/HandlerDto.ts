@@ -281,9 +281,9 @@ export interface FileBundleEntryDto {
 
 /** Prepare 事前バンドルの上限設定。 */
 export interface FileBundleLimitsDto {
-  readonly maxFiles?: PositiveIntVo;
-  readonly maxBytesPerFile?: PositiveIntVo;
-  readonly maxTotalBytes?: PositiveIntVo;
+  readonly maxFiles?: Nullable<PositiveIntVo>;
+  readonly maxBytesPerFile?: Nullable<PositiveIntVo>;
+  readonly maxTotalBytes?: Nullable<PositiveIntVo>;
 }
 
 /** Prepare 事前バンドルの構築結果。 */

@@ -5,6 +5,7 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
+import { toOptionalLabelName } from "../../../core/entities/utility/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import { FlagVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -62,10 +63,11 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
         ? await ctx.loadLatestIssue().catch(() => ctx.issue)
         : ctx.issue,
       waitStatus = this.stateTransition.resolveFailureStatus("implementer"),
+      triggerLabelVo = toOptionalLabelName(ctx.triggerLabel),
       latestStatus = this.kanbanLogic.resolveLatestStatus(
         latest.labels,
         ctx.issueEvents,
-        ctx.triggerLabel,
+        triggerLabelVo,
       ),
       linkedPullRequestMerged =
         ctx.linkedPullRequestMerged ??
@@ -112,7 +114,7 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     };
     const intent = this.kanbanLogic.resolveKanbanSyncIntent({
       eventAction: ctx.eventAction,
-      triggerLabel: ctx.triggerLabel,
+      triggerLabel: triggerLabelVo,
       currentLabels: latest.labels,
       issueEvents: ctx.issueEvents,
       hasParent: ctx.hasParent,

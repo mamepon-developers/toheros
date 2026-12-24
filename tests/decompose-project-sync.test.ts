@@ -546,15 +546,21 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
     // spec-writer の適格性判定は status:sync 付き親 Issue を除外する
     const specElig = risk.evaluateSpecWriteEligibility({
       eventAction: "labeled",
-      issueState: "open",
-      issueBody: "",
-      currentLabels: ["AI", LABEL_STATUS_SYNC],
+      issueState: vo.ItemStateVo.Open,
+      issueBody: new vo.BodyVo(""),
+      currentLabels: [
+        new vo.LabelName("AI"),
+        new vo.LabelName(LABEL_STATUS_SYNC),
+      ],
     });
     assert.equal(specElig.eligible, false);
     assert.equal(
       logic.resolveDecompositionMode({
-        currentLabels: ["status:backlog", LABEL_STATUS_SYNC],
-        triggerLabel: LABEL_STATUS_SYNC,
+        currentLabels: [
+          new vo.LabelName("status:backlog"),
+          new vo.LabelName(LABEL_STATUS_SYNC),
+        ],
+        triggerLabel: new vo.LabelName(LABEL_STATUS_SYNC),
       }),
       "sync",
     );

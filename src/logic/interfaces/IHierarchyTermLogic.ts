@@ -1,7 +1,6 @@
 import type { RepositoryHierarchyConfigDto } from "../../../core/entities/dto/index.ts";
 import type {
   KanbanStatus,
-  RepositoryHierarchyRoleValue,
   RepositoryHierarchyRoleVo,
 } from "../../../core/entities/vo/index.ts";
 
@@ -16,24 +15,17 @@ export interface IHierarchyTermLogic {
     repositories?: RepositoryHierarchyConfigDto,
   ): RepositoryHierarchyRoleVo;
   /** ロールに対応する親 Issue のカンバンステータス（`ProjectGroup` | `TaskGroup`）。 */
-  resolveGroupStatus(
-    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
-  ): KanbanStatus;
+  resolveGroupStatus(role: RepositoryHierarchyRoleVo): KanbanStatus;
   /** ロールに対応する親 Issue のステータスラベル（`status:projectgroup` | `status:taskgroup`）。 */
   resolveGroupLabel(
-    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+    role: RepositoryHierarchyRoleVo,
   ): "status:projectgroup" | "status:taskgroup";
   /** 親 Issue の呼称（`ProjectGroup` | `TaskGroup`）。 */
   resolveParentTerm(
-    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
+    role: RepositoryHierarchyRoleVo,
   ): "ProjectGroup" | "TaskGroup";
   /** 子 Issue の呼称（`Project` | `Task`）。 */
-  resolveChildTerm(
-    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
-  ): "Project" | "Task";
+  resolveChildTerm(role: RepositoryHierarchyRoleVo): "Project" | "Task";
   /** 定型文中の親呼称（`Project` / `ProjectGroup` / `TaskGroup`）と `status:*` ラベルをロールに合わせて置換する。 */
-  localizeParentTerm(
-    text: string,
-    role: RepositoryHierarchyRoleVo | RepositoryHierarchyRoleValue,
-  ): string;
+  localizeParentTerm(text: string, role: RepositoryHierarchyRoleVo): string;
 }

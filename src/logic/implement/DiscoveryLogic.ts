@@ -28,17 +28,11 @@ import type {
 
 @injectable()
 export class DiscoveryLogic implements IDiscoveryLogic {
-  buildDiscoveredIssueBody(
-    body: BodyVo | string,
-    source: RepositorySlug,
-  ): string {
-    const text = typeof body === "string" ? body : body.getValue();
-    return `${DISCOVERED_FROM_KEY}: ${source.getValue()}\n\n${text}`.trimEnd();
+  buildDiscoveredIssueBody(body: BodyVo, source: RepositorySlug): string {
+    return `${DISCOVERED_FROM_KEY}: ${source.getValue()}\n\n${body.getValue()}`.trimEnd();
   }
-  extractDiscoveredFrom(body?: BodyVo | string | null): RepositorySlug | null {
-    const text = (
-      typeof body === "string" ? body : (body?.getValue() ?? "")
-    ).replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  extractDiscoveredFrom(body?: BodyVo | null): RepositorySlug | null {
+    const text = (body?.getValue() ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
     for (const [, slug] of text.matchAll(DISCOVERED_FROM_LINE_PATTERN)) {
       const repository = new RepositorySlug(slug ?? "");
       if (repository.isValid()) return repository;
@@ -46,7 +40,7 @@ export class DiscoveryLogic implements IDiscoveryLogic {
     return null;
   }
   countIssuesDiscoveredFrom(
-    bodies: readonly (BodyVo | string | null | undefined)[],
+    bodies: readonly (BodyVo | null | undefined)[],
     source: RepositorySlug,
   ): number {
     const target = source.getValue().toLowerCase();
@@ -56,20 +50,17 @@ export class DiscoveryLogic implements IDiscoveryLogic {
     ).length;
   }
   countDiscoveredIssues(
-    bodies: readonly (BodyVo | string | null | undefined)[],
+    bodies: readonly (BodyVo | null | undefined)[],
   ): number {
     return bodies.filter((body) => this.extractDiscoveredFrom(body) !== null)
       .length;
   }
   isDuplicateIssueTitle(
-    title: TitleVo | TextVo | string,
-    existingTitles: readonly (TitleVo | TextVo | string)[],
+    title: TitleVo | TextVo,
+    existingTitles: readonly (TitleVo | TextVo)[],
   ): boolean {
-    const normalize = (value: TitleVo | TextVo | string): string =>
-      (typeof value === "string" ? value : value.getValue())
-        .trim()
-        .replace(/\s+/g, " ")
-        .toLowerCase();
+    const normalize = (value: TitleVo | TextVo): string =>
+      value.getValue().trim().replace(/\s+/g, " ").toLowerCase();
     const target = normalize(title);
     return existingTitles.some((existing) => normalize(existing) === target);
   }
@@ -104,57 +95,53 @@ export class DiscoveryLogic implements IDiscoveryLogic {
   }
   evaluateDiscoveryQuota({
     loopConfig = {},
-    openAiBacklogCount = 0,
+    openAiBacklogCount,
     discoverOnly,
     releasedCount,
     mergeTriggerMatched,
   }: Parameters<
     IDiscoveryLogic["evaluateDiscoveryQuota"]
   >[0]): DiscoveryQuotaDecisionDto {
-    const enabled =
-      loopConfig.enabled instanceof FlagVo
-        ? loopConfig.enabled.getValue()
-        : loopConfig.enabled;
+    const enabled = loopConfig.enabled?.getValue();
     if (enabled === false)
       return { shouldDiscover: false, reason: "Discovery disabled." };
-    const discoverOnPush =
-      loopConfig.discoverOnPush instanceof FlagVo
-        ? loopConfig.discoverOnPush.getValue()
-        : loopConfig.discoverOnPush;
-    if (discoverOnPush === false && discoverOnly !== true)
+    const discoverOnPush = loopConfig.discoverOnPush?.getValue(),
+      isDiscoverOnly = discoverOnly?.getValue(),
+      isMergeMatched = mergeTriggerMatched?.getValue(),
+      released = releasedCount?.getValue();
+    if (discoverOnPush === false && isDiscoverOnly !== true)
       return {
         shouldDiscover: false,
         reason: "Discovery on push disabled (loop.discoverOnPush: false).",
       };
-    if (mergeTriggerMatched === false && discoverOnly !== true)
+    if (isMergeMatched === false && isDiscoverOnly !== true)
       return {
         shouldDiscover: false,
         reason: "Merged PR is outside the 3 loop discovery triggers.",
       };
     if (
-      (discoverOnly !== undefined ||
-        releasedCount !== undefined ||
-        mergeTriggerMatched !== undefined) &&
-      discoverOnly !== true &&
-      mergeTriggerMatched !== true &&
-      !(typeof releasedCount === "number" && releasedCount > 0)
+      (isDiscoverOnly !== undefined ||
+        released !== undefined ||
+        isMergeMatched !== undefined) &&
+      isDiscoverOnly !== true &&
+      isMergeMatched !== true &&
+      !(released !== undefined && released > 0)
     )
       return {
         shouldDiscover: false,
         reason:
           "No discovery trigger (not discoverOnly and no eligible merge trigger).",
       };
-    const raw: unknown =
-      loopConfig.maxOpenAiBacklogIssues instanceof CountVo
-        ? loopConfig.maxOpenAiBacklogIssues.getValue()
-        : loopConfig.maxOpenAiBacklogIssues;
-    const max =
-      typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
-        ? raw
-        : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
+    const maxVo = loopConfig.maxOpenAiBacklogIssues,
+      max = maxVo?.isValid()
+        ? maxVo.getValue()
+        : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
+      backlogCount = openAiBacklogCount?.isValid()
+        ? openAiBacklogCount.getValue()
+        : 0;
     return {
-      shouldDiscover: openAiBacklogCount < max,
-      reason: `${openAiBacklogCount}/${max}`,
+      shouldDiscover: backlogCount < max,
+      reason: `${backlogCount}/${max}`,
     };
   }
   evaluateParentDiscoveryQuota({
@@ -165,22 +152,19 @@ export class DiscoveryLogic implements IDiscoveryLogic {
   }: Parameters<
     IDiscoveryLogic["evaluateParentDiscoveryQuota"]
   >[0]): ParentDiscoveryQuotaDecisionDto {
-    const unwrapNonNegInt = (v: unknown): number | null => {
-      const raw = v instanceof CountVo ? v.getValue() : v;
-      return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0
-        ? raw
-        : null;
-    };
+    const validCountOrNull = (vo?: CountVo | null): number | null =>
+      vo?.isValid() ? vo.getValue() : null;
     const childMax =
-      unwrapNonNegInt(childMaxOpenIssues) ?? DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
-    const parentPerChildMax = unwrapNonNegInt(
+      validCountOrNull(childMaxOpenIssues) ??
+      DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES;
+    const parentPerChildMax = validCountOrNull(
       parentDiscoveredFromChildren?.maxOpenPerChild,
     );
-    const parentTotalMax = unwrapNonNegInt(
+    const parentTotalMax = validCountOrNull(
       parentDiscoveredFromChildren?.maxOpenTotal,
     );
-    const perChild = unwrapNonNegInt(openPerChildCount) ?? 0;
-    const total = unwrapNonNegInt(openTotalCount) ?? 0;
+    const perChild = validCountOrNull(openPerChildCount) ?? 0;
+    const total = validCountOrNull(openTotalCount) ?? 0;
 
     const reachedLimits: ReachedDiscoveryLimitDto[] = [];
     let remaining = Math.max(0, childMax - perChild);

@@ -14,21 +14,23 @@ describe("HierarchyTermLogic", () => {
   const configLogic = new ConfigLogic(new BranchLogic());
 
   it("親リポジトリでは ProjectGroup / Project / status:projectgroup を返す", () => {
-    assert.equal(logic.resolveParentTerm("parent"), "ProjectGroup");
-    assert.equal(logic.resolveChildTerm("parent"), "Project");
-    assert.equal(logic.resolveGroupLabel("parent"), "status:projectgroup");
+    const parent = RepositoryHierarchyRoleVo.Parent;
+    assert.equal(logic.resolveParentTerm(parent), "ProjectGroup");
+    assert.equal(logic.resolveChildTerm(parent), "Project");
+    assert.equal(logic.resolveGroupLabel(parent), "status:projectgroup");
     assert.equal(
-      logic.resolveGroupStatus("parent").equals(KanbanStatus.ProjectGroup),
+      logic.resolveGroupStatus(parent).equals(KanbanStatus.ProjectGroup),
       true,
     );
   });
 
   it("子リポジトリおよび単一リポジトリでは TaskGroup / Task / status:taskgroup を返す", () => {
-    assert.equal(logic.resolveParentTerm("child"), "TaskGroup");
-    assert.equal(logic.resolveChildTerm("child"), "Task");
-    assert.equal(logic.resolveGroupLabel("child"), "status:taskgroup");
+    const child = RepositoryHierarchyRoleVo.Child;
+    assert.equal(logic.resolveParentTerm(child), "TaskGroup");
+    assert.equal(logic.resolveChildTerm(child), "Task");
+    assert.equal(logic.resolveGroupLabel(child), "status:taskgroup");
     assert.equal(
-      logic.resolveGroupStatus("child").equals(KanbanStatus.TaskGroup),
+      logic.resolveGroupStatus(child).equals(KanbanStatus.TaskGroup),
       true,
     );
   });
@@ -90,14 +92,14 @@ describe("HierarchyTermLogic", () => {
     assert.equal(
       logic.localizeParentTerm(
         "🗂️ **TaskGroup タスク分割完了** `status:taskgroup` Projects",
-        "parent",
+        RepositoryHierarchyRoleVo.Parent,
       ),
       "🗂️ **ProjectGroup タスク分割完了** `status:projectgroup` Projects",
     );
     assert.equal(
       logic.localizeParentTerm(
         "🗂️ **Project タスク分割完了** `status:project` Projects",
-        "child",
+        RepositoryHierarchyRoleVo.Child,
       ),
       "🗂️ **TaskGroup タスク分割完了** `status:taskgroup` Projects",
     );

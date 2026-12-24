@@ -11,8 +11,6 @@ import { isAcceptanceCriteriaSatisfied } from "../../../core/entities/utility/in
 import {
   type BodyVo,
   KanbanStatus,
-  PullRequestNumber,
-  type RepositoryHierarchyRoleValue,
   RepositoryHierarchyRoleVo,
   TextVo,
   TransitionEvaluationOutcomeVo,
@@ -75,14 +73,6 @@ const nodeIndex = (
   nodes: readonly (readonly [string, string, string])[],
   status: KanbanStatus,
 ): number => nodes.findIndex(([v]) => v === status.getValue());
-
-const toPositiveInt = (
-  raw: PullRequestNumber | number | null | undefined,
-): number | null => {
-  if (raw === null || raw === undefined) return null;
-  const n = raw instanceof PullRequestNumber ? raw.getValue() : Number(raw);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-};
 
 @injectable()
 export class StateTransitionLogic implements IStateTransitionLogic {
@@ -193,7 +183,9 @@ export class StateTransitionLogic implements IStateTransitionLogic {
         if (issueNum) {
           return new TextVo(`toheros-${slug}-issue-${issueNum}`);
         }
-        const prNum = toPositiveInt(input.pullRequestNumber);
+        const prNum = input.pullRequestNumber?.isValid()
+          ? input.pullRequestNumber.getValue()
+          : null;
         if (prNum) {
           return new TextVo(`toheros-${slug}-pr-${prNum}`);
         }
@@ -288,23 +280,14 @@ export class StateTransitionLogic implements IStateTransitionLogic {
     return rule;
   }
 
-  isAcceptanceCriteriaSatisfied(
-    issueBody: BodyVo | string | null | undefined,
-  ): boolean {
-    const raw =
-      typeof issueBody === "string" ? issueBody : (issueBody?.getValue() ?? "");
-    return isAcceptanceCriteriaSatisfied(raw);
+  isAcceptanceCriteriaSatisfied(issueBody: BodyVo | null | undefined): boolean {
+    return isAcceptanceCriteriaSatisfied(issueBody?.getValue() ?? "");
   }
 
   renderReadmeStateDiagramMermaid(
-    role: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo = "child",
+    role: RepositoryHierarchyRoleVo = RepositoryHierarchyRoleVo.Child,
   ): string {
-    const roleVo =
-        role instanceof RepositoryHierarchyRoleVo
-          ? role
-          : role === "parent"
-            ? RepositoryHierarchyRoleVo.Parent
-            : RepositoryHierarchyRoleVo.Child,
+    const roleVo = role,
       diagramNodes = buildDiagramNodes(roleVo),
       inactiveGroup = roleVo.isParent
         ? KanbanStatus.TaskGroup

@@ -15,6 +15,10 @@ import {
 import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
+  toLabelNameList,
+  toOptionalTextVo,
+  toTextVo,
+  toTrimmedTextVoList,
 } from "../../../core/entities/utility/index.ts";
 import {
   BodyVo,
@@ -94,14 +98,19 @@ export class ImplementHandler implements IImplementHandler {
   ): TextVo {
     if (!this.fileBundleLogic || !this.fileReader) return new TextVo("");
     try {
-      const extracted = this.fileBundleLogic.extractCandidatePaths(issueBody);
+      const extracted = this.fileBundleLogic.extractCandidatePaths(
+        toTextVo(issueBody),
+      );
       if (extracted.length === 0) return new TextVo("");
       const editable = this.fileBundleLogic.filterEditablePaths(
-        extracted,
+        toTrimmedTextVoList(extracted),
         config.guardrails.protectedGlobs,
       );
       if (editable.length === 0) return new TextVo("");
-      const loaded = this.fileReader.readSafeTextFiles(editable, { cwd });
+      const loaded = this.fileReader.readSafeTextFiles(
+        toTrimmedTextVoList(editable),
+        { cwd: toOptionalTextVo(cwd) },
+      );
       if (loaded.length === 0) return new TextVo("");
       return this.fileBundleLogic.buildBundle({
         candidates: loaded,
@@ -190,11 +199,14 @@ export class ImplementHandler implements IImplementHandler {
       });
     // 親が別リポジトリなら統合ブランチ・childIssue パターンは使わず、通常 PR とする。
     const crossRepoParent =
-      ctx.issue.parentInDifferentRepository?.getValue() ?? false;
+        ctx.issue.parentInDifferentRepository?.getValue() ?? false,
+      parentLabelsVo = ctx.parentLabels
+        ? toLabelNameList(ctx.parentLabels)
+        : undefined;
     let baseDec = this.branchNamingLogic.resolveImplementationBaseBranch({
       defaultBranch: ctx.defaultBranch,
       parentIssueNumber: ctx.parentIssueNumber,
-      parentLabels: ctx.parentLabels,
+      parentLabels: parentLabelsVo,
       parentEvents: ctx.parentEvents,
       projectBranchExists: ctx.projectBranchExists,
       projectBranchPattern: config.branches.projectBase,
@@ -211,7 +223,7 @@ export class ImplementHandler implements IImplementHandler {
           this.branchNamingLogic.resolveImplementationBaseBranch({
             defaultBranch: ctx.defaultBranch,
             parentIssueNumber: ctx.parentIssueNumber,
-            parentLabels: ctx.parentLabels,
+            parentLabels: parentLabelsVo,
             parentEvents: ctx.parentEvents,
             projectBranchExists: true,
             projectBranchPattern: config.branches.projectBase,

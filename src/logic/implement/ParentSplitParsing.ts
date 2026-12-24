@@ -213,9 +213,9 @@ function splitByChecklist(lines: readonly ParsedLine[]): readonly RawUnit[] {
  * `##` 見出しがあれば見出しごと、無ければ未チェックのチェックリスト項目ごとに 1 単位とする。
  */
 export function parseParentSplitUnits(
-  body: BodyVo | string | null | undefined,
+  body: BodyVo | null | undefined,
 ): readonly ParentSplitUnitDto[] {
-  const source = body instanceof BodyVo ? body.getValue() : (body ?? ""),
+  const source = body?.getValue() ?? "",
     lines = scanParentBody(source).parsed,
     headingUnits = splitByHeadings(lines),
     units = headingUnits.length > 0 ? headingUnits : splitByChecklist(lines),

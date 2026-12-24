@@ -14,7 +14,7 @@ import {
   type IssueNumber,
   KANBAN_STATUS_VALUES,
   KanbanStatus,
-  type RiskMatrixPlain,
+  LabelName,
   TitleVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
@@ -32,6 +32,7 @@ import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 const SYNC_AWARE_STATUS_SET: ReadonlySet<string> = new Set<string>(
   KANBAN_STATUS_VALUES,
 );
+const DEFAULT_AI_LABEL_VO = new LabelName(DEFAULT_AI_LABEL);
 
 @injectable()
 export class DecompositionLogic implements IDecompositionLogic {
@@ -43,23 +44,15 @@ export class DecompositionLogic implements IDecompositionLogic {
     issueState,
     currentLabels,
     issueEvents = [],
-    triggerLabel = "",
-    aiLabel = DEFAULT_AI_LABEL,
+    triggerLabel,
+    aiLabel = DEFAULT_AI_LABEL_VO,
     hasParent = false,
     existingSubIssueCount = 0,
     parentInDifferentRepository = false,
   }: Parameters<
     IDecompositionLogic["evaluateDecompositionEligibility"]
   >[0]): ProjectDecompositionEligibilityDto {
-    const trig =
-      typeof triggerLabel === "string"
-        ? triggerLabel
-        : (triggerLabel?.getValue() ?? "");
-    if (
-      String(issueState ?? "")
-        .trim()
-        .toLowerCase() !== "open"
-    )
+    if (issueState.getValue().trim().toLowerCase() !== "open")
       return {
         eligible: false,
         skipWithoutEscalation: true,
@@ -73,7 +66,7 @@ export class DecompositionLogic implements IDecompositionLogic {
       };
     if (
       !this.kanbanLogic
-        .resolveLatestStatus(currentLabels, issueEvents, trig)
+        .resolveLatestStatus(currentLabels, issueEvents, triggerLabel)
         ?.isGroup()
     )
       return {
@@ -102,28 +95,24 @@ export class DecompositionLogic implements IDecompositionLogic {
   resolveDecompositionMode({
     currentLabels,
     issueEvents = [],
-    triggerLabel = "",
+    triggerLabel,
   }: Parameters<
     IDecompositionLogic["resolveDecompositionMode"]
   >[0]): DecompositionMode | null {
-    const trig =
-        typeof triggerLabel === "string"
-          ? triggerLabel
-          : (triggerLabel?.getValue() ?? ""),
-      key = this.kanbanLogic.pickLatestPrefixedValue(
-        currentLabels,
-        LABEL_PREFIX_STATUS,
-        SYNC_AWARE_STATUS_SET,
-        issueEvents,
-        trig,
-      );
+    const key = this.kanbanLogic.pickLatestPrefixedValue(
+      currentLabels,
+      LABEL_PREFIX_STATUS,
+      SYNC_AWARE_STATUS_SET,
+      issueEvents,
+      triggerLabel,
+    );
     if (key === "sync") return "sync";
     if (key === "projectgroup" || key === "taskgroup") return "group";
     return null;
   }
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
-    riskMatrix: RiskMatrixDto | RiskMatrixPlain = DEFAULT_RISK_MATRIX_DTO,
+    riskMatrix: RiskMatrixDto = DEFAULT_RISK_MATRIX_DTO,
   ): ProjectChildTaskDto & { readonly initialStatus: KanbanStatus } {
     const impact = this.riskLogic.normalizeImpact(task.impact, "Low"),
       severity = this.riskLogic.normalizeSeverity(task.severity, "Low");
@@ -178,12 +167,11 @@ export class DecompositionLogic implements IDecompositionLogic {
     });
   }
   formatIssueReference(
-    issueNumber: IssueNumber | number,
+    issueNumber: IssueNumber,
     repository: string,
     parentRepository: string,
   ): string {
-    const num =
-      typeof issueNumber === "number" ? issueNumber : issueNumber.getValue();
+    const num = issueNumber.getValue();
     const repo = repository.trim().toLowerCase();
     return repo === "" || repo === parentRepository.trim().toLowerCase()
       ? `#${num}`

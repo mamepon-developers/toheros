@@ -19,19 +19,17 @@ import {
   getMessages,
 } from "../../../core/entities/i18n/index.ts";
 import {
-  BranchName,
+  type BranchName,
   type CommitSha,
-  CountVo,
   DEFAULT_GATE3_RISK_MATRIX_DTO,
-  DEFAULT_TAG_BRANCH_PATTERN,
   FlagVo,
   type Gate3ReasonCodeValue,
   Gate3ReasonCodeVo,
-  HeadCiStateVo,
   IssueKeyVo,
   IssueNumber,
+  LabelName,
   MergeConflictActionVo,
-  PositiveIntVo,
+  type PositiveIntVo,
   PullRequestReviewStateVo,
   TagBranchPatternVo,
   TextVo,
@@ -45,8 +43,13 @@ import type {
 } from "../interfaces/IReleasePromotionLogic.ts";
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
-const branchStr = (b: BranchName | string): string =>
-  (b instanceof BranchName ? b.getValue() : String(b ?? "")).trim();
+const DEFAULT_AI_LABEL_VO = new LabelName(DEFAULT_AI_LABEL);
+const LABEL_AUTO_RELEASE_BLOCKED_VO = new LabelName(LABEL_AUTO_RELEASE_BLOCKED);
+const LABEL_AUTO_RELEASE_ELIGIBLE_VO = new LabelName(
+  LABEL_AUTO_RELEASE_ELIGIBLE,
+);
+const LABEL_STATUS_WAIT_VO = new LabelName(LABEL_STATUS_WAIT);
+const DEFAULT_AUTO_REBASE_VO = new FlagVo(DEFAULT_AUTO_REBASE_ON_CONFLICT);
 
 @injectable()
 export class ReleasePromotionLogic implements IReleasePromotionLogic {
@@ -88,25 +91,21 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     prState,
     prLabels,
     linkedIssueLabels = [],
-    aiLabel = DEFAULT_AI_LABEL,
+    aiLabel = DEFAULT_AI_LABEL_VO,
     headCiState,
     headBranch,
     tagPattern,
-    isProjectIntegrationPr = false,
-    isDraft = false,
+    isProjectIntegrationPr,
+    isDraft,
     locale = DEFAULT_LOCALE,
   }: Parameters<
     IReleasePromotionLogic["evaluateReleasePromotion"]
   >[0]): ReleasePromotionDecisionDto {
-    const isProjectIntegration =
-        isProjectIntegrationPr instanceof FlagVo
-          ? isProjectIntegrationPr.getValue()
-          : Boolean(isProjectIntegrationPr),
-      draftFlag =
-        isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
+    const isProjectIntegration = isProjectIntegrationPr?.getValue() === true,
+      draftFlag = isDraft?.getValue() === true;
     if (
       draftFlag ||
-      String(prState ?? "").toLowerCase() !== "open" ||
+      prState.getValue().toLowerCase() !== "open" ||
       this.isReleaseCandidatePr({ headBranch, tagPattern }) ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
@@ -118,12 +117,15 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
         reason: new TextVo("Skipped."),
       };
     const msg = getMessages(locale),
-      blocked = this.riskLogic.hasLabel(prLabels, LABEL_AUTO_RELEASE_BLOCKED),
-      eligible = this.riskLogic.hasLabel(prLabels, LABEL_AUTO_RELEASE_ELIGIBLE),
-      ciState =
-        headCiState instanceof HeadCiStateVo
-          ? headCiState.getValue()
-          : (headCiState ?? null);
+      blocked = this.riskLogic.hasLabel(
+        prLabels,
+        LABEL_AUTO_RELEASE_BLOCKED_VO,
+      ),
+      eligible = this.riskLogic.hasLabel(
+        prLabels,
+        LABEL_AUTO_RELEASE_ELIGIBLE_VO,
+      ),
+      ciState = headCiState?.getValue() ?? null;
     if (!blocked && eligible)
       return {
         issueNumber,
@@ -162,17 +164,12 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     };
   }
   private isReleaseCandidatePr(input: {
-    readonly headBranch?: BranchName | string | null;
-    readonly tagPattern?: TagBranchPatternVo | string | null;
+    readonly headBranch?: BranchName | null;
+    readonly tagPattern?: TagBranchPatternVo | null;
   }): boolean {
-    const head = branchStr(input.headBranch ?? "");
+    const head = input.headBranch?.getValue().trim() ?? "";
     if (!head) return false;
-    const pattern =
-      input.tagPattern instanceof TagBranchPatternVo
-        ? input.tagPattern
-        : new TagBranchPatternVo(
-            input.tagPattern ?? DEFAULT_TAG_BRANCH_PATTERN,
-          );
+    const pattern = input.tagPattern ?? TagBranchPatternVo.default();
     return pattern.isValid()
       ? pattern.extractVersion(head) !== null
       : TagBranchPatternVo.default().extractVersion(head) !== null;
@@ -186,34 +183,23 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
         shouldMerge: new FlagVo(false),
         reasonCode: new Gate3ReasonCodeVo(reasonCode),
       }),
-      has = (l: string): boolean => this.riskLogic.hasLabel(prLabels, l),
-      hasInIssue = (l: string): boolean =>
+      has = (l: LabelName): boolean => this.riskLogic.hasLabel(prLabels, l),
+      hasInIssue = (l: LabelName): boolean =>
         this.riskLogic.hasLabel(issueLabels, l),
-      exceeds = (
-        value: number,
-        max?: PositiveIntVo | number | null,
-      ): boolean => {
-        const n = max instanceof PositiveIntVo ? max.getValue() : max;
-        return typeof n === "number" && n > 0 && value > n;
-      },
-      gate3Enabled =
-        gate3?.enabled instanceof FlagVo
-          ? gate3.enabled.getValue()
-          : gate3?.enabled;
+      exceeds = (value: number, max?: PositiveIntVo | null): boolean =>
+        Boolean(max?.isValid() && value > max.getValue()),
+      gate3Enabled = gate3?.enabled?.getValue();
     // リリース候補 PR（tag ブランチ head）は gate3 設定に関わらず自動マージ禁止（develop へのマージは人間が判断する）。
     if (this.isReleaseCandidatePr(input)) return no("release_candidate_pr");
     if (gate3Enabled !== true) return no("disabled");
-    const aiLabel = String(input.aiLabel ?? DEFAULT_AI_LABEL);
+    const aiLabel = input.aiLabel ?? DEFAULT_AI_LABEL_VO;
     if (!has(aiLabel) && !hasInIssue(aiLabel)) return no("missing_ai_label");
-    if (!has(LABEL_AUTO_RELEASE_ELIGIBLE)) return no("missing_eligible_label");
-    if (has(LABEL_AUTO_RELEASE_BLOCKED)) return no("blocked_label");
-    if (has(LABEL_STATUS_WAIT) || hasInIssue(LABEL_STATUS_WAIT))
+    if (!has(LABEL_AUTO_RELEASE_ELIGIBLE_VO))
+      return no("missing_eligible_label");
+    if (has(LABEL_AUTO_RELEASE_BLOCKED_VO)) return no("blocked_label");
+    if (has(LABEL_STATUS_WAIT_VO) || hasInIssue(LABEL_STATUS_WAIT_VO))
       return no("wait_label");
-    const draftFlag =
-      input.isDraft instanceof FlagVo
-        ? input.isDraft.getValue()
-        : input.isDraft === true;
-    if (draftFlag) return no("not_mergeable");
+    if (input.isDraft?.getValue() === true) return no("not_mergeable");
     const { impact, severity } =
       this.riskLogic.extractRiskFromLabels(issueLabels);
     if (!impact || !severity) return no("missing_risk_labels");
@@ -251,22 +237,18 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
           ? input.changedFileStats.filter(
               (f) =>
                 !this.diffGuardrailLogic.isTestPath(
-                  f.filename instanceof TextVo
-                    ? f.filename.getValue()
-                    : f.filename,
+                  f.filename.getValue(),
                   testDirs,
                 ),
             )
           : input.changedFileStats
         : null,
-      unwrapLines = (v: CountVo | number): number =>
-        v instanceof CountVo ? v.getValue() : v,
       effectiveChangedFiles =
         countedStats !== null ? countedStats.length : input.changedFiles,
       effectiveChangedLines =
         countedStats !== null
           ? countedStats.reduce(
-              (s, f) => s + unwrapLines(f.additions) + unwrapLines(f.deletions),
+              (s, f) => s + f.additions.getValue() + f.deletions.getValue(),
               0,
             )
           : input.changedLines;
@@ -286,10 +268,10 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     if (input.unresolvedReviewComments > 0)
       return no("unresolved_review_comments");
     if (input.isParentProjectPr) return no("parent_project_pr");
-    const exclChild = input.gate3.excludeProjectChildPr;
-    const excludeChild =
-      exclChild instanceof FlagVo ? exclChild.getValue() : exclChild === true;
-    if (excludeChild && input.isProjectChildPr === true)
+    if (
+      input.gate3.excludeProjectChildPr?.getValue() === true &&
+      input.isProjectChildPr === true
+    )
       return no("project_child_pr");
     return { shouldMerge: new FlagVo(true), reasonCode: Gate3ReasonCodeVo.Ok };
   }
@@ -297,7 +279,7 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     {
       mergeable,
       mergeableState = "",
-      autoRebaseOnConflict = DEFAULT_AUTO_REBASE_ON_CONFLICT,
+      autoRebaseOnConflict = DEFAULT_AUTO_REBASE_VO,
       locale = DEFAULT_LOCALE,
     }: Parameters<IReleasePromotionLogic["evaluateMergeConflictAction"]>[0],
     localeOverride?: Parameters<
@@ -307,10 +289,7 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     const state = String(mergeableState ?? "")
         .trim()
         .toLowerCase(),
-      allowRebase =
-        autoRebaseOnConflict instanceof FlagVo
-          ? autoRebaseOnConflict.getValue()
-          : autoRebaseOnConflict;
+      allowRebase = autoRebaseOnConflict.getValue();
     return mergeable === false || state === "dirty" || state === "behind"
       ? allowRebase
         ? {
@@ -365,8 +344,8 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
   }: Parameters<
     IReleasePromotionLogic["shouldExplicitlyCloseLinkedIssueAfterMerge"]
   >[0]): boolean {
-    const b = branchStr(baseBranch),
-      d = branchStr(defaultBranch);
+    const b = baseBranch.getValue().trim(),
+      d = defaultBranch.getValue().trim();
     return Boolean(b && d && b !== d);
   }
   private matchesProjectBasePattern(
@@ -376,11 +355,7 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     >[0]["projectBasePattern"],
   ): boolean {
     if (!branch) return false;
-    const pat = (
-      rawPattern && typeof rawPattern === "object" && "getValue" in rawPattern
-        ? rawPattern.getValue()
-        : String(rawPattern ?? "")
-    ).trim();
+    const pat = (rawPattern?.getValue() ?? "").trim();
     const effective = pat.includes(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER)
       ? pat
       : DEFAULT_PROJECT_BASE_BRANCH_PATTERN;
@@ -398,12 +373,11 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
   }: Parameters<
     IReleasePromotionLogic["classifyLoopMergeTrigger"]
   >[0]): LoopMergeTriggerKind | null {
-    const head = branchStr(headBranch ?? ""),
-      base = branchStr(baseBranch ?? ""),
-      def = branchStr(defaultBranch ?? "");
+    const head = headBranch?.getValue().trim() ?? "",
+      base = baseBranch?.getValue().trim() ?? "",
+      def = defaultBranch?.getValue().trim() ?? "";
     if (!head || !base || (def && base === def)) return null;
-    if (this.isReleaseCandidatePr({ headBranch: head, tagPattern }))
-      return null;
+    if (this.isReleaseCandidatePr({ headBranch, tagPattern })) return null;
     const isBaseProject = this.matchesProjectBasePattern(
       base,
       projectBasePattern,
@@ -414,7 +388,7 @@ export class ReleasePromotionLogic implements IReleasePromotionLogic {
     );
     if (isBaseProject && !isHeadProject) return "child_to_project_base";
     const isBaseTag = this.isReleaseCandidatePr({
-      headBranch: base,
+      headBranch: baseBranch,
       tagPattern,
     });
     if (!isBaseTag) return null;

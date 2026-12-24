@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CountVo, FlagVo, RiskImpact } from "../core/entities/vo/index.ts";
+import {
+  toPositiveIntVoOrNull,
+  toRiskFloorVoList,
+  toTrimmedTextVoList,
+} from "../core/entities/utility/index.ts";
+import type { RiskFloorVo } from "../core/entities/vo/index.ts";
+import {
+  CountVo,
+  FlagVo,
+  RiskImpact,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const logic = new RiskLogic({} as never);
@@ -17,8 +28,14 @@ const floor = (
   logic
     .deriveMinimumImpact({
       guardrailResult: g,
-      maxChangedFiles,
-      maxChangedLines,
+      maxChangedFiles:
+        maxChangedFiles === undefined
+          ? undefined
+          : toPositiveIntVoOrNull(maxChangedFiles),
+      maxChangedLines:
+        maxChangedLines === undefined
+          ? undefined
+          : toPositiveIntVoOrNull(maxChangedLines),
     })
     .getValue();
 
@@ -61,15 +78,15 @@ describe("maxImpact", () => {
 });
 
 describe("deriveMinimumImpact / deriveMinimumSeverity: riskFloors (#1052)", () => {
-  const floors = [
+  const floors = toRiskFloorVoList([
     { globs: ["src/auth/**"], impact: "High", severity: "Low" },
     { globs: ["src/**"], impact: "Medium", severity: "Medium" },
-  ] as const;
-  const impactOf = (paths: string[], riskFloors?: typeof floors | []) =>
+  ]);
+  const impactOf = (paths: string[], riskFloors?: readonly RiskFloorVo[]) =>
     logic
       .deriveMinimumImpact({
         guardrailResult: guard(true, 1, 1),
-        changedPaths: paths,
+        changedPaths: toTrimmedTextVoList(paths),
         riskFloors,
       })
       .getValue();
@@ -86,20 +103,23 @@ describe("deriveMinimumImpact / deriveMinimumSeverity: riskFloors (#1052)", () =
   it("既存下限（違反）と最大値合成する", () => {
     const r = logic.deriveMinimumImpact({
       guardrailResult: guard(false, 1, 1),
-      changedPaths: ["README.md"],
+      changedPaths: [new TextVo("README.md")],
       riskFloors: floors,
     });
     assert.equal(r.getValue(), "High");
   });
   it("複数ルール一致時は Severity も各軸の最大値", () => {
     const s = logic.deriveMinimumSeverity({
-      changedPaths: ["src/auth/login.ts"],
+      changedPaths: [new TextVo("src/auth/login.ts")],
       riskFloors: floors,
     });
     assert.equal(s.getValue(), "Medium");
     assert.equal(
       logic
-        .deriveMinimumSeverity({ changedPaths: ["a.md"], riskFloors: floors })
+        .deriveMinimumSeverity({
+          changedPaths: [new TextVo("a.md")],
+          riskFloors: floors,
+        })
         .getValue(),
       "Low",
     );

@@ -6,12 +6,10 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type { SyncParentAssessmentDto } from "../../../core/entities/dto/index.ts";
 import {
-  BodyVo,
   IssueEventTypeVo,
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
-  TextVo,
   TitleVo,
   VERSION_BUMP_VALUES,
   VersionBumpVo,
@@ -56,17 +54,13 @@ export class SyncLogic implements ISyncLogic {
     issueState,
     currentLabels,
     issueEvents = [],
-    triggerLabel = "",
+    triggerLabel,
     hasParent = false,
     parentInDifferentRepository = false,
   }: Parameters<
     ISyncLogic["evaluateSyncEligibility"]
   >[0]): ProjectDecompositionEligibilityDto {
-    if (
-      String(issueState ?? "")
-        .trim()
-        .toLowerCase() !== "open"
-    )
+    if (issueState.getValue().trim().toLowerCase() !== "open")
       return {
         eligible: false,
         skipWithoutEscalation: true,
@@ -130,23 +124,13 @@ export class SyncLogic implements ISyncLogic {
       ),
       found = new Map<string, ExistingSyncedIssue>();
     for (const sub of existingSubIssues) {
-      const rawRepo =
-          sub.repository instanceof RepositorySlug
-            ? sub.repository.getValue()
-            : String(sub.repository ?? ""),
-        repoSlug = rawRepo.trim().toLowerCase(),
-        num =
-          typeof sub.issueNumber === "number"
-            ? sub.issueNumber
-            : sub.issueNumber.getValue(),
-        title =
-          sub.title instanceof TextVo
-            ? sub.title.getValue().trim()
-            : String(sub.title ?? "").trim();
+      const repoSlug = (sub.repository?.getValue() ?? "").trim().toLowerCase(),
+        num = sub.issueNumber.getValue(),
+        title = (sub.title?.getValue() ?? "").trim();
       if (repoSlug && allowed.has(repoSlug) && num > 0 && !found.has(repoSlug))
         found.set(repoSlug, { repository: repoSlug, issueNumber: num, title });
     }
-    const bodyStr = String(parentBody ?? "");
+    const bodyStr = parentBody?.getValue() ?? "";
     for (const m of bodyStr.matchAll(SYNC_CHILD_MARKER_RE)) {
       const repoSlug = (m[1] ?? "").trim().toLowerCase(),
         num = Number(m[2] ?? 0);
@@ -270,10 +254,7 @@ export class SyncLogic implements ISyncLogic {
     parentEvents = [],
     parentBody,
   }: Parameters<ISyncLogic["isSyncParentIssue"]>[0]): boolean {
-    const bodyStr =
-      parentBody instanceof BodyVo
-        ? parentBody.getValue()
-        : String(parentBody ?? "");
+    const bodyStr = parentBody?.getValue() ?? "";
     if (
       bodyStr.includes(PROJECT_SYNCED_MARKER) ||
       /<!--\s*ai-sync-child:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+\s*-->/i.test(
@@ -326,26 +307,12 @@ export class SyncLogic implements ISyncLogic {
       })
     )
       return { shouldComplete: false, reason: "Not a Sync parent issue." };
-    const parentStateStr = (
-      typeof parentState === "string"
-        ? parentState
-        : String(parentState?.getValue() ?? "")
-    )
-      .trim()
-      .toLowerCase();
-    if (parentStateStr === "closed")
+    if (parentState.getValue().trim().toLowerCase() === "closed")
       return { shouldComplete: false, reason: "Parent issue is closed." };
-    const parentRepoLower = (
-        parentRepository instanceof RepositorySlug
-          ? parentRepository.getValue()
-          : String(parentRepository ?? "")
-      )
+    const parentRepoLower = (parentRepository?.getValue() ?? "")
         .trim()
         .toLowerCase(),
-      bodyStr =
-        parentBody instanceof BodyVo
-          ? parentBody.getValue()
-          : String(parentBody ?? ""),
+      bodyStr = parentBody?.getValue() ?? "",
       expectedMarkerKeys = new Set<string>();
     for (const m of bodyStr.matchAll(SYNC_CHILD_MARKER_RE)) {
       const repoSlug = (m[1] ?? "").trim().toLowerCase(),
@@ -354,19 +321,11 @@ export class SyncLogic implements ISyncLogic {
     }
     if (subIssues.length === 0 && expectedMarkerKeys.size === 0)
       return { shouldComplete: false, reason: "No synced child issues." };
-    const stateOf = (st: unknown): string =>
-      (typeof st === "string"
-        ? st
-        : st &&
-            typeof (st as { getValue?: () => unknown }).getValue === "function"
-          ? String((st as { getValue: () => unknown }).getValue())
-          : ""
-      )
-        .trim()
-        .toLowerCase();
     const subKeys = new Set<string>();
     for (const sub of subIssues) {
-      const repoKey = (sub.repository ?? parentRepoLower).trim().toLowerCase();
+      const repoKey = (sub.repository?.getValue() ?? parentRepoLower)
+        .trim()
+        .toLowerCase();
       if (repoKey) subKeys.add(`${repoKey}#${sub.issueNumber.getValue()}`);
     }
     const missingMarkers = [...expectedMarkerKeys].filter(
@@ -377,14 +336,16 @@ export class SyncLogic implements ISyncLogic {
         shouldComplete: false,
         reason: `Unresolved synced child issue(s): ${missingMarkers.join(", ")}.`,
       };
-    const openChildren = subIssues.filter((c) => stateOf(c.state) !== "closed");
+    const openChildren = subIssues.filter(
+      (c) => (c.state?.getValue() ?? "").trim().toLowerCase() !== "closed",
+    );
     if (openChildren.length > 0)
       return {
         shouldComplete: false,
         reason: `Open synced child issue(s): ${openChildren
           .map(
             (c) =>
-              `${c.repository ? c.repository : ""}#${c.issueNumber.getValue()}`,
+              `${c.repository ? c.repository.getValue() : ""}#${c.issueNumber.getValue()}`,
           )
           .join(", ")}.`,
       };
@@ -399,16 +360,10 @@ export class SyncLogic implements ISyncLogic {
   }: Parameters<
     ISyncLogic["resolveSyncParentAssessment"]
   >[0]): SyncParentAssessmentDto {
-    const table = parseRiskTable(
-        parentBody instanceof BodyVo
-          ? parentBody.getValue()
-          : (parentBody ?? ""),
-      ),
+    const table = parseRiskTable(parentBody?.getValue() ?? ""),
       fromLabels = this.riskLogic.extractRiskFromLabels(parentLabels),
       labels = new Set(
-        parentLabels.map((l) =>
-          (typeof l === "string" ? l : l.getValue()).trim().toLowerCase(),
-        ),
+        parentLabels.map((l) => l.getValue().trim().toLowerCase()),
       ),
       bump = VERSION_BUMP_VALUES.findLast((v) =>
         labels.has(`${LABEL_PREFIX_VERSION}${v}`),

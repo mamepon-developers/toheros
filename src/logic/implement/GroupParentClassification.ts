@@ -4,7 +4,7 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import type { ClientIssueEventDto } from "../../../core/entities/dto/index.ts";
 import {
-  BodyVo,
+  type BodyVo,
   IssueEventTypeVo,
   KanbanStatus,
   type LabelName,
@@ -17,9 +17,9 @@ import type { IKanbanLogic } from "../interfaces/IKanbanLogic.ts";
  */
 export function isGroupParentIssue(
   kanbanLogic: Pick<IKanbanLogic, "resolveLatestStatus">,
-  labels: readonly (LabelName | string)[],
+  labels: readonly LabelName[],
   events: readonly ClientIssueEventDto[] = [],
-  body?: BodyVo | string | null,
+  body?: BodyVo | null,
 ): boolean {
   const cur = kanbanLogic.resolveLatestStatus(labels, events);
   if (cur?.isGroup() || cur?.equals(KanbanStatus.Done)) return true;
@@ -37,7 +37,7 @@ export function isGroupParentIssue(
     }
   }
   if (kind !== null) return kind === "group";
-  const s = body instanceof BodyVo ? body.getValue() : String(body ?? "");
+  const s = body?.getValue() ?? "";
   return [PROJECT_DECOMPOSED_MARKER, PROJECT_INTEGRATION_PR_LINE_MARKER].some(
     (m) => s.includes(m),
   );

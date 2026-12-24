@@ -199,7 +199,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
       headCiState: ctx.headCiState ?? null,
       headBranch: ctx.pullRequest.headBranch,
       tagPattern: ctx.config.branches?.tag,
-      isProjectIntegrationPr: isProjectIntegration,
+      isProjectIntegrationPr: new FlagVo(isProjectIntegration),
       locale: ctx.config.locale.getValue(),
     });
     // prepare 時点で既に昇格条件を満たしていた場合（競合解消不可・autoRebase 無効等での hold）は直接マージへバイパスしない。
@@ -226,7 +226,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           headCiState: effectiveCiState,
           headBranch: ctx.pullRequest.headBranch,
           tagPattern: ctx.config.branches?.tag,
-          isProjectIntegrationPr: isProjectIntegration,
+          isProjectIntegrationPr: new FlagVo(isProjectIntegration),
           locale: ctx.config.locale.getValue(),
         });
       if (promo.shouldPromote.getValue()) {

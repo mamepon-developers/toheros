@@ -17,15 +17,15 @@ export type { ProjectDecompositionEligibilityDto };
 
 export interface IParentSplitLogic {
   parseParentSplitUnits(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
   ): readonly ParentSplitUnitDto[];
   /** 親分割の実行可否。既存の Sub-issue の有無は判定に使わない。 */
   evaluateParentSplitEligibility(input: {
-    readonly issueState: ItemStateVo | string;
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueState: ItemStateVo;
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly triggerLabel?: LabelName | string;
-    readonly aiLabel?: LabelName | string;
+    readonly triggerLabel?: LabelName | null;
+    readonly aiLabel?: LabelName;
     readonly hasParent?: boolean;
     readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
@@ -33,18 +33,18 @@ export interface IParentSplitLogic {
   planParentSplit(input: {
     readonly units: readonly ParentSplitUnitDto[];
     readonly parentRepository: RepositorySlug;
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
     readonly existingSubIssues?: readonly Pick<
       IssueContextDto,
       "repository" | "issueNumber" | "title"
     >[];
   }): ParentSplitPlanDto;
   readParentSplitRecords(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
   ): readonly ParentSplitRecordDto[];
   /** 既存の記録とマージして管理ブロックを書き込む（ブロック外の本文は変えない）。 */
   writeParentSplitRecords(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
     records: readonly ParentSplitRecordDto[],
   ): BodyVo;
 }

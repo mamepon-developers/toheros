@@ -2,6 +2,11 @@ import { getMessages } from "../../../core/entities/constants/index.ts";
 import type { BoardConfigDto } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import {
+  toLabelNameList,
+  toOptionalTextVo,
+  toTrimmedTextVoList,
+} from "../../../core/entities/utility/index.ts";
+import {
   LabelName,
   RISK_LEVEL_VALUES,
   type RiskImpact,
@@ -53,7 +58,14 @@ export function resolveUpwardRiskUpdate(input: {
   readonly locale: SupportedLocale;
 }): RiskElevationResolution {
   if (input.riskLogic) {
-    return input.riskLogic.resolveRiskElevation(input);
+    return input.riskLogic.resolveRiskElevation({
+      currentLabels: toLabelNameList(input.currentLabels),
+      decidedImpact: input.decidedImpact,
+      decidedSeverity: input.decidedSeverity,
+      reason: toOptionalTextVo(input.reason),
+      candidatePaths: toTrimmedTextVoList(input.candidatePaths),
+      locale: input.locale,
+    });
   }
   const msg = getMessages(input.locale),
     set = new Set(

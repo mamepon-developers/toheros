@@ -28,7 +28,7 @@ import {
   type CountVo,
   ItemStateVo,
   type KanbanStatus,
-  type LabelName,
+  LabelName,
   RevisePrOutcomeVo,
   ThinkResultStatusVo,
   TransitionEventVo,
@@ -130,7 +130,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
             ctx.linkedIssue &&
               this.riskLogic.hasLabel(
                 ctx.linkedIssue.labels,
-                LABEL_STATUS_WAIT,
+                new LabelName(LABEL_STATUS_WAIT),
               ),
           );
         if (!startedInWait) return false;

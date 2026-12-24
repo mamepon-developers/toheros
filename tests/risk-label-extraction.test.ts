@@ -25,7 +25,9 @@ function resolveRiskLogic(): IRiskLogic {
 const logic = resolveRiskLogic();
 
 const extract = (labels: readonly (LabelName | string)[]) => {
-  const r = logic.extractRiskFromLabels(labels);
+  const r = logic.extractRiskFromLabels(
+    labels.map((l) => (l instanceof LabelName ? l : new LabelName(l))),
+  );
   return {
     impact: r.impact ? r.impact.getValue() : null,
     severity: r.severity ? r.severity.getValue() : null,
@@ -150,7 +152,10 @@ describe("extractRiskFromLabels boundaries", () => {
   });
 
   it("戻り値は RiskImpact / RiskSeverity のインスタンスで静的インスタンスと等価", () => {
-    const r = logic.extractRiskFromLabels(["impact:high", "severity:low"]);
+    const r = logic.extractRiskFromLabels([
+      new LabelName("impact:high"),
+      new LabelName("severity:low"),
+    ]);
     assert.ok(r.impact instanceof RiskImpact);
     assert.ok(r.severity instanceof RiskSeverity);
     assert.ok(r.impact.equals(RiskImpact.High));

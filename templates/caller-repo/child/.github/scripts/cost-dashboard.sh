@@ -409,17 +409,16 @@ var BranchLogic = class {
     return pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).map(esc).join(replacement);
   }
   expandPattern(pattern, issueNumber) {
-    const vo = issueNumber instanceof IssueNumber ? issueNumber : new IssueNumber(issueNumber);
-    if (!vo.isValid())
+    if (!issueNumber.isValid())
       throw new Error(
-        `Invalid issue number for branch name pattern: ${String(vo.getValue())}`
+        `Invalid issue number for branch name pattern: ${String(issueNumber.getValue())}`
       );
     if (typeof pattern !== "string" || pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).length - 1 !== 1) {
       throw new Error(
         `Branch name pattern must contain ${BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER} exactly once: ${String(pattern)}`
       );
     }
-    const expanded = pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).join(String(vo.getValue()));
+    const expanded = pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).join(String(issueNumber.getValue()));
     if (/\{\{|\}\}/.test(expanded))
       throw new Error(
         `Branch name pattern contains unresolved placeholder: ${pattern}`

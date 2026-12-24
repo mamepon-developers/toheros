@@ -40,7 +40,7 @@ export interface IRevisionLogic {
   ): number;
   selectRevisionReplyTargetComments(
     inlineComments?: readonly ClientReviewCommentDto[],
-    targetReviewId?: CountVo | number | null,
+    targetReviewId?: CountVo | null,
   ): readonly ClientReviewCommentDto[];
   sanitizeRevisionReplies(
     replies: unknown,
@@ -77,25 +77,25 @@ export interface IRevisionLogic {
     input: {
       readonly reviews?: readonly ClientPullRequestReviewDto[];
       readonly inlineComments?: readonly ClientReviewCommentDto[];
-      readonly targetReviewId?: CountVo | number | null;
+      readonly targetReviewId?: CountVo | null;
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,
   ): string;
   evaluateReviewRevision(
     input: {
-      readonly prState: ItemStateVo | string;
-      readonly prLabels: readonly (LabelName | string)[];
-      readonly linkedIssueLabels?: readonly (LabelName | string)[];
+      readonly prState: ItemStateVo;
+      readonly prLabels: readonly LabelName[];
+      readonly linkedIssueLabels?: readonly LabelName[];
       readonly reviews?: readonly ClientPullRequestReviewDto[];
       readonly inlineComments?: readonly ClientReviewCommentDto[];
-      readonly targetReviewId?: CountVo | number | null;
+      readonly targetReviewId?: CountVo | null;
       readonly failedCheckRuns?: readonly ClientFailedCheckRunDto[];
-      readonly isCiFailureTrigger?: FlagVo | boolean;
-      readonly priorRevisionCount?: CountVo | number;
-      readonly maxReviewIterations?: PositiveIntVo | number;
-      readonly aiLabel?: LabelName | string;
-      readonly isDraft?: FlagVo | boolean;
+      readonly isCiFailureTrigger?: FlagVo;
+      readonly priorRevisionCount?: CountVo;
+      readonly maxReviewIterations?: PositiveIntVo | null;
+      readonly aiLabel?: LabelName;
+      readonly isDraft?: FlagVo;
       readonly locale?: SupportedLocale;
     },
     locale?: SupportedLocale,

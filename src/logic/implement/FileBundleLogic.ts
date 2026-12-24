@@ -87,13 +87,13 @@ const BUNDLE_HEADER =
   "## 事前抽出された変更候補ファイルの型定義・シグネチャ抜粋（Prepare 自動添付）\n" +
   "※ 以下は Issue 仕様書内のパスから自動抽出した型定義・シグネチャ抜粋です（`protectedGlobs` 該当パスは除外済み）。編集対象の全体構造・依存型の把握に活用し、実装本文の前後行が必要な箇所のみ `Read` で確認してください。\n";
 
-const unwrapStr = (v: TextVo | string): string =>
-  v instanceof TextVo ? v.getValue() : v;
-
-const resolveLimit = (
-  vo: PositiveIntVo | undefined,
-  fallback: number,
-): number => (vo instanceof PositiveIntVo ? vo.getValue() : fallback);
+const DEFAULT_MAX_FILES_VO = new PositiveIntVo(DEFAULT_FILE_BUNDLE_MAX_FILES);
+const DEFAULT_MAX_BYTES_PER_FILE_VO = new PositiveIntVo(
+  DEFAULT_FILE_BUNDLE_MAX_BYTES_PER_FILE,
+);
+const DEFAULT_MAX_TOTAL_BYTES_VO = new PositiveIntVo(
+  DEFAULT_FILE_BUNDLE_MAX_TOTAL_BYTES,
+);
 
 /** マルチバイト文字を壊さずに `maxBytes`（UTF-8）以内へ切り詰める。 */
 function sliceUtf8ByBytes(text: string, maxBytes: number): string {
@@ -527,8 +527,8 @@ export class FileBundleLogic implements IFileBundleLogic {
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
   ) {}
 
-  extractCandidatePaths(issueBody: TextVo | string): readonly string[] {
-    const text = unwrapStr(issueBody ?? "");
+  extractCandidatePaths(issueBody: TextVo): readonly string[] {
+    const text = issueBody.getValue();
     if (!text) return [];
     const seen = new Set<string>();
     const out: string[] = [];
@@ -545,13 +545,13 @@ export class FileBundleLogic implements IFileBundleLogic {
   }
 
   filterEditablePaths(
-    candidatePaths: readonly (TextVo | string)[],
-    protectedGlobs: readonly (TextVo | string)[],
+    candidatePaths: readonly TextVo[],
+    protectedGlobs: readonly TextVo[],
   ): readonly string[] {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const raw of candidatePaths) {
-      const p = unwrapStr(raw).trim();
+      const p = raw.getValue().trim();
       if (!p || seen.has(p)) continue;
       seen.add(p);
       if (this.diffGuardrailLogic.matchesAnyGlob(p, protectedGlobs).length > 0)
@@ -564,10 +564,13 @@ export class FileBundleLogic implements IFileBundleLogic {
   extractSignatureExcerpt(
     filePath: string,
     content: string,
-    maxBytes: number = DEFAULT_FILE_BUNDLE_MAX_BYTES_PER_FILE,
+    maxBytes?: PositiveIntVo | null,
   ): { readonly excerpt: string; readonly isExcerpted: boolean } {
+    const resolvedMaxBytes = (
+      maxBytes ?? DEFAULT_MAX_BYTES_PER_FILE_VO
+    ).getValue();
     const normalizedContent = String(content ?? "").replace(/\r\n/g, "\n");
-    if (!normalizedContent.trim() || maxBytes <= 0) {
+    if (!normalizedContent.trim() || resolvedMaxBytes <= 0) {
       return { excerpt: "", isExcerpted: normalizedContent.length > 0 };
     }
 
@@ -575,7 +578,7 @@ export class FileBundleLogic implements IFileBundleLogic {
     if (TS_JS_EXTENSIONS.has(ext)) {
       const sig = extractTsJsSignatures(normalizedContent);
       if (sig.excerpt.length > 0) {
-        const capped = truncateUtf8WithMarker(sig.excerpt, maxBytes);
+        const capped = truncateUtf8WithMarker(sig.excerpt, resolvedMaxBytes);
         return {
           excerpt: capped.text,
           isExcerpted: sig.omitted || capped.truncated,
@@ -585,7 +588,7 @@ export class FileBundleLogic implements IFileBundleLogic {
 
     const capped = truncateUtf8WithMarker(
       normalizedContent.trimEnd(),
-      maxBytes,
+      resolvedMaxBytes,
     );
     return {
       excerpt: capped.text,
@@ -604,18 +607,13 @@ export class FileBundleLogic implements IFileBundleLogic {
     limits?: FileBundleLimitsDto,
   ): TextVo {
     if (entries.length === 0) return new TextVo("");
-    const maxFiles = resolveLimit(
-      limits?.maxFiles,
-      DEFAULT_FILE_BUNDLE_MAX_FILES,
-    );
-    const maxBytesPerFile = resolveLimit(
-      limits?.maxBytesPerFile,
-      DEFAULT_FILE_BUNDLE_MAX_BYTES_PER_FILE,
-    );
-    const maxTotalBytes = resolveLimit(
-      limits?.maxTotalBytes,
-      DEFAULT_FILE_BUNDLE_MAX_TOTAL_BYTES,
-    );
+    const maxFiles = (limits?.maxFiles ?? DEFAULT_MAX_FILES_VO).getValue();
+    const maxBytesPerFile = (
+      limits?.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE_VO
+    ).getValue();
+    const maxTotalBytes = (
+      limits?.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES_VO
+    ).getValue();
 
     const headerWithGap = `${BUNDLE_HEADER}\n`;
     const headerBytes = utf8Bytes(headerWithGap);
@@ -683,18 +681,13 @@ export class FileBundleLogic implements IFileBundleLogic {
 
   buildBundle(input: BuildFileBundleInput): FileBundleResultDto {
     const protectedGlobs = input.protectedGlobs ?? [];
-    const maxFiles = resolveLimit(
-      input.limits?.maxFiles,
-      DEFAULT_FILE_BUNDLE_MAX_FILES,
-    );
-    const maxBytesPerFile = resolveLimit(
-      input.limits?.maxBytesPerFile,
-      DEFAULT_FILE_BUNDLE_MAX_BYTES_PER_FILE,
-    );
-    const maxTotalBytes = resolveLimit(
-      input.limits?.maxTotalBytes,
-      DEFAULT_FILE_BUNDLE_MAX_TOTAL_BYTES,
-    );
+    const maxFilesVo = input.limits?.maxFiles ?? DEFAULT_MAX_FILES_VO;
+    const maxBytesPerFileVo =
+      input.limits?.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE_VO;
+    const maxTotalBytesVo =
+      input.limits?.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES_VO;
+    const maxFiles = maxFilesVo.getValue();
+    const maxTotalBytes = maxTotalBytesVo.getValue();
 
     const headerWithGap = `${BUNDLE_HEADER}\n`;
     const headerBytes = utf8Bytes(headerWithGap);
@@ -724,7 +717,7 @@ export class FileBundleLogic implements IFileBundleLogic {
       const extracted = this.extractSignatureExcerpt(
         normalized,
         cand.content.getValue(),
-        maxBytesPerFile,
+        maxBytesPerFileVo,
       );
       if (!extracted.excerpt.trim()) continue;
 

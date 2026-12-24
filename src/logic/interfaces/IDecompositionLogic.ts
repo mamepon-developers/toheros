@@ -4,11 +4,11 @@ import type {
   RiskMatrixDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
+  BodyVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
   LabelName,
-  RiskMatrixPlain,
 } from "../../../core/entities/vo/index.ts";
 
 export type DecompositionMode = "group" | "sync";
@@ -48,24 +48,24 @@ export type ProjectDecompositionEligibilityDto = {
 
 export interface IDecompositionLogic {
   evaluateDecompositionEligibility(input: {
-    readonly issueState: ItemStateVo | string;
-    readonly issueBody?: string | null;
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueState: ItemStateVo;
+    readonly issueBody?: BodyVo | null;
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly triggerLabel?: LabelName | string;
-    readonly aiLabel?: LabelName | string;
+    readonly triggerLabel?: LabelName | null;
+    readonly aiLabel?: LabelName;
     readonly hasParent?: boolean;
     readonly existingSubIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
   resolveDecompositionMode(input: {
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly triggerLabel?: LabelName | string;
+    readonly triggerLabel?: LabelName | null;
   }): DecompositionMode | null;
   normalizeDecomposedChildTask(
     task: RawChildTaskInputDto,
-    riskMatrix?: RiskMatrixDto | RiskMatrixPlain,
+    riskMatrix?: RiskMatrixDto,
   ): ProjectChildTaskDto & { readonly initialStatus: KanbanStatus };
   /** `depends_on` から表示専用の依存グラフとクリティカルパスを算出する（遷移・着手順は強制しない）。 */
   resolveChildTaskDependencyGraph(
@@ -87,7 +87,7 @@ export interface IDecompositionLogic {
     readonly configuredChildren?: readonly string[];
   }): readonly ResolvedTargetRepositoryDto[];
   formatIssueReference(
-    issueNumber: IssueNumber | number,
+    issueNumber: IssueNumber,
     repository: string,
     parentRepository: string,
   ): string;

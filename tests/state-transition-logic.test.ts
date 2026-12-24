@@ -664,12 +664,14 @@ describe("受け入れ条件ガード acceptance_criteria_satisfied と Wait 同
     );
     assert.equal(
       logic.isAcceptanceCriteriaSatisfied(
-        "- [x] 達成済み\n- [ ] ~~取り消し線~~\n- [ ] 対象外 (N/A)",
+        new BodyVo("- [x] 達成済み\n- [ ] ~~取り消し線~~\n- [ ] 対象外 (N/A)"),
       ),
       true,
     );
     assert.equal(
-      logic.isAcceptanceCriteriaSatisfied("- [x] 達成済み\n- [ ] 未達項目"),
+      logic.isAcceptanceCriteriaSatisfied(
+        new BodyVo("- [x] 達成済み\n- [ ] 未達項目"),
+      ),
       false,
     );
   });
