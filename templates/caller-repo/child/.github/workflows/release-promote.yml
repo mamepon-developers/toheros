@@ -43,7 +43,7 @@ jobs:
         !endsWith(github.event.sender.login, '[bot]') &&
         github.event.sender.type != 'Bot'
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-release-promote.yml@a8eaf0b6f42dcae4ed0417012fbb747362d314c9 # v4.6.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-release-promote.yml@b05e6631c63dd3ea1b432853024ff2769dfaf84b # v5.0.0
     with:
       pr-number: ${{ github.event.pull_request.number }}
       gh-app-id: ${{ vars.GH_APP_ID }}
