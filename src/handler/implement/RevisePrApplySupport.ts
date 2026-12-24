@@ -35,7 +35,7 @@ import {
   TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -57,7 +57,8 @@ import {
 @injectable()
 export class RevisePrApplySupport implements IRevisePrApplySupport {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -372,7 +373,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       ),
       replyTargets = isCiOnly
         ? []
-        : this.prMergeLogic.selectRevisionReplyTargetComments(
+        : this.revisionLogic.selectRevisionReplyTargetComments(
             ctx.inlineComments,
             targetRev?.id ?? ctx.targetReviewId,
           );
@@ -389,7 +390,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       .postComment(
         repo,
         prNum,
-        this.prMergeLogic.buildRevisionSummaryComment({
+        this.revisionLogic.buildRevisionSummaryComment({
           reviewerLogin: targetRev?.user?.login?.getValue(),
           reviewUrl: targetRev?.htmlUrl?.getValue(),
           iteration: dec.iteration,

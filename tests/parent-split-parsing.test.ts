@@ -11,10 +11,9 @@ import {
   UNIFIED_PR_SECTION_START_MARKER,
 } from "../core/entities/constants/index.ts";
 import { BodyVo } from "../core/entities/vo/index.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
+import { ParentSplitLogic } from "../src/logic/implement/ParentSplitLogic.ts";
 import { parseParentSplitUnits } from "../src/logic/implement/ParentSplitParsing.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const text = (...lines: string[]): string => lines.join("\n");
@@ -161,13 +160,9 @@ describe("parseParentSplitUnits", () => {
     );
   });
 
-  it("ProjectLogic は BodyVo を受け付けて委譲する", () => {
+  it("ParentSplitLogic は BodyVo を受け付けて委譲する", () => {
     const kanban = new KanbanLogic(),
-      logic = new ProjectLogic(
-        new BranchLogic(),
-        kanban,
-        new RiskLogic(kanban),
-      );
+      logic = new ParentSplitLogic(kanban, new RiskLogic(kanban));
     assert.deepEqual(
       logic.parseParentSplitUnits(new BodyVo("## a")),
       parseParentSplitUnits("## a"),

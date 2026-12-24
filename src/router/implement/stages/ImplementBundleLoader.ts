@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { inject, injectable, optional } from "inversify";
+import { inject, injectable } from "inversify";
 import type * as dto from "../../../../core/entities/dto/index.ts";
 import { resolveImplementArtifactPaths } from "../../../../core/entities/utility/index.ts";
 import * as vo from "../../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { ImplementContextDto } from "../../../handler/interfaces/IImplementHandler.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../../logic/interfaces/IRevisionLogic.ts";
 import type { IStageBundleLoader } from "../../interfaces/IStageBundleLoader.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
@@ -46,7 +46,7 @@ export class ImplementBundleLoader
   constructor(
     @inject(DI_TYPES.ImplementContextLoader) private readonly ctx: CtxLdr,
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly pm: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic) private readonly rev: IRevisionLogic,
     @inject(DI_TYPES.RouterConfigSource) private cfg: IRouterConfigSource,
     @inject(DI_TYPES.IssueContextResolver) private iss: IIssueContextResolver,
     @inject(DI_TYPES.ThinkPatchArtifactReader) private readonly ar: Ar,
@@ -151,7 +151,7 @@ export class ImplementBundleLoader
       };
     const { inlineComments: ic = [], targetReview: tr } =
         nextPrepared.resume ?? {},
-      targets = tr ? this.pm.selectRevisionReplyTargetComments(ic, tr.id) : [],
+      targets = tr ? this.rev.selectRevisionReplyTargetComments(ic, tr.id) : [],
       revisionSummary = this.ar.parseRevisionSummaryOrNull(
         parsed.rawPatchRecord.revisionSummary,
         targets.map((c) => c.id.getValue()),

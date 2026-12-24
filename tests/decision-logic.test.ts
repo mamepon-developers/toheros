@@ -8,13 +8,13 @@ import {
 } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic(),
   diff = new DiffGuardrailLogic(),
   risk = new RiskLogic(kanban),
-  pr = new PrMergeLogic(risk, kanban, diff);
+  pr = new RevisionLogic(risk, kanban);
 const ok = { eligible: true, reason: "ok" };
 
 describe("RiskLogic レイヤー 3 統合", () => {

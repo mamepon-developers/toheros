@@ -50,8 +50,8 @@ import type { IImplementHandler } from "../src/handler/interfaces/IImplementHand
 import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
+import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
@@ -454,7 +454,8 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         } as never,
         h.c.get(DI_TYPES.ConfigLogic),
         h.c.get(DI_TYPES.KanbanLogic),
-        h.c.get(DI_TYPES.PrMergeLogic),
+        h.c.get(DI_TYPES.ReleasePromotionLogic),
+        h.c.get(DI_TYPES.RevisionLogic),
         {
           repo: () => REPO,
           runUrl: () => new TextVo("https://e/run/1"),
@@ -551,7 +552,8 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         } as never,
         h.c.get(DI_TYPES.ConfigLogic),
         h.c.get(DI_TYPES.KanbanLogic),
-        h.c.get(DI_TYPES.PrMergeLogic),
+        h.c.get(DI_TYPES.ReleasePromotionLogic),
+        h.c.get(DI_TYPES.RevisionLogic),
         {
           repo: () => REPO,
           runUrl: () => new TextVo("https://e/run/2"),
@@ -788,7 +790,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     );
 
     const integrationBranch = c
-      .get<IProjectLogic>(DI_TYPES.ProjectLogic)
+      .get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic)
       .buildProjectBaseBranch(parent.issueNumber, config.branches.projectBase);
     const advCtx: AdvanceParentProjectContextDto = {
       repository: REPO,

@@ -11,15 +11,14 @@ import {
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic(),
-  prMerge = new PrMergeLogic(
-    new RiskLogic(kanban),
-    kanban,
-    new DiffGuardrailLogic(),
-  ),
+  risk = new RiskLogic(kanban),
+  prMerge = new ReleasePromotionLogic(risk, new DiffGuardrailLogic()),
+  revision = new RevisionLogic(risk, kanban),
   branch = new BranchLogic(),
   sha = (c: string) => new CommitSha(c.repeat(40)),
   review = (
@@ -151,9 +150,9 @@ describe("PrMergeLogic レビュー集計", () => {
     );
   });
   it("countHumanChangesRequestedReviews: Bot を除外し人間のみ数える", () => {
-    assert.equal(prMerge.countHumanChangesRequestedReviews([]), 0);
+    assert.equal(revision.countHumanChangesRequestedReviews([]), 0);
     assert.equal(
-      prMerge.countHumanChangesRequestedReviews([
+      revision.countHumanChangesRequestedReviews([
         review(1, C),
         review(2, C, "app[bot]", undefined, "Bot"),
         review(3, A),

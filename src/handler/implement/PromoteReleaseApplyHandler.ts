@@ -32,7 +32,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
@@ -54,7 +54,8 @@ const optStr = (v?: TextVo | string): string | undefined =>
 @injectable()
 export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.IssuePresenter)
@@ -187,7 +188,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         ),
       );
     }
-    const initialPromo = this.prMergeLogic.evaluateReleasePromotion({
+    const initialPromo = this.releasePromotionLogic.evaluateReleasePromotion({
       issueNumber:
         ctx.linkedIssue?.issueNumber ??
         new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
@@ -214,7 +215,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           latest?.headCiState !== undefined
             ? latest.headCiState
             : (ctx.headCiState ?? null),
-        promo = this.prMergeLogic.evaluateReleasePromotion({
+        promo = this.releasePromotionLogic.evaluateReleasePromotion({
           issueNumber:
             linked?.issueNumber ??
             new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),

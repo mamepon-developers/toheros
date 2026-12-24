@@ -8,9 +8,8 @@ import * as vo from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import { createDecomposeProjectContext } from "./helpers/mocks.ts";
@@ -196,11 +195,7 @@ function runDecomposerForStatus(opts: {
 
 describe("Issue #1285: status:projectgroup の分解仕様を status:taskgroup と同一にする（一括切替）", () => {
   const kanban = new KanbanLogic();
-  const logic = new ProjectLogic(
-    new BranchLogic(),
-    kanban,
-    new RiskLogic(kanban),
-  );
+  const logic = new DecompositionLogic(kanban, new RiskLogic(kanban));
 
   it("ProjectLogic: status:projectgroup と status:taskgroup の適格性判定・分解先解決が完全に同一結果になる", () => {
     for (const label of ["status:projectgroup", "status:taskgroup"] as const) {

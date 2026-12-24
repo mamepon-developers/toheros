@@ -37,7 +37,8 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IProtectedPathLogic } from "../../logic/interfaces/IProtectedPathLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -60,7 +61,10 @@ export class RevisePrHandler implements IRevisePrHandler {
 
   constructor(
     @inject(DI_TYPES.ConfigLogic) configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
+    @inject(DI_TYPES.ProtectedPathLogic)
+    private readonly protectedPathLogic: IProtectedPathLogic,
     @inject(DI_TYPES.KanbanLogic) kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.ClaudeRepository) claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -97,7 +101,7 @@ export class RevisePrHandler implements IRevisePrHandler {
       thinkHandler ??
       new RevisePrThinkHandler(
         configLogic,
-        prMergeLogic,
+        revisionLogic,
         kanbanLogic,
         claudeRepo,
         shell,
@@ -107,7 +111,7 @@ export class RevisePrHandler implements IRevisePrHandler {
     this.applySupport =
       applySupport ??
       new RevisePrApplySupport(
-        prMergeLogic,
+        revisionLogic,
         issuePresenter,
         prPresenter,
         kanbanPresenter,
@@ -150,7 +154,7 @@ export class RevisePrHandler implements IRevisePrHandler {
 
   private evaluate(ctx: RevisePrContextDto) {
     const { pullRequest: pr, linkedIssue, config } = ctx;
-    return this.prMergeLogic.evaluateReviewRevision({
+    return this.revisionLogic.evaluateReviewRevision({
       prState: ctx.prState,
       prLabels: pr.labels,
       linkedIssueLabels: linkedIssue?.labels,
@@ -357,7 +361,7 @@ export class RevisePrHandler implements IRevisePrHandler {
           throw new Error(verified.message ?? "Patch verification failed.");
         }
       }
-      const protectedChanges = this.prMergeLogic.findProtectedPathChanges(
+      const protectedChanges = this.protectedPathLogic.findProtectedPathChanges(
         patch.changedFiles.map((f) => f.getValue()).join("\n"),
         config.guardrails.protectedGlobs,
       );

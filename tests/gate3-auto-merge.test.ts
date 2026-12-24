@@ -4,16 +4,15 @@ import { describe, it } from "node:test";
 import type { Gate3ReasonCodeValue } from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ProtectedPathLogic } from "../src/logic/implement/ProtectedPathLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
-import type { Gate3AutoMergeInputDto } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { Gate3AutoMergeInputDto } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 
 const kanban = new KanbanLogic(),
-  logic = new PrMergeLogic(
-    new RiskLogic(kanban),
-    kanban,
-    new DiffGuardrailLogic(),
-  ),
+  diffGuardrail = new DiffGuardrailLogic(),
+  protectedPathLogic = new ProtectedPathLogic(diffGuardrail),
+  logic = new ReleasePromotionLogic(new RiskLogic(kanban), diffGuardrail),
   baseLabels = ["AI", "auto-release:eligible"] as const,
   issueBaseLabels = ["impact:low", "severity:low"] as const,
   base: Gate3AutoMergeInputDto = {
@@ -312,7 +311,7 @@ describe("evaluateGate3AutoMerge with guardrails.testDirs (#825)", () => {
   });
 
   it("testDirs 配下のパスが protectedGlobs に一致する場合は従来どおり保護パスとして拒否する", () => {
-    const protectedMatches = logic.findProtectedPathChanges(
+    const protectedMatches = protectedPathLogic.findProtectedPathChanges(
       "tests/protected/secret.test.ts\nsrc/a.ts",
       ["tests/protected/**"],
     );

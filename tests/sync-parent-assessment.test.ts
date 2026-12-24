@@ -14,17 +14,14 @@ import {
   RiskSeverity,
   VersionBumpVo,
 } from "../core/entities/vo/index.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 
 const kanban = new KanbanLogic();
-const logic = new ProjectLogic(
-  new BranchLogic(),
-  kanban,
-  new RiskLogic(kanban),
-);
+const risk = new RiskLogic(kanban);
+const logic = new SyncLogic(kanban, risk, new DecompositionLogic(kanban, risk));
 
 const table = (impact: string, severity: string): string =>
   `| 初期 Impact | 初期 Severity | 次のアクション（人間） |\n| :---: | :---: | :--- |\n| **${impact}** | **${severity}** | x |`;

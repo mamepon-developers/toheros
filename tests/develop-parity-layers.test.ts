@@ -34,7 +34,7 @@ import type { IImplementHandler } from "../src/handler/interfaces/IImplementHand
 import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../src/logic/interfaces/IRevisionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -131,7 +131,7 @@ describe("6-layer parity with latest develop (#176 / #183 / #168 / #185)", () =>
 
   it("resumes pending PR review from Wait in ImplementHandler and embeds gate1.maxChangedLines in WriteSpecHandler (#168 / #176)", async () => {
     const c = createContainer({});
-    const prMerge = c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const prMerge = c.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
     const reviews = [
       {
         id: new CountVo(7),

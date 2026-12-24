@@ -7,7 +7,7 @@ import type {
 import * as vo from "../../../../core/entities/vo/index.ts";
 import type { EvaluateGateReloadableContext } from "../../../handler/interfaces/IEvaluateGateHandler.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
 
@@ -60,7 +60,7 @@ export function deserializeEvaluateGateBundle(
     readonly fallbackRepo: vo.RepositorySlug;
     readonly fallbackRunUrl: (repo: vo.RepositorySlug) => string;
     readonly configLogic: IConfigLogic;
-    readonly prMergeLogic: IPrMergeLogic;
+    readonly releasePromotionLogic: IReleasePromotionLogic;
     readonly issueResolver: IIssueContextResolver;
     readonly artifactReader: IThinkPatchArtifactReader;
   },
@@ -87,7 +87,7 @@ export function deserializeEvaluateGateBundle(
         : null,
     linkedNum =
       linkedIssue?.issueNumber ??
-      deps.prMergeLogic.extractLinkedIssueNumber(
+      deps.releasePromotionLogic.extractLinkedIssueNumber(
         prBody,
         config.issueKeyPrefix.getValue(),
       ),

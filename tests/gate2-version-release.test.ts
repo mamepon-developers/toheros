@@ -18,7 +18,7 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -176,7 +176,10 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
     }[] = [];
     const handler = new PromoteReleaseHandler(
       configLogic as never,
-      new PrMergeLogic(new RiskLogic(kanban), kanban, new DiffGuardrailLogic()),
+      new ReleasePromotionLogic(
+        new RiskLogic(kanban),
+        new DiffGuardrailLogic(),
+      ),
       {} as never,
       { hasConfiguredAuth: () => true } as never,
       {} as never,

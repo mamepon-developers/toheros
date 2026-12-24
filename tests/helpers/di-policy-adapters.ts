@@ -74,15 +74,19 @@ import {
 import { DI_TYPES } from "../../src/DITypes.ts";
 import { createContainer } from "../../src/di.config.ts";
 import type { IBranchLogic } from "../../src/logic/interfaces/IBranchLogic.ts";
+import type { IBranchNamingLogic } from "../../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { ICacheLogic } from "../../src/logic/interfaces/ICacheLogic.ts";
 import type { IConfigLogic } from "../../src/logic/interfaces/IConfigLogic.ts";
-import type { IDiffGuardrailLogic } from "../../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IKanbanLogic } from "../../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../src/logic/interfaces/IPrMergeLogic.ts";
 import type {
-  IProjectLogic,
+  IDecompositionLogic,
   RawChildTaskInputDto,
-} from "../../src/logic/interfaces/IProjectLogic.ts";
+} from "../../src/logic/interfaces/IDecompositionLogic.ts";
+import type { IDiffGuardrailLogic } from "../../src/logic/interfaces/IDiffGuardrailLogic.ts";
+import type { IDiscoveryLogic } from "../../src/logic/interfaces/IDiscoveryLogic.ts";
+import type { IKanbanLogic } from "../../src/logic/interfaces/IKanbanLogic.ts";
+import type { IParentAggregationLogic } from "../../src/logic/interfaces/IParentAggregationLogic.ts";
+import type { IReleasePromotionLogic } from "../../src/logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../../src/logic/interfaces/IRevisionLogic.ts";
 import type {
   AiJudgeResultInputDto,
   IRiskLogic,
@@ -261,8 +265,20 @@ const diffGuardrailLogic = container.get<IDiffGuardrailLogic>(
 );
 const kanbanLogic = container.get<IKanbanLogic>(DI_TYPES.KanbanLogic);
 const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
-const projectLogic = container.get<IProjectLogic>(DI_TYPES.ProjectLogic);
-const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+const discoveryLogic = container.get<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic);
+const revisionLogic = container.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
+const releasePromotionLogic = container.get<IReleasePromotionLogic>(
+  DI_TYPES.ReleasePromotionLogic,
+);
+const branchNamingLogic = container.get<IBranchNamingLogic>(
+  DI_TYPES.BranchNamingLogic,
+);
+const decompositionLogic = container.get<IDecompositionLogic>(
+  DI_TYPES.DecompositionLogic,
+);
+const parentAggregationLogic = container.get<IParentAggregationLogic>(
+  DI_TYPES.ParentAggregationLogic,
+);
 const oidcAuth = container.get<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider);
 const claudeRepo = container.get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
 const issuePresenter = container.get<IIssuePresenter>(DI_TYPES.IssuePresenter);
@@ -878,7 +894,7 @@ export const hasSpecMarker = (body?: string | null): boolean =>
 export const hasProjectDecomposedMarker = (body?: string | null): boolean =>
   String(body ?? "").includes(PROJECT_DECOMPOSED_MARKER);
 export const extractLinkedIssueNumber = (text?: string | null): number | null =>
-  prMergeLogic.extractLinkedIssueNumber(text)?.getValue() ?? null;
+  releasePromotionLogic.extractLinkedIssueNumber(text)?.getValue() ?? null;
 export const evaluateSpecInitialStatus = (
   _spec?: unknown,
 ): "backlog" | "wait" =>
@@ -977,7 +993,7 @@ export const evaluateReleasePromotion = ({
   linkedIssueLabels?: string[];
   aiLabel?: string;
 }) => {
-  const r = prMergeLogic.evaluateReleasePromotion({
+  const r = releasePromotionLogic.evaluateReleasePromotion({
     issueNumber: new IssueNumber(1),
     prState,
     prLabels: labelNames,
@@ -1009,7 +1025,7 @@ export const evaluateReviewRevisionEligibility = ({
   maxReviewIterations?: number;
   aiLabel?: string;
 }) => {
-  const r = prMergeLogic.evaluateReviewRevision({
+  const r = revisionLogic.evaluateReviewRevision({
     prState,
     prLabels,
     linkedIssueLabels,
@@ -1035,7 +1051,7 @@ export const evaluateDiscoveryQuota = (inp: {
   };
   openAiBacklogCount?: number;
 }) =>
-  prMergeLogic.evaluateDiscoveryQuota({
+  discoveryLogic.evaluateDiscoveryQuota({
     loopConfig: {
       maxOpenAiBacklogIssues: DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
       ...inp.loopConfig,
@@ -1047,7 +1063,7 @@ export const evaluateMergeConflictAction = (inp: {
   mergeableState?: string | null;
   autoRebaseOnConflict?: boolean;
 }) => {
-  const d = prMergeLogic.evaluateMergeConflictAction({
+  const d = releasePromotionLogic.evaluateMergeConflictAction({
     autoRebaseOnConflict: DEFAULT_AUTO_REBASE_ON_CONFLICT,
     ...inp,
   });
@@ -1057,9 +1073,9 @@ export const canAttemptAiConflictResolution = (inp: {
   conflictedFiles: string[];
   protectedGlobs?: string[];
   hasAnthropicAuth: boolean;
-}) => prMergeLogic.canAttemptAiConflictResolution(inp);
+}) => releasePromotionLogic.canAttemptAiConflictResolution(inp);
 export const hasUnresolvedConflictMarkers = (content: string): boolean =>
-  prMergeLogic.hasUnresolvedConflictMarkers(content);
+  releasePromotionLogic.hasUnresolvedConflictMarkers(content);
 
 export const stripHtmlComments = (t?: string | null): string =>
   String(t ?? "")
@@ -1100,7 +1116,7 @@ export const isProjectIssue = (inp: {
   hasParent?: boolean;
   subIssueCount?: number;
 }): boolean =>
-  projectLogic.isProjectIssue({
+  parentAggregationLogic.isProjectIssue({
     ...inp,
     currentLabels: inp.currentLabels ?? [],
     issueEvents: inp.issueEvents?.map(toVoEvent),
@@ -1111,7 +1127,7 @@ export const resolveTerminalStatusKey = (inp: {
   hasParent?: boolean;
   subIssueCount?: number;
 }): "release" | "done" =>
-  projectLogic
+  parentAggregationLogic
     .resolveTerminalStatus({
       ...inp,
       currentLabels: inp.currentLabels ?? [],
@@ -1129,7 +1145,7 @@ export const evaluateParentProjectCompletion = (inp: {
     repository?: string;
   }>;
 }) =>
-  projectLogic.evaluateParentProjectCompletion({
+  parentAggregationLogic.evaluateParentProjectCompletion({
     ...inp,
     parentLabels: inp.parentLabels ?? [],
     parentEvents: inp.parentEvents?.map(toVoEvent),
@@ -1143,7 +1159,7 @@ export const buildProjectBaseBranchName = (
   parentIssueNumber: number,
   pattern: string = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
 ): string =>
-  projectLogic
+  branchNamingLogic
     .buildProjectBaseBranch(new IssueNumber(parentIssueNumber), pattern)
     .getValue();
 export const buildIssueBranchName = (inp: {
@@ -1151,7 +1167,7 @@ export const buildIssueBranchName = (inp: {
   hasParentProject: boolean;
   branches?: { projectBase?: string; issue?: string; childIssue?: string };
 }): string =>
-  projectLogic
+  branchNamingLogic
     .buildIssueWorkingBranch({
       ...inp,
       issueNumber: new IssueNumber(inp.issueNumber),
@@ -1170,7 +1186,7 @@ export function resolveImplementationBaseBranch(inp: {
     typeof inp.parentIssueNumber === "number"
       ? new IssueNumber(inp.parentIssueNumber)
       : null;
-  const r = projectLogic.resolveImplementationBaseBranch({
+  const r = branchNamingLogic.resolveImplementationBaseBranch({
     ...inp,
     defaultBranch: new BranchName(inp.defaultBranch),
     parentIssueNumber: pNum,
@@ -1185,13 +1201,14 @@ export function resolveImplementationBaseBranch(inp: {
 export const shouldExplicitlyCloseLinkedIssueAfterMerge = (inp: {
   baseBranch: string;
   defaultBranch: string;
-}): boolean => prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge(inp);
+}): boolean =>
+  releasePromotionLogic.shouldExplicitlyCloseLinkedIssueAfterMerge(inp);
 export const evaluateProjectIntegrationAction = (inp: {
   projectBranchExists: boolean;
   existingIntegrationPrNumber?: number | null;
   completeWithoutIntegrationBranch?: boolean;
 }) => {
-  const d = projectLogic.evaluateProjectIntegrationAction({
+  const d = parentAggregationLogic.evaluateProjectIntegrationAction({
     projectBranchExists: inp.projectBranchExists,
     completeWithoutIntegrationBranch: inp.completeWithoutIntegrationBranch,
     existingIntegrationPrNumber:
@@ -1226,11 +1243,11 @@ export function formatPullRequestBaseBranchNote({
 
 export const evaluateProjectDecompositionEligibility = (
   inp: Omit<
-    Parameters<IProjectLogic["evaluateDecompositionEligibility"]>[0],
+    Parameters<IDecompositionLogic["evaluateDecompositionEligibility"]>[0],
     "currentLabels" | "issueEvents"
   > & { currentLabels?: string[]; issueEvents?: GitHubIssueEvent[] },
 ) =>
-  projectLogic.evaluateDecompositionEligibility({
+  decompositionLogic.evaluateDecompositionEligibility({
     ...inp,
     currentLabels: inp.currentLabels ?? [],
     issueEvents: inp.issueEvents?.map(toVoEvent),
@@ -1286,7 +1303,7 @@ export function normalizeDecomposedChildTask(
   task: RawChildTaskInputDto,
   riskMatrix?: Record<string, unknown>,
 ) {
-  const r = projectLogic.normalizeDecomposedChildTask(
+  const r = decompositionLogic.normalizeDecomposedChildTask(
     task,
     riskMatrix ? configLogic.normalizeRiskMatrix(riskMatrix) : undefined,
   );
@@ -1340,7 +1357,7 @@ export const formatPullRequestReviewFeedback = (inp: {
   readonly targetReviewId?: number | null;
   readonly locale?: SupportedLocale;
 }): string =>
-  prMergeLogic.formatReviewFeedback({
+  revisionLogic.formatReviewFeedback({
     reviews: inp.reviews?.map(toVoReview),
     inlineComments: inp.inlineComments?.map(toVoReviewComment),
     targetReviewId: inp.targetReviewId,
@@ -1351,7 +1368,7 @@ export const selectRevisionReplyTargetComments = (
   targetReviewId?: number | null,
 ): GitHubPullRequestReviewComment[] => {
   const selectedIds = new Set(
-    prMergeLogic
+    revisionLogic
       .selectRevisionReplyTargetComments(
         inlineComments.map(toVoReviewComment),
         targetReviewId,
@@ -1364,7 +1381,7 @@ export const sanitizeRevisionReplies = (
   replies: unknown,
   allowedIds: Iterable<number>,
 ): { comment_id: number; reply: string }[] =>
-  prMergeLogic.sanitizeRevisionReplies(replies, allowedIds).map((r) => ({
+  revisionLogic.sanitizeRevisionReplies(replies, allowedIds).map((r) => ({
     comment_id: r.commentId.getValue(),
     reply: r.reply.getValue(),
   }));
@@ -1379,7 +1396,7 @@ export const selectPendingRevisionReview = (inp: {
     app?: { id?: number; slug?: string } | null;
   }[];
 }): GitHubPullRequestReview | null => {
-  const hit = prMergeLogic.selectPendingRevisionReview({
+  const hit = revisionLogic.selectPendingRevisionReview({
     reviews: (inp.reviews ?? []).map(toVoReview),
     prComments: (inp.prComments ?? []).map(toVoComment),
     checkRuns: (inp.checkRuns ?? []).map((c) => ({
@@ -1406,13 +1423,13 @@ export const selectPendingRevisionReview = (inp: {
 };
 export const buildRevisionSummaryComment = (
   inp: Omit<
-    Parameters<IPrMergeLogic["buildRevisionSummaryComment"]>[0],
+    Parameters<IRevisionLogic["buildRevisionSummaryComment"]>[0],
     "commitSha"
   > & {
     readonly commitSha: CommitSha | string;
   },
 ): string =>
-  prMergeLogic.buildRevisionSummaryComment({
+  revisionLogic.buildRevisionSummaryComment({
     ...inp,
     commitSha:
       inp.commitSha instanceof CommitSha

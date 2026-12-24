@@ -52,7 +52,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
@@ -69,7 +69,8 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -352,7 +353,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         gateErr === null &&
         agentErr === null
       ) {
-        const targets = this.prMergeLogic.selectRevisionReplyTargetComments(
+        const targets = this.revisionLogic.selectRevisionReplyTargetComments(
           resume.inlineComments,
           resume.targetReview.id,
         );

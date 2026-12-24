@@ -14,13 +14,12 @@ import {
   RepositorySlug,
   TextVo,
 } from "../core/entities/vo/index.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentSplitLogic } from "../src/logic/implement/ParentSplitLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic(),
-  logic = new ProjectLogic(new BranchLogic(), kanban, new RiskLogic(kanban));
+  logic = new ParentSplitLogic(kanban, new RiskLogic(kanban));
 const repository = new RepositorySlug("owner/repo");
 const text = (...lines: string[]): string => lines.join("\n");
 const record = (key: string, issue: number): ParentSplitRecordDto => ({
@@ -45,7 +44,7 @@ describe("evaluateParentSplitEligibility", () => {
   const evaluate = (
     labels: string[],
     extra: Partial<
-      Parameters<ProjectLogic["evaluateParentSplitEligibility"]>[0]
+      Parameters<ParentSplitLogic["evaluateParentSplitEligibility"]>[0]
     > = {},
   ): boolean =>
     logic.evaluateParentSplitEligibility({

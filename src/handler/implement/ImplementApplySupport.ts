@@ -55,7 +55,7 @@ import {
   TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
@@ -81,7 +81,8 @@ import {
 @injectable()
 export class ImplementApplySupport implements IImplementApplySupport {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -258,7 +259,7 @@ export class ImplementApplySupport implements IImplementApplySupport {
   async postRevisionFeedback(input: ApplyRevisionFeedbackInput): Promise<void> {
     const { ctx, resume, thought, commitSha } = input;
     const repo = ctx.issue.repository;
-    const targets = this.prMergeLogic.selectRevisionReplyTargetComments(
+    const targets = this.revisionLogic.selectRevisionReplyTargetComments(
       resume.inlineComments,
       resume.targetReview.id,
     );
@@ -266,7 +267,7 @@ export class ImplementApplySupport implements IImplementApplySupport {
       .postComment(
         repo,
         resume.pullRequestNumber,
-        this.prMergeLogic.buildRevisionSummaryComment({
+        this.revisionLogic.buildRevisionSummaryComment({
           reviewerLogin: resume.targetReview.user?.login?.getValue(),
           reviewUrl: resume.targetReview.htmlUrl?.getValue(),
           iteration: resume.iteration.getValue(),

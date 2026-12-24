@@ -46,17 +46,23 @@ import type { IImplementHandler } from "../src/handler/interfaces/IImplementHand
 import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { ExecutionProfileLogic } from "../src/logic/implement/ExecutionProfileLogic.ts";
 import { FileBundleLogic } from "../src/logic/implement/FileBundleLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
 import { PatchVerificationLogic } from "../src/logic/implement/PatchVerificationLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ProtectedPathLogic } from "../src/logic/implement/ProtectedPathLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -221,8 +227,14 @@ describe("Handler layer Part 3 (Implement / RevisePr / PromoteRelease / DeployAn
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
       [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
       [DI_TYPES.VersionLogic, VersionLogic],
-      [DI_TYPES.ProjectLogic, ProjectLogic],
-      [DI_TYPES.PrMergeLogic, PrMergeLogic],
+      [DI_TYPES.DiscoveryLogic, DiscoveryLogic],
+      [DI_TYPES.RevisionLogic, RevisionLogic],
+      [DI_TYPES.ReleasePromotionLogic, ReleasePromotionLogic],
+      [DI_TYPES.ProtectedPathLogic, ProtectedPathLogic],
+      [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+      [DI_TYPES.DecompositionLogic, DecompositionLogic],
+      [DI_TYPES.SyncLogic, SyncLogic],
+      [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
       [DI_TYPES.PatchVerificationLogic, PatchVerificationLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
       [DI_TYPES.ImplementThinkHandler, ImplementThinkHandler],

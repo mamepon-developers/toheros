@@ -49,9 +49,18 @@ import type {
   IWriteSpecHandler,
   WriteSpecContextDto,
 } from "../../src/handler/interfaces/IWriteSpecHandler.ts";
+import type { IBranchNamingLogic } from "../../src/logic/interfaces/IBranchNamingLogic.ts";
+import type { IDecompositionLogic } from "../../src/logic/interfaces/IDecompositionLogic.ts";
+import type { IDiscoveryLogic } from "../../src/logic/interfaces/IDiscoveryLogic.ts";
+import type { IParentAggregationLogic } from "../../src/logic/interfaces/IParentAggregationLogic.ts";
+import type { IParentSplitLogic } from "../../src/logic/interfaces/IParentSplitLogic.ts";
 import type { IPatchVerificationLogic } from "../../src/logic/interfaces/IPatchVerificationLogic.ts";
+import type { IProtectedPathLogic } from "../../src/logic/interfaces/IProtectedPathLogic.ts";
+import type { IReleasePromotionLogic } from "../../src/logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../../src/logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../src/logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../src/logic/interfaces/IStateTransitionLogic.ts";
+import type { ISyncLogic } from "../../src/logic/interfaces/ISyncLogic.ts";
 import type { IActionOutputPresenter } from "../../src/presenter/interfaces/IActionOutputPresenter.ts";
 import type { ICrossRepoDispatchPresenter } from "../../src/presenter/interfaces/ICrossRepoDispatchPresenter.ts";
 import type { IIssuePresenter } from "../../src/presenter/interfaces/IIssuePresenter.ts";
@@ -435,6 +444,75 @@ export function createMockRiskLogic(
     ),
     ...overrides,
   };
+}
+
+export function createMockDiscoveryLogic(
+  overrides: Partial<IDiscoveryLogic> = {},
+): IDiscoveryLogic {
+  return createStrictMock<IDiscoveryLogic>("IDiscoveryLogic", overrides);
+}
+
+export function createMockRevisionLogic(
+  overrides: Partial<IRevisionLogic> = {},
+): IRevisionLogic {
+  return createStrictMock<IRevisionLogic>("IRevisionLogic", overrides);
+}
+
+export function createMockReleasePromotionLogic(
+  overrides: Partial<IReleasePromotionLogic> = {},
+): IReleasePromotionLogic {
+  return createStrictMock<IReleasePromotionLogic>(
+    "IReleasePromotionLogic",
+    overrides,
+  );
+}
+
+export function createMockProtectedPathLogic(
+  overrides: Partial<IProtectedPathLogic> = {},
+): IProtectedPathLogic {
+  return {
+    findProtectedPathChanges: unmockedSync(
+      "IProtectedPathLogic",
+      "findProtectedPathChanges",
+    ),
+    ...overrides,
+  };
+}
+
+export function createMockBranchNamingLogic(
+  overrides: Partial<IBranchNamingLogic> = {},
+): IBranchNamingLogic {
+  return createStrictMock<IBranchNamingLogic>("IBranchNamingLogic", overrides);
+}
+
+export function createMockDecompositionLogic(
+  overrides: Partial<IDecompositionLogic> = {},
+): IDecompositionLogic {
+  return createStrictMock<IDecompositionLogic>(
+    "IDecompositionLogic",
+    overrides,
+  );
+}
+
+export function createMockSyncLogic(
+  overrides: Partial<ISyncLogic> = {},
+): ISyncLogic {
+  return createStrictMock<ISyncLogic>("ISyncLogic", overrides);
+}
+
+export function createMockParentAggregationLogic(
+  overrides: Partial<IParentAggregationLogic> = {},
+): IParentAggregationLogic {
+  return createStrictMock<IParentAggregationLogic>(
+    "IParentAggregationLogic",
+    overrides,
+  );
+}
+
+export function createMockParentSplitLogic(
+  overrides: Partial<IParentSplitLogic> = {},
+): IParentSplitLogic {
+  return createStrictMock<IParentSplitLogic>("IParentSplitLogic", overrides);
 }
 
 export function createMockClaudeRepository(

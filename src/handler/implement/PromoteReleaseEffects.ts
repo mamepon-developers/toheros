@@ -17,7 +17,7 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -36,7 +36,8 @@ const optStr = (v?: TextVo | string): string | undefined =>
 @injectable()
 export class PromoteReleaseEffects implements IPromoteReleaseEffects {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -182,7 +183,7 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         ),
       });
       if (
-        this.prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        this.releasePromotionLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
           baseBranch: pr.baseBranch,
           defaultBranch: ctx.defaultBranch,
           tagPattern: ctx.config.branches?.tag,

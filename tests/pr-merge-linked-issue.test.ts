@@ -9,7 +9,7 @@ import { IssueNumber } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import {
@@ -114,8 +114,10 @@ describe("ensureLinkedIssueReference stays aligned with extractLinkedIssueNumber
 });
 
 describe("issueKeyPrefix（外部チケットキー）", () => {
-  const logic = (): IPrMergeLogic =>
-    createContainer({}).get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  const logic = (): IReleasePromotionLogic =>
+    createContainer({}).get<IReleasePromotionLogic>(
+      DI_TYPES.ReleasePromotionLogic,
+    );
   const presenter = (): IPullRequestPresenter =>
     createContainer({}).get<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,

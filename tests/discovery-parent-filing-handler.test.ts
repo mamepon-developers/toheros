@@ -22,10 +22,7 @@ import { GitHubRepositoryFileApi } from "../src/client/implement/GitHubRepositor
 import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
-import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { ActionOutputPresenter } from "../src/presenter/implement/ActionOutputPresenter.ts";
 import { IssuePresenter } from "../src/presenter/implement/IssuePresenter.ts";
 import { RouterConfigSource } from "../src/router/implement/shared/RouterConfigSource.ts";
@@ -36,12 +33,7 @@ const PARENT = "owner/parent";
 const SECRET = "ghs_secret_response_body";
 const TITLE = "refactor: improve the loop";
 
-const kanbanLogic = new KanbanLogic();
-const prMergeLogic = new PrMergeLogic(
-  new RiskLogic(kanbanLogic),
-  kanbanLogic,
-  new DiffGuardrailLogic(),
-);
+const discoveryLogic = new DiscoveryLogic();
 const configLogic = new ConfigLogic(new BranchLogic());
 
 type Row = {
@@ -168,12 +160,13 @@ async function run(options: Options = {}) {
     issueApi,
     env,
     undefined,
-    prMergeLogic,
+    discoveryLogic,
+    undefined,
     { stepSummaryFilePath: () => new TextVo(summaryPath) } as never,
   );
   const handler = new DeployAndDiscoverHandler(
     configLogic,
-    prMergeLogic,
+    discoveryLogic,
     {
       runJson: async (input: { variables: TemplateVariablesVo }) => {
         prompts.push(input.variables.toPlain().RECENT_ISSUES_LIST ?? "");

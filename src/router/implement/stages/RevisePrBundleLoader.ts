@@ -7,22 +7,15 @@ import { DI_TYPES } from "../../../DITypes.ts";
 import type { RevisePrReloadableContext } from "../../../handler/interfaces/IRevisePrHandler.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
 import type { IKanbanLogic } from "../../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../../../logic/interfaces/IRevisionLogic.ts";
 import type { IRevisePrContextLoader } from "../../interfaces/IRevisePrContextLoader.ts";
 import type { IStageBundleLoader } from "../../interfaces/IStageBundleLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigSource.ts";
 import type { IThinkPatchArtifactReader } from "../../interfaces/shared/IThinkPatchArtifactReader.ts";
-import {
-  overlayThinkDecision,
-  resolveRevisePrApplyDecision,
-} from "./DecisionArtifactHelper.ts";
-import {
-  parseFailedCheckRuns,
-  parseRevisePrPrepared,
-  resolveTargetReviewId,
-  serializeRevisePrBundle,
-} from "./RevisePrBundleSerializer.ts";
+import * as decH from "./DecisionArtifactHelper.ts";
+import * as ser from "./RevisePrBundleSerializer.ts";
 
 type Ctx = dto.RevisePrContextDto & RevisePrReloadableContext;
 type ThinkIn = dto.RevisePrThinkStageInputDto;
@@ -48,7 +41,9 @@ export class RevisePrBundleLoader
     private readonly ctx: IRevisePrContextLoader,
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanban: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly pm: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly rp: IReleasePromotionLogic,
+    @inject(DI_TYPES.RevisionLogic) private readonly rev: IRevisionLogic,
     @inject(DI_TYPES.RouterConfigSource) private cfg: IRouterConfigSource,
     @inject(DI_TYPES.IssueContextResolver) private iss: IIssueContextResolver,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
@@ -69,27 +64,28 @@ export class RevisePrBundleLoader
       throw new Error(`Missing revise-pr context artifact: ${contextPath}`);
     const raw = JSON.parse(readFileSync(contextPath, "utf8")) as Rec,
       repo = new vo.RepositorySlug(
-        String(raw.repository || this.cfg.repo().getValue()),
+        str(raw.repository) || this.cfg.repo().getValue(),
       ),
       prNum = new vo.PullRequestNumber(Number(raw.prNumber)),
       config = this.configLogic.normalizeConfig((raw.config ?? {}) as Rec),
       prBody = str(raw.prBody),
       rl = raw.linkedIssue as Rec | null,
-      issObj = {
-        number: Number(rl?.issueNumber),
-        title: str(rl?.title),
-        body: str(rl?.body),
-        state: str(rl?.state, "open"),
-        labels: strArr(rl?.labels),
-      },
       linkedIssue =
         rl && typeof rl.issueNumber === "number"
-          ? this.iss.toIssueDto(repo, issObj)
+          ? this.iss.toIssueDto(repo, {
+              number: Number(rl.issueNumber),
+              title: str(rl.title),
+              body: str(rl.body),
+              state: str(rl.state, "open"),
+              labels: strArr(rl.labels),
+            })
           : null,
-      prefix = config.issueKeyPrefix.getValue(),
       linkedNum =
         linkedIssue?.issueNumber ??
-        this.pm.extractLinkedIssueNumber(prBody, prefix),
+        this.rp.extractLinkedIssueNumber(
+          prBody,
+          config.issueKeyPrefix.getValue(),
+        ),
       ar = this.ar,
       context: Ctx = {
         pullRequest: {
@@ -114,7 +110,7 @@ export class RevisePrBundleLoader
           ar.rehydrateReviewComment(c),
         ),
         targetReviewId: optCnt(raw.targetReviewId),
-        failedCheckRuns: parseFailedCheckRuns(raw.failedCheckRuns),
+        failedCheckRuns: ser.parseFailedCheckRuns(raw.failedCheckRuns),
         isCiFailureTrigger: new vo.FlagVo(raw.isCiFailureTrigger === true),
         priorRevisionCount: optCnt(raw.priorRevisionCount) ?? new vo.CountVo(0),
         commitAuthor:
@@ -123,13 +119,13 @@ export class RevisePrBundleLoader
         artifactDir: new vo.TextVo(artifactDir),
         reloadLatestState: this.ctx.createReloader(repo, prNum, linkedNum),
       };
-    return { context, prepared: parseRevisePrPrepared(raw) };
+    return { context, prepared: ser.parseRevisePrPrepared(raw) };
   }
   async loadThinkInput(): Promise<ThinkIn> {
     const dir = this.dir("revise-pr-think"),
       { context, prepared } = this.readBundle(dir),
       decPath = resolveRevisePrArtifactPaths(dir).decisionResultPath;
-    return { context, prepared: overlayThinkDecision(prepared, decPath) };
+    return { context, prepared: decH.overlayThinkDecision(prepared, decPath) };
   }
   async loadApplyInput(): Promise<ApplyIn> {
     const dir = this.dir("revise-pr-apply"),
@@ -137,8 +133,12 @@ export class RevisePrBundleLoader
     if (prepared.outcome.equals(vo.RevisePrPrepareOutcomeVo.EscalatedWait))
       return { context, prepared, patch: null };
     const pth = resolveRevisePrArtifactPaths(dir),
-      decPath = pth.decisionResultPath,
-      dec = resolveRevisePrApplyDecision(context, prepared, decPath, this.env);
+      dec = decH.resolveRevisePrApplyDecision(
+        context,
+        prepared,
+        pth.decisionResultPath,
+        this.env,
+      );
     if (dec.earlyExit) return dec.earlyExit;
     const job = (this.env.STAGE_THINK_JOB_RESULT ?? "").trim(),
       fail = (r: string): ApplyIn => ({
@@ -152,15 +152,15 @@ export class RevisePrBundleLoader
     const parsed = this.ar.read(pth.patchPath, pth.thinkResultPath);
     if (!parsed.ok) return fail(parsed.reason);
     const p = parsed.rawPatchRecord,
-      tId = resolveTargetReviewId(context, (l, t) =>
+      tId = ser.resolveTargetReviewId(context, (l, t) =>
         this.kanban.isBotLogin(l, t),
       ),
-      noTargets = Boolean(context.isCiFailureTrigger?.getValue() && !tId),
-      replyIds = noTargets
-        ? []
-        : this.pm
-            .selectRevisionReplyTargetComments(context.inlineComments, tId)
-            .map((c) => c.id.getValue()),
+      replyIds =
+        context.isCiFailureTrigger?.getValue() && !tId
+          ? []
+          : this.rev
+              .selectRevisionReplyTargetComments(context.inlineComments, tId)
+              .map((c) => c.id.getValue()),
       qErr = str(p.qualityGateErrorMessage);
     return {
       context: {
@@ -183,14 +183,17 @@ export class RevisePrBundleLoader
     readonly context: Ctx;
     readonly prepared: Prep;
   }): void {
-    const rawDir =
-      inVal.context.artifactDir?.getValue() ?? this.env.STAGE_ARTIFACT_DIR;
-    const dir = str(rawDir).trim();
+    const dir = str(
+      inVal.context.artifactDir?.getValue() ?? this.env.STAGE_ARTIFACT_DIR,
+    ).trim();
     if (!dir) return;
     const target = resolveRevisePrArtifactPaths(dir).contextPath;
     if (existsSync(target)) return;
     mkdirSync(dir, { recursive: true });
-    const body = serializeRevisePrBundle(inVal.context, inVal.prepared);
-    writeFileSync(target, body, "utf8");
+    writeFileSync(
+      target,
+      ser.serializeRevisePrBundle(inVal.context, inVal.prepared),
+      "utf8",
+    );
   }
 }

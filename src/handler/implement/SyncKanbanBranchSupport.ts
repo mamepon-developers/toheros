@@ -4,7 +4,8 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { KanbanStatus } from "../../../core/entities/vo/index.ts";
 import { TrackerScopeVo } from "../../../core/entities/vo/index.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
+import type { IParentAggregationLogic } from "../../logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -15,7 +16,8 @@ import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 export interface SyncKanbanSupportDeps {
   readonly stateTransition: IStateTransitionLogic;
   readonly prPresenter?: IPullRequestPresenter;
-  readonly projectLogic?: IProjectLogic;
+  readonly branchNamingLogic?: IBranchNamingLogic;
+  readonly parentAggregationLogic?: IParentAggregationLogic;
   readonly versionLogic?: IVersionLogic;
   readonly issuePresenter?: IIssuePresenter;
 }
@@ -44,12 +46,19 @@ export async function ensureKanbanAutoBranches(
     readonly targetStatus: KanbanStatus | null;
   },
 ): Promise<AdvanceParentProjectContextDto | null | undefined> {
-  const { prPresenter, projectLogic, versionLogic, stateTransition } = deps,
+  const {
+      prPresenter,
+      branchNamingLogic,
+      parentAggregationLogic,
+      versionLogic,
+      stateTransition,
+    } = deps,
     { ctx, latest, targetStatus } = input;
   if (
     !targetStatus ||
     !prPresenter ||
-    !projectLogic ||
+    !branchNamingLogic ||
+    !parentAggregationLogic ||
     typeof prPresenter.createRemoteBranchFromBase !== "function"
   ) {
     return undefined;
@@ -74,7 +83,7 @@ export async function ensureKanbanAutoBranches(
     repo = latest.repository;
 
   if (isGroupTarget && !sameRepoChild) {
-    const projectBranch = projectLogic.buildProjectBaseBranch(
+    const projectBranch = branchNamingLogic.buildProjectBaseBranch(
       latest.issueNumber,
       ctx.config.branches.projectBase,
     );
@@ -90,7 +99,7 @@ export async function ensureKanbanAutoBranches(
       parentCtx = await resolveParentContext(ctx);
       const parent = parentCtx?.hierarchy?.parent ?? null;
       if (parent) {
-        const agg = projectLogic.aggregateParentStatus({
+        const agg = parentAggregationLogic.aggregateParentStatus({
           parentLabels: parent.labels,
           parentEvents: parentCtx?.parentEvents,
           parentBody: parent.body,
@@ -101,7 +110,7 @@ export async function ensureKanbanAutoBranches(
           !agg.isTerminalParent.getValue() &&
           parent.state.getValue().trim().toLowerCase() !== "closed"
         ) {
-          const projectBranch = projectLogic.buildProjectBaseBranch(
+          const projectBranch = branchNamingLogic.buildProjectBaseBranch(
             parent.issueNumber,
             ctx.config.branches.projectBase,
           );

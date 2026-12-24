@@ -45,7 +45,8 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ProtectedPathLogic } from "../src/logic/implement/ProtectedPathLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -64,11 +65,8 @@ const kanbanLogic = new KanbanLogic();
 const riskLogic = new RiskLogic(kanbanLogic);
 const diffGuardrailLogic = new DiffGuardrailLogic();
 const configLogic = new ConfigLogic(branchLogic);
-const prMergeLogic = new PrMergeLogic(
-  riskLogic,
-  kanbanLogic,
-  diffGuardrailLogic,
-);
+const revisionLogic = new RevisionLogic(riskLogic, kanbanLogic);
+const protectedPathLogic = new ProtectedPathLogic(diffGuardrailLogic);
 
 const makeConfig = () =>
   configLogic.normalizeConfig({
@@ -295,7 +293,8 @@ describe("Issue #1014 Fix 1: 関門②（EvaluateGateHandler）と RevisePr 自�
   }) =>
     new RevisePrHandler(
       configLogic,
-      prMergeLogic,
+      revisionLogic,
+      protectedPathLogic,
       kanbanLogic,
       {
         runAgent: async () => {},

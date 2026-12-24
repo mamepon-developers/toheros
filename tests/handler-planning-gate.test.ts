@@ -41,13 +41,16 @@ import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomp
 import type { IEvaluateGateHandler } from "../src/handler/interfaces/IEvaluateGateHandler.ts";
 import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentSplitLogic } from "../src/logic/implement/ParentSplitLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
@@ -183,7 +186,10 @@ const createHarness = (startIssueNum: number) => {
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
+    [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentSplitLogic, ParentSplitLogic],
     [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
     [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
     [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
@@ -357,7 +363,10 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
       [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
       [DI_TYPES.VersionLogic, VersionLogic],
-      [DI_TYPES.ProjectLogic, ProjectLogic],
+      [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+      [DI_TYPES.DecompositionLogic, DecompositionLogic],
+      [DI_TYPES.SyncLogic, SyncLogic],
+      [DI_TYPES.ParentSplitLogic, ParentSplitLogic],
       [DI_TYPES.DecomposeProjectHandler, DecomposeProjectHandler],
       [DI_TYPES.WriteSpecHandler, WriteSpecHandler],
       [DI_TYPES.EvaluateGateHandler, EvaluateGateHandler],
