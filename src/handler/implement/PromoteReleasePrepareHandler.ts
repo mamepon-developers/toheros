@@ -32,7 +32,7 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IOidcAuthProvider } from "../../repository/interfaces/IOidcAuthProvider.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
@@ -53,7 +53,8 @@ export class PromoteReleasePrepareHandler
   implements IPromoteReleasePrepareHandler
 {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.OidcAuthProvider)
     private readonly oidcAuth: IOidcAuthProvider,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -82,7 +83,7 @@ export class PromoteReleasePrepareHandler
       m = getMessages(locale),
       repo = pr.repository,
       prNum = pr.pullRequestNumber;
-    const action = this.prMergeLogic.evaluateMergeConflictAction({
+    const action = this.releasePromotionLogic.evaluateMergeConflictAction({
       mergeable: ctx.mergeable,
       mergeableState: ctx.mergeableState,
       autoRebaseOnConflict: config.guardrails.autoRebaseOnConflict,
@@ -123,8 +124,7 @@ export class PromoteReleasePrepareHandler
         },
       );
     if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
-      const isProjectIntegration =
-          this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
         linkedBody =
           typeof linkedIssue?.body?.getValue === "function"
             ? linkedIssue.body.getValue()
@@ -206,14 +206,19 @@ export class PromoteReleasePrepareHandler
       let conflicted: string[] = [];
       if (!rebaseClean) {
         conflicted = this.workspace.conflictedFiles({ cwd: ctx.cwd });
-        const allow = this.prMergeLogic.canAttemptAiConflictResolution({
-          conflictedFiles: conflicted,
-          protectedGlobs: config.guardrails.protectedGlobs,
-          hasAnthropicAuth:
-            ctx.hasAnthropicAuth ??
-            this.oidcAuth.hasConfiguredAuth(undefined, config.anthropic?.oidc),
-          locale,
-        });
+        const allow = this.releasePromotionLogic.canAttemptAiConflictResolution(
+          {
+            conflictedFiles: conflicted,
+            protectedGlobs: config.guardrails.protectedGlobs,
+            hasAnthropicAuth:
+              ctx.hasAnthropicAuth ??
+              this.oidcAuth.hasConfiguredAuth(
+                undefined,
+                config.anthropic?.oidc,
+              ),
+            locale,
+          },
+        );
         if (!allow.allowed) {
           this.support.abortRebase(ctx);
           return this.support.hold(
@@ -318,9 +323,7 @@ export class PromoteReleasePrepareHandler
   async prepare(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    const isManualMerged = this.support.isMergedNonDefaultBranchPr
-      ? this.support.isMergedNonDefaultBranchPr(ctx)
-      : this.support.isMergedProjectIntegrationOnTag(ctx);
+    const isManualMerged = this.support.isMergedNonDefaultBranchPr(ctx);
     if (isManualMerged) {
       return this.support.terminal(
         {
@@ -339,7 +342,7 @@ export class PromoteReleasePrepareHandler
     const { pullRequest: pr, linkedIssue, config } = ctx,
       locale = config.locale.getValue(),
       prNum = pr.pullRequestNumber;
-    const promo = this.prMergeLogic.evaluateReleasePromotion({
+    const promo = this.releasePromotionLogic.evaluateReleasePromotion({
       issueNumber:
         linkedIssue?.issueNumber ?? new IssueNumber(prNum.getValue()),
       prState: ctx.prState,
@@ -349,8 +352,9 @@ export class PromoteReleasePrepareHandler
       headCiState: ctx.headCiState ?? null,
       headBranch: pr.headBranch,
       tagPattern: config.branches?.tag,
-      isProjectIntegrationPr:
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      isProjectIntegrationPr: new FlagVo(
+        this.support.isProjectIntegrationPr(ctx),
+      ),
       isDraft: pr.draft,
       locale,
     });

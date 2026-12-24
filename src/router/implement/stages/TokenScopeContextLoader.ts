@@ -85,7 +85,7 @@ export class TokenScopeContextLoader implements ITokenScopeContextLoader {
       installedReposOverride:
         installedRaw !== undefined ? new TextVo(installedRaw) : null,
       hasInstallationToken: new FlagVo(token.length > 0),
-      summaryFilePath: this.runContext.stepSummaryFilePath?.() ?? null,
+      summaryFilePath: this.runContext.stepSummaryFilePath(),
     };
   }
 

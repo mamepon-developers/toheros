@@ -42,6 +42,11 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import {
+  createImplementContext,
+  createMockClientRunContext,
+  createPromoteReleaseContext,
+} from "./helpers/mocks.ts";
+import {
   parseWorkflowYaml,
   type YamlObject,
 } from "./helpers/workflow-yaml-parser.ts";
@@ -354,35 +359,37 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
     c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
       new ShellExecutor({ runFn: () => {}, captureFn: () => sha.getValue() }),
     );
-    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-      repository: () => repo,
-      runUrl: () => new TextVo("https://e.test/runs/1"),
-      outputFilePath: () => null,
-      readEventPayload: () => ({
-        action: EventActionVo.Labeled,
-        label: null,
-        sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
-        issue: {
-          issueNumber: new IssueNumber(791),
-          id: null,
-          nodeId: null,
-          title: null,
-          body: null,
-          state: null,
-          isPullRequest: new FlagVo(false),
-          hasParent: null,
-          subIssueCount: null,
-          authorAssociation: null,
-          user: null,
-          labels: [new LabelName("AI"), new LabelName("status:ready")],
-        },
-        pullRequest: null,
-        defaultBranch: null,
-        headCommitMessage: null,
-        review: null,
+    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+      createMockClientRunContext({
+        repository: () => repo,
+        runUrl: () => new TextVo("https://e.test/runs/1"),
+        outputFilePath: () => null,
+        readEventPayload: () => ({
+          action: EventActionVo.Labeled,
+          label: null,
+          sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
+          issue: {
+            issueNumber: new IssueNumber(791),
+            id: null,
+            nodeId: null,
+            title: null,
+            body: null,
+            state: null,
+            isPullRequest: new FlagVo(false),
+            hasParent: null,
+            subIssueCount: null,
+            authorAssociation: null,
+            user: null,
+            labels: [new LabelName("AI"), new LabelName("status:ready")],
+          },
+          pullRequest: null,
+          defaultBranch: null,
+          headCommitMessage: null,
+          review: null,
+        }),
+        resolveDefaultBranch: async () => dev,
       }),
-      resolveDefaultBranch: async () => dev,
-    });
+    );
     c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
       getCollaboratorPermission: async () =>
         CollaboratorPermissionVo.from("write"),
@@ -430,7 +437,9 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
     });
     const impPrep = await c
       .get<IImplementHandler>(DI_TYPES.ImplementHandler)
-      .prepare({ issue: issueDto, config, defaultBranch: dev });
+      .prepare(
+        createImplementContext({ issue: issueDto, config, defaultBranch: dev }),
+      );
     const revPrep = await c
       .get<IRevisePrHandler>(DI_TYPES.RevisePrHandler)
       .prepare({
@@ -443,15 +452,17 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
       });
     const promoPrep = await c
       .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .prepare({
-        pullRequest: prDto,
-        prState: ItemStateVo.Open,
-        linkedIssue: { ...issueDto, status: KanbanStatus.InReview },
-        config,
-        defaultBranch: dev,
-        mergeable: true,
-        mergeableState: "clean",
-      });
+      .prepare(
+        createPromoteReleaseContext({
+          pullRequest: prDto,
+          prState: ItemStateVo.Open,
+          linkedIssue: { ...issueDto, status: KanbanStatus.InReview },
+          config,
+          defaultBranch: dev,
+          mergeable: true,
+          mergeableState: "clean",
+        }),
+      );
 
     const expectedKey = "toheros-mamepon-developers/toheros-issue-791";
     assert.equal(acc.lockKey.getValue(), expectedKey);
@@ -477,15 +488,17 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
     };
     const unlinkedPromo = await c
       .get<IPromoteReleaseHandler>(DI_TYPES.PromoteReleaseHandler)
-      .prepare({
-        pullRequest: unlinkedPr,
-        prState: ItemStateVo.Open,
-        linkedIssue: null,
-        config,
-        defaultBranch: dev,
-        mergeable: true,
-        mergeableState: "clean",
-      });
+      .prepare(
+        createPromoteReleaseContext({
+          pullRequest: unlinkedPr,
+          prState: ItemStateVo.Open,
+          linkedIssue: null,
+          config,
+          defaultBranch: dev,
+          mergeable: true,
+          mergeableState: "clean",
+        }),
+      );
     assert.equal(
       unlinkedPromo.success && unlinkedPromo.data?.lockKey?.getValue(),
       "toheros-mamepon-developers/toheros-pr-850",
@@ -651,12 +664,14 @@ describe("受け入れ条件ガード acceptance_criteria_satisfied と Wait 同
     );
     assert.equal(
       logic.isAcceptanceCriteriaSatisfied(
-        "- [x] 達成済み\n- [ ] ~~取り消し線~~\n- [ ] 対象外 (N/A)",
+        new BodyVo("- [x] 達成済み\n- [ ] ~~取り消し線~~\n- [ ] 対象外 (N/A)"),
       ),
       true,
     );
     assert.equal(
-      logic.isAcceptanceCriteriaSatisfied("- [x] 達成済み\n- [ ] 未達項目"),
+      logic.isAcceptanceCriteriaSatisfied(
+        new BodyVo("- [x] 達成済み\n- [ ] 未達項目"),
+      ),
       false,
     );
   });

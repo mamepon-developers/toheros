@@ -14,7 +14,7 @@ import type {
   RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { LoopMergeTriggerKind } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { LoopMergeTriggerKind } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 
 export type DeployAndDiscoverContextDto = {
   readonly repository: RepositorySlug;
@@ -28,20 +28,24 @@ export type DeployAndDiscoverContextDto = {
   readonly mergedPrSummary?: string;
   readonly skipDeployVerification?: boolean;
   readonly sshDeploy?: SshDeployConfigDto | null;
-  readonly loadParentAdvanceContext?: (
-    issueNumber: IssueNumber,
-  ) => Promise<AdvanceParentProjectContextDto | null>;
-  readonly loadCrossRepoParentTarget?: (
-    issueNumber: IssueNumber,
-  ) => Promise<CrossRepoParentTargetDto | null>;
+  readonly loadParentAdvanceContext:
+    | ((
+        issueNumber: IssueNumber,
+      ) => Promise<AdvanceParentProjectContextDto | null>)
+    | null;
+  readonly loadCrossRepoParentTarget:
+    | ((issueNumber: IssueNumber) => Promise<CrossRepoParentTargetDto | null>)
+    | null;
   /** 書き込み直前に対象 Issue の最新状態を再読込する。 */
-  readonly loadLatestIssue?: (
-    issueNumber: IssueNumber,
-  ) => Promise<IssueContextDto>;
+  readonly loadLatestIssue:
+    | ((issueNumber: IssueNumber) => Promise<IssueContextDto>)
+    | null;
   /** 起票先が親リポジトリの場合に、親の設定を読み込む（読めない場合は `null`）。 */
-  readonly loadParentConfig?: () => Promise<AiLoopConfigDto | null>;
+  readonly loadParentConfig: (() => Promise<AiLoopConfigDto | null>) | null;
   /** 起票先が親リポジトリの場合に、親の open な Issue の状態を読み込む。 */
-  readonly loadParentDiscoveryState?: () => Promise<ParentDiscoveryStateDto>;
+  readonly loadParentDiscoveryState:
+    | (() => Promise<ParentDiscoveryStateDto>)
+    | null;
   /** Job Summary の出力先。 */
   readonly stepSummaryFilePath?: TextVo | null;
   readonly runUrl?: string;

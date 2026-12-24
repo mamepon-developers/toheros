@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { RepositorySlug } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
@@ -65,7 +66,9 @@ describe("ConfigLogic 親子リポジトリ階層の正規化", () => {
         parents: [{ slug: "org/self" }],
       },
     };
-    const withSelf = logic.normalizeConfig(raw, { selfRepository: "org/self" });
+    const withSelf = logic.normalizeConfig(raw, {
+      selfRepository: new RepositorySlug("org/self"),
+    });
     assert.deepEqual(slugs(withSelf.repositories?.children), ["org/a"]);
     assert.deepEqual(slugs(withSelf.repositories?.parents), []);
     const without = logic.normalizeConfig(raw);

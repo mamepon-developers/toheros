@@ -3,7 +3,6 @@ import type {
   LabelName,
   SemVerVo,
   TagBranchPatternVo,
-  VersionBumpValue,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 
@@ -11,11 +10,11 @@ export type TagBranchAction = "reuse" | "create";
 
 export interface ResolveTagBranchInput {
   readonly tags: readonly string[];
-  readonly bump?: VersionBumpVo | VersionBumpValue | string | null;
-  readonly existingBranches?: readonly (BranchName | string)[];
+  readonly bump?: VersionBumpVo | null;
+  readonly existingBranches?: readonly BranchName[];
   readonly targetBranchExists?: boolean;
-  readonly pattern?: TagBranchPatternVo | string;
-  readonly baseVersion?: SemVerVo | string | null;
+  readonly pattern?: TagBranchPatternVo | null;
+  readonly baseVersion?: SemVerVo | null;
 }
 
 export interface TagBranchDecision {
@@ -29,15 +28,11 @@ export interface TagBranchDecision {
 
 export interface IVersionLogic {
   extractLatestSemVer(tags: readonly string[]): SemVerVo;
-  resolveVersionBump(
-    raw?: VersionBumpVo | VersionBumpValue | string | null,
-  ): VersionBumpVo;
-  resolveVersionBumpFromLabels(
-    labels: readonly (LabelName | string)[],
-  ): VersionBumpVo;
+  resolveVersionBump(raw?: string | null): VersionBumpVo;
+  resolveVersionBumpFromLabels(labels: readonly LabelName[]): VersionBumpVo;
   calculateNextVersion(
-    baseVersion: SemVerVo | string,
-    bump?: VersionBumpVo | VersionBumpValue | string | null,
+    baseVersion: SemVerVo,
+    bump?: VersionBumpVo | null,
     existingTags?: readonly string[],
   ): SemVerVo;
   resolveTagBranch(input: ResolveTagBranchInput): TagBranchDecision;

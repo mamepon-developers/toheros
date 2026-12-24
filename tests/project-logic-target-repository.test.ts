@@ -2,17 +2,12 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { IssueNumber } from "../core/entities/vo/index.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic();
-const logic = new ProjectLogic(
-  new BranchLogic(),
-  kanban,
-  new RiskLogic(kanban),
-);
+const logic = new DecompositionLogic(kanban, new RiskLogic(kanban));
 const parent = "acme/parent";
 const children = ["acme/child-a", "Acme/Child-B"];
 
@@ -70,7 +65,10 @@ describe("ProjectLogic.resolveTargetRepository", () => {
 
 describe("ProjectLogic.formatIssueReference", () => {
   it("自リポジトリは #N を返す", () => {
-    assert.equal(logic.formatIssueReference(5, "Acme/Parent", parent), "#5");
+    assert.equal(
+      logic.formatIssueReference(new IssueNumber(5), "Acme/Parent", parent),
+      "#5",
+    );
     assert.equal(
       logic.formatIssueReference(new IssueNumber(7), parent, parent),
       "#7",
@@ -78,7 +76,7 @@ describe("ProjectLogic.formatIssueReference", () => {
   });
   it("他リポジトリは owner/repo#N を返す", () => {
     assert.equal(
-      logic.formatIssueReference(5, "Acme/Child-A", parent),
+      logic.formatIssueReference(new IssueNumber(5), "Acme/Child-A", parent),
       "acme/child-a#5",
     );
   });

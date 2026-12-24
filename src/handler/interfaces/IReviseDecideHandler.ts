@@ -12,7 +12,7 @@ import type {
   TaskCategoryVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { RevisionDecisionEvaluationDto } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { RevisionDecisionEvaluationDto } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { DecideOutcome } from "./IImplementDecideHandler.ts";
 
 export interface ReviseDecisionResultPayload {

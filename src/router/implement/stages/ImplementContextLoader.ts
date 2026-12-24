@@ -17,7 +17,7 @@ import { DI_TYPES } from "../../../DITypes.ts";
 import type { ImplementContextDto } from "../../../handler/interfaces/IImplementHandler.ts";
 import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
 import type { IKanbanLogic } from "../../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../../logic/interfaces/IRevisionLogic.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
@@ -29,7 +29,6 @@ import type { ITrustPolicy } from "../../interfaces/shared/ITrustPolicy.ts";
 export class ImplementContextLoader
   implements IStageContextLoader<ImplementContextDto>
 {
-  private readonly env: NodeJS.ProcessEnv;
   constructor(
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
@@ -39,20 +38,19 @@ export class ImplementContextLoader
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.TrustPolicy) private readonly trustPolicy: ITrustPolicy,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
-    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ProcessEnv) private readonly env: NodeJS.ProcessEnv,
     // 任意: CheckRun API 未提供の環境でも動作させるため
     @inject(DI_TYPES.ClientCheckRunApi)
     @optional()
     private readonly checkRunApi?: IClientCheckRunApi,
     @inject(DI_TYPES.Logger)
     private readonly logger: ILogger = new Logger(),
-  ) {
-    this.env = env;
-  }
+  ) {}
   async load(): Promise<ImplementContextDto> {
     const repo = this.configSource.repo(),
       config = this.configSource.loadConfig(),
@@ -77,9 +75,7 @@ export class ImplementContextLoader
     const diffRepo = Boolean(h?.parent && !h.parent.repository.equals(repo));
     const parentEvents =
       h?.parent &&
-      (this.kanbanLogic.needsEventsForDisambiguation(
-        h.parent.labels.map((l) => l.getValue()),
-      ) ||
+      (this.kanbanLogic.needsEventsForDisambiguation(h.parent.labels) ||
         (!diffRepo && Boolean(h.parent.status && !h.parent.status.isGroup())))
         ? await this.issueResolver
             .fetchIssueEvents(h.parent.repository, h.parent.issueNumber)
@@ -141,7 +137,7 @@ export class ImplementContextLoader
               .listForRef(repo, openPr.headSha)
               .catch(() => [])
           : [];
-      const targetReview = this.prMergeLogic.selectPendingRevisionReview({
+      const targetReview = this.revisionLogic.selectPendingRevisionReview({
         reviews,
         prComments,
         selfApp,
@@ -158,7 +154,7 @@ export class ImplementContextLoader
         targetReview,
         inlineComments,
         reviewFeedbackMarkdown: new TextVo(
-          this.prMergeLogic.formatReviewFeedback({
+          this.revisionLogic.formatReviewFeedback({
             reviews,
             inlineComments,
             targetReviewId: targetReview.id,

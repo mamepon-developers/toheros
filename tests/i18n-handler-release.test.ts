@@ -16,6 +16,7 @@ import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteR
 import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import { makeTestPatch } from "./helpers/implementFlow.ts";
+import { createPromoteReleaseContext } from "./helpers/mocks.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
@@ -205,14 +206,17 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
         autoRebaseOnConflict: new vo.FlagVo(false),
       },
     };
-    await runPromoteFlow(hDirectFail.promote, {
-      pullRequest: pr,
-      linkedIssue: issue,
-      prState: vo.ItemStateVo.Open,
-      mergeable: true,
-      defaultBranch: dev,
-      config: noRebaseCfg,
-    });
+    await runPromoteFlow(
+      hDirectFail.promote,
+      createPromoteReleaseContext({
+        pullRequest: pr,
+        linkedIssue: issue,
+        prState: vo.ItemStateVo.Open,
+        mergeable: true,
+        defaultBranch: dev,
+        config: noRebaseCfg,
+      }),
+    );
     assert.match(
       hDirectFail.comments[0].body,
       /Held auto-merge for PR #413[\s\S]*Direct merge failed and automatic rebase is disabled/,
@@ -221,26 +225,32 @@ describe("RevisePr & PromoteRelease i18n and handler Japanese literal scan (#313
     const hProt = buildReleaseHarness({
       failRebaseConflict: ".github/workflows/ci.yml",
     });
-    await runPromoteFlow(hProt.promote, {
-      pullRequest: pr,
-      linkedIssue: issue,
-      prState: vo.ItemStateVo.Open,
-      mergeable: false,
-      defaultBranch: dev,
-      hasAnthropicAuth: true,
-      config: enCfg,
-    });
+    await runPromoteFlow(
+      hProt.promote,
+      createPromoteReleaseContext({
+        pullRequest: pr,
+        linkedIssue: issue,
+        prState: vo.ItemStateVo.Open,
+        mergeable: false,
+        defaultBranch: dev,
+        hasAnthropicAuth: true,
+        config: enCfg,
+      }),
+    );
     assert.match(hProt.comments[0].body, /Conflict in protected path/);
 
     const hRebased = buildReleaseHarness();
-    const merged = await runPromoteFlow(hRebased.promote, {
-      pullRequest: pr,
-      linkedIssue: issue,
-      prState: vo.ItemStateVo.Open,
-      mergeable: false,
-      defaultBranch: dev,
-      config: enCfg,
-    });
+    const merged = await runPromoteFlow(
+      hRebased.promote,
+      createPromoteReleaseContext({
+        pullRequest: pr,
+        linkedIssue: issue,
+        prState: vo.ItemStateVo.Open,
+        mergeable: false,
+        defaultBranch: dev,
+        config: enCfg,
+      }),
+    );
     // 非 artifact 経路の Apply は拒否されるため、自動 rebase マージはせず Wait 退避する。
     assert.equal(
       merged.success && merged.data?.outcome.getValue(),

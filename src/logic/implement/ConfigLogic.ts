@@ -98,6 +98,11 @@ const bool = (v: unknown, fb: boolean): boolean =>
   typeof v === "boolean" ? v : fb;
 const strArr = (v: unknown, fb: readonly string[]): readonly string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : fb;
+const trimmedTextVos = (v: unknown, fb: readonly string[]): readonly TextVo[] =>
+  strArr(v, fb)
+    .map((s) => s.trim())
+    .filter((s) => s !== "")
+    .map((s) => new TextVo(s));
 const parseIntOpt = (v: unknown): number | undefined => {
   const n =
     typeof v === "number"
@@ -105,7 +110,7 @@ const parseIntOpt = (v: unknown): number | undefined => {
       : typeof v === "string" && v.trim() !== ""
         ? Number(v.trim())
         : Number.NaN;
-  return Number.isInteger(n) ? n : undefined;
+  return Number.isSafeInteger(n) ? n : undefined;
 };
 // 正の整数（または正の整数を表す数値文字列）のみ受け付け、それ以外は null（自動検出）にフォールバックする
 const positiveNumberOrNull = (v: unknown): number | null => {
@@ -178,11 +183,10 @@ export class ConfigLogic implements IConfigLogic {
 
   normalizeRiskMatrix(
     raw?: Readonly<Record<string, unknown>>,
-    defaults: RiskMatrixDto | RiskMatrixPlain = DEFAULT_RISK_MATRIX_DTO,
+    defaults: RiskMatrixDto = DEFAULT_RISK_MATRIX_DTO,
   ): RiskMatrixDto {
     const s = rec(raw),
-      base: RiskMatrixPlain =
-        defaults instanceof RiskMatrixVo ? defaults.toPlain() : defaults,
+      base: RiskMatrixPlain = defaults.toPlain(),
       row = (k: "Low" | "Medium" | "High") => ({
         Low: bool(rec(s[k]).Low, base[k].Low),
         Medium: bool(rec(s[k]).Medium, base[k].Medium),
@@ -196,13 +200,8 @@ export class ConfigLogic implements IConfigLogic {
   }
 
   normalizeMaxReviewIterations(raw: unknown): number {
-    const n =
-      typeof raw === "number"
-        ? raw
-        : typeof raw === "string" && raw.trim() !== ""
-          ? Number(raw.trim())
-          : Number.NaN;
-    return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_REVIEW_ITERATIONS;
+    const n = parseIntOpt(raw);
+    return n !== undefined && n >= 1 ? n : DEFAULT_MAX_REVIEW_ITERATIONS;
   }
 
   /**
@@ -316,13 +315,10 @@ export class ConfigLogic implements IConfigLogic {
       autoRebaseOnConflict: new FlagVo(
         bool(s.autoRebaseOnConflict, DEFAULT_AUTO_REBASE_ON_CONFLICT),
       ),
-      protectedGlobs: strArr(s.protectedGlobs, [
+      protectedGlobs: trimmedTextVos(s.protectedGlobs, [
         ...DEFAULT_PROTECTED_GLOBS,
-      ]).map((g) => new TextVo(g)),
-      testDirs: strArr(s.testDirs, [])
-        .map((d) => d.trim())
-        .filter((d) => d !== "")
-        .map((d) => new TextVo(d)),
+      ]),
+      testDirs: trimmedTextVos(s.testDirs, []),
       riskFloors: this.normalizeRiskFloors(s.riskFloors),
       forbidTestDeletion: new FlagVo(bool(s.forbidTestDeletion, true)),
       decision: { enabled: new FlagVo(bool(rec(s.decision).enabled, true)) },
@@ -392,16 +388,14 @@ export class ConfigLogic implements IConfigLogic {
   normalizePullRequest(
     raw?: Readonly<Record<string, unknown>>,
     locale: SupportedLocale = DEFAULT_LOCALE,
-    role: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo = "child",
+    role: RepositoryHierarchyRoleVo = RepositoryHierarchyRoleVo.Child,
   ): PullRequestTemplatesVo {
     const s = rec(raw),
       tpl = (v: unknown, def: string) => ({
         titleTemplate: trimmed(rec(v).titleTemplate, def),
         bodyTemplatePath: this.normalizeTemplatePath(rec(v).bodyTemplatePath),
       }),
-      isParent =
-        (role instanceof RepositoryHierarchyRoleVo ? role.getValue() : role) ===
-        "parent",
+      isParent = role.isParent,
       defaultProjectTitle = isParent
         ? locale !== "ja"
           ? DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE_EN
@@ -527,11 +521,7 @@ export class ConfigLogic implements IConfigLogic {
     options?: NormalizeConfigOptions,
   ): RepositoryHierarchyConfigDto | undefined {
     const s = rec(raw);
-    const self = options?.selfRepository;
-    const selfText =
-      self === undefined
-        ? ""
-        : (typeof self === "string" ? self : self.getValue()).trim();
+    const selfText = options?.selfRepository?.getValue().trim() ?? "";
     const selfSlug = selfText ? selfText.toLowerCase() : null;
     const role = RepositoryHierarchyRoleVo.parse(s.role);
     const children = this.normalizeRepositoryLinks(s.children, selfSlug);
@@ -631,7 +621,7 @@ export class ConfigLogic implements IConfigLogic {
         smokeTest: str(c.smokeTest, ""),
       }),
       guardrails: this.normalizeGuardrails(rec(s.guardrails)),
-      reviewers: strArr(s.reviewers, []).map((r) => new TextVo(r)),
+      reviewers: trimmedTextVos(s.reviewers, []),
       loop: {
         enabled: new FlagVo(bool(l.enabled, true)),
         maxOpenAiBacklogIssues: new CountVo(
@@ -641,7 +631,7 @@ export class ConfigLogic implements IConfigLogic {
         ),
         discoverOnPush: new FlagVo(bool(l.discoverOnPush, true)),
         ...(discoveredFromChildren ? { discoveredFromChildren } : {}),
-        focusAreas: strArr(l.focusAreas, []).map((area) => new TextVo(area)),
+        focusAreas: trimmedTextVos(l.focusAreas, []),
       },
       branches: this.normalizeBranches(rec(s.branches)),
       pullRequest: this.normalizePullRequest(rec(s.pullRequest), locale, role),
@@ -650,16 +640,11 @@ export class ConfigLogic implements IConfigLogic {
   }
 
   private resolvePlainCommands(config: AiLoopConfigDto): RepoCommandsPlain {
-    return config.commands instanceof RepoCommandsVo
-      ? config.commands.toPlain()
-      : (config.commands as unknown as RepoCommandsPlain);
+    return config.commands.toPlain();
   }
 
   private resolvePlainGuardrails(config: AiLoopConfigDto): GuardrailsPlain {
-    const g = config.guardrails;
-    return g?.gate1 instanceof Gate1ConfigVo
-      ? guardrailsToPlain(g)
-      : (g as unknown as GuardrailsPlain);
+    return guardrailsToPlain(config.guardrails);
   }
 
   private resolvePlainRepositories(
@@ -681,23 +666,15 @@ export class ConfigLogic implements IConfigLogic {
   }
 
   buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain {
-    const aiLabel =
-      typeof config.aiLabel === "string"
-        ? config.aiLabel
-        : config.aiLabel.getValue();
-    const language =
-      typeof config.language === "string"
-        ? config.language
-        : config.language.getValue();
     const repositories = this.resolvePlainRepositories(config);
     return {
-      aiLabel,
-      language,
+      aiLabel: config.aiLabel.getValue(),
+      language: config.language.getValue(),
       commands: this.resolvePlainCommands(config),
       guardrails: this.resolvePlainGuardrails(config),
       loop: {
         focusAreas: (config.loop?.focusAreas ?? []).map((area) =>
-          typeof area === "string" ? area : area.getValue(),
+          area.getValue(),
         ),
       },
       ...(repositories ? { repositories } : {}),
@@ -705,18 +682,10 @@ export class ConfigLogic implements IConfigLogic {
   }
 
   buildPromptRepoConfigJson(config: AiLoopConfigDto): string {
-    const aiLabel =
-      typeof config.aiLabel === "string"
-        ? config.aiLabel
-        : config.aiLabel.getValue();
-    const language =
-      typeof config.language === "string"
-        ? config.language
-        : config.language.getValue();
     const repositories = this.resolvePlainRepositories(config);
     return JSON.stringify({
-      aiLabel,
-      language,
+      aiLabel: config.aiLabel.getValue(),
+      language: config.language.getValue(),
       commands: this.resolvePlainCommands(config),
       guardrails: this.resolvePlainGuardrails(config),
       ...(repositories ? { repositories } : {}),

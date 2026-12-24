@@ -6,17 +6,26 @@ import {
   MESSAGES,
   type MessageCatalog,
 } from "../core/entities/constants/MessagesConst.ts";
-import { CommitSha, DisplayLocale } from "../core/entities/vo/index.ts";
+import {
+  CommitSha,
+  DisplayLocale,
+  FlagVo,
+  RiskMatrixVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../src/logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 
 describe("MessagesConst and logic-layer i18n (#308)", () => {
   const container = createContainer({});
   const kanbanLogic = container.get<IKanbanLogic>(DI_TYPES.KanbanLogic);
-  const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  const revisionLogic = container.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
+  const releasePromotionLogic = container.get<IReleasePromotionLogic>(
+    DI_TYPES.ReleasePromotionLogic,
+  );
   const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
 
   it("exposes MESSAGES and getMessages(locale) with identical keys across ja and en", () => {
@@ -53,35 +62,35 @@ describe("MessagesConst and logic-layer i18n (#308)", () => {
       changedFiles: ["src/a.ts"],
     };
     assert.equal(
-      prMergeLogic.buildRevisionSummaryComment(summaryInput),
-      prMergeLogic.buildRevisionSummaryComment(summaryInput, "ja"),
+      revisionLogic.buildRevisionSummaryComment(summaryInput),
+      revisionLogic.buildRevisionSummaryComment(summaryInput, "ja"),
     );
-    const enSummary = prMergeLogic.buildRevisionSummaryComment(
+    const enSummary = revisionLogic.buildRevisionSummaryComment(
       summaryInput,
       "en",
     );
     assert.match(enSummary, /### Revision Summary/);
     assert.match(enSummary, /### Changed Files/);
 
-    const conflictEn = prMergeLogic.evaluateMergeConflictAction(
-      { mergeable: false, autoRebaseOnConflict: false },
+    const conflictEn = releasePromotionLogic.evaluateMergeConflictAction(
+      { mergeable: false, autoRebaseOnConflict: new FlagVo(false) },
       "en",
     );
     assert.equal(conflictEn.action.getValue(), "escalate_wait");
     assert.match(conflictEn.reason.getValue(), /automatic rebase is disabled/i);
 
-    const authEn = prMergeLogic.canAttemptAiConflictResolution(
+    const authEn = releasePromotionLogic.canAttemptAiConflictResolution(
       { conflictedFiles: ["src/a.ts"], hasAnthropicAuth: false },
       "en",
     );
     assert.equal(authEn.allowed, false);
     assert.match(authEn.reason, /Anthropic/i);
 
-    const emptyMatrix = {
+    const emptyMatrix = RiskMatrixVo.fromPlain({
       Low: { Low: false, Medium: false, High: false },
       Medium: { Low: false, Medium: false, High: false },
       High: { Low: false, Medium: false, High: false },
-    };
+    });
     assert.equal(
       riskLogic.formatAllowedRiskCells(emptyMatrix),
       riskLogic.formatAllowedRiskCells(emptyMatrix, "ja"),

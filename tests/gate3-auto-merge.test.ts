@@ -1,22 +1,154 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Gate3ReasonCodeValue } from "../core/entities/vo/index.ts";
+import {
+  toCountVo,
+  toFlagVo,
+  toLabelNameList,
+  toOptionalBranchName,
+  toOptionalLabelName,
+  toOptionalRiskMatrixVo,
+  toOptionalTagBranchPatternVo,
+  toPositiveIntVoOrNull,
+  toRiskFloorVoList,
+  toTextVo,
+  toTrimmedTextVoList,
+} from "../core/entities/utility/index.ts";
+import type {
+  Gate3ReasonCodeValue,
+  RiskMatrixPlain,
+} from "../core/entities/vo/index.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ProtectedPathLogic } from "../src/logic/implement/ProtectedPathLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
-import type { Gate3AutoMergeInputDto } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { Gate3AutoMergeInputDto } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
+
+type TestGate3Input = {
+  readonly gate3: {
+    readonly enabled?: boolean;
+    readonly riskMatrix?: RiskMatrixPlain;
+    readonly maxChangedFiles?: number | null;
+    readonly maxChangedLines?: number | null;
+    readonly excludeProjectChildPr?: boolean;
+  };
+  readonly prLabels: readonly string[];
+  readonly linkedIssueLabels?: readonly string[];
+  readonly changedFiles: number;
+  readonly changedLines: number;
+  readonly changedFileStats?: readonly {
+    readonly filename: string;
+    readonly additions: number;
+    readonly deletions: number;
+  }[];
+  readonly testDirs?: readonly string[];
+  readonly riskFloors?: readonly {
+    readonly globs: readonly string[];
+    readonly impact?: "Low" | "Medium" | "High";
+    readonly severity?: "Low" | "Medium" | "High";
+  }[];
+  readonly protectedPathChanged: boolean;
+  readonly mergeable: boolean | null;
+  readonly mergeableState?: string | null;
+  readonly ciSucceeded: boolean;
+  readonly unresolvedReviewComments: number;
+  readonly isParentProjectPr: boolean;
+  readonly isProjectChildPr?: boolean;
+  readonly aiLabel?: string;
+  readonly isDraft?: boolean;
+  readonly headBranch?: string | null;
+  readonly tagPattern?: string | null;
+};
+
+function toGate3InputDto(raw: TestGate3Input): Gate3AutoMergeInputDto {
+  return {
+    gate3: {
+      ...(raw.gate3.enabled !== undefined
+        ? { enabled: toFlagVo(raw.gate3.enabled, true) }
+        : {}),
+      ...(raw.gate3.riskMatrix !== undefined
+        ? {
+            riskMatrix:
+              toOptionalRiskMatrixVo(raw.gate3.riskMatrix) ?? undefined,
+          }
+        : {}),
+      ...("maxChangedFiles" in raw.gate3
+        ? { maxChangedFiles: toPositiveIntVoOrNull(raw.gate3.maxChangedFiles) }
+        : {}),
+      ...("maxChangedLines" in raw.gate3
+        ? { maxChangedLines: toPositiveIntVoOrNull(raw.gate3.maxChangedLines) }
+        : {}),
+      ...(raw.gate3.excludeProjectChildPr !== undefined
+        ? {
+            excludeProjectChildPr: toFlagVo(
+              raw.gate3.excludeProjectChildPr,
+              false,
+            ),
+          }
+        : {}),
+    },
+    prLabels: toLabelNameList(raw.prLabels),
+    ...(raw.linkedIssueLabels !== undefined
+      ? { linkedIssueLabels: toLabelNameList(raw.linkedIssueLabels) }
+      : {}),
+    changedFiles: raw.changedFiles,
+    changedLines: raw.changedLines,
+    ...(raw.changedFileStats !== undefined
+      ? {
+          changedFileStats: raw.changedFileStats.map((f) => ({
+            filename: toTextVo(f.filename),
+            additions: toCountVo(f.additions),
+            deletions: toCountVo(f.deletions),
+          })),
+        }
+      : {}),
+    ...(raw.testDirs !== undefined
+      ? { testDirs: toTrimmedTextVoList(raw.testDirs) }
+      : {}),
+    ...(raw.riskFloors !== undefined
+      ? { riskFloors: toRiskFloorVoList(raw.riskFloors) }
+      : {}),
+    protectedPathChanged: raw.protectedPathChanged,
+    mergeable: raw.mergeable,
+    ...(raw.mergeableState !== undefined
+      ? { mergeableState: raw.mergeableState }
+      : {}),
+    ciSucceeded: raw.ciSucceeded,
+    unresolvedReviewComments: raw.unresolvedReviewComments,
+    isParentProjectPr: raw.isParentProjectPr,
+    ...(raw.isProjectChildPr !== undefined
+      ? { isProjectChildPr: raw.isProjectChildPr }
+      : {}),
+    ...(raw.aiLabel !== undefined
+      ? { aiLabel: toOptionalLabelName(raw.aiLabel) ?? undefined }
+      : {}),
+    ...(raw.isDraft !== undefined
+      ? { isDraft: toFlagVo(raw.isDraft, false) }
+      : {}),
+    ...(raw.headBranch !== undefined
+      ? { headBranch: toOptionalBranchName(raw.headBranch) }
+      : {}),
+    ...(raw.tagPattern !== undefined
+      ? { tagPattern: toOptionalTagBranchPatternVo(raw.tagPattern) }
+      : {}),
+  };
+}
 
 const kanban = new KanbanLogic(),
-  logic = new PrMergeLogic(
+  diffGuardrail = new DiffGuardrailLogic(),
+  protectedPathLogic = new ProtectedPathLogic(diffGuardrail),
+  releasePromotionLogic = new ReleasePromotionLogic(
     new RiskLogic(kanban),
-    kanban,
-    new DiffGuardrailLogic(),
+    diffGuardrail,
   ),
+  logic = {
+    evaluateGate3AutoMerge: (raw: TestGate3Input) =>
+      releasePromotionLogic.evaluateGate3AutoMerge(toGate3InputDto(raw)),
+  },
   baseLabels = ["AI", "auto-release:eligible"] as const,
   issueBaseLabels = ["impact:low", "severity:low"] as const,
-  base: Gate3AutoMergeInputDto = {
+  base: TestGate3Input = {
     gate3: { enabled: true, maxChangedFiles: 12, maxChangedLines: 400 },
     prLabels: baseLabels,
     linkedIssueLabels: issueBaseLabels,
@@ -35,7 +167,7 @@ const kanban = new KanbanLogic(),
     issueBaseLabels.filter((l) => !names.includes(l)),
   rejectCases: readonly [
     string,
-    Partial<Gate3AutoMergeInputDto>,
+    Partial<TestGate3Input>,
     Gate3ReasonCodeValue,
   ][] = [
     ["enabled=false", { gate3: { ...base.gate3, enabled: false } }, "disabled"],
@@ -94,7 +226,9 @@ const kanban = new KanbanLogic(),
   ];
 
 describe("PrMergeLogic.evaluateGate3AutoMerge", () => {
-  const withExclude = (patch: Record<string, unknown> = {}) => ({
+  const withExclude = (
+    patch: Partial<TestGate3Input> = {},
+  ): TestGate3Input => ({
     ...base,
     gate3: { ...base.gate3, excludeProjectChildPr: true },
     ...patch,
@@ -312,9 +446,9 @@ describe("evaluateGate3AutoMerge with guardrails.testDirs (#825)", () => {
   });
 
   it("testDirs 配下のパスが protectedGlobs に一致する場合は従来どおり保護パスとして拒否する", () => {
-    const protectedMatches = logic.findProtectedPathChanges(
+    const protectedMatches = protectedPathLogic.findProtectedPathChanges(
       "tests/protected/secret.test.ts\nsrc/a.ts",
-      ["tests/protected/**"],
+      toTrimmedTextVoList(["tests/protected/**"]),
     );
     assert.deepEqual(protectedMatches, ["tests/protected/secret.test.ts"]);
 

@@ -44,46 +44,18 @@ export async function postEvaluateGateWaitComment(input: {
   const repo = pr.repository,
     prNum = pr.pullRequestNumber,
     locale = config.locale.getValue();
-  if (typeof issuePresenter.postWaitComment === "function") {
-    await issuePresenter.postWaitComment(
-      repo,
-      linkedIssue.issueNumber,
-      reason,
-      locale,
-      category,
-      config.aiLabel,
-      undefined,
-      {
-        pullRequestNumber: prNum.getValue(),
-        ...(decisionItems && decisionItems.length > 0 ? { decisionItems } : {}),
-      },
-    );
-    return;
-  }
-  await Promise.resolve(
-    issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-      LABEL_HUMAN_DECISION_REQUIRED,
-    ]),
-  ).catch(() => {});
-  await Promise.resolve(
-    issuePresenter.removeAiLabel?.(
-      repo,
-      linkedIssue.issueNumber,
-      config.aiLabel,
-    ),
-  ).catch(() => {});
-  await issuePresenter.postComment(
+  await issuePresenter.postWaitComment(
     repo,
     linkedIssue.issueNumber,
-    renderUnifiedHumanDecisionComment({
-      locale,
-      reason,
-      categoryLabel: m.waitReasonLabels[category],
+    reason,
+    locale,
+    category,
+    config.aiLabel,
+    undefined,
+    {
       pullRequestNumber: prNum.getValue(),
-      decisionItems,
-      humanDecisionLabel: LABEL_HUMAN_DECISION_REQUIRED,
-      aiLabel: config.aiLabel.getValue(),
-    }),
+      ...(decisionItems && decisionItems.length > 0 ? { decisionItems } : {}),
+    },
   );
 }
 
@@ -172,28 +144,13 @@ export function buildEvaluateGateAuditComment(input: {
         verdictApproved ? m.gate2NextStepEligible : m.gate2NextStepWait,
       ),
     };
-  if (typeof issuePresenter.renderReviewGateComment === "function") {
-    return issuePresenter.renderReviewGateComment({
-      pullRequestNumber: prNum,
-      guardrail,
-      verdict: verdictDto,
-      aiReason: effectiveAiReason,
-      locale: config.locale,
-    });
-  }
-  const violationsBlock =
-    audit.violations.length > 0
-      ? `\n${m.detectedHardViolationsHeader}\n${audit.violations.map((v) => `- ${v.getValue()}`).join("\n")}`
-      : "";
-  return [
-    verdictDto.verdictHeader.getValue(),
-    `PR #${prNum.getValue()} | Impact: ${audit.impact.getValue()} / Severity: ${audit.severity.getValue()} | spec_aligned: ${String(audit.specAligned.getValue())}`,
-    effectiveAiReason.getValue(),
-    violationsBlock,
-    verdictDto.nextStepGuide.getValue(),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  return issuePresenter.renderReviewGateComment({
+    pullRequestNumber: prNum,
+    guardrail,
+    verdict: verdictDto,
+    aiReason: effectiveAiReason,
+    locale: config.locale,
+  });
 }
 
 export async function applyRiskFloorMetaPathDraftTransition(input: {
@@ -228,23 +185,11 @@ export async function applyRiskFloorMetaPathDraftTransition(input: {
       aiLabel: config.aiLabel.getValue(),
       locale,
     });
-  await Promise.resolve(prPresenter.convertToDraft?.(repo, prNum)).catch(
-    () => {},
-  );
-  if (typeof prPresenter.upsertBodyNotice === "function") {
-    await prPresenter
-      .upsertBodyNotice(repo, prNum, noticeBlock)
-      .catch(() => {});
-  } else {
-    await prPresenter.postComment(repo, prNum, noticeBlock).catch(() => {});
-  }
+  await prPresenter.convertToDraft(repo, prNum).catch(() => {});
+  await prPresenter.upsertBodyNotice(repo, prNum, noticeBlock).catch(() => {});
   await prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
-  await Promise.resolve(
-    prPresenter.addLabels?.(repo, prNum, [LABEL_DISCUSSION]),
-  ).catch(() => {});
-  await Promise.resolve(
-    prPresenter.removeAiLabel?.(repo, prNum, config.aiLabel),
-  ).catch(() => {});
+  await prPresenter.addLabels(repo, prNum, [LABEL_DISCUSSION]).catch(() => {});
+  await prPresenter.removeAiLabel(repo, prNum, config.aiLabel).catch(() => {});
   if (!linkedIssue) return;
   await kanbanPresenter.syncIssueLabels({
     repository: repo,
@@ -254,11 +199,9 @@ export async function applyRiskFloorMetaPathDraftTransition(input: {
     impact: audit.keepRiskLabels.getValue() ? null : audit.impact,
     severity: audit.keepRiskLabels.getValue() ? null : audit.severity,
   });
-  await Promise.resolve(
-    issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-      LABEL_DISCUSSION,
-    ]),
-  ).catch(() => {});
+  await issuePresenter
+    .addLabels(repo, linkedIssue.issueNumber, [LABEL_DISCUSSION])
+    .catch(() => {});
   const marker = buildMetaPathWaitMarker(
       `riskFloors:${prNumVal}:${entries.join(",")}`,
     ),
@@ -271,18 +214,12 @@ export async function applyRiskFloorMetaPathDraftTransition(input: {
       locale,
     });
   if (hasActiveDuplicateWaitMarker(ctx.linkedIssueComments, marker)) {
-    await Promise.resolve(
-      issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-        LABEL_HUMAN_DECISION_REQUIRED,
-      ]),
-    ).catch(() => {});
-    await Promise.resolve(
-      issuePresenter.removeAiLabel?.(
-        repo,
-        linkedIssue.issueNumber,
-        config.aiLabel,
-      ),
-    ).catch(() => {});
+    await issuePresenter
+      .addLabels(repo, linkedIssue.issueNumber, [LABEL_HUMAN_DECISION_REQUIRED])
+      .catch(() => {});
+    await issuePresenter
+      .removeAiLabel(repo, linkedIssue.issueNumber, config.aiLabel)
+      .catch(() => {});
     return;
   }
   await postEvaluateGateWaitComment({
@@ -323,16 +260,16 @@ export async function applyEvaluateGateVerdict(input: {
     repo = pr.repository,
     prNum = pr.pullRequestNumber;
   if (audit && pr.headSha) {
-    await Promise.resolve(
-      prPresenter.recordCheckRun?.(repo, {
+    await prPresenter
+      .recordCheckRun(repo, {
         name: new TextVo(GATE2_CHECK_RUN_NAME),
         headSha: pr.headSha,
         externalId: new TextVo(String(prNum.getValue())),
         conclusion: new TextVo(approved ? "success" : "neutral"),
         title: new TextVo(approved ? "Gate 2 passed" : "Gate 2 held"),
         summary: new TextVo(audit.aiReason.getValue() || "-"),
-      }),
-    ).catch(() => {});
+      })
+      .catch(() => {});
   }
   const auditComment = buildEvaluateGateAuditComment({
     ctx,
@@ -385,11 +322,9 @@ export async function applyEvaluateGateVerdict(input: {
       });
     } else {
       if (!riskLogic.hasLabel(linkedIssue.labels, config.aiLabel)) {
-        await Promise.resolve(
-          issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-            config.aiLabel,
-          ]),
-        ).catch(() => {});
+        await issuePresenter
+          .addLabels(repo, linkedIssue.issueNumber, [config.aiLabel])
+          .catch(() => {});
       }
       if (config.guardrails.gate2.enabled.getValue() === false) {
         await issuePresenter.postComment(

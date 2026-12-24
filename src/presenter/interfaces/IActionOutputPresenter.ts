@@ -8,7 +8,7 @@ export interface IActionOutputPresenter {
     outputs: Readonly<Record<string, ValueObject<string> | string>>,
     outputFilePath?: TextVo | string,
   ): void;
-  writeStepSummary?(
+  writeStepSummary(
     markdown: ValueObject<string> | string,
     summaryFilePath?: TextVo | string | null,
   ): void;

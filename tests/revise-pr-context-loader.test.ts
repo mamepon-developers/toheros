@@ -41,6 +41,9 @@ describe("RevisePrContextLoader", () => {
       {
         listReviews: async () => [{ trusted: true }, { trusted: false }],
         listReviewComments: async () => [{ trusted: false }],
+        listComments: async () => [],
+        listFailedCheckRuns: async () => [],
+        getSelfAppIdentity: () => null,
         get: async () => ({ state: "open", headSha: "abc" }),
       } as never,
       env,

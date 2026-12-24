@@ -179,9 +179,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
     return this.acceptanceLoader.resolveAcceptance(input);
   }
   persistDirectApplyBundle(
-    input: Parameters<
-      NonNullable<IWorkflowContextLoader["persistDirectApplyBundle"]>
-    >[0],
+    input: Parameters<IWorkflowContextLoader["persistDirectApplyBundle"]>[0],
   ): void {
     const loader =
       input.kind === "implement"
@@ -189,7 +187,7 @@ export class WorkflowContextLoader implements IWorkflowContextLoader {
         : input.kind === "revise-pr"
           ? this.revisePrBundleLoader
           : this.promoteReleaseBundleLoader;
-    loader.persistDirectApplyBundle?.({
+    loader.persistDirectApplyBundle({
       context: input.context as never,
       prepared: input.prepared as never,
     });

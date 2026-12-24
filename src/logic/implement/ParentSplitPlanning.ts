@@ -3,6 +3,7 @@ import {
   PARENT_SPLIT_START_MARKER,
 } from "../../../core/entities/constants/index.ts";
 import type {
+  IssueContextDto,
   ParentSplitMatchDto,
   ParentSplitPlanDto,
   ParentSplitRecordDto,
@@ -11,15 +12,12 @@ import type {
 import {
   BodyVo,
   IssueNumber,
+  type RepositorySlug,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-import type { IProjectLogic } from "../interfaces/IProjectLogic.ts";
 import { scanParentBody } from "./ParentSplitParsing.ts";
 
 const RECORD_RE = /^\s*<!-- toheros:parent-split:record (\{.*\}) -->\s*$/;
-
-const bodyText = (body: BodyVo | string | null | undefined): string =>
-  body instanceof BodyVo ? body.getValue() : (body ?? "");
 
 function parseRecord(line: string): ParentSplitRecordDto | null {
   const json = RECORD_RE.exec(line)?.[1];
@@ -51,9 +49,9 @@ const formatRecord = ({ key, issueNumber }: ParentSplitRecordDto): string => {
 
 /** 管理ブロックの記録を読み出す（同じキーは先頭を採用する）。 */
 export function readParentSplitRecords(
-  body: BodyVo | string | null | undefined,
+  body: BodyVo | null | undefined,
 ): readonly ParentSplitRecordDto[] {
-  const source = bodyText(body),
+  const source = body?.getValue() ?? "",
     lines = source.split(/\r?\n/),
     records = new Map<string, ParentSplitRecordDto>();
   for (const [start, end] of scanParentBody(source).splitBlocks) {
@@ -72,12 +70,12 @@ export function readParentSplitRecords(
  * 追加したブロックを再認識できないため先頭に追加する。
  */
 export function writeParentSplitRecords(
-  body: BodyVo | string | null | undefined,
+  body: BodyVo | null | undefined,
   records: readonly ParentSplitRecordDto[],
 ): BodyVo {
-  const source = bodyText(body),
+  const source = body?.getValue() ?? "",
     merged = new Map(
-      [...readParentSplitRecords(source), ...records].map((r) => [
+      [...readParentSplitRecords(body), ...records].map((r) => [
         r.key.getValue(),
         r,
       ]),
@@ -118,7 +116,15 @@ export function planParentSplit({
   parentRepository,
   parentBody,
   existingSubIssues = [],
-}: Parameters<IProjectLogic["planParentSplit"]>[0]): ParentSplitPlanDto {
+}: {
+  readonly units: readonly ParentSplitUnitDto[];
+  readonly parentRepository: RepositorySlug;
+  readonly parentBody?: BodyVo | null;
+  readonly existingSubIssues?: readonly Pick<
+    IssueContextDto,
+    "repository" | "issueNumber" | "title"
+  >[];
+}): ParentSplitPlanDto {
   const repository = parentRepository.getValue().toLowerCase(),
     // 記録は番号のみを持つため、別リポジトリの Sub-issue は対象外
     subIssues = existingSubIssues

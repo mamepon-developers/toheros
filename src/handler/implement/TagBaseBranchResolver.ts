@@ -1,3 +1,4 @@
+import { toLabelNameList } from "../../../core/entities/utility/index.ts";
 import type {
   BranchName,
   LabelName,
@@ -26,8 +27,8 @@ export async function resolveTagBaseBranch(deps: {
   readonly tagPattern?: TagBranchPatternVo;
 }): Promise<TagBaseBranchResolution | null> {
   const { versionLogic: v, prPresenter: p, repository } = deps;
-  if (!v || typeof p.listTags !== "function") return null;
-  const bump = v.resolveVersionBumpFromLabels(deps.labels),
+  if (!v) return null;
+  const bump = v.resolveVersionBumpFromLabels(toLabelNameList(deps.labels)),
     tags = await p.listTags(repository),
     probe = v.resolveTagBranch({
       tags,

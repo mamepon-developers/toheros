@@ -409,17 +409,16 @@ var BranchLogic = class {
     return pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).map(esc).join(replacement);
   }
   expandPattern(pattern, issueNumber) {
-    const vo = issueNumber instanceof IssueNumber ? issueNumber : new IssueNumber(issueNumber);
-    if (!vo.isValid())
+    if (!issueNumber.isValid())
       throw new Error(
-        `Invalid issue number for branch name pattern: ${String(vo.getValue())}`
+        `Invalid issue number for branch name pattern: ${String(issueNumber.getValue())}`
       );
     if (typeof pattern !== "string" || pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).length - 1 !== 1) {
       throw new Error(
         `Branch name pattern must contain ${BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER} exactly once: ${String(pattern)}`
       );
     }
-    const expanded = pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).join(String(vo.getValue()));
+    const expanded = pattern.split(BRANCH_PATTERN_ISSUE_NUMBER_PLACEHOLDER).join(String(issueNumber.getValue()));
     if (/\{\{|\}\}/.test(expanded))
       throw new Error(
         `Branch name pattern contains unresolved placeholder: ${pattern}`
@@ -471,8 +470,15 @@ var DI_TYPES = {
   StateTransitionLogic: /* @__PURE__ */ Symbol.for("DI.StateTransitionLogic"),
   HierarchyTermLogic: /* @__PURE__ */ Symbol.for("DI.HierarchyTermLogic"),
   KanbanLogic: /* @__PURE__ */ Symbol.for("DI.KanbanLogic"),
-  ProjectLogic: /* @__PURE__ */ Symbol.for("DI.ProjectLogic"),
-  PrMergeLogic: /* @__PURE__ */ Symbol.for("DI.PrMergeLogic"),
+  DiscoveryLogic: /* @__PURE__ */ Symbol.for("DI.DiscoveryLogic"),
+  RevisionLogic: /* @__PURE__ */ Symbol.for("DI.RevisionLogic"),
+  ReleasePromotionLogic: /* @__PURE__ */ Symbol.for("DI.ReleasePromotionLogic"),
+  ProtectedPathLogic: /* @__PURE__ */ Symbol.for("DI.ProtectedPathLogic"),
+  BranchNamingLogic: /* @__PURE__ */ Symbol.for("DI.BranchNamingLogic"),
+  DecompositionLogic: /* @__PURE__ */ Symbol.for("DI.DecompositionLogic"),
+  SyncLogic: /* @__PURE__ */ Symbol.for("DI.SyncLogic"),
+  ParentAggregationLogic: /* @__PURE__ */ Symbol.for("DI.ParentAggregationLogic"),
+  ParentSplitLogic: /* @__PURE__ */ Symbol.for("DI.ParentSplitLogic"),
   VersionLogic: /* @__PURE__ */ Symbol.for("DI.VersionLogic"),
   OidcAuthProvider: /* @__PURE__ */ Symbol.for("DI.OidcAuthProvider"),
   ClaudeRepository: /* @__PURE__ */ Symbol.for("DI.ClaudeRepository"),

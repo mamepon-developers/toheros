@@ -10,6 +10,7 @@ import {
 } from "../core/entities/utility/index.ts";
 import {
   CountVo,
+  FlagVo,
   IssueNumber,
   RepositorySlug,
   TextVo,
@@ -20,19 +21,22 @@ import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAd
 import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeployAndDiscoverHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IDiscoveryLogic } from "../src/logic/interfaces/IDiscoveryLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { createDeployAndDiscoverContext } from "./helpers/mocks.ts";
 
 const createLogicContainer = (): Container => {
   const c = new Container();
@@ -45,8 +49,10 @@ const createLogicContainer = (): Container => {
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
-    [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.DiscoveryLogic, DiscoveryLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
   ] as const)
     c.bind(t)
       .to(impl as never)
@@ -55,40 +61,47 @@ const createLogicContainer = (): Container => {
 };
 
 describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / releasedCount)", () => {
-  const logic = createLogicContainer().get<IPrMergeLogic>(
-    DI_TYPES.PrMergeLogic,
+  const logic = createLogicContainer().get<IDiscoveryLogic>(
+    DI_TYPES.DiscoveryLogic,
   );
-  const loopConfig = { enabled: true, maxOpenAiBacklogIssues: 2 };
+  const loopConfig = {
+    enabled: new FlagVo(true),
+    maxOpenAiBacklogIssues: new CountVo(2),
+  };
 
   it("keeps legacy behavior when discoverOnly and releasedCount are omitted", () => {
     assert.equal(
-      logic.evaluateDiscoveryQuota({ loopConfig, openAiBacklogCount: 0 })
-        .shouldDiscover,
+      logic.evaluateDiscoveryQuota({
+        loopConfig,
+        openAiBacklogCount: new CountVo(0),
+      }).shouldDiscover,
       true,
     );
     assert.equal(
-      logic.evaluateDiscoveryQuota({ loopConfig, openAiBacklogCount: 2 })
-        .shouldDiscover,
+      logic.evaluateDiscoveryQuota({
+        loopConfig,
+        openAiBacklogCount: new CountVo(2),
+      }).shouldDiscover,
       false,
     );
   });
 
   it("discoverOnPush: false では通常デプロイ時に探索せず discoverOnly 時のみ探索する", () => {
-    const cfg = { ...loopConfig, discoverOnPush: false };
+    const cfg = { ...loopConfig, discoverOnPush: new FlagVo(false) };
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig: cfg,
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 1,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       false,
     );
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig: cfg,
-        openAiBacklogCount: 0,
-        discoverOnly: true,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(true),
       }).shouldDiscover,
       true,
     );
@@ -97,10 +110,10 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
   it("discoverOnPush 既定（true）では従来どおり released があれば探索する", () => {
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { ...loopConfig, discoverOnPush: true },
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 1,
+        loopConfig: { ...loopConfig, discoverOnPush: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       true,
     );
@@ -110,9 +123,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 0,
-        discoverOnly: false,
-        releasedCount: 0,
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(0),
       }).shouldDiscover,
       false,
     );
@@ -122,9 +135,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 1,
-        discoverOnly: true,
-        releasedCount: 0,
+        openAiBacklogCount: new CountVo(1),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(0),
       }).shouldDiscover,
       true,
     );
@@ -134,9 +147,9 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 1,
-        discoverOnly: false,
-        releasedCount: 1,
+        openAiBacklogCount: new CountVo(1),
+        discoverOnly: new FlagVo(false),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       true,
     );
@@ -146,18 +159,18 @@ describe("PrMergeLogic.evaluateDiscoveryQuota discovery trigger (discoverOnly / 
     assert.equal(
       logic.evaluateDiscoveryQuota({
         loopConfig,
-        openAiBacklogCount: 2,
-        discoverOnly: true,
-        releasedCount: 3,
+        openAiBacklogCount: new CountVo(2),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(3),
       }).shouldDiscover,
       false,
     );
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: false },
-        openAiBacklogCount: 0,
-        discoverOnly: true,
-        releasedCount: 1,
+        loopConfig: { enabled: new FlagVo(false) },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: new FlagVo(true),
+        releasedCount: new CountVo(1),
       }).shouldDiscover,
       false,
     );
@@ -219,14 +232,16 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("skips issue-discoverer and createIssue on a plain human push (no discoverOnly, no releases)", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      discoverOnly: false,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        discoverOnly: false,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(res.data?.discoveredIssueNumber, null);
     assert.equal(calls.runJson, 0);
@@ -235,14 +250,16 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("runs issue-discoverer when discoverOnly is true and within quota", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      discoverOnly: true,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        discoverOnly: true,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.equal(res.data?.discoveredIssueNumber?.getValue(), 401);
     assert.equal(calls.runJson, 1);
@@ -251,13 +268,15 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
 
   it("runs issue-discoverer after successfully releasing at least one AI issue", async () => {
     const { calls, config, handler, repo } = setup();
-    const res = await handler.handle({
-      repository: repo,
-      config,
-      releaseTargets: [{ issueNumber: new IssueNumber(244) }],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-    });
+    const res = await handler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config,
+        releaseTargets: [{ issueNumber: new IssueNumber(244) }],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      }),
+    );
     assert.equal(res.success, true);
     assert.deepEqual(
       res.data?.releasedIssueNumbers.map((n) => n.getValue()),

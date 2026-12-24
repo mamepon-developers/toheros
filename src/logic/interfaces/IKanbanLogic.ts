@@ -32,28 +32,28 @@ export type KanbanSyncDecisionDto = {
 export interface IKanbanLogic {
   /** 追跡プレフィックス（status/impact/severity/version）のラベルが複数あり、イベント履歴で競合解決が必要か。 */
   needsEventsForDisambiguation(
-    labels: readonly (LabelName | string)[],
-    triggerLabel?: string,
+    labels: readonly LabelName[],
+    triggerLabel?: LabelName | null,
   ): boolean;
   pickLatestPrefixedValue(
-    labels: readonly (LabelName | string)[],
+    labels: readonly LabelName[],
     prefix: "status:" | "impact:" | "severity:",
     validSuffixes: ReadonlySet<string>,
     issueEvents?: readonly ClientIssueEventDto[],
-    triggerLabel?: string,
+    triggerLabel?: LabelName | null,
   ): string;
   resolveLatestStatus(
-    labels: readonly (LabelName | string)[],
+    labels: readonly LabelName[],
     issueEvents?: readonly ClientIssueEventDto[],
-    triggerLabel?: string,
+    triggerLabel?: LabelName | null,
   ): KanbanStatus | null;
   isBotLogin(
-    login?: TextVo | string | null,
-    userType?: ClientActorTypeVo | string | null,
+    login?: TextVo | null,
+    userType?: ClientActorTypeVo | null,
   ): boolean;
   /** `author_association` が信頼済み（既定: OWNER / MEMBER / COLLABORATOR）かを判定する。 */
   isTrustedAuthorAssociation(
-    association?: AuthorAssociationVo | string | null,
+    association?: AuthorAssociationVo | null,
     trusted?: readonly string[],
   ): boolean;
   /**
@@ -79,8 +79,8 @@ export interface IKanbanLogic {
   ): string;
   resolveKanbanSyncIntent(input: {
     readonly eventAction: string;
-    readonly triggerLabel?: string;
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly triggerLabel?: LabelName | null;
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;

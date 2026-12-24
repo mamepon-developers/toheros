@@ -16,6 +16,7 @@ import { createContainer } from "../src/di.config.ts";
 import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { createWriteSpecContext } from "./helpers/mocks.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
@@ -156,11 +157,13 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     const cfg = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const handler = c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler);
 
-    const resJa = await handler.handle({
-      issue,
-      config: cfg.normalizeConfig({ language: "ja" }),
-      eventAction: "labeled",
-    });
+    const resJa = await handler.handle(
+      createWriteSpecContext({
+        issue,
+        config: cfg.normalizeConfig({ language: "ja" }),
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(
       resJa.success && resJa.data?.outcome.getValue(),
       "deferred_blank_human_decision",
@@ -179,11 +182,13 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     assert.equal(commentJa.match(/✅ 推奨/g)?.length, 2);
     assert.equal(commentJa.match(/推奨理由:/g)?.length, 2);
 
-    const resEn = await handler.handle({
-      issue,
-      config: cfg.normalizeConfig({ language: "en" }),
-      eventAction: "labeled",
-    });
+    const resEn = await handler.handle(
+      createWriteSpecContext({
+        issue,
+        config: cfg.normalizeConfig({ language: "en" }),
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(
       resEn.success && resEn.data?.outcome.getValue(),
       "deferred_blank_human_decision",
@@ -247,11 +252,13 @@ describe("仕様策定プロンプトの decision_items スキーマとパーサ
     const cfg = c.get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const res = await c
       .get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler)
-      .handle({
-        issue,
-        config: cfg.normalizeConfig({ language: "ja" }),
-        eventAction: "labeled",
-      });
+      .handle(
+        createWriteSpecContext({
+          issue,
+          config: cfg.normalizeConfig({ language: "ja" }),
+          eventAction: "labeled",
+        }),
+      );
     assert.equal(res.success && res.data?.outcome.getValue(), "written");
     assert.equal(bodies.length, 1);
     const body = bodies[0] ?? "";

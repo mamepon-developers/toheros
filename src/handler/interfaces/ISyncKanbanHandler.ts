@@ -31,24 +31,28 @@ export interface SyncKanbanContextDto {
   readonly subIssueCount?: number;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
   readonly defaultBranch?: BranchName;
-  readonly loadDefaultBranch?: () => Promise<BranchName>;
+  readonly loadDefaultBranch: (() => Promise<BranchName>) | null;
   readonly pullRequestLink?: SyncKanbanPullRequestLink | null;
   /** 対象 Issue に紐づく PR が既にマージ済みかどうか（省略時は checkLinkedPullRequestMerged で遅延判定）。 */
   readonly linkedPullRequestMerged?: boolean;
   /** Wait 状態の対象 Issue について、紐づく PR がマージ済みかを判定する。 */
-  readonly checkLinkedPullRequestMerged?: (
-    issue: IssueContextDto,
-  ) => Promise<boolean>;
+  readonly checkLinkedPullRequestMerged:
+    | ((issue: IssueContextDto) => Promise<boolean>)
+    | null;
   /** リポジトリ内で関連 PR がマージ済みなのに `status:wait` のまま残っている Issue 一覧を取得する。 */
-  readonly loadStaleWaitMergedIssues?: () => Promise<
-    readonly StaleWaitMergedIssueDto[]
-  >;
+  readonly loadStaleWaitMergedIssues:
+    | (() => Promise<readonly StaleWaitMergedIssueDto[]>)
+    | null;
   /** 書き込み直前に最新の Issue を再読込する（無ければ ctx.issue を使用）。 */
-  readonly loadLatestIssue?: () => Promise<IssueContextDto>;
+  readonly loadLatestIssue: (() => Promise<IssueContextDto>) | null;
   /** Lazily resolves the parent Project context after the Kanban sync (only when reaching Release). */
-  readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
+  readonly loadParentAdvanceContext:
+    | (() => Promise<AdvanceParentProjectContextDto | null>)
+    | null;
   /** Lazily resolves a Cross-Repo parent target when a child Issue reaches Release / Done. */
-  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
+  readonly loadCrossRepoParentTarget:
+    | (() => Promise<CrossRepoParentTargetDto | null>)
+    | null;
   /** workflow_dispatch 等で親 Repo の advance-parent を直接起動する場合の親ターゲット。 */
   readonly dispatchAdvanceParentTarget?: CrossRepoParentTargetDto | null;
 }

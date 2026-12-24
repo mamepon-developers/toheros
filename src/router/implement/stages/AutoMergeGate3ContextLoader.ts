@@ -1,5 +1,6 @@
 import { inject, injectable } from "inversify";
 import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import { toTrimmedTextVoList } from "../../../../core/entities/utility/index.ts";
 import {
   EventActionVo,
   HeadCiStateVo,
@@ -9,7 +10,7 @@ import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPu
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { AutoMergeGate3ContextDto } from "../../../handler/interfaces/IAutoMergeGate3Handler.ts";
 import type { IBranchLogic } from "../../../logic/interfaces/IBranchLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IProtectedPathLogic } from "../../../logic/interfaces/IProtectedPathLogic.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IParentProjectContextLoader } from "../../interfaces/shared/IParentProjectContextLoader.ts";
 import type { IPrBundleLoader } from "../../interfaces/shared/IPrBundleLoader.ts";
@@ -28,7 +29,8 @@ export class AutoMergeGate3ContextLoader
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parentLoader: IParentProjectContextLoader,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ProtectedPathLogic)
+    private readonly protectedPathLogic: IProtectedPathLogic,
     @inject(DI_TYPES.ClientPullRequestApi)
     private readonly prApi: IClientPullRequestApi,
   ) {}
@@ -51,22 +53,10 @@ export class AutoMergeGate3ContextLoader
         readonly ciPending: boolean;
       }> => {
         if (!isOpen) return { ciSucceeded: false, ciPending: false };
-        if (this.prApi.waitForHeadCiState) {
-          const state = await this.prApi.waitForHeadCiState(repo, prNum);
-          return {
-            ciSucceeded: state.equals(HeadCiStateVo.Succeeded),
-            ciPending: state.equals(HeadCiStateVo.Pending),
-          };
-        }
-        const raw: unknown = this.prApi.waitForHeadCiSucceeded
-          ? await this.prApi.waitForHeadCiSucceeded(repo, prNum)
-          : await this.prApi.isHeadCiSucceeded(repo, prNum);
+        const state = await this.prApi.waitForHeadCiState(repo, prNum);
         return {
-          ciSucceeded:
-            typeof raw === "object" && raw !== null && "getValue" in raw
-              ? Boolean((raw as { getValue(): unknown }).getValue())
-              : Boolean(raw),
-          ciPending: false,
+          ciSucceeded: state.equals(HeadCiStateVo.Succeeded),
+          ciPending: state.equals(HeadCiStateVo.Pending),
         };
       },
       [files, ci, unresolvedReviewComments] = isOpen
@@ -77,9 +67,12 @@ export class AutoMergeGate3ContextLoader
           ])
         : [[], { ciSucceeded: false, ciPending: false }, 0],
       // 設定ファイル自体は protectedGlobs の内容に関わらず常に保護対象とする。
-      protectedChanged = this.prMergeLogic.findProtectedPathChanges(
+      protectedChanged = this.protectedPathLogic.findProtectedPathChanges(
         files.map((f) => f.filename.getValue()).join("\n"),
-        [...config.guardrails.protectedGlobs, ...CONFIG_PATH_CANDIDATES],
+        [
+          ...config.guardrails.protectedGlobs,
+          ...toTrimmedTextVoList(CONFIG_PATH_CANDIDATES),
+        ],
       );
     return {
       pullRequest: b.pr,
@@ -124,11 +117,12 @@ export class AutoMergeGate3ContextLoader
           : Promise.resolve(null),
       loadCrossRepoParentTarget: () =>
         b.linkedIssue
-          ? (this.parentLoader.resolveCrossRepoParentTarget?.(
+          ? this.parentLoader.resolveCrossRepoParentTarget(
               repo,
               b.linkedIssue.issueNumber,
-            ) ?? Promise.resolve(null))
+            )
           : Promise.resolve(null),
+      readWorkspaceFile: null,
     };
   }
 }

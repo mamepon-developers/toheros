@@ -18,6 +18,12 @@ import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomp
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 
+import {
+  createMockClientBoardApi,
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+} from "./helpers/mocks.ts";
+
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 const DEV = new vo.BranchName("develop");
 const noop = async () => {};
@@ -70,13 +76,15 @@ function buildHarness(opts?: {
     STAGE_ISSUE_NUMBER: "567",
     STAGE_TRIGGER_LABEL: triggerLabel,
   });
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => stalePayload,
-    resolveDefaultBranch: async () => DEV,
-  });
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => stalePayload,
+      resolveDefaultBranch: async () => DEV,
+    }),
+  );
   c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
     getIssue: async (_r, num) => ({
       issueNumber: num,
@@ -139,26 +147,30 @@ function buildHarness(opts?: {
     removeLabel: noop,
     listLabels: async () => live.labels.map((l) => new vo.LabelName(l)),
   });
-  c.rebind<IClientBoardApi>(DI_TYPES.ClientBoardApi).toConstantValue({
-    resolveBoard: async () => null,
-    findItemId: async () => null,
-    addItem: async () => ({
-      added: new vo.FlagVo(true),
-      itemId: new vo.TextVo("PVTI_1"),
-      conflictReason: null,
+  c.rebind<IClientBoardApi>(DI_TYPES.ClientBoardApi).toConstantValue(
+    createMockClientBoardApi({
+      resolveBoard: async () => null,
+      findItemId: async () => null,
+      addItem: async () => ({
+        added: new vo.FlagVo(true),
+        itemId: new vo.TextVo("PVTI_1"),
+        conflictReason: null,
+      }),
+      updateSingleSelectField: noop,
     }),
-    updateSingleSelectField: noop,
-  });
+  );
   c.rebind<IClientPullRequestApi>(
     DI_TYPES.ClientPullRequestApi,
-  ).toConstantValue({
-    branchExists: async () => false,
-    createBranchFromBase: async (_r: unknown, branch: vo.BranchName) => {
-      live.branchCreates++;
-      live.createdBranches.push(branch.getValue());
-      return vo.BranchCreateResultVo.Created;
-    },
-  } as unknown as IClientPullRequestApi);
+  ).toConstantValue(
+    createMockClientPullRequestApi({
+      branchExists: async () => false,
+      createBranchFromBase: async (_r, branch: vo.BranchName) => {
+        live.branchCreates++;
+        live.createdBranches.push(branch.getValue());
+        return vo.BranchCreateResultVo.Created;
+      },
+    }),
+  );
   c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
     runAgent: noop,

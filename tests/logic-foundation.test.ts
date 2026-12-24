@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
 import { DEFAULT_ISSUE_BRANCH_PATTERN } from "../core/entities/constants/index.ts";
-import { IssueNumber, TextVo } from "../core/entities/vo/index.ts";
+import {
+  IssueNumber,
+  PositiveIntVo,
+  TextVo,
+} from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
@@ -81,11 +85,12 @@ describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
       DEFAULT_ISSUE_BRANCH_PATTERN,
     );
     assert.throws(
-      () => branch.expandPattern("feature/no-placeholder", 1),
+      () => branch.expandPattern("feature/no-placeholder", new IssueNumber(1)),
       /exactly once/,
     );
     assert.throws(
-      () => branch.expandPattern(DEFAULT_ISSUE_BRANCH_PATTERN, 0),
+      () =>
+        branch.expandPattern(DEFAULT_ISSUE_BRANCH_PATTERN, new IssueNumber(0)),
       /Invalid issue number/,
     );
   });
@@ -181,7 +186,10 @@ describe("Logic foundation layer (DI + isolation + boundary tests)", () => {
     const res = guard.evaluate({
       numstatOutput: numstat,
       rawDiffOutput: rawDiff,
-      guardrails: { maxChangedFiles: 2, maxChangedLines: 400 },
+      guardrails: {
+        maxChangedFiles: new PositiveIntVo(2),
+        maxChangedLines: new PositiveIntVo(400),
+      },
     });
     assert.equal(res.passed.getValue(), false);
     assert.equal(res.violations.length, 4);

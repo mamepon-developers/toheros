@@ -37,14 +37,17 @@ import type {
   IAutoMergeGate3Handler,
 } from "../src/handler/interfaces/IAutoMergeGate3Handler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
@@ -53,6 +56,7 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
+import { createAutoMergeGate3Context } from "./helpers/mocks.ts";
 
 const setup = (gate3Enabled: boolean, failMerge = false) => {
   const shellCmds: string[] = [],
@@ -70,8 +74,11 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
     [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
     [DI_TYPES.VersionLogic, VersionLogic],
-    [DI_TYPES.ProjectLogic, ProjectLogic],
-    [DI_TYPES.PrMergeLogic, PrMergeLogic],
+    [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+    [DI_TYPES.DecompositionLogic, DecompositionLogic],
+    [DI_TYPES.SyncLogic, SyncLogic],
+    [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
+    [DI_TYPES.ReleasePromotionLogic, ReleasePromotionLogic],
     [DI_TYPES.GitWorkspace, GitWorkspace],
     [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
     [DI_TYPES.PromoteReleaseHandler, PromoteReleaseHandler],
@@ -156,23 +163,24 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     ctx = (
       over: Partial<AutoMergeGate3ContextDto> = {},
       labels = okLabels,
-    ): AutoMergeGate3ContextDto => ({
-      pullRequest: pullRequest(labels),
-      prState: ItemStateVo.Open,
-      linkedIssue: issue,
-      config,
-      defaultBranch: new BranchName("develop"),
-      mergeable: true,
-      mergeableState: "clean",
-      changedFiles: 2,
-      changedLines: 20,
-      protectedPathChanged: false,
-      ciSucceeded: true,
-      unresolvedReviewComments: 0,
-      isParentProjectPr: false,
-      isProjectChildPr: false,
-      ...over,
-    });
+    ): AutoMergeGate3ContextDto =>
+      createAutoMergeGate3Context({
+        pullRequest: pullRequest(labels),
+        prState: ItemStateVo.Open,
+        linkedIssue: issue,
+        config,
+        defaultBranch: new BranchName("develop"),
+        mergeable: true,
+        mergeableState: "clean",
+        changedFiles: 2,
+        changedLines: 20,
+        protectedPathChanged: false,
+        ciSucceeded: true,
+        unresolvedReviewComments: 0,
+        isParentProjectPr: false,
+        isProjectChildPr: false,
+        ...over,
+      });
   return {
     handler: c.get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler),
     configLogic,

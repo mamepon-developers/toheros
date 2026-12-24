@@ -6,20 +6,20 @@ import {
   ClientActorVo,
   CommitSha,
   CountVo,
+  LabelName,
   PullRequestReviewStateVo,
 } from "../core/entities/vo/index.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic(),
-  prMerge = new PrMergeLogic(
-    new RiskLogic(kanban),
-    kanban,
-    new DiffGuardrailLogic(),
-  ),
+  risk = new RiskLogic(kanban),
+  prMerge = new ReleasePromotionLogic(risk, new DiffGuardrailLogic()),
+  revision = new RevisionLogic(risk, kanban),
   branch = new BranchLogic(),
   sha = (c: string) => new CommitSha(c.repeat(40)),
   review = (
@@ -84,28 +84,31 @@ describe("BranchLogic 追加メソッド", () => {
 });
 
 describe("KanbanLogic.needsEventsForDisambiguation", () => {
+  const lbls = (...names: string[]) => names.map((n) => new LabelName(n));
   it("空配列・単一ラベルは false", () => {
     assert.equal(kanban.needsEventsForDisambiguation([]), false);
     assert.equal(
-      kanban.needsEventsForDisambiguation(["status:ready", "impact:low"]),
+      kanban.needsEventsForDisambiguation(lbls("status:ready", "impact:low")),
       false,
     );
   });
   it("同一プレフィックスが複数なら true", () => {
     assert.equal(
-      kanban.needsEventsForDisambiguation(["status:ready", "Status:wait"]),
+      kanban.needsEventsForDisambiguation(lbls("status:ready", "Status:wait")),
       true,
     );
     assert.equal(
-      kanban.needsEventsForDisambiguation(["version:patch", "version:minor"]),
+      kanban.needsEventsForDisambiguation(
+        lbls("version:patch", "version:minor"),
+      ),
       true,
     );
   });
   it("トリガーラベルが競合側に含まれる場合は false", () => {
     assert.equal(
       kanban.needsEventsForDisambiguation(
-        ["status:ready", "status:wait"],
-        " status:wait ",
+        lbls("status:ready", "status:wait"),
+        new LabelName(" status:wait "),
       ),
       false,
     );
@@ -151,9 +154,9 @@ describe("PrMergeLogic レビュー集計", () => {
     );
   });
   it("countHumanChangesRequestedReviews: Bot を除外し人間のみ数える", () => {
-    assert.equal(prMerge.countHumanChangesRequestedReviews([]), 0);
+    assert.equal(revision.countHumanChangesRequestedReviews([]), 0);
     assert.equal(
-      prMerge.countHumanChangesRequestedReviews([
+      revision.countHumanChangesRequestedReviews([
         review(1, C),
         review(2, C, "app[bot]", undefined, "Bot"),
         review(3, A),

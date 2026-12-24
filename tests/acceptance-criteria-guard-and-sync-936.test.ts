@@ -50,8 +50,8 @@ import type { IImplementHandler } from "../src/handler/interfaces/IImplementHand
 import type { IPromoteReleaseHandler } from "../src/handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IRevisePrHandler } from "../src/handler/interfaces/IRevisePrHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
+import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
@@ -61,6 +61,11 @@ import { SyncKanbanContextLoader } from "../src/router/implement/stages/SyncKanb
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createAutoMergeGate3Context,
+  createImplementContext,
+  createPromoteReleaseContext,
+} from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const DEV = new BranchName("develop");
@@ -323,11 +328,11 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     });
     const res = await runImplementFlow(
       h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
-      {
+      createImplementContext({
         issue: makeIssueDto(884, issueBody),
         config: h.config,
         defaultBranch: DEV,
-      },
+      }),
     );
     assert.equal(res.success, false);
     assert.match(res.message ?? "", /\[1\]/);
@@ -374,11 +379,11 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     });
     const res = await runImplementFlow(
       h.c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
-      {
+      createImplementContext({
         issue: makeIssueDto(936, issueBody),
         config: h.config,
         defaultBranch: DEV,
-      },
+      }),
     );
     assert.equal(res.success && res.data?.outcome.getValue(), "implemented");
     assert.equal(h.syncedStatuses.at(-1), KanbanStatus.InReview.getValue());
@@ -449,7 +454,8 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         } as never,
         h.c.get(DI_TYPES.ConfigLogic),
         h.c.get(DI_TYPES.KanbanLogic),
-        h.c.get(DI_TYPES.PrMergeLogic),
+        h.c.get(DI_TYPES.ReleasePromotionLogic),
+        h.c.get(DI_TYPES.RevisionLogic),
         {
           repo: () => REPO,
           runUrl: () => new TextVo("https://e/run/1"),
@@ -546,7 +552,8 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         } as never,
         h.c.get(DI_TYPES.ConfigLogic),
         h.c.get(DI_TYPES.KanbanLogic),
-        h.c.get(DI_TYPES.PrMergeLogic),
+        h.c.get(DI_TYPES.ReleasePromotionLogic),
+        h.c.get(DI_TYPES.RevisionLogic),
         {
           repo: () => REPO,
           runUrl: () => new TextVo("https://e/run/2"),
@@ -603,18 +610,8 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     const promote = hUnmet.c.get<IPromoteReleaseHandler>(
       DI_TYPES.PromoteReleaseHandler,
     );
-    const prep = await promote.prepare({
-      pullRequest: prDto,
-      prState: ItemStateVo.Open,
-      linkedIssue: linkedUnmet,
-      config: hUnmet.config,
-      defaultBranch: DEV,
-      mergeable: true,
-      mergeableState: "clean",
-    });
-    assert.ok(prep.success && prep.data);
-    const applied = await promote.apply(
-      {
+    const prep = await promote.prepare(
+      createPromoteReleaseContext({
         pullRequest: prDto,
         prState: ItemStateVo.Open,
         linkedIssue: linkedUnmet,
@@ -622,7 +619,19 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
         defaultBranch: DEV,
         mergeable: true,
         mergeableState: "clean",
-      },
+      }),
+    );
+    assert.ok(prep.success && prep.data);
+    const applied = await promote.apply(
+      createPromoteReleaseContext({
+        pullRequest: prDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: linkedUnmet,
+        config: hUnmet.config,
+        defaultBranch: DEV,
+        mergeable: true,
+        mergeableState: "clean",
+      }),
       prep.data,
       null,
     );
@@ -637,29 +646,31 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     const gate3 = hUnmet.c.get<IAutoMergeGate3Handler>(
       DI_TYPES.AutoMergeGate3Handler,
     );
-    const gate3Res = await gate3.handle({
-      pullRequest: prDto,
-      prState: ItemStateVo.Open,
-      linkedIssue: linkedUnmet,
-      config: hUnmet.config,
-      defaultBranch: DEV,
-      changedFiles: 1,
-      changedLines: 10,
-      changedFileStats: [
-        {
-          filename: new TextVo("src/a.ts"),
-          additions: new CountVo(10),
-          deletions: new CountVo(0),
-        },
-      ],
-      protectedPathChanged: false,
-      mergeable: true,
-      mergeableState: "clean",
-      ciSucceeded: true,
-      unresolvedReviewComments: 0,
-      isParentProjectPr: false,
-      isProjectChildPr: false,
-    });
+    const gate3Res = await gate3.handle(
+      createAutoMergeGate3Context({
+        pullRequest: prDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: linkedUnmet,
+        config: hUnmet.config,
+        defaultBranch: DEV,
+        changedFiles: 1,
+        changedLines: 10,
+        changedFileStats: [
+          {
+            filename: new TextVo("src/a.ts"),
+            additions: new CountVo(10),
+            deletions: new CountVo(0),
+          },
+        ],
+        protectedPathChanged: false,
+        mergeable: true,
+        mergeableState: "clean",
+        ciSucceeded: true,
+        unresolvedReviewComments: 0,
+        isParentProjectPr: false,
+        isProjectChildPr: false,
+      }),
+    );
     assert.equal(
       gate3Res.success && gate3Res.data?.outcome.getValue(),
       "escalated_wait",
@@ -681,29 +692,31 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     );
     const gate3Met = await hMet.c
       .get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler)
-      .handle({
-        pullRequest: prDto,
-        prState: ItemStateVo.Open,
-        linkedIssue: linkedMet,
-        config: hMet.config,
-        defaultBranch: DEV,
-        changedFiles: 1,
-        changedLines: 10,
-        changedFileStats: [
-          {
-            filename: new TextVo("src/a.ts"),
-            additions: new CountVo(10),
-            deletions: new CountVo(0),
-          },
-        ],
-        protectedPathChanged: false,
-        mergeable: true,
-        mergeableState: "clean",
-        ciSucceeded: true,
-        unresolvedReviewComments: 0,
-        isParentProjectPr: false,
-        isProjectChildPr: false,
-      });
+      .handle(
+        createAutoMergeGate3Context({
+          pullRequest: prDto,
+          prState: ItemStateVo.Open,
+          linkedIssue: linkedMet,
+          config: hMet.config,
+          defaultBranch: DEV,
+          changedFiles: 1,
+          changedLines: 10,
+          changedFileStats: [
+            {
+              filename: new TextVo("src/a.ts"),
+              additions: new CountVo(10),
+              deletions: new CountVo(0),
+            },
+          ],
+          protectedPathChanged: false,
+          mergeable: true,
+          mergeableState: "clean",
+          ciSucceeded: true,
+          unresolvedReviewComments: 0,
+          isParentProjectPr: false,
+          isProjectChildPr: false,
+        }),
+      );
     assert.equal(
       gate3Met.success && gate3Met.data?.outcome.getValue(),
       "merged",
@@ -777,7 +790,7 @@ describe("Issue #936: 受け入れ条件の自動チェック・未達退避・�
     );
 
     const integrationBranch = c
-      .get<IProjectLogic>(DI_TYPES.ProjectLogic)
+      .get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic)
       .buildProjectBaseBranch(parent.issueNumber, config.branches.projectBase);
     const advCtx: AdvanceParentProjectContextDto = {
       repository: REPO,

@@ -26,6 +26,9 @@ import {
   ShellExecutor,
   sanitizeEnvForUntrusted,
   snapshotGitConfig,
+  toLabelNameList,
+  toOptionalAuthorAssociationVo,
+  toTrimmedTextVoList,
 } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
@@ -37,7 +40,7 @@ import type { IAutoMergeGate3Handler } from "../src/handler/interfaces/IAutoMerg
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IProtectedPathLogic } from "../src/logic/interfaces/IProtectedPathLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
@@ -80,6 +83,14 @@ const prEvent = (
       : null,
 });
 
+import {
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
+
 function buildContainer(opts: {
   ev: ClientEventPayloadDto | null;
   capture?: (cmd: string) => string;
@@ -90,37 +101,42 @@ function buildContainer(opts: {
 }) {
   const c = createContainer({});
   const captured: string[] = [];
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => opts.ev,
-    resolveDefaultBranch: async () => DEV,
-  });
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => opts.ev,
+      resolveDefaultBranch: async () => DEV,
+    }),
+  );
   c.rebind<IClientPullRequestApi>(
     DI_TYPES.ClientPullRequestApi,
-  ).toConstantValue({
-    get: async (_r: unknown, pullRequestNumber: vo.PullRequestNumber) => ({
-      pullRequestNumber,
-      state: vo.ItemStateVo.Open,
-      title: new vo.TextVo("PR"),
-      body: new vo.BodyVo(""),
-      headBranch: new vo.BranchName("feature/issue-7"),
-      baseBranch: DEV,
-      labels: [new vo.LabelName("AI")],
-      mergeable: new vo.FlagVo(true),
-      mergeableState: vo.PullRequestMergeableStateVo.Clean,
+  ).toConstantValue(
+    createMockClientPullRequestApi({
+      get: async (_r, pullRequestNumber: vo.PullRequestNumber) => ({
+        pullRequestNumber,
+        state: vo.ItemStateVo.Open,
+        title: new vo.TextVo("PR"),
+        body: new vo.BodyVo(""),
+        headBranch: new vo.BranchName("feature/issue-7"),
+        baseBranch: DEV,
+        labels: [new vo.LabelName("AI")],
+        mergeable: new vo.FlagVo(true),
+        mergeableState: vo.PullRequestMergeableStateVo.Clean,
+      }),
+      listReviews: async () => opts.reviews ?? [],
+      listReviewComments: async () => opts.inlineComments ?? [],
+      listComments: async () => [],
+      listFailedCheckRuns: async () => [],
+      getCollaboratorPermission: async (_r, login: string) => {
+        opts.permissionCalls?.push(login);
+        return vo.CollaboratorPermissionVo.from(
+          opts.permissions?.[login] ?? "none",
+        );
+      },
     }),
-    listReviews: async () => opts.reviews ?? [],
-    listReviewComments: async () => opts.inlineComments ?? [],
-    listComments: async () => [],
-    getCollaboratorPermission: async (_r: unknown, login: string) => {
-      opts.permissionCalls?.push(login);
-      return vo.CollaboratorPermissionVo.from(
-        opts.permissions?.[login] ?? "none",
-      );
-    },
-  } as unknown as IClientPullRequestApi);
+  );
   c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
     new ShellExecutor({
       runFn: () => {},
@@ -138,7 +154,11 @@ describe("Security: untrusted input filtering (author_association)", () => {
 
   it("treats only OWNER / MEMBER / COLLABORATOR as trusted", () => {
     for (const a of ["OWNER", "MEMBER", "COLLABORATOR", "member"])
-      assert.equal(kanban.isTrustedAuthorAssociation(a), true, a);
+      assert.equal(
+        kanban.isTrustedAuthorAssociation(toOptionalAuthorAssociationVo(a)),
+        true,
+        a,
+      );
     for (const a of [
       "CONTRIBUTOR",
       "FIRST_TIME_CONTRIBUTOR",
@@ -148,7 +168,11 @@ describe("Security: untrusted input filtering (author_association)", () => {
       null,
       undefined,
     ])
-      assert.equal(kanban.isTrustedAuthorAssociation(a), false, String(a));
+      assert.equal(
+        kanban.isTrustedAuthorAssociation(toOptionalAuthorAssociationVo(a)),
+        false,
+        String(a),
+      );
   });
 
   it("filterTrustedAuthors drops outside users but keeps bots and collaborators", () => {
@@ -343,7 +367,19 @@ describe("Security: untrusted input filtering (author_association)", () => {
         /\b(?:IssueEventInputDto|IssueCommentInputDto)\b/,
       ],
       [
-        "src/logic/interfaces/IPrMergeLogic.ts",
+        "src/logic/interfaces/IDiscoveryLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IRevisionLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IReleasePromotionLogic.ts",
+        /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
+      ],
+      [
+        "src/logic/interfaces/IProtectedPathLogic.ts",
         /\b(?:PullRequestReviewInputDto|PullRequestInlineCommentInputDto)\b/,
       ],
       [
@@ -363,7 +399,7 @@ describe("Security: untrusted input filtering (author_association)", () => {
       false,
     );
     const status = kanban.resolveLatestStatus(
-      ["status:backlog", "status:ready"],
+      toLabelNameList(["status:backlog", "status:ready"]),
       [
         {
           id: new vo.CountVo(1),
@@ -464,12 +500,14 @@ describe("Security: PR-stage config is loaded from the base branch", () => {
 });
 
 describe("Security: protected paths are rejected before push", () => {
-  const logic = createContainer({}).get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  const logic = createContainer({}).get<IProtectedPathLogic>(
+    DI_TYPES.ProtectedPathLogic,
+  );
   it("findProtectedPathChanges detects workflow / config edits", () => {
     assert.deepEqual(
       logic.findProtectedPathChanges(
         "src/a.ts\n.github/workflows/evil.yml\n.github/toheros.config.json\npackage.json\n",
-        [".github/**", "package.json"],
+        toTrimmedTextVoList([".github/**", "package.json"]),
       ),
       [
         ".github/workflows/evil.yml",
@@ -478,7 +516,9 @@ describe("Security: protected paths are rejected before push", () => {
       ],
     );
     assert.deepEqual(
-      logic.findProtectedPathChanges("src/a.ts\n", [".github/**"]),
+      logic.findProtectedPathChanges("src/a.ts\n", [
+        new vo.TextVo(".github/**"),
+      ]),
       [],
     );
   });
@@ -546,17 +586,12 @@ describe("Security: protected paths are rejected before push", () => {
     const configLogic = createContainer({}).get<IConfigLogic>(
       DI_TYPES.ConfigLogic,
     );
-    const repoGlobs = configLogic
-      .normalizeConfig(
-        configLogic.parseConfigJson(
-          readFileSync(
-            join(repoRoot, ".github", "toheros.config.json"),
-            "utf8",
-          ),
-          "repo config",
-        ),
-      )
-      .guardrails.protectedGlobs.map((g) => g.getValue());
+    const repoGlobs = configLogic.normalizeConfig(
+      configLogic.parseConfigJson(
+        readFileSync(join(repoRoot, ".github", "toheros.config.json"), "utf8"),
+        "repo config",
+      ),
+    ).guardrails.protectedGlobs;
 
     assert.deepEqual(
       logic.findProtectedPathChanges(
@@ -584,7 +619,7 @@ describe("Security: protected paths are rejected before push", () => {
     );
     const globs = [
       ...configLogic.normalizeConfig({}).guardrails.protectedGlobs,
-      ...CONFIG_PATH_CANDIDATES,
+      ...toTrimmedTextVoList(CONFIG_PATH_CANDIDATES),
     ];
 
     assert.deepEqual(
@@ -692,51 +727,58 @@ describe("Security: protected paths are rejected before push", () => {
       } as unknown as IClientIssueApi);
       c.rebind<IClientPullRequestApi>(
         DI_TYPES.ClientPullRequestApi,
-      ).toConstantValue({
-        get: async (_r: unknown, pullRequestNumber: vo.PullRequestNumber) => ({
-          pullRequestNumber,
-          state: vo.ItemStateVo.Open,
-          title: new vo.TextVo("PR"),
-          body: new vo.BodyVo("Closes #7"),
-          headBranch: new vo.BranchName("ai/issue-7"),
-          baseBranch: projectBase,
-          labels: gate3Labels,
-          mergeable: new vo.FlagVo(true),
-          mergeableState: vo.PullRequestMergeableStateVo.Clean,
+      ).toConstantValue(
+        createMockClientPullRequestApi({
+          get: async (_r, pullRequestNumber: vo.PullRequestNumber) => ({
+            pullRequestNumber,
+            state: vo.ItemStateVo.Open,
+            title: new vo.TextVo("PR"),
+            body: new vo.BodyVo("Closes #7"),
+            headBranch: new vo.BranchName("ai/issue-7"),
+            baseBranch: projectBase,
+            labels: gate3Labels,
+            mergeable: new vo.FlagVo(true),
+            mergeableState: vo.PullRequestMergeableStateVo.Clean,
+          }),
+          listChangedFiles: async () => [
+            {
+              filename: new vo.TextVo(filename),
+              additions: new vo.CountVo(2),
+              deletions: new vo.CountVo(1),
+            },
+          ],
+          isHeadCiSucceeded: async () => true,
+          waitForHeadCiSucceeded: async () => true,
+          waitForHeadCiState: async () => vo.HeadCiStateVo.Succeeded,
+          countUnresolvedReviewThreads: async () => 0,
+          listReviews: async () => [],
+          listReviewComments: async () => [],
+          listComments: async () => [],
         }),
-        listChangedFiles: async (): Promise<
-          readonly ClientPullRequestFileDto[]
-        > => [
-          {
-            filename: new vo.TextVo(filename),
-            additions: new vo.CountVo(2),
-            deletions: new vo.CountVo(1),
-          },
-        ],
-        isHeadCiSucceeded: async () => new vo.FlagVo(true),
-        waitForHeadCiSucceeded: async () => new vo.FlagVo(true),
-        countUnresolvedReviewThreads: async () => new vo.CountVo(0),
-        listReviews: async () => [],
-        listReviewComments: async () => [],
-        listComments: async () => [],
-      } as unknown as IClientPullRequestApi);
+      );
       c.rebind<IPullRequestPresenter>(
         DI_TYPES.PullRequestPresenter,
-      ).toConstantValue({
-        postComment: async () => {},
-        setAutoReleaseGateLabel: async () => {},
-        squashMerge: async (_r: unknown, p: vo.PullRequestNumber) => {
-          merges.push(p.getValue());
-        },
-      } as unknown as IPullRequestPresenter);
-      c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-        postComment: async () => {},
-        postWaitComment: async () => {},
-        closeIssue: async () => {},
-      } as unknown as IIssuePresenter);
-      c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-        syncIssueLabels: async () => {},
-      } as unknown as IKanbanPresenter);
+      ).toConstantValue(
+        createMockPullRequestPresenter({
+          postComment: async () => {},
+          setAutoReleaseGateLabel: async () => {},
+          squashMerge: async (_r, p: vo.PullRequestNumber) => {
+            merges.push(p.getValue());
+          },
+        }),
+      );
+      c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+        createMockIssuePresenter({
+          postComment: async () => {},
+          postWaitComment: async () => {},
+          closeIssue: async () => {},
+        }),
+      );
+      c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+        createMockKanbanPresenter({
+          syncIssueLabels: async () => {},
+        }),
+      );
 
       const ctx = await c
         .get<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)

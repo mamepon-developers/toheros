@@ -52,6 +52,14 @@ import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runImplementFlow } from "./helpers/implementFlow.ts";
 
+import {
+  createImplementContext,
+  createMockGitWorkspace,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
+
 const BASE_SHA = "a".repeat(40);
 const COMMIT_SHA = "c".repeat(40);
 const VALID_PATCH =
@@ -73,6 +81,7 @@ function buildHarness(opts?: {
   branches?: { issue?: string; childIssue?: string; projectBase?: string };
 }) {
   const c = buildApplyContainer(opts?.env ?? {});
+  c.rebind(DI_TYPES.VersionLogic).toConstantValue(undefined as never);
   const log = {
     shell: [] as string[],
     claude: [] as string[],
@@ -122,25 +131,33 @@ function buildHarness(opts?: {
       }) as T;
     },
   });
-  c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue({
-    checkoutBranch: (_b, w, from) => {
-      log.git.push(`checkout:${w.getValue()}:${from}`);
-    },
-    diffAgainst: () => VALID_PATCH,
-    changedFiles: () => artifact.changedFiles.map((f) => f.getValue()),
-    fetchBase: () => {},
-    diffLastCommit: () => VALID_PATCH,
-    changedFilesInLastCommit: () =>
-      artifact.changedFiles.map((f) => f.getValue()),
-    numstatAgainst: () => "1\t0\tsrc/foo.ts",
-    conflictedFiles: () => [],
-    hasUncommittedChanges: () => opts?.hasChanges ?? true,
-    headSha: () => CommitSha.of(BASE_SHA),
-    exportPatch: () => {
-      log.git.push("exportPatch");
-      return artifact;
-    },
-  });
+  c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue(
+    createMockGitWorkspace({
+      checkoutBranch: (_b, w, from) => {
+        log.git.push(`checkout:${w.getValue()}:${from}`);
+      },
+      checkoutCommit: (sha, branch) => {
+        const b =
+          typeof branch === "string" ? branch : (branch?.getValue() ?? "");
+        log.git.push(`checkoutCommit:${b}:${sha.getValue().slice(0, 7)}`);
+      },
+      remoteBranchSha: () => null,
+      diffAgainst: () => VALID_PATCH,
+      changedFiles: () => artifact.changedFiles.map((f) => f.getValue()),
+      fetchBase: () => {},
+      diffLastCommit: () => VALID_PATCH,
+      changedFilesInLastCommit: () =>
+        artifact.changedFiles.map((f) => f.getValue()),
+      numstatAgainst: () => "1\t0\tsrc/foo.ts",
+      conflictedFiles: () => [],
+      hasUncommittedChanges: () => opts?.hasChanges ?? true,
+      headSha: () => CommitSha.of(BASE_SHA),
+      exportPatch: () => {
+        log.git.push("exportPatch");
+        return artifact;
+      },
+    }),
+  );
   c.rebind<IGitPublisher>(DI_TYPES.GitPublisher).toConstantValue({
     applyVerified: () => {
       log.git.push("applyVerified");
@@ -155,96 +172,110 @@ function buildHarness(opts?: {
       throw new Error("unexpected rebaseOnto");
     },
   });
-  c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-    ensureLabel: async () => {},
-    syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
-      log.githubWrites.push(`kanban:${req.status?.getValue() ?? "-"}`);
-    },
-    syncIssueKanban: async () => ({ projectItemId: "P1" }),
-  } as unknown as IKanbanPresenter);
+  c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+    createMockKanbanPresenter({
+      ensureLabel: async () => {},
+      syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
+        log.githubWrites.push(`kanban:${req.status?.getValue() ?? "-"}`);
+      },
+      syncIssueKanban: async () => ({ projectItemId: "P1" }),
+    }),
+  );
   const checklistItems = opts?.checklistItems ?? [
     { index: 0, text: "AC1", details: "" },
   ];
-  c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-    extractUncheckedChecklist: () =>
-      checklistItems.map((c) => ({
-        index: new CountVo(c.index),
-        text: new TextVo(c.text),
-        details: new TextVo(c.details),
-      })),
-    applyVerifiedChecklist: (md: string, indices: number[]) =>
-      indices.reduce((acc, idx) => {
-        const item = checklistItems.find((c) => c.index === idx);
-        return item
-          ? acc.replace(`- [ ] ${item.text}`, `- [x] ${item.text}`)
-          : acc;
-      }, md),
-    upsertPullRequestSection: (md: string, url: string) => `${md}\nPR: ${url}`,
-    updateIssueBody: async (_r: RepositorySlug, _n: IssueNumber, b: string) => {
-      log.githubWrites.push("issue:updateBody");
-      log.updatedBodies.push(b);
-    },
-    postWaitComment: async (
-      _r: RepositorySlug,
-      _n: IssueNumber,
-      reason: string,
-    ) => {
-      log.githubWrites.push("issue:postWait");
-      log.waitReasons.push(reason);
-    },
-    postComment: async () => {
-      log.githubWrites.push("issue:postComment");
-    },
-  } as unknown as IIssuePresenter);
+  c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+    createMockIssuePresenter({
+      extractUncheckedChecklist: () =>
+        checklistItems.map((c) => ({
+          index: new CountVo(c.index),
+          text: new TextVo(c.text),
+          details: new TextVo(c.details),
+        })),
+      applyVerifiedChecklist: (md: string, indices: readonly number[]) =>
+        indices.reduce((acc, idx) => {
+          const item = checklistItems.find((c) => c.index === idx);
+          return item
+            ? acc.replace(`- [ ] ${item.text}`, `- [x] ${item.text}`)
+            : acc;
+        }, md),
+      upsertPullRequestSection: (md: string, url: string) =>
+        `${md}\nPR: ${url}`,
+      updateIssueBody: async (
+        _r: RepositorySlug,
+        _n: IssueNumber,
+        b: string,
+      ) => {
+        log.githubWrites.push("issue:updateBody");
+        log.updatedBodies.push(b);
+      },
+      postWaitComment: async (
+        _r: RepositorySlug,
+        _n: IssueNumber,
+        reason: string,
+      ) => {
+        log.githubWrites.push("issue:postWait");
+        log.waitReasons.push(reason);
+      },
+      postComment: async () => {
+        log.githubWrites.push("issue:postComment");
+      },
+      addLabels: async () => {},
+      removeAiLabel: async () => {},
+      linkChildPullRequestToParent: async () => {},
+    }),
+  );
   c.rebind<IPullRequestPresenter>(
     DI_TYPES.PullRequestPresenter,
-  ).toConstantValue({
-    clearAutoReleaseGateLabels: async () => {
-      log.githubWrites.push("pr:clearGate");
-    },
-    setAutoReleaseGateLabel: async (
-      _r: RepositorySlug,
-      _p: PullRequestNumber,
-      eligible: boolean,
-    ) => {
-      log.githubWrites.push(`pr:gate:${eligible}`);
-      log.prGateLabels.push(eligible);
-    },
-    postComment: async (
-      _r: RepositorySlug,
-      _p: PullRequestNumber,
-      body: string,
-    ) => {
-      log.githubWrites.push("pr:comment");
-      log.prComments.push(body);
-    },
-    renderIssuePr: () => ({
-      title: new TitleVo("feat: #471"),
-      body: new BodyVo("Refs #471"),
+  ).toConstantValue(
+    createMockPullRequestPresenter({
+      clearAutoReleaseGateLabels: async () => {
+        log.githubWrites.push("pr:clearGate");
+      },
+      setAutoReleaseGateLabel: async (
+        _r: RepositorySlug,
+        _p: PullRequestNumber,
+        eligible: boolean,
+      ) => {
+        log.githubWrites.push(`pr:gate:${eligible}`);
+        log.prGateLabels.push(eligible);
+      },
+      postComment: async (
+        _r: RepositorySlug,
+        _p: PullRequestNumber,
+        body: string,
+      ) => {
+        log.githubWrites.push("pr:comment");
+        log.prComments.push(body);
+      },
+      renderIssuePr: () => ({
+        title: new TitleVo("feat: #471"),
+        body: new BodyVo("Refs #471"),
+      }),
+      createOrUpdatePullRequest: async () => {
+        log.githubWrites.push("pr:upsert");
+        return {
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(700),
+            htmlUrl: new TextVo("https://github.com/o/r/pull/700"),
+          },
+          conflictReason: null,
+        };
+      },
+      syncVersionLabel: async () => {},
+      addLabels: async () => {
+        log.githubWrites.push("pr:addLabels");
+      },
+      requestReviewers: async () => {
+        log.githubWrites.push("pr:reviewers");
+      },
+      replyToReviewComment: async () => {},
+      pushBranch: () => {
+        log.git.push("legacyPushBranch");
+      },
     }),
-    createOrUpdatePullRequest: async () => {
-      log.githubWrites.push("pr:upsert");
-      return {
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(700),
-          htmlUrl: new TextVo("https://github.com/o/r/pull/700"),
-        },
-        conflictReason: null,
-      };
-    },
-    syncVersionLabel: async () => {},
-    addLabels: async () => {
-      log.githubWrites.push("pr:addLabels");
-    },
-    requestReviewers: async () => {
-      log.githubWrites.push("pr:reviewers");
-    },
-    replyToReviewComment: async () => {},
-    pushBranch: () => {
-      log.git.push("legacyPushBranch");
-    },
-  } as unknown as IPullRequestPresenter);
+  );
 
   const repo = new RepositorySlug("mamepon-developers/toheros");
   const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
@@ -273,22 +304,23 @@ function buildHarness(opts?: {
   const makeCtx = (
     artifactDir?: string,
     latest?: Partial<IssueContextDto>,
-  ): ImplementContextDto => ({
-    issue,
-    config,
-    defaultBranch: new BranchName("develop"),
-    artifactDir,
-    ...(opts?.parent
-      ? {
-          parentIssueNumber: new IssueNumber(opts.parent.number),
-          parentLabels: [new LabelName("status:taskgroup")],
-          projectBranchExists: true,
-        }
-      : {}),
-    ...(latest
-      ? { reloadLatestIssue: async () => ({ ...issue, ...latest }) }
-      : {}),
-  });
+  ): ImplementContextDto =>
+    createImplementContext({
+      issue,
+      config,
+      defaultBranch: new BranchName("develop"),
+      artifactDir,
+      ...(opts?.parent
+        ? {
+            parentIssueNumber: new IssueNumber(opts.parent.number),
+            parentLabels: [new LabelName("status:taskgroup")],
+            projectBranchExists: true,
+          }
+        : {}),
+      ...(latest
+        ? { reloadLatestIssue: async () => ({ ...issue, ...latest }) }
+        : {}),
+    });
   return {
     c,
     log,
@@ -605,11 +637,8 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
     assert.ok(prep.success && prep.data);
     assert.equal(prep.data.outcome.getValue(), "escalated_wait");
     assert.deepEqual(h.log.githubWrites, []);
-    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
-    assert.equal(
-      res?.success && res.data?.outcome.getValue(),
-      "escalated_wait",
-    );
+    const res = await h.applyOnly.escalateWait(ctx, prep.data);
+    assert.equal(res.success && res.data?.outcome.getValue(), "escalated_wait");
     assert.deepEqual(h.log.githubWrites, ["kanban:wait", "issue:postWait"]);
   });
 
@@ -618,9 +647,9 @@ describe("ImplementHandler prepare の Read-Only 化と apply の状態再読込
     const ctx = h.makeCtx(undefined, { status: KanbanStatus.InReview });
     const prep = await h.handler.prepare(ctx);
     assert.ok(prep.success && prep.data);
-    const res = await h.applyOnly.escalateWait?.(ctx, prep.data);
+    const res = await h.applyOnly.escalateWait(ctx, prep.data);
     assert.equal(
-      res?.success && res.data?.outcome.getValue(),
+      res.success && res.data?.outcome.getValue(),
       "skipped_stale_state",
     );
     assert.deepEqual(h.log.githubWrites, []);

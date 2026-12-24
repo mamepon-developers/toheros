@@ -11,6 +11,7 @@ import {
   CountVo,
   FlagVo,
   KanbanStatus,
+  LabelName,
   RiskFloorVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
@@ -18,7 +19,7 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -78,10 +79,10 @@ function findOverlappingRiskFloorGlobs(
           protectedPrefix.startsWith(`${floorPrefix}/`));
       const matchOverlaps =
         diffGuardrailLogic.matchesAnyGlob(samplePathForGlob(floorGlob), [
-          protectedGlob,
+          new TextVo(protectedGlob),
         ]).length > 0 ||
         diffGuardrailLogic.matchesAnyGlob(samplePathForGlob(protectedGlob), [
-          floorGlob,
+          new TextVo(floorGlob),
         ]).length > 0;
       if (normFloor === normProtected || prefixOverlaps || matchOverlaps) {
         overlaps.push({ floorGlob, protectedGlob });
@@ -335,7 +336,9 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
     const container = createContainer({});
     const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic);
     const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
-    const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+    const prMergeLogic = container.get<IReleasePromotionLogic>(
+      DI_TYPES.ReleasePromotionLogic,
+    );
 
     const normalized = configLogic.normalizeConfig(
       configLogic.parseConfigJson(raw, "repo config"),
@@ -373,11 +376,20 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
       const gate3Blocked = prMergeLogic.evaluateGate3AutoMerge({
         gate3: normalized.guardrails.gate3,
         riskFloors: normalized.guardrails.riskFloors,
-        prLabels: ["AI", "auto-release:eligible"],
-        linkedIssueLabels: ["impact:low", "severity:low"],
+        prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
+        linkedIssueLabels: [
+          new LabelName("impact:low"),
+          new LabelName("severity:low"),
+        ],
         changedFiles: 1,
         changedLines: 5,
-        changedFileStats: [{ filename: floorPath, additions: 3, deletions: 2 }],
+        changedFileStats: [
+          {
+            filename: new TextVo(floorPath),
+            additions: new CountVo(3),
+            deletions: new CountVo(2),
+          },
+        ],
         protectedPathChanged: false,
         mergeable: true,
         mergeableState: "clean",
@@ -408,11 +420,20 @@ describe("templates/caller-repo i18n configuration & starter templates", () => {
     const gate3Allowed = prMergeLogic.evaluateGate3AutoMerge({
       gate3: normalized.guardrails.gate3,
       riskFloors: normalized.guardrails.riskFloors,
-      prLabels: ["AI", "auto-release:eligible"],
-      linkedIssueLabels: ["impact:low", "severity:low"],
+      prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
+      linkedIssueLabels: [
+        new LabelName("impact:low"),
+        new LabelName("severity:low"),
+      ],
       changedFiles: 1,
       changedLines: 5,
-      changedFileStats: [{ filename: normalPath, additions: 3, deletions: 2 }],
+      changedFileStats: [
+        {
+          filename: new TextVo(normalPath),
+          additions: new CountVo(3),
+          deletions: new CountVo(2),
+        },
+      ],
       protectedPathChanged: false,
       mergeable: true,
       mergeableState: "clean",

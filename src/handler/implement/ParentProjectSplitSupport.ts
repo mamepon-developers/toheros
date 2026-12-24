@@ -10,7 +10,11 @@ import type {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import { getParentSplitMessages } from "../../../core/entities/i18n/index.ts";
-import type { ILogger } from "../../../core/entities/utility/index.ts";
+import {
+  type ILogger,
+  toBodyVo,
+  toOptionalLabelName,
+} from "../../../core/entities/utility/index.ts";
 import type {
   IssueNumber,
   KanbanStatus,
@@ -19,7 +23,8 @@ import {
   DecomposeProjectOutcomeVo,
   ItemStateVo,
 } from "../../../core/entities/vo/index.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IDecompositionLogic } from "../../logic/interfaces/IDecompositionLogic.ts";
+import type { IParentSplitLogic } from "../../logic/interfaces/IParentSplitLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -28,7 +33,8 @@ import { configuredBoardOption } from "./configuredBoardOption.ts";
 import { decomposeResult } from "./DecomposeProjectSupport.ts";
 
 export type ParentProjectSplitDependencies = {
-  readonly projectLogic: IProjectLogic;
+  readonly parentSplitLogic: IParentSplitLogic;
+  readonly decompositionLogic: IDecompositionLogic;
   readonly issuePresenter: IIssuePresenter;
   readonly kanbanPresenter: IKanbanPresenter;
   readonly stateTransition: IStateTransitionLogic;
@@ -58,11 +64,11 @@ export async function executeParentProjectSplit(
   const latest = ctx.reloadLatestState ? await ctx.reloadLatestState() : null,
     issue = latest?.issue ?? ctx.issue,
     issueEvents = latest?.issueEvents ?? ctx.issueEvents,
-    eligibility = deps.projectLogic.evaluateParentSplitEligibility({
+    eligibility = deps.parentSplitLogic.evaluateParentSplitEligibility({
       issueState: issue.state,
       currentLabels: issue.labels,
       issueEvents,
-      triggerLabel: ctx.triggerLabel,
+      triggerLabel: toOptionalLabelName(ctx.triggerLabel),
       aiLabel: config.aiLabel,
       hasParent: latest ? latest.hasParent.getValue() : ctx.hasParent,
       parentInDifferentRepository: (
@@ -92,7 +98,7 @@ export async function executeParentProjectSplit(
         "project-decomposer",
         groupStatus,
       ),
-    units = deps.projectLogic.parseParentSplitUnits(issue.body);
+    units = deps.parentSplitLogic.parseParentSplitUnits(issue.body);
   if (units.length === 0) {
     await syncParentStatus(failureStatus());
     await deps.issuePresenter.postWaitComment(
@@ -110,7 +116,7 @@ export async function executeParentProjectSplit(
 
   const parentSlug = repo.getValue().toLowerCase(),
     subIssues = latest?.existingSubIssues ?? ctx.existingSubIssues ?? [],
-    plan = deps.projectLogic.planParentSplit({
+    plan = deps.parentSplitLogic.planParentSplit({
       units,
       parentRepository: repo,
       parentBody: issue.body,
@@ -125,7 +131,11 @@ export async function executeParentProjectSplit(
   let parentBody = issue.body.getValue();
 
   const refOf = (issueNumber: IssueNumber): string =>
-    deps.projectLogic.formatIssueReference(issueNumber, parentSlug, parentSlug);
+    deps.decompositionLogic.formatIssueReference(
+      issueNumber,
+      parentSlug,
+      parentSlug,
+    );
   const syncBacklog = (issueNumber: IssueNumber): Promise<void> =>
     deps.kanbanPresenter.syncIssueLabels({
       repository: repo,
@@ -195,8 +205,8 @@ export async function executeParentProjectSplit(
         });
       try {
         if (ctx.reloadParentBody) parentBody = await ctx.reloadParentBody();
-        parentBody = deps.projectLogic
-          .writeParentSplitRecords(parentBody, records)
+        parentBody = deps.parentSplitLogic
+          .writeParentSplitRecords(toBodyVo(parentBody), records)
           .getValue();
         await deps.issuePresenter.updateIssueBody(repo, num, parentBody);
       } catch (err) {

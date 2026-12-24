@@ -24,8 +24,10 @@ export type DecomposeProjectContextDto = {
   readonly runUrl?: string;
   /** 起票先として許可する子 Repository の slug（`owner/repo`）。未指定時は自リポジトリのみ */
   readonly childRepositories?: readonly string[];
-  readonly reloadParentBody?: () => Promise<string>;
-  readonly reloadLatestState?: () => Promise<DecomposeProjectLatestStateDto>;
+  readonly reloadParentBody: (() => Promise<string>) | null;
+  readonly reloadLatestState:
+    | (() => Promise<DecomposeProjectLatestStateDto>)
+    | null;
 };
 export interface IDecomposeProjectHandler {
   handle(

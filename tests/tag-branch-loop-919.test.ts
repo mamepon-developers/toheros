@@ -22,6 +22,7 @@ import {
   PromoteReleasePrepareOutcomeVo,
   PullRequestNumber,
   RepositorySlug,
+  TagBranchPatternVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
@@ -30,15 +31,19 @@ import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDisc
 import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import { DeployAndDiscoverContextLoader } from "../src/router/implement/stages/DeployAndDiscoverContextLoader.ts";
+import { createPromoteReleaseReloadableContext } from "./helpers/mocks.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const REPO = new RepositorySlug("mamepon-developers/toheros");
@@ -57,8 +62,16 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
   const diffLogic = new DiffGuardrailLogic();
   const branchLogic = new BranchLogic();
   const configLogic = new ConfigLogic(branchLogic);
-  const prMergeLogic = new PrMergeLogic(riskLogic, kanbanLogic, diffLogic);
-  const projectLogic = new ProjectLogic(branchLogic, kanbanLogic, riskLogic);
+  const releasePromotionLogic = new ReleasePromotionLogic(riskLogic, diffLogic);
+  const discoveryLogic = new DiscoveryLogic();
+  const parentAggregationLogic = new ParentAggregationLogic(
+    kanbanLogic,
+    new SyncLogic(
+      kanbanLogic,
+      riskLogic,
+      new DecompositionLogic(kanbanLogic, riskLogic),
+    ),
+  );
   const stateTransition = new StateTransitionLogic();
   const versionLogic = new VersionLogic();
 
@@ -108,32 +121,33 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
     }
   });
 
-  it("PrMergeLogic.evaluateReleasePromotion はリリース候補 PR (feature/tag-*) と AI ラベル無し PR を拒否し、AI 付き親統合 PR は CI 成功で昇格・CI 失敗でも親を Wait 退避しない", () => {
-    const rcDecision = prMergeLogic.evaluateReleasePromotion({
+  it("ReleasePromotionLogic.evaluateReleasePromotion はリリース候補 PR (feature/tag-*) と AI ラベル無し PR を拒否し、AI 付き親統合 PR は CI 成功で昇格・CI 失敗でも親を Wait 退避しない", () => {
+    const tagPattern = new TagBranchPatternVo("feature/tag-{{VERSION}}");
+    const rcDecision = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(999),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/tag-3.2.2",
-      tagPattern: "feature/tag-{{VERSION}}",
+      headBranch: new BranchName("feature/tag-3.2.2"),
+      tagPattern,
     });
     assert.equal(rcDecision.shouldPromote.getValue(), false);
     assert.equal(rcDecision.escalateToWait.getValue(), false);
 
-    const parentNoAi = prMergeLogic.evaluateReleasePromotion({
+    const parentNoAi = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1250),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("version:patch")],
       linkedIssueLabels: [new LabelName("status:taskgroup")],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentNoAi.shouldPromote.getValue(), false);
     assert.equal(parentNoAi.escalateToWait.getValue(), false);
 
-    const parentOk = prMergeLogic.evaluateReleasePromotion({
+    const parentOk = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1250),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("AI"), new LabelName("version:patch")],
@@ -142,14 +156,14 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         new LabelName("status:taskgroup"),
       ],
       headCiState: HeadCiStateVo.Succeeded,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentOk.shouldPromote.getValue(), true);
     assert.equal(parentOk.escalateToWait.getValue(), false);
 
-    const parentCiFail = prMergeLogic.evaluateReleasePromotion({
+    const parentCiFail = releasePromotionLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1250),
       prState: ItemStateVo.Open,
       prLabels: [new LabelName("AI"), new LabelName("version:patch")],
@@ -158,9 +172,9 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         new LabelName("status:taskgroup"),
       ],
       headCiState: HeadCiStateVo.Failed,
-      headBranch: "feature/base-issue-1250",
-      tagPattern: "feature/tag-{{VERSION}}",
-      isProjectIntegrationPr: true,
+      headBranch: new BranchName("feature/base-issue-1250"),
+      tagPattern,
+      isProjectIntegrationPr: new FlagVo(true),
     });
     assert.equal(parentCiFail.shouldPromote.getValue(), false);
     assert.equal(parentCiFail.escalateToWait.getValue(), false);
@@ -179,7 +193,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
 
     const handler = new PromoteReleaseHandler(
       configLogic,
-      prMergeLogic,
+      releasePromotionLogic,
       diffLogic,
       { hasConfiguredAuth: () => false } as never,
       {} as never,
@@ -256,7 +270,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       impact: null,
       severity: null,
     };
-    const ctx = {
+    const ctx = createPromoteReleaseReloadableContext({
       pullRequest: {
         repository: REPO,
         pullRequestNumber: new PullRequestNumber(1268),
@@ -284,7 +298,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Succeeded,
       }),
-    };
+    });
 
     const prep = await handler.prepare(ctx);
     assert.ok(prep.success && prep.data);
@@ -451,7 +465,8 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       mockIssueApi,
       {},
       mockPrApi,
-      prMergeLogic,
+      discoveryLogic,
+      releasePromotionLogic,
     );
 
     const ctx = await loader.load();
@@ -468,7 +483,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
 
     const deployHandler = new DeployAndDiscoverHandler(
       configLogic,
-      prMergeLogic,
+      discoveryLogic,
       {
         extractJson: <T>(s: string) => JSON.parse(s) as T,
         runJson: async <T>() =>
@@ -517,7 +532,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       } as never,
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       stateTransition,
-      projectLogic,
+      parentAggregationLogic,
       new Logger(),
     );
 

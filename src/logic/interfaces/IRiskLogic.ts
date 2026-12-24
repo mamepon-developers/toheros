@@ -8,68 +8,41 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
+  BodyVo,
   CountVo,
   FlagVo,
-  Gate1ConfigPlain,
-  Gate1ConfigVo,
-  Gate2ConfigPlain,
-  Gate2ConfigVo,
   ItemStateVo,
   KanbanStatus,
   LabelName,
   PositiveIntVo,
-  RiskFloorPlain,
   RiskFloorVo,
   RiskImpact,
   RiskLevelValue,
-  RiskMatrixPlain,
   RiskSeverity,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
-/** パス下限ルール入力（VO / プレーン）。 */
-export type RiskFloorInput = RiskFloorVo | RiskFloorPlain;
-export type RiskMatrixInput = RiskMatrixDto | RiskMatrixPlain;
-export type Gate1EstimatedFileInput =
-  | TextVo
-  | string
-  | {
-      readonly filePath: TextVo | string;
-      readonly changedLines?: CountVo | number;
-    };
-export type Gate1GuardrailInput =
-  | Gate1ConfigVo
-  | (Omit<
-      Partial<Gate1ConfigPlain>,
-      | "enabled"
-      | "requireRiskLabels"
-      | "riskMatrix"
-      | "maxChangedFiles"
-      | "maxChangedLines"
-    > & {
-      readonly enabled?: FlagVo | boolean;
-      readonly requireRiskLabels?: FlagVo | boolean;
-      readonly riskMatrix?: RiskMatrixInput;
-      readonly maxChangedFiles?: PositiveIntVo | number | null;
-      readonly maxChangedLines?: PositiveIntVo | number | null;
-    });
-export type Gate2GuardrailInput =
-  | Gate2ConfigVo
-  | (Omit<
-      Partial<Gate2ConfigPlain>,
-      | "enabled"
-      | "checkRiskMatrix"
-      | "checkSpecAlignment"
-      | "riskMatrix"
-      | "maxChangedFiles"
-      | "maxChangedLines"
-    > & {
-      readonly enabled?: FlagVo | boolean;
-      readonly checkRiskMatrix?: FlagVo | boolean;
-      readonly checkSpecAlignment?: FlagVo | boolean;
-      readonly riskMatrix?: RiskMatrixInput;
-      readonly maxChangedFiles?: PositiveIntVo | number | null;
-      readonly maxChangedLines?: PositiveIntVo | number | null;
-    });
+/** パス下限ルール入力（VO）。 */
+export type RiskFloorInput = RiskFloorVo;
+export type RiskMatrixInput = RiskMatrixDto;
+export type Gate1EstimatedFileInput = {
+  readonly filePath: TextVo;
+  readonly changedLines?: CountVo | null;
+};
+export type Gate1GuardrailInput = {
+  readonly enabled?: FlagVo;
+  readonly requireRiskLabels?: FlagVo;
+  readonly riskMatrix?: RiskMatrixInput;
+  readonly maxChangedFiles?: PositiveIntVo | null;
+  readonly maxChangedLines?: PositiveIntVo | null;
+};
+export type Gate2GuardrailInput = {
+  readonly enabled?: FlagVo;
+  readonly checkRiskMatrix?: FlagVo;
+  readonly checkSpecAlignment?: FlagVo;
+  readonly riskMatrix?: RiskMatrixInput;
+  readonly maxChangedFiles?: PositiveIntVo | null;
+  readonly maxChangedLines?: PositiveIntVo | null;
+};
 export type Gate1DecisionDto = {
   readonly eligible: boolean;
   readonly skipWithoutEscalation: boolean;
@@ -126,11 +99,11 @@ export interface IRiskLogic {
   mergeRiskLevels(a: RiskLevelValue, b: RiskLevelValue): RiskLevelValue;
   /** 現在のラベルと Decide の推定リスクを比較し、引き上げが必要な項目と根拠コメントを返す（引き下げはしない）。 */
   resolveRiskElevation(input: {
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly currentLabels: readonly LabelName[];
     readonly decidedImpact?: RiskImpact | null;
     readonly decidedSeverity?: RiskSeverity | null;
-    readonly reason?: TextVo | string | null;
-    readonly candidatePaths?: readonly (TextVo | string)[];
+    readonly reason?: TextVo | null;
+    readonly candidatePaths?: readonly TextVo[];
     readonly locale?: SupportedLocale;
   }): RiskElevationResolution;
   evaluateSpecDecision(
@@ -139,7 +112,7 @@ export interface IRiskLogic {
   /** レイヤー 2（Gate 1）とレイヤー 3 を安全側（厳しい方）優先で統合する。 */
   evaluateImplementDecision(input: {
     readonly gate1: Pick<Gate1DecisionDto, "eligible" | "reason">;
-    readonly labels: readonly (LabelName | string)[];
+    readonly labels: readonly LabelName[];
     readonly decision?: ImplementDeciderOutputInputDto | null;
     readonly guardrails?: { readonly gate1?: Gate1GuardrailInput };
   }): ImplementDecisionEvaluationDto;
@@ -153,25 +126,20 @@ export interface IRiskLogic {
       Partial<
         Pick<GuardrailEvaluationDto, "changedFilesCount" | "totalLinesChanged">
       >;
-    readonly maxChangedFiles?: PositiveIntVo | number | null;
-    readonly maxChangedLines?: PositiveIntVo | number | null;
-    readonly changedPaths?: readonly (TextVo | string)[];
+    readonly maxChangedFiles?: PositiveIntVo | null;
+    readonly maxChangedLines?: PositiveIntVo | null;
+    readonly changedPaths?: readonly TextVo[];
     readonly riskFloors?: readonly RiskFloorInput[];
   }): RiskImpact;
   /** 変更パスに一致する riskFloors の最大 Severity（一致なしは Low）。 */
   deriveMinimumSeverity(input: {
-    readonly changedPaths?: readonly (TextVo | string)[];
+    readonly changedPaths?: readonly TextVo[];
     readonly riskFloors?: readonly RiskFloorInput[];
   }): RiskSeverity;
   maxImpact(a: RiskImpact, b: RiskImpact): RiskImpact;
   maxSeverity(a: RiskSeverity, b: RiskSeverity): RiskSeverity;
-  hasLabel(
-    labels: readonly (LabelName | string)[],
-    target: LabelName | string,
-  ): boolean;
-  hasHumanDecisionRequiredLabel(
-    labels: readonly (LabelName | string)[],
-  ): boolean;
+  hasLabel(labels: readonly LabelName[], target: LabelName): boolean;
+  hasHumanDecisionRequiredLabel(labels: readonly LabelName[]): boolean;
   isAllowedInMatrix(
     impact: RiskImpact | null,
     severity: RiskSeverity | null,
@@ -182,31 +150,31 @@ export interface IRiskLogic {
     locale?: SupportedLocale,
   ): string;
   formatGate1Limit(
-    limit: PositiveIntVo | number | null | undefined,
-    testDirs?: readonly (TextVo | string)[],
+    limit: PositiveIntVo | null | undefined,
+    testDirs?: readonly TextVo[],
     locale?: SupportedLocale,
   ): string;
   formatTestDirs(
-    testDirs?: readonly (TextVo | string)[],
+    testDirs?: readonly TextVo[],
     locale?: SupportedLocale,
   ): string;
-  extractRiskFromLabels(labels: readonly (LabelName | string)[]): {
+  extractRiskFromLabels(labels: readonly LabelName[]): {
     readonly impact: RiskImpact | null;
     readonly severity: RiskSeverity | null;
   };
-  isIssueBodyEmptyOrCommentsOnly(body?: string | null): boolean;
+  isIssueBodyEmptyOrCommentsOnly(body?: BodyVo | null): boolean;
   shouldDeferBlankIssueSpec(input: {
     readonly needsHumanDecision: boolean;
-    readonly issueBody?: string | null;
+    readonly issueBody?: BodyVo | null;
   }): boolean;
   evaluateSpecInitialStatus(): KanbanStatus;
   evaluateGate1(
     input: {
-      readonly labels: readonly (LabelName | string)[];
-      readonly aiLabel?: LabelName | string;
+      readonly labels: readonly LabelName[];
+      readonly aiLabel?: LabelName;
       readonly guardrails?: {
         readonly gate1?: Gate1GuardrailInput;
-        readonly testDirs?: readonly (TextVo | string)[];
+        readonly testDirs?: readonly TextVo[];
       };
       readonly estimatedFiles?: readonly Gate1EstimatedFileInput[];
       readonly locale?: SupportedLocale;
@@ -225,8 +193,8 @@ export interface IRiskLogic {
       readonly aiJudgeResult: AiJudgeResultInputDto;
       readonly guardrails?: {
         readonly gate2?: Gate2GuardrailInput;
-        readonly maxChangedFiles?: PositiveIntVo | number | null;
-        readonly maxChangedLines?: PositiveIntVo | number | null;
+        readonly maxChangedFiles?: PositiveIntVo | null;
+        readonly maxChangedLines?: PositiveIntVo | null;
         readonly riskFloors?: readonly RiskFloorInput[];
       };
       readonly locale?: SupportedLocale;
@@ -237,17 +205,17 @@ export interface IRiskLogic {
    * Gate 2 において、他の違反（ハード違反・仕様不整合・素のリスク違反）が併存せず、
    * `riskFloors` によるリスク引き上げのみが原因で `gate2.riskMatrix` 違反となる場合に該当パス一覧を返す。
    */
-  resolveGate2RiskFloorMetaPaths?(
+  resolveGate2RiskFloorMetaPaths(
     input: Parameters<IRiskLogic["evaluateGate2"]>[0],
   ): readonly TextVo[];
   evaluateSpecWriteEligibility(
     input: {
       readonly eventAction: string;
-      readonly issueState: ItemStateVo | string;
-      readonly issueBody?: string | null;
-      readonly currentLabels: readonly (LabelName | string)[];
+      readonly issueState: ItemStateVo;
+      readonly issueBody?: BodyVo | null;
+      readonly currentLabels: readonly LabelName[];
       readonly issueEvents?: readonly ClientIssueEventDto[];
-      readonly aiLabel?: LabelName | string;
+      readonly aiLabel?: LabelName;
       readonly hasParent?: boolean;
       readonly subIssueCount?: number;
       readonly parentInDifferentRepository?: boolean;

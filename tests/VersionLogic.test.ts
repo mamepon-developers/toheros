@@ -40,12 +40,30 @@ describe("VersionLogic", () => {
   it("calculateNextVersion / resolveVersionBump: patch / minor / major / 未指定(minor) で決定論的に算出する", () => {
     assert.deepEqual(
       [
-        logic.calculateNextVersion("v1.3.1", "patch").getValue(),
-        logic.calculateNextVersion("v1.3.1", "minor").getValue(),
-        logic.calculateNextVersion("v1.3.1", "major").getValue(),
-        logic.calculateNextVersion("v1.3.1").getValue(),
         logic
-          .calculateNextVersion(new SemVerVo("0.0.0"), "version:patch")
+          .calculateNextVersion(
+            new SemVerVo("v1.3.1"),
+            new VersionBumpVo("patch"),
+          )
+          .getValue(),
+        logic
+          .calculateNextVersion(
+            new SemVerVo("v1.3.1"),
+            new VersionBumpVo("minor"),
+          )
+          .getValue(),
+        logic
+          .calculateNextVersion(
+            new SemVerVo("v1.3.1"),
+            new VersionBumpVo("major"),
+          )
+          .getValue(),
+        logic.calculateNextVersion(new SemVerVo("v1.3.1")).getValue(),
+        logic
+          .calculateNextVersion(
+            new SemVerVo("0.0.0"),
+            logic.resolveVersionBump("version:patch"),
+          )
           .getValue(),
         logic
           .resolveVersionBumpFromLabels([
@@ -53,7 +71,12 @@ describe("VersionLogic", () => {
             new LabelName("version:patch"),
           ])
           .getValue(),
-        logic.resolveVersionBumpFromLabels(["AI", "impact:low"]).getValue(),
+        logic
+          .resolveVersionBumpFromLabels([
+            new LabelName("AI"),
+            new LabelName("impact:low"),
+          ])
+          .getValue(),
       ],
       ["1.3.2", "1.4.0", "2.0.0", "1.4.0", "0.0.1", "patch", "minor"],
     );
@@ -63,7 +86,10 @@ describe("VersionLogic", () => {
     const reused = logic.resolveTagBranch({
       tags: ["v1.3.1"],
       bump: new VersionBumpVo("minor"),
-      existingBranches: ["develop", "feature/tag-1.4.0"],
+      existingBranches: [
+        new BranchName("develop"),
+        new BranchName("feature/tag-1.4.0"),
+      ],
     });
     assert.deepEqual(
       [
@@ -77,8 +103,8 @@ describe("VersionLogic", () => {
     );
     const created = logic.resolveTagBranch({
       tags: ["v1.3.1"],
-      bump: "patch",
-      existingBranches: ["feature/tag-1.4.0"],
+      bump: new VersionBumpVo("patch"),
+      existingBranches: [new BranchName("feature/tag-1.4.0")],
     });
     assert.deepEqual(
       [created.action, created.shouldCreate, created.branch.getValue()],
@@ -97,7 +123,7 @@ describe("VersionLogic", () => {
   it("resolveTagBranch: 該当 tag が既に作成済みの場合は同影響度で次バージョンへ繰り上げる", () => {
     const rolled = logic.resolveTagBranch({
       tags: ["v1.3.1", "v1.4.0"],
-      bump: "minor",
+      bump: new VersionBumpVo("minor"),
       existingBranches: [new BranchName("feature/tag-1.4.0")],
     });
     assert.deepEqual(
@@ -106,9 +132,9 @@ describe("VersionLogic", () => {
     );
     const multi = logic.resolveTagBranch({
       tags: ["v1.3.1", "1.3.2", "v1.3.3"],
-      baseVersion: "1.3.1",
-      bump: "patch",
-      existingBranches: ["refs/heads/feature/tag-1.3.4"],
+      baseVersion: new SemVerVo("1.3.1"),
+      bump: new VersionBumpVo("patch"),
+      existingBranches: [new BranchName("refs/heads/feature/tag-1.3.4")],
     });
     assert.deepEqual(
       [multi.action, multi.version.getValue(), multi.branch.getValue()],
@@ -119,12 +145,16 @@ describe("VersionLogic", () => {
   it("resolveTagBranch: カスタム branches.tag パターンを展開し、{{VERSION}} 欠落パターンは拒否する", () => {
     const custom = logic.resolveTagBranch({
       tags: ["1.3.1"],
-      bump: "major",
+      bump: new VersionBumpVo("major"),
       pattern: new TagBranchPatternVo("release/v{{VERSION}}"),
     });
     assert.equal(custom.branch.getValue(), "release/v2.0.0");
     assert.throws(
-      () => logic.resolveTagBranch({ tags: ["1.3.1"], pattern: "feature/tag" }),
+      () =>
+        logic.resolveTagBranch({
+          tags: ["1.3.1"],
+          pattern: new TagBranchPatternVo("feature/tag"),
+        }),
       /Invalid tag branch pattern/,
     );
   });

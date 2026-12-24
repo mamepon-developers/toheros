@@ -2,35 +2,29 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Container } from "inversify";
+import { toCountVoOrNull } from "../core/entities/utility/index.ts";
+import { CountVo, FlagVo } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
-import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
-import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
-import type { IDiffGuardrailLogic } from "../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
-import type { IRiskLogic } from "../src/logic/interfaces/IRiskLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
+import type { IDiscoveryLogic } from "../src/logic/interfaces/IDiscoveryLogic.ts";
 
-function resolvePrMergeLogic(): IPrMergeLogic {
+function resolveDiscoveryLogic(): IDiscoveryLogic {
   const c = new Container();
-  c.bind<IRiskLogic>(DI_TYPES.RiskLogic).to(RiskLogic).inSingletonScope();
-  c.bind<IKanbanLogic>(DI_TYPES.KanbanLogic).to(KanbanLogic).inSingletonScope();
-  c.bind<IDiffGuardrailLogic>(DI_TYPES.DiffGuardrailLogic)
-    .to(DiffGuardrailLogic)
+  c.bind<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic)
+    .to(DiscoveryLogic)
     .inSingletonScope();
-  c.bind<IPrMergeLogic>(DI_TYPES.PrMergeLogic)
-    .to(PrMergeLogic)
-    .inSingletonScope();
-  return c.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  return c.get<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic);
 }
 
-const logic = resolvePrMergeLogic();
+const logic = resolveDiscoveryLogic();
 
 const quota = (max: unknown, count: number) =>
   logic.evaluateDiscoveryQuota({
-    loopConfig: { enabled: true, maxOpenAiBacklogIssues: max as number },
-    openAiBacklogCount: count,
+    loopConfig: {
+      enabled: new FlagVo(true),
+      maxOpenAiBacklogIssues: toCountVoOrNull(max),
+    },
+    openAiBacklogCount: new CountVo(count),
   });
 
 describe("PrMergeLogic.evaluateDiscoveryQuota boundaries", () => {
@@ -55,8 +49,8 @@ describe("PrMergeLogic.evaluateDiscoveryQuota fallback to default (2)", () => {
   it("unspecified max, count=1 → true (1/2)", () => {
     assert.deepEqual(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: true },
-        openAiBacklogCount: 1,
+        loopConfig: { enabled: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(1),
       }),
       { shouldDiscover: true, reason: "1/2" },
     );
@@ -64,8 +58,8 @@ describe("PrMergeLogic.evaluateDiscoveryQuota fallback to default (2)", () => {
   it("unspecified max, count=2 → false", () => {
     assert.equal(
       logic.evaluateDiscoveryQuota({
-        loopConfig: { enabled: true },
-        openAiBacklogCount: 2,
+        loopConfig: { enabled: new FlagVo(true) },
+        openAiBacklogCount: new CountVo(2),
       }).shouldDiscover,
       false,
     );
@@ -101,8 +95,11 @@ describe("PrMergeLogic.evaluateDiscoveryQuota disabled / defaults", () => {
     it(`enabled=false returns disabled regardless of max=${max}`, () => {
       assert.deepEqual(
         logic.evaluateDiscoveryQuota({
-          loopConfig: { enabled: false, maxOpenAiBacklogIssues: max },
-          openAiBacklogCount: 0,
+          loopConfig: {
+            enabled: new FlagVo(false),
+            maxOpenAiBacklogIssues: toCountVoOrNull(max),
+          },
+          openAiBacklogCount: new CountVo(0),
         }),
         { shouldDiscover: false, reason: "Discovery disabled." },
       );

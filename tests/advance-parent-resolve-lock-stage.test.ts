@@ -20,6 +20,10 @@ import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeplo
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import {
+  createDeployAndDiscoverContext,
+  createSyncKanbanContext,
+} from "./helpers/mocks.ts";
 
 const repo = new RepositorySlug("o/r");
 const issue = (n: number, state: "open" | "closed", labels: string[]) =>
@@ -117,13 +121,15 @@ describe("resolve-lock / advance-parent 単独ステージ (#732)", () => {
       .normalizeConfig({});
     const res = await c
       .get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler)
-      .handle({
-        issue: issue(5, "open", ["status:backlog"]),
-        config,
-        eventAction: "labeled",
-        triggerLabel: "status:release",
-        loadLatestIssue: async () => issue(5, "closed", ["status:release"]),
-      });
+      .handle(
+        createSyncKanbanContext({
+          issue: issue(5, "open", ["status:backlog"]),
+          config,
+          eventAction: "labeled",
+          triggerLabel: "status:release",
+          loadLatestIssue: async () => issue(5, "closed", ["status:release"]),
+        }),
+      );
     assert.equal(res.success, true);
     assert.deepEqual(synced, ["release"]);
   });
@@ -137,15 +143,17 @@ describe("resolve-lock / advance-parent 単独ステージ (#732)", () => {
       .normalizeConfig({});
     const res = await c
       .get<IDeployAndDiscoverHandler>(DI_TYPES.DeployAndDiscoverHandler)
-      .handle({
-        repository: repo,
-        config,
-        discoverOnly: false,
-        releaseTargets: [{ issueNumber: new IssueNumber(9) }],
-        openAiBacklogCount: 99,
-        recentIssueTitles: [],
-        loadLatestIssue: async () => issue(9, "closed", ["status:release"]),
-      });
+      .handle(
+        createDeployAndDiscoverContext({
+          repository: repo,
+          config,
+          discoverOnly: false,
+          releaseTargets: [{ issueNumber: new IssueNumber(9) }],
+          openAiBacklogCount: 99,
+          recentIssueTitles: [],
+          loadLatestIssue: async () => issue(9, "closed", ["status:release"]),
+        }),
+      );
     const skipped = res.success ? res.data?.skippedStaleIssueNumbers : [];
     assert.deepEqual(
       skipped?.map((n) => n.getValue()),

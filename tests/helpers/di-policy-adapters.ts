@@ -37,6 +37,25 @@ import {
   type ShellOptions,
   TemplateRenderer,
   type TemplateVariables,
+  toBranchNameList,
+  toCountVo,
+  toCountVoOrNull,
+  toFlagVo,
+  toItemStateVo,
+  toLabelNameList,
+  toLabelNameOrDefault,
+  toOptionalBodyVo,
+  toOptionalBranchName,
+  toOptionalBranchPatternVo,
+  toOptionalClientActorTypeVo,
+  toOptionalIssueNumber,
+  toOptionalItemStateVo,
+  toOptionalLabelName,
+  toOptionalPullRequestNumber,
+  toOptionalRepositorySlug,
+  toOptionalTextVo,
+  toPositiveIntVoOrNull,
+  toTrimmedTextVoList,
   usesCorepack,
 } from "../../core/entities/utility/index.ts";
 import {
@@ -74,15 +93,19 @@ import {
 import { DI_TYPES } from "../../src/DITypes.ts";
 import { createContainer } from "../../src/di.config.ts";
 import type { IBranchLogic } from "../../src/logic/interfaces/IBranchLogic.ts";
+import type { IBranchNamingLogic } from "../../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { ICacheLogic } from "../../src/logic/interfaces/ICacheLogic.ts";
 import type { IConfigLogic } from "../../src/logic/interfaces/IConfigLogic.ts";
-import type { IDiffGuardrailLogic } from "../../src/logic/interfaces/IDiffGuardrailLogic.ts";
-import type { IKanbanLogic } from "../../src/logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../src/logic/interfaces/IPrMergeLogic.ts";
 import type {
-  IProjectLogic,
+  IDecompositionLogic,
   RawChildTaskInputDto,
-} from "../../src/logic/interfaces/IProjectLogic.ts";
+} from "../../src/logic/interfaces/IDecompositionLogic.ts";
+import type { IDiffGuardrailLogic } from "../../src/logic/interfaces/IDiffGuardrailLogic.ts";
+import type { IDiscoveryLogic } from "../../src/logic/interfaces/IDiscoveryLogic.ts";
+import type { IKanbanLogic } from "../../src/logic/interfaces/IKanbanLogic.ts";
+import type { IParentAggregationLogic } from "../../src/logic/interfaces/IParentAggregationLogic.ts";
+import type { IReleasePromotionLogic } from "../../src/logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../../src/logic/interfaces/IRevisionLogic.ts";
 import type {
   AiJudgeResultInputDto,
   IRiskLogic,
@@ -261,8 +284,20 @@ const diffGuardrailLogic = container.get<IDiffGuardrailLogic>(
 );
 const kanbanLogic = container.get<IKanbanLogic>(DI_TYPES.KanbanLogic);
 const riskLogic = container.get<IRiskLogic>(DI_TYPES.RiskLogic);
-const projectLogic = container.get<IProjectLogic>(DI_TYPES.ProjectLogic);
-const prMergeLogic = container.get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+const discoveryLogic = container.get<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic);
+const revisionLogic = container.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
+const releasePromotionLogic = container.get<IReleasePromotionLogic>(
+  DI_TYPES.ReleasePromotionLogic,
+);
+const branchNamingLogic = container.get<IBranchNamingLogic>(
+  DI_TYPES.BranchNamingLogic,
+);
+const decompositionLogic = container.get<IDecompositionLogic>(
+  DI_TYPES.DecompositionLogic,
+);
+const parentAggregationLogic = container.get<IParentAggregationLogic>(
+  DI_TYPES.ParentAggregationLogic,
+);
 const oidcAuth = container.get<IOidcAuthProvider>(DI_TYPES.OidcAuthProvider);
 const claudeRepo = container.get<IClaudeRepository>(DI_TYPES.ClaudeRepository);
 const issuePresenter = container.get<IIssuePresenter>(DI_TYPES.IssuePresenter);
@@ -367,7 +402,7 @@ export const isValidBranchNamePattern = (pattern: string): boolean =>
 export const normalizeBranchNamePattern = (raw: unknown, fb: string): string =>
   branchLogic.normalizePattern(raw, fb);
 export const expandBranchNamePattern = (pattern: string, num: number): string =>
-  branchLogic.expandPattern(pattern, num).getValue();
+  branchLogic.expandPattern(pattern, new IssueNumber(num)).getValue();
 
 const optText = (v: string | undefined): TextVo | null =>
   v === undefined ? null : new TextVo(v);
@@ -512,7 +547,9 @@ export const globToRegExp = (glob: string): RegExp =>
 export const matchesAnyGlob = (
   filePath: string,
   globs: readonly string[],
-): string[] => [...diffGuardrailLogic.matchesAnyGlob(filePath, globs)];
+): string[] => [
+  ...diffGuardrailLogic.matchesAnyGlob(filePath, toTrimmedTextVoList(globs)),
+];
 export const detectTestDeletions = (rawDiffOutput: string): string[] => [
   ...diffGuardrailLogic.detectTestDeletions(rawDiffOutput),
 ];
@@ -533,7 +570,7 @@ export function evaluateDiffGuardrails({
     guardrails: {
       ...normG,
       ...(Array.isArray(rawG.protectedGlobs)
-        ? { protectedGlobs: rawG.protectedGlobs as string[] }
+        ? { protectedGlobs: toTrimmedTextVoList(rawG.protectedGlobs) }
         : {}),
     },
   });
@@ -878,7 +915,7 @@ export const hasSpecMarker = (body?: string | null): boolean =>
 export const hasProjectDecomposedMarker = (body?: string | null): boolean =>
   String(body ?? "").includes(PROJECT_DECOMPOSED_MARKER);
 export const extractLinkedIssueNumber = (text?: string | null): number | null =>
-  prMergeLogic.extractLinkedIssueNumber(text)?.getValue() ?? null;
+  releasePromotionLogic.extractLinkedIssueNumber(text)?.getValue() ?? null;
 export const evaluateSpecInitialStatus = (
   _spec?: unknown,
 ): "backlog" | "wait" =>
@@ -886,9 +923,13 @@ export const evaluateSpecInitialStatus = (
 export const hasAiLabel = (
   labels: string[] = [],
   aiLabel: string = DEFAULT_AI_LABEL,
-): boolean => riskLogic.hasLabel(labels, aiLabel || DEFAULT_AI_LABEL);
+): boolean =>
+  riskLogic.hasLabel(
+    toLabelNameList(labels),
+    toLabelNameOrDefault(aiLabel, DEFAULT_AI_LABEL),
+  );
 export const hasHumanDecisionRequiredLabel = (labels: string[] = []): boolean =>
-  riskLogic.hasHumanDecisionRequiredLabel(labels);
+  riskLogic.hasHumanDecisionRequiredLabel(toLabelNameList(labels));
 export const isAiAllowedRiskMatrix = (
   imp?: RiskLevel | null,
   sev?: RiskLevel | null,
@@ -919,8 +960,8 @@ export function evaluateImplementationEligibility(
   } = {},
 ) {
   const res = riskLogic.evaluateGate1({
-    labels,
-    aiLabel,
+    labels: toLabelNameList(labels),
+    aiLabel: toLabelNameOrDefault(aiLabel, DEFAULT_AI_LABEL),
     guardrails: configLogic.normalizeGuardrails({
       gate1: {
         ...(opts.riskMatrix ? { riskMatrix: opts.riskMatrix } : {}),
@@ -977,12 +1018,12 @@ export const evaluateReleasePromotion = ({
   linkedIssueLabels?: string[];
   aiLabel?: string;
 }) => {
-  const r = prMergeLogic.evaluateReleasePromotion({
+  const r = releasePromotionLogic.evaluateReleasePromotion({
     issueNumber: new IssueNumber(1),
-    prState,
-    prLabels: labelNames,
-    linkedIssueLabels,
-    aiLabel,
+    prState: toItemStateVo(prState),
+    prLabels: toLabelNameList(labelNames),
+    linkedIssueLabels: toLabelNameList(linkedIssueLabels),
+    aiLabel: toLabelNameOrDefault(aiLabel, DEFAULT_AI_LABEL),
   });
   return {
     shouldPromote: r.shouldPromote.getValue(),
@@ -1009,15 +1050,15 @@ export const evaluateReviewRevisionEligibility = ({
   maxReviewIterations?: number;
   aiLabel?: string;
 }) => {
-  const r = prMergeLogic.evaluateReviewRevision({
-    prState,
-    prLabels,
-    linkedIssueLabels,
+  const r = revisionLogic.evaluateReviewRevision({
+    prState: toItemStateVo(prState),
+    prLabels: toLabelNameList(prLabels),
+    linkedIssueLabels: toLabelNameList(linkedIssueLabels),
     reviews: reviews.map(toVoReview),
     inlineComments: inlineComments.map(toVoReviewComment),
-    targetReviewId,
-    maxReviewIterations,
-    aiLabel,
+    targetReviewId: toCountVoOrNull(targetReviewId),
+    maxReviewIterations: toPositiveIntVoOrNull(maxReviewIterations),
+    aiLabel: toLabelNameOrDefault(aiLabel, DEFAULT_AI_LABEL),
   });
   return {
     shouldRevise: r.shouldRevise,
@@ -1035,21 +1076,35 @@ export const evaluateDiscoveryQuota = (inp: {
   };
   openAiBacklogCount?: number;
 }) =>
-  prMergeLogic.evaluateDiscoveryQuota({
+  discoveryLogic.evaluateDiscoveryQuota({
     loopConfig: {
-      maxOpenAiBacklogIssues: DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
-      ...inp.loopConfig,
+      enabled:
+        inp.loopConfig?.enabled !== undefined
+          ? toFlagVo(inp.loopConfig.enabled, true)
+          : undefined,
+      maxOpenAiBacklogIssues: toCountVoOrNull(
+        inp.loopConfig && "maxOpenAiBacklogIssues" in inp.loopConfig
+          ? inp.loopConfig.maxOpenAiBacklogIssues
+          : DEFAULT_MAX_OPEN_AI_BACKLOG_ISSUES,
+      ),
+      focusAreas: inp.loopConfig?.focusAreas
+        ? toTrimmedTextVoList(inp.loopConfig.focusAreas)
+        : undefined,
     },
-    openAiBacklogCount: inp.openAiBacklogCount,
+    openAiBacklogCount: toCountVo(inp.openAiBacklogCount ?? 0),
   });
 export const evaluateMergeConflictAction = (inp: {
   mergeable?: boolean | null;
   mergeableState?: string | null;
   autoRebaseOnConflict?: boolean;
 }) => {
-  const d = prMergeLogic.evaluateMergeConflictAction({
-    autoRebaseOnConflict: DEFAULT_AUTO_REBASE_ON_CONFLICT,
-    ...inp,
+  const d = releasePromotionLogic.evaluateMergeConflictAction({
+    mergeable: inp.mergeable,
+    mergeableState: inp.mergeableState,
+    autoRebaseOnConflict: toFlagVo(
+      inp.autoRebaseOnConflict,
+      DEFAULT_AUTO_REBASE_ON_CONFLICT,
+    ),
   });
   return { action: d.action.getValue(), reason: d.reason.getValue() };
 };
@@ -1057,30 +1112,35 @@ export const canAttemptAiConflictResolution = (inp: {
   conflictedFiles: string[];
   protectedGlobs?: string[];
   hasAnthropicAuth: boolean;
-}) => prMergeLogic.canAttemptAiConflictResolution(inp);
+}) =>
+  releasePromotionLogic.canAttemptAiConflictResolution({
+    conflictedFiles: inp.conflictedFiles,
+    protectedGlobs: toTrimmedTextVoList(inp.protectedGlobs),
+    hasAnthropicAuth: inp.hasAnthropicAuth,
+  });
 export const hasUnresolvedConflictMarkers = (content: string): boolean =>
-  prMergeLogic.hasUnresolvedConflictMarkers(content);
+  releasePromotionLogic.hasUnresolvedConflictMarkers(content);
 
 export const stripHtmlComments = (t?: string | null): string =>
   String(t ?? "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<!--[\s\S]*$/, "");
 export const isIssueBodyEmptyOrCommentsOnly = (body?: string | null): boolean =>
-  riskLogic.isIssueBodyEmptyOrCommentsOnly(body);
+  riskLogic.isIssueBodyEmptyOrCommentsOnly(toOptionalBodyVo(body));
 export const shouldDeferBlankIssueSpec = (inp: {
   needsHumanDecision?: boolean | null;
   issueBody?: string | null;
 }): boolean =>
   riskLogic.shouldDeferBlankIssueSpec({
     needsHumanDecision: inp.needsHumanDecision === true,
-    issueBody: inp.issueBody,
+    issueBody: toOptionalBodyVo(inp.issueBody),
   });
 export const shouldDeferBlankIssueSpecOnWait = (inp: {
   targetStatusKey: "backlog" | "wait";
   issueBody?: string | null;
 }): boolean =>
   inp.targetStatusKey === "wait" &&
-  riskLogic.isIssueBodyEmptyOrCommentsOnly(inp.issueBody);
+  riskLogic.isIssueBodyEmptyOrCommentsOnly(toOptionalBodyVo(inp.issueBody));
 export const buildBlankIssueWaitComment = ({
   decisionReason,
   aiLabel,
@@ -1100,9 +1160,9 @@ export const isProjectIssue = (inp: {
   hasParent?: boolean;
   subIssueCount?: number;
 }): boolean =>
-  projectLogic.isProjectIssue({
+  parentAggregationLogic.isProjectIssue({
     ...inp,
-    currentLabels: inp.currentLabels ?? [],
+    currentLabels: toLabelNameList(inp.currentLabels),
     issueEvents: inp.issueEvents?.map(toVoEvent),
   });
 export const resolveTerminalStatusKey = (inp: {
@@ -1111,10 +1171,10 @@ export const resolveTerminalStatusKey = (inp: {
   hasParent?: boolean;
   subIssueCount?: number;
 }): "release" | "done" =>
-  projectLogic
+  parentAggregationLogic
     .resolveTerminalStatus({
       ...inp,
-      currentLabels: inp.currentLabels ?? [],
+      currentLabels: toLabelNameList(inp.currentLabels),
       issueEvents: inp.issueEvents?.map(toVoEvent),
     })
     .getValue() as "release" | "done";
@@ -1129,32 +1189,45 @@ export const evaluateParentProjectCompletion = (inp: {
     repository?: string;
   }>;
 }) =>
-  projectLogic.evaluateParentProjectCompletion({
-    ...inp,
-    parentLabels: inp.parentLabels ?? [],
+  parentAggregationLogic.evaluateParentProjectCompletion({
+    parentState: toItemStateVo(inp.parentState),
+    parentLabels: toLabelNameList(inp.parentLabels),
     parentEvents: inp.parentEvents?.map(toVoEvent),
     subIssues: (inp.subIssues ?? []).map((s) => ({
       issueNumber: new IssueNumber(s.number),
-      labels: s.labels,
-      repository: s.repository,
+      labels: toLabelNameList(s.labels),
+      state: toOptionalItemStateVo(s.state),
+      repository: toOptionalRepositorySlug(s.repository),
     })),
   });
 export const buildProjectBaseBranchName = (
   parentIssueNumber: number,
   pattern: string = DEFAULT_PROJECT_BASE_BRANCH_PATTERN,
 ): string =>
-  projectLogic
-    .buildProjectBaseBranch(new IssueNumber(parentIssueNumber), pattern)
+  branchNamingLogic
+    .buildProjectBaseBranch(
+      new IssueNumber(parentIssueNumber),
+      toOptionalBranchPatternVo(pattern) ?? undefined,
+    )
     .getValue();
 export const buildIssueBranchName = (inp: {
   issueNumber: number;
   hasParentProject: boolean;
   branches?: { projectBase?: string; issue?: string; childIssue?: string };
 }): string =>
-  projectLogic
+  branchNamingLogic
     .buildIssueWorkingBranch({
-      ...inp,
       issueNumber: new IssueNumber(inp.issueNumber),
+      hasParentProject: inp.hasParentProject,
+      branches: inp.branches
+        ? {
+            projectBase:
+              toOptionalBranchPatternVo(inp.branches.projectBase) ?? undefined,
+            issue: toOptionalBranchPatternVo(inp.branches.issue) ?? undefined,
+            childIssue:
+              toOptionalBranchPatternVo(inp.branches.childIssue) ?? undefined,
+          }
+        : undefined,
     })
     .getValue();
 export function resolveImplementationBaseBranch(inp: {
@@ -1166,15 +1239,16 @@ export function resolveImplementationBaseBranch(inp: {
   projectBranchPattern?: string;
   parentInDifferentRepository?: boolean;
 }) {
-  const pNum =
-    typeof inp.parentIssueNumber === "number"
-      ? new IssueNumber(inp.parentIssueNumber)
-      : null;
-  const r = projectLogic.resolveImplementationBaseBranch({
-    ...inp,
+  const pNum = toOptionalIssueNumber(inp.parentIssueNumber);
+  const r = branchNamingLogic.resolveImplementationBaseBranch({
     defaultBranch: new BranchName(inp.defaultBranch),
     parentIssueNumber: pNum,
+    parentLabels: toLabelNameList(inp.parentLabels),
     parentEvents: inp.parentEvents?.map(toVoEvent),
+    projectBranchExists: inp.projectBranchExists,
+    projectBranchPattern:
+      toOptionalBranchPatternVo(inp.projectBranchPattern) ?? undefined,
+    parentInDifferentRepository: inp.parentInDifferentRepository,
   });
   return {
     baseBranch: r.baseBranch.getValue(),
@@ -1185,13 +1259,17 @@ export function resolveImplementationBaseBranch(inp: {
 export const shouldExplicitlyCloseLinkedIssueAfterMerge = (inp: {
   baseBranch: string;
   defaultBranch: string;
-}): boolean => prMergeLogic.shouldExplicitlyCloseLinkedIssueAfterMerge(inp);
+}): boolean =>
+  releasePromotionLogic.shouldExplicitlyCloseLinkedIssueAfterMerge({
+    baseBranch: new BranchName(inp.baseBranch),
+    defaultBranch: new BranchName(inp.defaultBranch),
+  });
 export const evaluateProjectIntegrationAction = (inp: {
   projectBranchExists: boolean;
   existingIntegrationPrNumber?: number | null;
   completeWithoutIntegrationBranch?: boolean;
 }) => {
-  const d = projectLogic.evaluateProjectIntegrationAction({
+  const d = parentAggregationLogic.evaluateProjectIntegrationAction({
     projectBranchExists: inp.projectBranchExists,
     completeWithoutIntegrationBranch: inp.completeWithoutIntegrationBranch,
     existingIntegrationPrNumber:
@@ -1224,16 +1302,29 @@ export function formatPullRequestBaseBranchNote({
     : "";
 }
 
-export const evaluateProjectDecompositionEligibility = (
-  inp: Omit<
-    Parameters<IProjectLogic["evaluateDecompositionEligibility"]>[0],
-    "currentLabels" | "issueEvents"
-  > & { currentLabels?: string[]; issueEvents?: GitHubIssueEvent[] },
-) =>
-  projectLogic.evaluateDecompositionEligibility({
-    ...inp,
-    currentLabels: inp.currentLabels ?? [],
+export const evaluateProjectDecompositionEligibility = (inp: {
+  issueState: Parameters<typeof toItemStateVo>[0];
+  issueBody?: string | BodyVo | null;
+  currentLabels?: readonly (LabelName | string)[];
+  issueEvents?: GitHubIssueEvent[];
+  triggerLabel?: LabelName | string | null;
+  aiLabel?: LabelName | string;
+  hasParent?: boolean;
+  existingSubIssueCount?: number;
+  parentInDifferentRepository?: boolean;
+}) =>
+  decompositionLogic.evaluateDecompositionEligibility({
+    issueState: toItemStateVo(inp.issueState),
+    issueBody: toOptionalBodyVo(inp.issueBody),
+    currentLabels: toLabelNameList(inp.currentLabels),
     issueEvents: inp.issueEvents?.map(toVoEvent),
+    triggerLabel: toOptionalLabelName(inp.triggerLabel),
+    ...(inp.aiLabel !== undefined
+      ? { aiLabel: toLabelNameOrDefault(inp.aiLabel, DEFAULT_AI_LABEL) }
+      : {}),
+    hasParent: inp.hasParent,
+    existingSubIssueCount: inp.existingSubIssueCount,
+    parentInDifferentRepository: inp.parentInDifferentRepository,
   });
 export function evaluateSpecWriterEligibility(inp: {
   issueBody?: string | null;
@@ -1245,9 +1336,9 @@ export function evaluateSpecWriterEligibility(inp: {
   const labels = inp.currentLabels ?? [],
     r = riskLogic.evaluateSpecWriteEligibility({
       eventAction: "opened",
-      issueState: "open",
-      issueBody: inp.issueBody,
-      currentLabels: labels,
+      issueState: toItemStateVo("open"),
+      issueBody: toOptionalBodyVo(inp.issueBody),
+      currentLabels: toLabelNameList(labels),
       issueEvents: inp.issueEvents?.map(toVoEvent),
       hasParent: inp.hasParent,
       subIssueCount: inp.subIssueCount,
@@ -1263,16 +1354,31 @@ export function evaluateSpecWriterEligibility(inp: {
     reason: r.reason,
   };
 }
-export function evaluateSpecWriteEligibility(
-  inp: Omit<
-    Parameters<IRiskLogic["evaluateSpecWriteEligibility"]>[0],
-    "currentLabels" | "issueEvents"
-  > & { currentLabels?: string[]; issueEvents?: GitHubIssueEvent[] },
-) {
+export function evaluateSpecWriteEligibility(inp: {
+  eventAction: string;
+  issueState: Parameters<typeof toItemStateVo>[0];
+  issueBody?: string | BodyVo | null;
+  currentLabels?: readonly (LabelName | string)[];
+  issueEvents?: GitHubIssueEvent[];
+  aiLabel?: LabelName | string;
+  hasParent?: boolean;
+  subIssueCount?: number;
+  parentInDifferentRepository?: boolean;
+  locale?: SupportedLocale;
+}) {
   const r = riskLogic.evaluateSpecWriteEligibility({
-    ...inp,
-    currentLabels: inp.currentLabels ?? [],
+    eventAction: inp.eventAction,
+    issueState: toItemStateVo(inp.issueState),
+    issueBody: toOptionalBodyVo(inp.issueBody),
+    currentLabels: toLabelNameList(inp.currentLabels),
     issueEvents: inp.issueEvents?.map(toVoEvent),
+    ...(inp.aiLabel !== undefined
+      ? { aiLabel: toLabelNameOrDefault(inp.aiLabel, DEFAULT_AI_LABEL) }
+      : {}),
+    hasParent: inp.hasParent,
+    subIssueCount: inp.subIssueCount,
+    parentInDifferentRepository: inp.parentInDifferentRepository,
+    locale: inp.locale,
   });
   return {
     eligible: r.eligible,
@@ -1286,7 +1392,7 @@ export function normalizeDecomposedChildTask(
   task: RawChildTaskInputDto,
   riskMatrix?: Record<string, unknown>,
 ) {
-  const r = projectLogic.normalizeDecomposedChildTask(
+  const r = decompositionLogic.normalizeDecomposedChildTask(
     task,
     riskMatrix ? configLogic.normalizeRiskMatrix(riskMatrix) : undefined,
   );
@@ -1298,18 +1404,26 @@ export function normalizeDecomposedChildTask(
     initialStatusKey: r.initialStatus.getValue() as "backlog" | "wait",
   };
 }
-export function resolveKanbanSyncIntent(
-  inp: Omit<
-    Parameters<IKanbanLogic["resolveKanbanSyncIntent"]>[0],
-    "issueEvents"
-  > & {
-    issueEvents?: GitHubIssueEvent[];
-    aiLabel?: string;
-  },
-) {
+export function resolveKanbanSyncIntent(inp: {
+  eventAction: string;
+  triggerLabel?: LabelName | string | null;
+  currentLabels: readonly (LabelName | string)[];
+  issueEvents?: GitHubIssueEvent[];
+  hasParent?: boolean;
+  subIssueCount?: number;
+  parentInDifferentRepository?: boolean;
+  linkedPullRequestMerged?: boolean;
+  aiLabel?: string;
+}) {
   const r = kanbanLogic.resolveKanbanSyncIntent({
-    ...inp,
+    eventAction: inp.eventAction,
+    triggerLabel: toOptionalLabelName(inp.triggerLabel),
+    currentLabels: toLabelNameList(inp.currentLabels),
     issueEvents: inp.issueEvents?.map(toVoEvent),
+    hasParent: inp.hasParent,
+    subIssueCount: inp.subIssueCount,
+    parentInDifferentRepository: inp.parentInDifferentRepository,
+    linkedPullRequestMerged: inp.linkedPullRequestMerged,
   });
   return {
     shouldSync: r.shouldSync,
@@ -1323,7 +1437,11 @@ export function resolveKanbanSyncIntent(
 export const isBotLogin = (
   login?: string | null,
   userType?: string | null,
-): boolean => kanbanLogic.isBotLogin(login, userType);
+): boolean =>
+  kanbanLogic.isBotLogin(
+    toOptionalTextVo(login),
+    toOptionalClientActorTypeVo(userType),
+  );
 export const isAutomatedSystemComment = (body?: string | null): boolean =>
   kanbanLogic.isAutomatedSystemComment(body);
 export const formatHumanIssueComments = (
@@ -1340,10 +1458,10 @@ export const formatPullRequestReviewFeedback = (inp: {
   readonly targetReviewId?: number | null;
   readonly locale?: SupportedLocale;
 }): string =>
-  prMergeLogic.formatReviewFeedback({
+  revisionLogic.formatReviewFeedback({
     reviews: inp.reviews?.map(toVoReview),
     inlineComments: inp.inlineComments?.map(toVoReviewComment),
-    targetReviewId: inp.targetReviewId,
+    targetReviewId: toCountVoOrNull(inp.targetReviewId),
     locale: inp.locale,
   });
 export const selectRevisionReplyTargetComments = (
@@ -1351,10 +1469,10 @@ export const selectRevisionReplyTargetComments = (
   targetReviewId?: number | null,
 ): GitHubPullRequestReviewComment[] => {
   const selectedIds = new Set(
-    prMergeLogic
+    revisionLogic
       .selectRevisionReplyTargetComments(
         inlineComments.map(toVoReviewComment),
-        targetReviewId,
+        toCountVoOrNull(targetReviewId),
       )
       .map((c) => c.id.getValue()),
   );
@@ -1364,7 +1482,7 @@ export const sanitizeRevisionReplies = (
   replies: unknown,
   allowedIds: Iterable<number>,
 ): { comment_id: number; reply: string }[] =>
-  prMergeLogic.sanitizeRevisionReplies(replies, allowedIds).map((r) => ({
+  revisionLogic.sanitizeRevisionReplies(replies, allowedIds).map((r) => ({
     comment_id: r.commentId.getValue(),
     reply: r.reply.getValue(),
   }));
@@ -1379,7 +1497,7 @@ export const selectPendingRevisionReview = (inp: {
     app?: { id?: number; slug?: string } | null;
   }[];
 }): GitHubPullRequestReview | null => {
-  const hit = prMergeLogic.selectPendingRevisionReview({
+  const hit = revisionLogic.selectPendingRevisionReview({
     reviews: (inp.reviews ?? []).map(toVoReview),
     prComments: (inp.prComments ?? []).map(toVoComment),
     checkRuns: (inp.checkRuns ?? []).map((c) => ({
@@ -1406,13 +1524,13 @@ export const selectPendingRevisionReview = (inp: {
 };
 export const buildRevisionSummaryComment = (
   inp: Omit<
-    Parameters<IPrMergeLogic["buildRevisionSummaryComment"]>[0],
+    Parameters<IRevisionLogic["buildRevisionSummaryComment"]>[0],
     "commitSha"
   > & {
     readonly commitSha: CommitSha | string;
   },
 ): string =>
-  prMergeLogic.buildRevisionSummaryComment({
+  revisionLogic.buildRevisionSummaryComment({
     ...inp,
     commitSha:
       inp.commitSha instanceof CommitSha

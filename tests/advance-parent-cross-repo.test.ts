@@ -13,13 +13,16 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
+import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
-import type { IProjectLogic } from "../src/logic/interfaces/IProjectLogic.ts";
+import type { IParentAggregationLogic } from "../src/logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../src/logic/interfaces/IStateTransitionLogic.ts";
+import type { ISyncLogic } from "../src/logic/interfaces/ISyncLogic.ts";
 import type { IVersionLogic } from "../src/logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
+import { createSyncKanbanContext } from "./helpers/mocks.ts";
 
 const PARENT_REPO = new vo.RepositorySlug("org/parent"),
   CHILD_REPO = new vo.RepositorySlug("org/child");
@@ -80,7 +83,9 @@ function harness(opts: { prThrows?: string } = {}) {
       remoteBranchExists: async () => true,
     } as unknown as IPullRequestPresenter,
     handler = new AdvanceParentProjectHandler(
-      c.get<IProjectLogic>(DI_TYPES.ProjectLogic),
+      c.get<IParentAggregationLogic>(DI_TYPES.ParentAggregationLogic),
+      c.get<ISyncLogic>(DI_TYPES.SyncLogic),
+      c.get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic),
       prPresenter,
       issuePresenter,
       c.get<IVersionLogic>(DI_TYPES.VersionLogic),
@@ -221,7 +226,9 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
 
 describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連携 (#1256)", () => {
   it("ProjectLogic.aggregateParentStatus が全 8 パターンの子状態集約を正しく判定する", () => {
-    const logic = createContainer().get<IProjectLogic>(DI_TYPES.ProjectLogic);
+    const logic = createContainer().get<IParentAggregationLogic>(
+      DI_TYPES.ParentAggregationLogic,
+    );
     for (const row of [
       "projectgroup|backlog,inprogress|inprogress",
       "projectgroup|inreview,inreview|inreview",
@@ -237,11 +244,11 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
         subIssues = raw
           ? raw.split(",").map((s, i) => ({
               issueNumber: new vo.IssueNumber(i + 1),
-              labels: [`status:${s}`],
+              labels: [new vo.LabelName(`status:${s}`)],
             }))
           : [],
         got = logic.aggregateParentStatus({
-          parentLabels: [`status:${p}`],
+          parentLabels: [new vo.LabelName(`status:${p}`)],
           subIssues,
         });
       assert.equal(got.status?.getValue() ?? "", exp);
@@ -309,13 +316,15 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
     } as unknown as IKanbanPresenter);
     const sh = c.get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler),
       run = (issue: IssueContextDto, eventAction: string, triggerLabel = "") =>
-        sh.handle({
-          issue,
-          config: cfg,
-          eventAction,
-          triggerLabel,
-          subIssueCount: 2,
-        });
+        sh.handle(
+          createSyncKanbanContext({
+            issue,
+            config: cfg,
+            eventAction,
+            triggerLabel,
+            subIssueCount: 2,
+          }),
+        );
     await run(hi, "labeled", "impact:high");
     await run({ ...p, state: vo.ItemStateVo.Closed }, "closed");
     assert.deepEqual(synced, ["projectgroup:High", "done:"]);
@@ -340,12 +349,14 @@ describe("親ステータス集約と親 Repo kanban-sync / advance-parent 連�
         parentRepository: repo,
         parentIssueNumber: new vo.IssueNumber(Number(inp.parent_issue_number)),
       },
-      dRes = await sh.handle({
-        issue: p,
-        config: cfg,
-        eventAction: "workflow_dispatch",
-        dispatchAdvanceParentTarget,
-      }),
+      dRes = await sh.handle(
+        createSyncKanbanContext({
+          issue: p,
+          config: cfg,
+          eventAction: "workflow_dispatch",
+          dispatchAdvanceParentTarget,
+        }),
+      ),
       hA = harness(),
       subs = [issue(CHILD_REPO, 3, vo.KanbanStatus.Done)],
       advRes = await hA.handler.handle(hA.ctx(subs, "ai/project-1", repo));

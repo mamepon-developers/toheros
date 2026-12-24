@@ -33,19 +33,29 @@ import type { IAdvanceParentProjectHandler } from "../src/handler/interfaces/IAd
 import type { IResolveCacheHandler } from "../src/handler/interfaces/IResolveCacheHandler.ts";
 import type { ISyncKanbanHandler } from "../src/handler/interfaces/ISyncKanbanHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { BranchNamingLogic } from "../src/logic/implement/BranchNamingLogic.ts";
 import { CacheLogic } from "../src/logic/implement/CacheLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
+import { ParentAggregationLogic } from "../src/logic/implement/ParentAggregationLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
-import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
+import { SyncLogic } from "../src/logic/implement/SyncLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IActionOutputPresenter } from "../src/presenter/interfaces/IActionOutputPresenter.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
+
+import {
+  createMockActionOutputPresenter,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+  createSyncKanbanContext,
+} from "./helpers/mocks.ts";
 
 describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache)", () => {
   it("keeps src/handler/ completely free of concrete implement/* imports from other layers", () => {
@@ -72,20 +82,15 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       Readonly<Record<string, ValueObject<string> | string>>
     > = [];
 
-    const mockKanbanPres = {
+    const mockKanbanPres = createMockKanbanPresenter({
       async ensureLabel() {},
       async syncIssueKanban(req: KanbanSyncRequestDto) {
         syncCalls.push(req);
         return { projectItemId: "PVTI_1" };
       },
-    } as unknown as IKanbanPresenter;
-    const mockPrPres = {
-      renderProjectIntegrationPr: (inp: {
-        parentIssueNumber: IssueNumber;
-        parentTitle: TextVo;
-        headBranch: BranchName;
-        baseBranch: BranchName;
-      }) => ({
+    });
+    const mockPrPres = createMockPullRequestPresenter({
+      renderProjectIntegrationPr: (inp) => ({
         title: new TitleVo(
           `Integrate #${inp.parentIssueNumber.getValue()} ${inp.headBranch.getValue()}->${inp.baseBranch.getValue()}`,
         ),
@@ -121,12 +126,13 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       ) => {
         requestedReviewers.push([...revs]);
       },
-    } as unknown as IPullRequestPresenter;
-    const mockIssuePres = {
+    });
+    const mockIssuePres = createMockIssuePresenter({
       upsertProjectIntegrationPrLine: (
         body: string,
         pr?: { number: number; htmlUrl?: string | null } | null,
       ) => `${body}\n統合 PR: #${pr?.number ?? 0}`,
+      upsertSubIssueProgressLinks: (b: string) => b,
       updateIssueBody: async (
         _r: RepositorySlug,
         _n: IssueNumber,
@@ -141,13 +147,16 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       ) => {
         comments.push(body);
       },
-    } as unknown as IIssuePresenter;
-    const mockOutPres: IActionOutputPresenter = {
-      formatOutputs: () => "",
-      writeOutputs: (out) => {
-        writtenOutputs.push(out);
+      formatProjectIntegrationPrLine: () => "",
+    });
+    const mockOutPres: IActionOutputPresenter = createMockActionOutputPresenter(
+      {
+        formatOutputs: () => "",
+        writeOutputs: (out) => {
+          writtenOutputs.push(out);
+        },
       },
-    };
+    );
 
     const c = new Container();
     for (const [t, impl] of [
@@ -158,8 +167,10 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       [DI_TYPES.RiskLogic, RiskLogic],
       [DI_TYPES.StateTransitionLogic, StateTransitionLogic],
       [DI_TYPES.EvaluateGateThinkResultLogic, EvaluateGateThinkResultLogic],
-      [DI_TYPES.VersionLogic, VersionLogic],
-      [DI_TYPES.ProjectLogic, ProjectLogic],
+      [DI_TYPES.BranchNamingLogic, BranchNamingLogic],
+      [DI_TYPES.DecompositionLogic, DecompositionLogic],
+      [DI_TYPES.SyncLogic, SyncLogic],
+      [DI_TYPES.ParentAggregationLogic, ParentAggregationLogic],
       [DI_TYPES.AdvanceParentProjectHandler, AdvanceParentProjectHandler],
       [DI_TYPES.SyncKanbanHandler, SyncKanbanHandler],
       [DI_TYPES.ResolveCacheHandler, ResolveCacheHandler],
@@ -167,6 +178,7 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
       c.bind(t)
         .to(impl as never)
         .inSingletonScope();
+    c.bind(DI_TYPES.VersionLogic).toConstantValue(undefined as never);
     c.bind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
       mockKanbanPres,
     );
@@ -223,13 +235,15 @@ describe("Handler layer Part 1 (AdvanceParentProject / SyncKanban / ResolveCache
     };
     const syncRes = await c
       .get<ISyncKanbanHandler>(DI_TYPES.SyncKanbanHandler)
-      .handle({
-        issue: child,
-        config,
-        eventAction: "closed",
-        hasParent: true,
-        parentAdvanceContext: advCtx,
-      });
+      .handle(
+        createSyncKanbanContext({
+          issue: child,
+          config,
+          eventAction: "closed",
+          hasParent: true,
+          parentAdvanceContext: advCtx,
+        }),
+      );
     // kanban-sync は親統合をインプロセスで行わず、親 Issue 番号のみ返す。
     assert.equal(
       syncRes.success &&

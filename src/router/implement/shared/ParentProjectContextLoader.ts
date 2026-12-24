@@ -127,9 +127,8 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
     const existingPr = exists
       ? await this.prApi.findOpenByHead(parentRepo, intBranch).catch(() => null)
       : null;
-    const parentLabels = parent.labels.map((l) => l.getValue()),
-      needHistory =
-        this.kanbanLogic.needsEventsForDisambiguation(parentLabels) ||
+    const needHistory =
+        this.kanbanLogic.needsEventsForDisambiguation(parent.labels) ||
         Boolean(parent.status && !parent.status.isGroup()),
       parentEvents = needHistory
         ? await this.issueResolver

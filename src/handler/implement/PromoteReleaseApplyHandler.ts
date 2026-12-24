@@ -32,7 +32,7 @@ import {
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
@@ -54,7 +54,8 @@ const optStr = (v?: TextVo | string): string | undefined =>
 @injectable()
 export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.IssuePresenter)
@@ -90,9 +91,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const { pullRequest: pr, config } = ctx,
       m = getMessages(config.locale.getValue()),
       latest = await this.thinkHandler.reloadLatest(ctx),
-      isManualMerged = this.support.isMergedNonDefaultBranchPr
-        ? this.support.isMergedNonDefaultBranchPr(ctx, latest)
-        : this.support.isMergedProjectIntegrationOnTag(ctx, latest);
+      isManualMerged = this.support.isMergedNonDefaultBranchPr(ctx, latest);
     if (isManualMerged) {
       return this.effects.finalizeMerged(
         {
@@ -104,8 +103,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     }
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const isProjectIntegration =
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+    const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
       effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
@@ -167,8 +165,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const isProjectIntegration =
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+    const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
       effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
@@ -191,7 +188,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         ),
       );
     }
-    const initialPromo = this.prMergeLogic.evaluateReleasePromotion({
+    const initialPromo = this.releasePromotionLogic.evaluateReleasePromotion({
       issueNumber:
         ctx.linkedIssue?.issueNumber ??
         new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
@@ -202,7 +199,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
       headCiState: ctx.headCiState ?? null,
       headBranch: ctx.pullRequest.headBranch,
       tagPattern: ctx.config.branches?.tag,
-      isProjectIntegrationPr: isProjectIntegration,
+      isProjectIntegrationPr: new FlagVo(isProjectIntegration),
       locale: ctx.config.locale.getValue(),
     });
     // prepare 時点で既に昇格条件を満たしていた場合（競合解消不可・autoRebase 無効等での hold）は直接マージへバイパスしない。
@@ -218,7 +215,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           latest?.headCiState !== undefined
             ? latest.headCiState
             : (ctx.headCiState ?? null),
-        promo = this.prMergeLogic.evaluateReleasePromotion({
+        promo = this.releasePromotionLogic.evaluateReleasePromotion({
           issueNumber:
             linked?.issueNumber ??
             new IssueNumber(ctx.pullRequest.pullRequestNumber.getValue()),
@@ -229,7 +226,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           headCiState: effectiveCiState,
           headBranch: ctx.pullRequest.headBranch,
           tagPattern: ctx.config.branches?.tag,
-          isProjectIntegrationPr: isProjectIntegration,
+          isProjectIntegrationPr: new FlagVo(isProjectIntegration),
           locale: ctx.config.locale.getValue(),
         });
       if (promo.shouldPromote.getValue()) {
@@ -338,15 +335,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           throw new Error("Think stage did not complete with success status.");
       }
       this.workspace.fetchBase(pr.baseBranch, { cwd });
-      if (this.workspace.checkoutCommit) {
-        this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
-          cwd,
-        });
-      } else {
-        this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "base", {
-          cwd,
-        });
-      }
+      this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
+        cwd,
+      });
       this.publisher.applyVerified(patch, prepared.baseSha, {
         cwd,
         author,

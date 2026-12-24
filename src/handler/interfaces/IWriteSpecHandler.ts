@@ -16,7 +16,7 @@ export type WriteSpecContextDto = {
   readonly issueComments?: readonly ClientIssueCommentDto[];
   readonly hasParent?: boolean;
   readonly subIssueCount?: number;
-  readonly reloadLatestState?: () => Promise<WriteSpecLatestStateDto>;
+  readonly reloadLatestState: (() => Promise<WriteSpecLatestStateDto>) | null;
 };
 export interface IWriteSpecHandler {
   handle(

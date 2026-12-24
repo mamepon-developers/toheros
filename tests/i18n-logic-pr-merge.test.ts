@@ -6,16 +6,25 @@ import {
   ClientActorVo,
   CommitSha,
   CountVo,
+  FlagVo,
   IssueNumber,
+  ItemStateVo,
+  LabelName,
+  PositiveIntVo,
   PullRequestReviewStateVo,
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
-import type { IPrMergeLogic } from "../src/logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
+import type { IRevisionLogic } from "../src/logic/interfaces/IRevisionLogic.ts";
 
 describe("PrMergeLogic i18n (ja / en)", () => {
-  const logic = createContainer({}).get<IPrMergeLogic>(DI_TYPES.PrMergeLogic);
+  const c = createContainer({});
+  const logic = c.get<IRevisionLogic>(DI_TYPES.RevisionLogic);
+  const promoLogic = c.get<IReleasePromotionLogic>(
+    DI_TYPES.ReleasePromotionLogic,
+  );
 
   it("renders revision summary comments with localized headings, placeholders, and truncation", () => {
     const sha = "abc1234000000000000000000000000000000000";
@@ -104,9 +113,9 @@ describe("PrMergeLogic i18n (ja / en)", () => {
       user: ClientActorVo.fromPlain({ login: "u" }),
     });
     const overInput = {
-      prState: "open",
-      prLabels: ["AI"],
-      maxReviewIterations: 1,
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI")],
+      maxReviewIterations: new PositiveIntVo(1),
       reviews: [mkRev(1, "a"), mkRev(2, "b")],
     };
     const overJa = logic.evaluateReviewRevision(overInput);
@@ -120,8 +129,8 @@ describe("PrMergeLogic i18n (ja / en)", () => {
     );
 
     const emptyInput = {
-      prState: "open",
-      prLabels: ["AI"],
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI")],
       reviews: [mkRev(1, "   ")],
       locale: "en" as const,
     };
@@ -130,13 +139,13 @@ describe("PrMergeLogic i18n (ja / en)", () => {
       /no actionable feedback/,
     );
 
-    const rebJa = logic.evaluateMergeConflictAction({
+    const rebJa = promoLogic.evaluateMergeConflictAction({
       mergeable: false,
-      autoRebaseOnConflict: false,
+      autoRebaseOnConflict: new FlagVo(false),
     });
-    const rebEn = logic.evaluateMergeConflictAction({
+    const rebEn = promoLogic.evaluateMergeConflictAction({
       mergeable: false,
-      autoRebaseOnConflict: false,
+      autoRebaseOnConflict: new FlagVo(false),
       locale: "en",
     });
     assert.equal(rebJa.action.getValue(), rebEn.action.getValue());
@@ -144,18 +153,18 @@ describe("PrMergeLogic i18n (ja / en)", () => {
 
     const prot = {
       conflictedFiles: [".github/workflows/ci.yml"],
-      protectedGlobs: [".github/**"],
+      protectedGlobs: [new TextVo(".github/**")],
       hasAnthropicAuth: true,
     };
-    const protJa = logic.canAttemptAiConflictResolution(prot);
-    const protEn = logic.canAttemptAiConflictResolution({
+    const protJa = promoLogic.canAttemptAiConflictResolution(prot);
+    const protEn = promoLogic.canAttemptAiConflictResolution({
       ...prot,
       locale: "en",
     });
     assert.equal(protJa.allowed, protEn.allowed);
     assert.match(protEn.reason, /Conflict in protected path/);
 
-    const noAuthEn = logic.canAttemptAiConflictResolution({
+    const noAuthEn = promoLogic.canAttemptAiConflictResolution({
       conflictedFiles: ["src/a.ts"],
       hasAnthropicAuth: false,
       locale: "en",
@@ -163,10 +172,10 @@ describe("PrMergeLogic i18n (ja / en)", () => {
     assert.equal(noAuthEn.allowed, false);
     assert.match(noAuthEn.reason, /Anthropic authentication is not configured/);
 
-    const promoEn = logic.evaluateReleasePromotion({
+    const promoEn = promoLogic.evaluateReleasePromotion({
       issueNumber: new IssueNumber(1),
-      prState: "open",
-      prLabels: ["AI", "auto-release:eligible"],
+      prState: ItemStateVo.Open,
+      prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
       locale: "en",
     });
     assert.equal(promoEn.shouldPromote.getValue(), true);

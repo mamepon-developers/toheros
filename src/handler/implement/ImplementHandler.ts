@@ -15,6 +15,10 @@ import {
 import {
   type IShellExecutor,
   resolveImplementArtifactPaths,
+  toLabelNameList,
+  toOptionalTextVo,
+  toTextVo,
+  toTrimmedTextVoList,
 } from "../../../core/entities/utility/index.ts";
 import {
   BodyVo,
@@ -26,12 +30,12 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
@@ -54,9 +58,11 @@ export class ImplementHandler implements IImplementHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
-    @inject(DI_TYPES.ProjectLogic) private readonly projectLogic: IProjectLogic,
+    @inject(DI_TYPES.BranchNamingLogic)
+    private readonly branchNamingLogic: IBranchNamingLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -92,14 +98,19 @@ export class ImplementHandler implements IImplementHandler {
   ): TextVo {
     if (!this.fileBundleLogic || !this.fileReader) return new TextVo("");
     try {
-      const extracted = this.fileBundleLogic.extractCandidatePaths(issueBody);
+      const extracted = this.fileBundleLogic.extractCandidatePaths(
+        toTextVo(issueBody),
+      );
       if (extracted.length === 0) return new TextVo("");
       const editable = this.fileBundleLogic.filterEditablePaths(
-        extracted,
+        toTrimmedTextVoList(extracted),
         config.guardrails.protectedGlobs,
       );
       if (editable.length === 0) return new TextVo("");
-      const loaded = this.fileReader.readSafeTextFiles(editable, { cwd });
+      const loaded = this.fileReader.readSafeTextFiles(
+        toTrimmedTextVoList(editable),
+        { cwd: toOptionalTextVo(cwd) },
+      );
       if (loaded.length === 0) return new TextVo("");
       return this.fileBundleLogic.buildBundle({
         candidates: loaded,
@@ -188,11 +199,14 @@ export class ImplementHandler implements IImplementHandler {
       });
     // 親が別リポジトリなら統合ブランチ・childIssue パターンは使わず、通常 PR とする。
     const crossRepoParent =
-      ctx.issue.parentInDifferentRepository?.getValue() ?? false;
-    let baseDec = this.projectLogic.resolveImplementationBaseBranch({
+        ctx.issue.parentInDifferentRepository?.getValue() ?? false,
+      parentLabelsVo = ctx.parentLabels
+        ? toLabelNameList(ctx.parentLabels)
+        : undefined;
+    let baseDec = this.branchNamingLogic.resolveImplementationBaseBranch({
       defaultBranch: ctx.defaultBranch,
       parentIssueNumber: ctx.parentIssueNumber,
-      parentLabels: ctx.parentLabels,
+      parentLabels: parentLabelsVo,
       parentEvents: ctx.parentEvents,
       projectBranchExists: ctx.projectBranchExists,
       projectBranchPattern: config.branches.projectBase,
@@ -203,14 +217,13 @@ export class ImplementHandler implements IImplementHandler {
       if (
         !baseDec.isProjectBranch &&
         !crossRepoParent &&
-        ctx.projectBranchExists !== true &&
-        typeof this.prPresenter.createRemoteBranchFromBase === "function"
+        ctx.projectBranchExists !== true
       ) {
         const potentialProjectDec =
-          this.projectLogic.resolveImplementationBaseBranch({
+          this.branchNamingLogic.resolveImplementationBaseBranch({
             defaultBranch: ctx.defaultBranch,
             parentIssueNumber: ctx.parentIssueNumber,
-            parentLabels: ctx.parentLabels,
+            parentLabels: parentLabelsVo,
             parentEvents: ctx.parentEvents,
             projectBranchExists: true,
             projectBranchPattern: config.branches.projectBase,
@@ -236,7 +249,7 @@ export class ImplementHandler implements IImplementHandler {
           tagPattern: config.branches.tag,
         }).catch(() => {});
       }
-      const workingBranch = this.projectLogic.buildIssueWorkingBranch({
+      const workingBranch = this.branchNamingLogic.buildIssueWorkingBranch({
         issueNumber: num,
         hasParentProject: baseDec.isProjectBranch && !crossRepoParent,
         branches: config.branches,
@@ -267,8 +280,7 @@ export class ImplementHandler implements IImplementHandler {
       const baseSha = this.git.headSha({ cwd: ctx.cwd }),
         expectedRemote = continuingExistingPr
           ? baseSha
-          : (this.git.remoteBranchSha?.(workingBranch, { cwd: ctx.cwd }) ??
-            null),
+          : this.git.remoteBranchSha(workingBranch, { cwd: ctx.cwd }),
         currentIssueBody = ctx.reloadIssueBody
           ? await ctx.reloadIssueBody()
           : issue.body.getValue(),
@@ -352,7 +364,7 @@ export class ImplementHandler implements IImplementHandler {
       new ImplementThinkHandler(
         this.configLogic,
         this.kanbanLogic,
-        this.prMergeLogic,
+        this.revisionLogic,
         this.claudeRepo,
         this.issuePresenter,
         this.shell,
@@ -375,12 +387,24 @@ export class ImplementHandler implements IImplementHandler {
     return this.applyDelegate.apply(ctx, prepared, thought);
   }
 
+  async escalateWait(
+    ctx: ImplementContextDto | ImplementStageContextDto,
+    prepared: ImplementPrepareDto,
+  ): Promise<LogicResult<ImplementResultDto>> {
+    if (!this.applyDelegate)
+      return fail(
+        ErrorCode.InternalError,
+        "IImplementApplyHandler is not bound in this container.",
+      );
+    return this.applyDelegate.escalateWait(ctx, prepared);
+  }
+
   async failThink(
     ctx: ImplementContextDto | ImplementStageContextDto,
     prepared: ImplementPrepareDto,
     reason: TextVo | string,
   ): Promise<LogicResult<ImplementResultDto>> {
-    if (!this.applyDelegate?.failThink)
+    if (!this.applyDelegate)
       return fail(
         ErrorCode.InternalError,
         "IImplementApplyHandler is not bound in this container.",

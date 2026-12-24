@@ -69,6 +69,12 @@ import { resolveImplementApplyDecision } from "../src/router/implement/stages/De
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createAutoMergeGate3Context,
+  createEvaluateGateContext,
+  createImplementContext,
+  createPromoteReleaseContext,
+} from "./helpers/mocks.ts";
 
 const REPO = new RepositorySlug("mamepon-developers/toheros");
 const BASE_SHA = "a".repeat(40);
@@ -520,7 +526,7 @@ function buildEndToEndHarness(opts?: {
     overrides?: Partial<ImplementContextDto>,
   ): ImplementContextDto => {
     const prApi = c.get<IClientPullRequestApi>(DI_TYPES.ClientPullRequestApi);
-    return {
+    return createImplementContext({
       issue: makeIssue(),
       config,
       defaultBranch: new BranchName("develop"),
@@ -528,7 +534,7 @@ function buildEndToEndHarness(opts?: {
       detectOpenPullRequest: async (wb) =>
         (await prApi.findOpenByHead(REPO, wb))?.pullRequestNumber ?? null,
       ...overrides,
-    };
+    });
   };
 
   return {
@@ -616,7 +622,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
         reason: "シンプルな変更です",
       },
     });
-    const evalCtx: EvaluateGateReloadableContext = {
+    const evalCtx: EvaluateGateReloadableContext = createEvaluateGateContext({
       pullRequest: {
         repository: REPO,
         pullRequestNumber: new PullRequestNumber(601),
@@ -637,7 +643,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
       config: h.config,
       numstatOutput: new TextVo("4\t1\tsrc/payment/checkout.ts"),
       rawDiffOutput: new TextVo(makePatchFor("src/payment/checkout.ts")),
-    };
+    });
 
     const thinkRes = await h.evaluateGate.think(evalCtx);
     assert.equal(thinkRes.success, true);
@@ -694,7 +700,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
         reason: "docs update",
       },
     });
-    const evalCtx: EvaluateGateReloadableContext = {
+    const evalCtx: EvaluateGateReloadableContext = createEvaluateGateContext({
       pullRequest: {
         repository: REPO,
         pullRequestNumber: new PullRequestNumber(602),
@@ -711,7 +717,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
       config: h.config,
       numstatOutput: new TextVo("2\t0\tsrc/docs/guide.md"),
       rawDiffOutput: new TextVo(makePatchFor("src/docs/guide.md")),
-    };
+    });
     const thinkRes = await h.evaluateGate.think(evalCtx);
     assert.ok(thinkRes.success && thinkRes.data);
     assert.equal(thinkRes.data.verdict.getValue(), "approve");
@@ -777,7 +783,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
         reason: "仕様不一致",
       },
     });
-    const evalCtx: EvaluateGateReloadableContext = {
+    const evalCtx: EvaluateGateReloadableContext = createEvaluateGateContext({
       pullRequest: {
         repository: REPO,
         pullRequestNumber: new PullRequestNumber(603),
@@ -793,7 +799,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
       config: hSpec.config,
       numstatOutput: new TextVo("4\t1\tsrc/payment/checkout.ts"),
       rawDiffOutput: new TextVo(makePatchFor("src/payment/checkout.ts")),
-    };
+    });
     const thinkSpec = await hSpec.evaluateGate.think(evalCtx);
     assert.ok(thinkSpec.success && thinkSpec.data);
     assert.equal(thinkSpec.data.audit?.metaPathViolations, undefined);
@@ -1049,11 +1055,13 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
     };
 
     // 1. 自動レビュー (EvaluateGateHandler) 除外
-    const gateThink = await h.evaluateGate.think({
-      pullRequest: draftPrDto,
-      linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
-      config: h.config,
-    });
+    const gateThink = await h.evaluateGate.think(
+      createEvaluateGateContext({
+        pullRequest: draftPrDto,
+        linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
+        config: h.config,
+      }),
+    );
     assert.equal(gateThink.success, true);
     assert.equal(gateThink.data, null);
 
@@ -1079,44 +1087,48 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
     assert.equal(revPrep.data?.outcome.getValue(), "skipped");
 
     // 3. 自動リベース / 自動マージ (PromoteReleaseHandler & AutoMergeGate3Handler) 除外
-    const promoPrep = await h.promoteRelease.prepare({
-      pullRequest: draftPrDto,
-      prState: ItemStateVo.Open,
-      linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
-      config: h.config,
-      defaultBranch: new BranchName("develop"),
-      mergeable: true,
-      mergeableState: "clean",
-      headCiState: HeadCiStateVo.fromNullable("success"),
-    });
+    const promoPrep = await h.promoteRelease.prepare(
+      createPromoteReleaseContext({
+        pullRequest: draftPrDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
+        config: h.config,
+        defaultBranch: new BranchName("develop"),
+        mergeable: true,
+        mergeableState: "clean",
+        headCiState: HeadCiStateVo.fromNullable("success"),
+      }),
+    );
     assert.equal(promoPrep.success, true);
     assert.equal(promoPrep.data?.result?.outcome.getValue(), "skipped");
 
-    const gate3Res = await h.autoMergeGate3.handle({
-      pullRequest: draftPrDto,
-      prState: ItemStateVo.Open,
-      linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
-      config: buildApplyContainer({})
-        .get<IConfigLogic>(DI_TYPES.ConfigLogic)
-        .normalizeConfig({ guardrails: { gate3: { enabled: true } } }),
-      defaultBranch: new BranchName("develop"),
-      changedFiles: 1,
-      changedLines: 2,
-      changedFileStats: [
-        {
-          filename: new TextVo("src/followup.ts"),
-          additions: new CountVo(2),
-          deletions: new CountVo(0),
-        },
-      ],
-      protectedPathChanged: false,
-      mergeable: true,
-      mergeableState: "clean",
-      ciSucceeded: true,
-      unresolvedReviewComments: 0,
-      isParentProjectPr: false,
-      isProjectChildPr: false,
-    });
+    const gate3Res = await h.autoMergeGate3.handle(
+      createAutoMergeGate3Context({
+        pullRequest: draftPrDto,
+        prState: ItemStateVo.Open,
+        linkedIssue: { ...h.makeIssue(1360), status: KanbanStatus.InReview },
+        config: buildApplyContainer({})
+          .get<IConfigLogic>(DI_TYPES.ConfigLogic)
+          .normalizeConfig({ guardrails: { gate3: { enabled: true } } }),
+        defaultBranch: new BranchName("develop"),
+        changedFiles: 1,
+        changedLines: 2,
+        changedFileStats: [
+          {
+            filename: new TextVo("src/followup.ts"),
+            additions: new CountVo(2),
+            deletions: new CountVo(0),
+          },
+        ],
+        protectedPathChanged: false,
+        mergeable: true,
+        mergeableState: "clean",
+        ciSucceeded: true,
+        unresolvedReviewComments: 0,
+        isParentProjectPr: false,
+        isProjectChildPr: false,
+      }),
+    );
     assert.equal(gate3Res.success, true);
     assert.equal(
       gate3Res.data?.reasonCode.equals(Gate3ReasonCodeVo.NotMergeable),

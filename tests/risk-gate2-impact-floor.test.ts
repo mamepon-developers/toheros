@@ -1,12 +1,14 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { toRiskFloorVoList } from "../core/entities/utility/index.ts";
 import {
   CountVo,
   FlagVo,
   KanbanStatus,
   PositiveIntVo,
   RiskImpact,
+  RiskMatrixVo,
   RiskSeverity,
   TextVo,
 } from "../core/entities/vo/index.ts";
@@ -28,7 +30,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(false, 2, 20),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(verdict.impact.equals(RiskImpact.High), true);
@@ -43,7 +48,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(true, 41, 100),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(verdict.hardPassed.getValue(), true);
@@ -72,18 +80,18 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
   });
 
   it("引き上げ後の Impact がリスク表判定に用いられている（High×Low を許可した riskMatrix なら通過する）", () => {
-    const allowedHighLowMatrix = {
+    const allowedHighLowMatrix = RiskMatrixVo.fromPlain({
       Low: { Low: true, Medium: true, High: false },
       Medium: { Low: true, Medium: false, High: false },
       High: { Low: true, Medium: false, High: false },
-    };
+    });
     const passHighLow = logic.evaluateGate2({
       guardrailResult: guard(true, 41, 100),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: {
-          maxChangedFiles: 40,
-          maxChangedLines: 800,
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
           riskMatrix: allowedHighLowMatrix,
         },
       },
@@ -97,8 +105,8 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       aiJudgeResult: { impact: "Low", severity: "Medium", spec_aligned: true },
       guardrails: {
         gate2: {
-          maxChangedFiles: 40,
-          maxChangedLines: 800,
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
           riskMatrix: allowedHighLowMatrix,
         },
       },
@@ -114,7 +122,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(true, 40, 800),
       aiJudgeResult: { impact: "Low", severity: "Medium", spec_aligned: true },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(lowOk.impact.equals(RiskImpact.Low), true);
@@ -126,7 +137,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(true, 10, 200),
       aiJudgeResult: { impact: "Medium", severity: "Low", spec_aligned: true },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(medLowOk.impact.equals(RiskImpact.Medium), true);
@@ -142,7 +156,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
         spec_aligned: true,
       },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(medMedWait.impact.equals(RiskImpact.Medium), true);
@@ -156,7 +173,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(true, 3, 30),
       aiJudgeResult: {},
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(noViolation.impact.equals(RiskImpact.Medium), true);
@@ -168,7 +188,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(false, 3, 30),
       aiJudgeResult: {},
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
       },
     });
     assert.equal(withViolation.impact.equals(RiskImpact.High), true);
@@ -192,7 +215,10 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
           spec_aligned: true,
         },
         guardrails: {
-          gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
+          gate2: {
+            maxChangedFiles: new PositiveIntVo(40),
+            maxChangedLines: new PositiveIntVo(800),
+          },
         },
       });
       assert.equal(verdict.impact.equals(RiskImpact.High), true);
@@ -206,8 +232,8 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: {},
-        maxChangedFiles: 10,
-        maxChangedLines: 200,
+        maxChangedFiles: new PositiveIntVo(10),
+        maxChangedLines: new PositiveIntVo(200),
       },
     });
     assert.equal(fallbackOverFiles.impact.equals(RiskImpact.High), true);
@@ -229,8 +255,8 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: {},
-        maxChangedFiles: 10,
-        maxChangedLines: 200,
+        maxChangedFiles: new PositiveIntVo(10),
+        maxChangedLines: new PositiveIntVo(200),
       },
     });
     assert.equal(fallbackWithin.impact.equals(RiskImpact.Low), true);
@@ -240,9 +266,12 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       guardrailResult: guard(true, 25, 500),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
-        gate2: { maxChangedFiles: 40, maxChangedLines: 800 },
-        maxChangedFiles: 10,
-        maxChangedLines: 200,
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(40),
+          maxChangedLines: new PositiveIntVo(800),
+        },
+        maxChangedFiles: new PositiveIntVo(10),
+        maxChangedLines: new PositiveIntVo(200),
       },
     });
     assert.equal(gate2Priority.impact.equals(RiskImpact.Low), true);
@@ -253,8 +282,8 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: { maxChangedFiles: null, maxChangedLines: null },
-        maxChangedFiles: 10,
-        maxChangedLines: 200,
+        maxChangedFiles: new PositiveIntVo(10),
+        maxChangedLines: new PositiveIntVo(200),
       },
     });
     assert.equal(gate2ExplicitUnlimited.impact.equals(RiskImpact.Low), true);
@@ -267,9 +296,9 @@ describe("RiskLogic.evaluateGate2: riskFloors のパス下限 (#1052)", () => {
     ...guard(true, files.length, 10),
     changedFiles: files.map((f) => new TextVo(f)),
   });
-  const riskFloors = [
+  const riskFloors = toRiskFloorVoList([
     { globs: ["src/auth/**"], impact: "High", severity: "Low" },
-  ] as const;
+  ]);
   it("AI が Low×Low でも一致パスの High 下限で Wait にする", () => {
     const v = logic.evaluateGate2({
       guardrailResult: withFiles(["src/auth/login.ts"]),
@@ -294,7 +323,9 @@ describe("RiskLogic.evaluateGate2: riskFloors のパス下限 (#1052)", () => {
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: {},
-        riskFloors: [{ globs: ["docs/**"], impact: "Low", severity: "High" }],
+        riskFloors: toRiskFloorVoList([
+          { globs: ["docs/**"], impact: "Low", severity: "High" },
+        ]),
       },
     });
     assert.equal(v.severity.getValue(), "High");
@@ -304,7 +335,10 @@ describe("RiskLogic.evaluateGate2: riskFloors のパス下限 (#1052)", () => {
     const v = logic.evaluateGate2({
       guardrailResult: withFiles(["src/auth/login.ts"]),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
-      guardrails: { gate2: { checkRiskMatrix: false }, riskFloors },
+      guardrails: {
+        gate2: { checkRiskMatrix: new FlagVo(false) },
+        riskFloors,
+      },
     });
     assert.equal(v.eligible.getValue(), true);
   });

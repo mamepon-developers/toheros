@@ -28,14 +28,14 @@ import {
   type CountVo,
   ItemStateVo,
   type KanbanStatus,
-  type LabelName,
+  LabelName,
   RevisePrOutcomeVo,
   ThinkResultStatusVo,
   TransitionEventVo,
   TransitionGuardIdVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -57,7 +57,8 @@ import {
 @injectable()
 export class RevisePrApplySupport implements IRevisePrApplySupport {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
@@ -129,7 +130,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
             ctx.linkedIssue &&
               this.riskLogic.hasLabel(
                 ctx.linkedIssue.labels,
-                LABEL_STATUS_WAIT,
+                new LabelName(LABEL_STATUS_WAIT),
               ),
           );
         if (!startedInWait) return false;
@@ -323,9 +324,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
     }
     if (acceptanceUnmet) {
       const issueBody = ctx.linkedIssue?.body.getValue() ?? "",
-        unchecked =
-          this.issuePresenter.extractUncheckedChecklist?.(issueBody) ??
-          extractUncheckedChecklistItems(issueBody),
+        unchecked = this.issuePresenter.extractUncheckedChecklist(issueBody),
         uSet = new Set(unmet),
         unmetItems =
           unchecked.length > 0 && uSet.size > 0
@@ -374,7 +373,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       ),
       replyTargets = isCiOnly
         ? []
-        : this.prMergeLogic.selectRevisionReplyTargetComments(
+        : this.revisionLogic.selectRevisionReplyTargetComments(
             ctx.inlineComments,
             targetRev?.id ?? ctx.targetReviewId,
           );
@@ -391,7 +390,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       .postComment(
         repo,
         prNum,
-        this.prMergeLogic.buildRevisionSummaryComment({
+        this.revisionLogic.buildRevisionSummaryComment({
           reviewerLogin: targetRev?.user?.login?.getValue(),
           reviewUrl: targetRev?.htmlUrl?.getValue(),
           iteration: dec.iteration,
@@ -406,13 +405,9 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       .catch(() => {});
     const checkRunReviewId = targetRev?.id ?? ctx.targetReviewId;
     if (checkRunReviewId)
-      await Promise.resolve(
-        this.prPresenter.recordRevisionCheckRun?.(
-          repo,
-          headCommitSha,
-          checkRunReviewId,
-        ),
-      ).catch(() => {});
+      await this.prPresenter
+        .recordRevisionCheckRun(repo, headCommitSha, checkRunReviewId)
+        .catch(() => {});
     for (const { commentId, reply } of resolvedSummary.replies) {
       const id = commentId.getValue();
       await this.prPresenter
@@ -465,11 +460,9 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
         config.aiLabel &&
         !this.riskLogic.hasLabel(effectiveLabels, config.aiLabel)
       ) {
-        await Promise.resolve(
-          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-            config.aiLabel,
-          ]),
-        ).catch(() => {});
+        await this.issuePresenter
+          .addLabels(repo, linkedIssue.issueNumber, [config.aiLabel])
+          .catch(() => {});
       }
       if (elevation.elevated && elevation.comment) {
         await this.issuePresenter.postComment(

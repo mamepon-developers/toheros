@@ -73,6 +73,21 @@ import {
   WORKFLOW_STAGES,
 } from "../src/router/interfaces/IWorkflowRouter.ts";
 import {
+  createImplementContext,
+  createMockClientIssueApi,
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+  createMockImplementHandler,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPromoteReleaseHandler,
+  createMockPullRequestPresenter,
+  createMockRevisePrHandler,
+  createMockWorkflowContextLoader,
+  createPromoteReleaseContext,
+  createRevisePrReloadableContext,
+} from "./helpers/mocks.ts";
+import {
   expandLocalCompositeSteps,
   parseWorkflowYaml,
   type YamlObject,
@@ -166,18 +181,23 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
       const received: { stage: string; event: string }[] = [];
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        resolveAcceptance: async (i: {
-          stage: string;
-          event: TransitionEventVo;
-        }) => {
-          received.push({ stage: i.stage, event: i.event.getValue() });
-          return {
-            lockKey: new TextVo("toheros-mamepon-developers/toheros-issue-733"),
-            outcome: new TransitionEvaluationOutcomeVo("accepted"),
-          };
-        },
-      } as unknown as IWorkflowContextLoader);
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          resolveAcceptance: async (i: {
+            stage: string;
+            event: TransitionEventVo;
+          }) => {
+            received.push({ stage: i.stage, event: i.event.getValue() });
+            return {
+              lockKey: new TextVo(
+                "toheros-mamepon-developers/toheros-issue-733",
+              ),
+              outcome: new TransitionEvaluationOutcomeVo("accepted"),
+            };
+          },
+          persistEvaluateGateContextBundle: async () => {},
+        }),
+      );
 
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
@@ -239,20 +259,26 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
         .normalizeConfig({});
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        loadImplementContext: async () => ({
-          issue: makeIssue(728),
-          config,
-          defaultBranch: DEV,
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          loadImplementContext: async () =>
+            createImplementContext({
+              issue: makeIssue(728),
+              config,
+              defaultBranch: DEV,
+            }),
+          persistDirectApplyBundle: () => {},
         }),
-      } as unknown as IWorkflowContextLoader);
-      c.rebind<IImplementHandler>(DI_TYPES.ImplementHandler).toConstantValue({
-        prepare: async () =>
-          ok(ErrorCode.Success, {
-            outcome: ImplementPrepareOutcomeVo.Ready,
-            lockKey: new TextVo("implement:mamepon-developers/toheros#728"),
-          } as never),
-      } as unknown as IImplementHandler);
+      );
+      c.rebind<IImplementHandler>(DI_TYPES.ImplementHandler).toConstantValue(
+        createMockImplementHandler({
+          prepare: async () =>
+            ok(ErrorCode.Success, {
+              outcome: ImplementPrepareOutcomeVo.Ready,
+              lockKey: new TextVo("implement:mamepon-developers/toheros#728"),
+            } as never),
+        }),
+      );
 
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
@@ -272,23 +298,29 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
         .normalizeConfig({});
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        loadRevisePrContext: async () => ({
-          pullRequest: makePr(742, "feature/issue-728", 728),
-          prState: ItemStateVo.Open,
-          linkedIssue: makeIssue(728),
-          config,
-          reviews: [],
-          inlineComments: [],
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          loadRevisePrContext: async () =>
+            createRevisePrReloadableContext({
+              pullRequest: makePr(742, "feature/issue-728", 728),
+              prState: ItemStateVo.Open,
+              linkedIssue: makeIssue(728),
+              config,
+              reviews: [],
+              inlineComments: [],
+            }),
+          persistDirectApplyBundle: () => {},
         }),
-      } as unknown as IWorkflowContextLoader);
-      c.rebind<IRevisePrHandler>(DI_TYPES.RevisePrHandler).toConstantValue({
-        prepare: async () =>
-          ok(ErrorCode.Success, {
-            outcome: RevisePrPrepareOutcomeVo.Ready,
-            lockKey: new TextVo("revise-pr:mamepon-developers/toheros#742"),
-          } as never),
-      } as unknown as IRevisePrHandler);
+      );
+      c.rebind<IRevisePrHandler>(DI_TYPES.RevisePrHandler).toConstantValue(
+        createMockRevisePrHandler({
+          prepare: async () =>
+            ok(ErrorCode.Success, {
+              outcome: RevisePrPrepareOutcomeVo.Ready,
+              lockKey: new TextVo("revise-pr:mamepon-developers/toheros#742"),
+            } as never),
+        }),
+      );
 
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
@@ -308,26 +340,32 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
         .normalizeConfig({});
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        loadPromoteReleaseContext: async () => ({
-          pullRequest: makePr(800, "release/manual-candidate", null),
-          prState: ItemStateVo.Open,
-          linkedIssue: null,
-          config,
-          defaultBranch: DEV,
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          loadPromoteReleaseContext: async () =>
+            createPromoteReleaseContext({
+              pullRequest: makePr(800, "release/manual-candidate", null),
+              prState: ItemStateVo.Open,
+              linkedIssue: null,
+              config,
+              defaultBranch: DEV,
+            }),
+          persistDirectApplyBundle: () => {},
         }),
-      } as unknown as IWorkflowContextLoader);
+      );
       c.rebind<IPromoteReleaseHandler>(
         DI_TYPES.PromoteReleaseHandler,
-      ).toConstantValue({
-        prepare: async () =>
-          ok(ErrorCode.Success, {
-            outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
-            lockKey: new TextVo(
-              "promote-release:mamepon-developers/toheros#800",
-            ),
-          } as never),
-      } as unknown as IPromoteReleaseHandler);
+      ).toConstantValue(
+        createMockPromoteReleaseHandler({
+          prepare: async () =>
+            ok(ErrorCode.Success, {
+              outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect,
+              lockKey: new TextVo(
+                "promote-release:mamepon-developers/toheros#800",
+              ),
+            } as never),
+        }),
+      );
 
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
@@ -654,13 +692,15 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
           ...extraEnv,
         };
         const c = createContainer(env);
-        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-          repository: () => REPO,
-          runUrl: () => new TextVo("https://e.test/runs/1"),
-          outputFilePath: () => new TextVo(outputFile),
-          readEventPayload: () => null,
-          resolveDefaultBranch: async () => DEV,
-        });
+        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+          createMockClientRunContext({
+            repository: () => REPO,
+            runUrl: () => new TextVo("https://e.test/runs/1"),
+            outputFilePath: () => new TextVo(outputFile),
+            readEventPayload: () => null,
+            resolveDefaultBranch: async () => DEV,
+          }),
+        );
         c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
           new ShellExecutor({ runFn: () => {}, captureFn: () => "{}" }),
         );
@@ -733,28 +773,34 @@ describe("WorkflowRouter routing & ActionOutputPresenter relaying (#733)", () =>
           branchExists: async () => new FlagVo(true),
           findOpenByHead: async () => null,
         } as unknown as IClientPullRequestApi);
-        c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-          ensureLabel: async () => {},
-          syncIssueLabels: async () => {},
-        } as unknown as IKanbanPresenter);
-        c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-          postComment: async () => {},
-          postWaitComment: async () => {},
-          closeIssue: async () => {},
-        } as unknown as IIssuePresenter);
+        c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+          createMockKanbanPresenter({
+            ensureLabel: async () => {},
+            syncIssueLabels: async () => {},
+          }),
+        );
+        c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+          createMockIssuePresenter({
+            postComment: async () => {},
+            postWaitComment: async () => {},
+            closeIssue: async () => {},
+          }),
+        );
         c.rebind<IPullRequestPresenter>(
           DI_TYPES.PullRequestPresenter,
-        ).toConstantValue({
-          squashMerge: async (
-            _r: unknown,
-            _p: unknown,
-            _t: unknown,
-            sha?: CommitSha,
-          ) => {
-            mergedWithSha = sha?.getValue() ?? null;
-          },
-          setAutoReleaseGateLabel: async () => {},
-        } as unknown as IPullRequestPresenter);
+        ).toConstantValue(
+          createMockPullRequestPresenter({
+            squashMerge: async (
+              _r: unknown,
+              _p: unknown,
+              _t: unknown,
+              sha?: CommitSha,
+            ) => {
+              mergedWithSha = sha?.getValue() ?? null;
+            },
+            setAutoReleaseGateLabel: async () => {},
+          }),
+        );
         return { c, env };
       };
 
@@ -890,22 +936,24 @@ describe("WorkflowRouter evaluate-gate-think / evaluate-gate-apply 3-stage pipel
             : kind === "apply"
               ? buildApplyContainer(env)
               : createContainer(env);
-        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-          repository: () => REPO,
-          runUrl: () => new TextVo("https://e.test/runs/892"),
-          outputFilePath: () => new TextVo(outputFile),
-          readEventPayload: () => ({
-            action: null,
-            label: null,
-            sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
-            issue: null,
-            pullRequest: null,
-            defaultBranch: DEV,
-            headCommitMessage: null,
-            review: null,
+        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+          createMockClientRunContext({
+            repository: () => REPO,
+            runUrl: () => new TextVo("https://e.test/runs/892"),
+            outputFilePath: () => new TextVo(outputFile),
+            readEventPayload: () => ({
+              action: null,
+              label: null,
+              sender: ClientActorVo.fromPlain({ login: "dev", type: "User" }),
+              issue: null,
+              pullRequest: null,
+              defaultBranch: DEV,
+              headCommitMessage: null,
+              review: null,
+            }),
+            resolveDefaultBranch: async () => DEV,
           }),
-          resolveDefaultBranch: async () => DEV,
-        });
+        );
         c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
           new ShellExecutor({
             runFn: (cmd) => {
@@ -933,46 +981,50 @@ describe("WorkflowRouter evaluate-gate-think / evaluate-gate-apply 3-stage pipel
         );
         if (kind === "think") {
           c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue(
-            {} as unknown as IClientIssueApi,
+            createMockClientIssueApi(),
           );
           c.rebind<IClientPullRequestApi>(
             DI_TYPES.ClientPullRequestApi,
-          ).toConstantValue({} as unknown as IClientPullRequestApi);
+          ).toConstantValue(createMockClientPullRequestApi());
         } else {
-          c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
-            getIssue: async (_r: unknown, num: IssueNumber) => ({
-              issueNumber: num,
-              nodeId: new TextVo("I_892"),
-              state: ItemStateVo.Open,
-              title: new TextVo("Issue #892"),
-              body: new BodyVo("- [ ] AC"),
-              labels: [
-                new LabelName("AI"),
-                new LabelName("status:inreview"),
-                new LabelName("impact:low"),
-                new LabelName("severity:low"),
-              ],
+          c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue(
+            createMockClientIssueApi({
+              getIssue: async (_r: unknown, num: IssueNumber) => ({
+                issueNumber: num,
+                nodeId: new TextVo("I_892"),
+                state: ItemStateVo.Open,
+                title: new TextVo("Issue #892"),
+                body: new BodyVo("- [ ] AC"),
+                labels: [
+                  new LabelName("AI"),
+                  new LabelName("status:inreview"),
+                  new LabelName("impact:low"),
+                  new LabelName("severity:low"),
+                ],
+              }),
+              listComments: async () => [],
+              getCollaboratorPermission: async () =>
+                CollaboratorPermissionVo.Write,
             }),
-            listComments: async () => [],
-            getCollaboratorPermission: async () =>
-              CollaboratorPermissionVo.Write,
-          } as unknown as IClientIssueApi);
+          );
           c.rebind<IClientPullRequestApi>(
             DI_TYPES.ClientPullRequestApi,
-          ).toConstantValue({
-            get: async (_r: unknown, prNumber: PullRequestNumber) => ({
-              pullRequestNumber: prNumber,
-              state: ItemStateVo.Open,
-              title: new TextVo("feat: #892"),
-              body: new BodyVo("Closes #892"),
-              headBranch: new BranchName("feature/issue-892"),
-              headSha: CommitSha.of(liveHeadSha),
-              baseBranch: DEV,
-              labels: [new LabelName("AI")],
-              mergeable: new FlagVo(true),
-              mergeableState: PullRequestMergeableStateVo.Clean,
+          ).toConstantValue(
+            createMockClientPullRequestApi({
+              get: async (_r: unknown, prNumber: PullRequestNumber) => ({
+                pullRequestNumber: prNumber,
+                state: ItemStateVo.Open,
+                title: new TextVo("feat: #892"),
+                body: new BodyVo("Closes #892"),
+                headBranch: new BranchName("feature/issue-892"),
+                headSha: CommitSha.of(liveHeadSha),
+                baseBranch: DEV,
+                labels: [new LabelName("AI")],
+                mergeable: new FlagVo(true),
+                mergeableState: PullRequestMergeableStateVo.Clean,
+              }),
             }),
-          } as unknown as IClientPullRequestApi);
+          );
         }
         c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
           extractJson: <T>(s: string) => JSON.parse(s) as T,
@@ -989,31 +1041,41 @@ describe("WorkflowRouter evaluate-gate-think / evaluate-gate-apply 3-stage pipel
           },
           runAgent: async () => {},
         });
-        c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-          syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
-            writes.push(`kanban:${req.status?.getValue() ?? ""}`);
-          },
-        } as unknown as IKanbanPresenter);
-        c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-          postComment: async () => {
-            writes.push("comment");
-          },
-          removeAiLabel: async () => {
-            writes.push("removeAi");
-          },
-        } as unknown as IIssuePresenter);
+        c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+          createMockKanbanPresenter({
+            syncIssueLabels: async (req: KanbanLabelSyncRequestDto) => {
+              writes.push(`kanban:${req.status?.getValue() ?? ""}`);
+            },
+          }),
+        );
+        c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+          createMockIssuePresenter({
+            renderReviewGateComment: () => "Gate OK",
+            postComment: async () => {
+              writes.push("comment");
+            },
+            postWaitComment: async () => {
+              writes.push("removeAi", "comment");
+            },
+            removeAiLabel: async () => {
+              writes.push("removeAi");
+            },
+          }),
+        );
         c.rebind<IPullRequestPresenter>(
           DI_TYPES.PullRequestPresenter,
-        ).toConstantValue({
-          setAutoReleaseGateLabel: async (
-            _r: unknown,
-            _p: unknown,
-            eligible: boolean,
-          ) => {
-            writes.push(`gateLabel:${String(eligible)}`);
-            gateLabels.push(eligible);
-          },
-        } as unknown as IPullRequestPresenter);
+        ).toConstantValue(
+          createMockPullRequestPresenter({
+            setAutoReleaseGateLabel: async (
+              _r: unknown,
+              _p: unknown,
+              eligible: boolean,
+            ) => {
+              writes.push(`gateLabel:${String(eligible)}`);
+              gateLabels.push(eligible);
+            },
+          }),
+        );
         return { c, env };
       };
 

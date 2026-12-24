@@ -14,7 +14,7 @@ import {
   PromoteReleaseOutcomeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type {
@@ -26,7 +26,8 @@ import type { IPromoteReleaseHandler } from "../interfaces/IPromoteReleaseHandle
 @injectable()
 export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
   constructor(
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly releasePromotionLogic: IReleasePromotionLogic,
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.PromoteReleaseHandler)
@@ -51,12 +52,12 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
         outcome: AutoMergeGate3OutcomeVo.Skipped,
         reasonCode: Gate3ReasonCodeVo.Ok,
       });
-    const decision = this.prMergeLogic.evaluateGate3AutoMerge({
+    const decision = this.releasePromotionLogic.evaluateGate3AutoMerge({
       gate3: {
         enabled: gate3.enabled,
         riskMatrix: gate3.riskMatrix,
-        maxChangedFiles: gate3.maxChangedFiles?.getValue() ?? 0,
-        maxChangedLines: gate3.maxChangedLines?.getValue() ?? 0,
+        maxChangedFiles: gate3.maxChangedFiles,
+        maxChangedLines: gate3.maxChangedLines,
         excludeProjectChildPr: gate3.excludeProjectChildPr,
       },
       prLabels: pr.labels,
@@ -73,9 +74,9 @@ export class AutoMergeGate3Handler implements IAutoMergeGate3Handler {
       unresolvedReviewComments: ctx.unresolvedReviewComments,
       isParentProjectPr: ctx.isParentProjectPr,
       isProjectChildPr: ctx.isProjectChildPr,
-      headBranch: pr.headBranch.getValue(),
+      headBranch: pr.headBranch,
       tagPattern: config.branches.tag,
-      aiLabel: config.aiLabel.getValue(),
+      aiLabel: config.aiLabel,
       isDraft: pr.draft,
     });
     const prNum = pr.pullRequestNumber;

@@ -63,7 +63,11 @@ describe("PromoteReleaseApplyHandler (#967)", () => {
       {} as never,
       undefined,
       undefined,
-      { isMergedProjectIntegrationOnTag: () => false } as never,
+      {
+        isMergedProjectIntegrationOnTag: () => false,
+        isMergedNonDefaultBranchPr: () => false,
+        isProjectIntegrationPr: () => false,
+      } as never,
       {
         finalizeMerged: async () =>
           ok(ErrorCode.Success, {

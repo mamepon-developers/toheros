@@ -28,9 +28,12 @@ import {
   type IShellExecutor,
   Logger,
   shellQuote,
+  toCountVo,
+  toFlagVo,
   withPrivateTempFiles,
 } from "../../../core/entities/utility/index.ts";
 import {
+  BodyVo,
   ChildDiscoveryRejectionVo,
   CountVo,
   type IssueNumber,
@@ -42,8 +45,8 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IDiscoveryLogic } from "../../logic/interfaces/IDiscoveryLogic.ts";
+import type { IParentAggregationLogic } from "../../logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -59,7 +62,8 @@ import { configuredBoardOption } from "./configuredBoardOption.ts";
 export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.DiscoveryLogic)
+    private readonly discoveryLogic: IDiscoveryLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
@@ -69,8 +73,8 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
-    @inject(DI_TYPES.ProjectLogic)
-    private readonly projectLogic: IProjectLogic,
+    @inject(DI_TYPES.ParentAggregationLogic)
+    private readonly parentAggregationLogic: IParentAggregationLogic,
     @inject(DI_TYPES.Logger)
     private readonly logger: ILogger = new Logger(),
     @inject(DI_TYPES.ActionOutputPresenter)
@@ -138,10 +142,11 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
             skippedStaleIssueNumbers.push(target.issueNumber);
             continue;
           }
-          const terminalStatus = this.projectLogic.resolveTerminalStatus({
-            currentLabels: latest?.labels ?? [],
-            issueBody: latest?.body,
-          });
+          const terminalStatus =
+            this.parentAggregationLogic.resolveTerminalStatus({
+              currentLabels: latest?.labels ?? [],
+              issueBody: latest?.body,
+            });
           await this.issuePresenter.postComment(
             repo,
             target.issueNumber,
@@ -209,27 +214,36 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           : {}),
         discoveredIssueNumber,
       });
+    const discoverOnlyVo = toFlagVo(ctx.discoverOnly, false),
+      releasedCountVo = toCountVo(releasedIssueNumbers.length),
+      mergeTriggerVo =
+        ctx.mergeTriggerMatched !== undefined
+          ? toFlagVo(ctx.mergeTriggerMatched, false)
+          : undefined;
     const hasDiscoveryQuota = (openAiBacklogCount: number): boolean =>
-      this.prMergeLogic.evaluateDiscoveryQuota({
+      this.discoveryLogic.evaluateDiscoveryQuota({
         loopConfig: config.loop,
-        openAiBacklogCount,
-        discoverOnly: Boolean(ctx.discoverOnly),
-        releasedCount: releasedIssueNumbers.length,
-        ...(ctx.mergeTriggerMatched !== undefined
-          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+        openAiBacklogCount: toCountVo(openAiBacklogCount),
+        discoverOnly: discoverOnlyVo,
+        releasedCount: releasedCountVo,
+        ...(mergeTriggerVo !== undefined
+          ? { mergeTriggerMatched: mergeTriggerVo }
           : {}),
       }).shouldDiscover;
     const hasDiscoveryTrigger = (): boolean =>
-      this.prMergeLogic.evaluateDiscoveryQuota({
-        loopConfig: { ...config.loop, maxOpenAiBacklogIssues: 1 },
-        openAiBacklogCount: 0,
-        discoverOnly: Boolean(ctx.discoverOnly),
-        releasedCount: releasedIssueNumbers.length,
-        ...(ctx.mergeTriggerMatched !== undefined
-          ? { mergeTriggerMatched: ctx.mergeTriggerMatched }
+      this.discoveryLogic.evaluateDiscoveryQuota({
+        loopConfig: {
+          ...config.loop,
+          maxOpenAiBacklogIssues: new CountVo(1),
+        },
+        openAiBacklogCount: new CountVo(0),
+        discoverOnly: discoverOnlyVo,
+        releasedCount: releasedCountVo,
+        ...(mergeTriggerVo !== undefined
+          ? { mergeTriggerMatched: mergeTriggerVo }
           : {}),
       }).shouldDiscover;
-    const target = this.prMergeLogic.resolveDiscoveryTargetRepository(
+    const target = this.discoveryLogic.resolveDiscoveryTargetRepository(
         config.repositories,
         repo,
       ),
@@ -251,11 +265,11 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     let openPerChildCount = 0;
     let openTotalCount = 0;
     const evaluateParentQuota = () =>
-      this.prMergeLogic.evaluateParentDiscoveryQuota({
+      this.discoveryLogic.evaluateParentDiscoveryQuota({
         childMaxOpenIssues: config.loop.maxOpenAiBacklogIssues,
         parentDiscoveredFromChildren: parentConfig?.loop.discoveredFromChildren,
-        openPerChildCount,
-        openTotalCount,
+        openPerChildCount: toCountVo(openPerChildCount),
+        openTotalCount: toCountVo(openTotalCount),
       });
     if (toParent) {
       if (!ctx.loadParentConfig)
@@ -264,7 +278,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
           "loadParentConfig is not provided.",
         );
       parentConfig = await ctx.loadParentConfig().catch(() => null);
-      const acceptance = this.prMergeLogic.evaluateChildDiscoveryAcceptance(
+      const acceptance = this.discoveryLogic.evaluateChildDiscoveryAcceptance(
         parentConfig,
         repo,
       );
@@ -344,10 +358,7 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       const candidateTitle = candidate.getValue().trim();
       if (
         !candidateTitle ||
-        this.prMergeLogic.isDuplicateIssueTitle(
-          candidateTitle,
-          knownParentTitles,
-        )
+        this.discoveryLogic.isDuplicateIssueTitle(candidate, knownParentTitles)
       )
         continue;
       const stepQuota = evaluateParentQuota();
@@ -358,7 +369,10 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
       try {
         const created = await this.issuePresenter.createIssue(target, {
           title: candidateTitle,
-          body: this.prMergeLogic.buildDiscoveredIssueBody("", repo),
+          body: this.discoveryLogic.buildDiscoveredIssueBody(
+            new BodyVo(""),
+            repo,
+          ),
           labels: applyAiLabel
             ? [config.aiLabel, LABEL_AI_DISCOVERED]
             : [LABEL_AI_DISCOVERED],
@@ -449,9 +463,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     ctx: DeployAndDiscoverContextDto,
   ): void {
     this.logger.warn(message);
-    this.actionOutputs?.writeStepSummary?.(
-      `${message}\n`,
-      ctx.stepSummaryFilePath,
-    );
+    if (
+      this.actionOutputs &&
+      ctx.stepSummaryFilePath !== null &&
+      ctx.stepSummaryFilePath !== undefined
+    ) {
+      this.actionOutputs.writeStepSummary(
+        `${message}\n`,
+        ctx.stepSummaryFilePath,
+      );
+    }
   }
 }

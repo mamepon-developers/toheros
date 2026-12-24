@@ -8,21 +8,23 @@ import {
   type IGitHubHttpClient,
 } from "../core/entities/utility/index.ts";
 import {
+  BodyVo,
   FlagVo,
+  ItemStateVo,
   LabelName,
   RepositorySlug,
+  TextVo,
   TitleVo,
   TrackerScopeVo,
 } from "../core/entities/vo/index.ts";
 import { GitHubIssueApi } from "../src/client/implement/GitHubIssueApi.ts";
-import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
+import { DiscoveryLogic } from "../src/logic/implement/DiscoveryLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 
 const kanban = new KanbanLogic();
 const risk = new RiskLogic(kanban);
-const logic = new PrMergeLogic(risk, kanban, new DiffGuardrailLogic());
+const logic = new DiscoveryLogic();
 const self = new RepositorySlug("Owner/child");
 const other = new RepositorySlug("owner/other");
 const scope = TrackerScopeVo.github("owner/parent");
@@ -43,13 +45,13 @@ describe("発見元の表記", () => {
   });
 
   it("生成した本文と全ロケールの作成者メモ経由の本文から抽出できる", () => {
-    const body = logic.buildDiscoveredIssueBody("詳細", self);
+    const body = logic.buildDiscoveredIssueBody(new BodyVo("詳細"), self);
     assert.ok(body.split("\n").includes("Discovered-From: Owner/child"));
-    assert.ok(logic.extractDiscoveredFrom(body)?.equals(self));
+    assert.ok(logic.extractDiscoveredFrom(new BodyVo(body))?.equals(self));
     for (const locale of SUPPORTED_LOCALES) {
       const rewritten = `## 見出し\n\n${getMessages(locale).specAuthorNotesBlock(body)}`;
       assert.ok(
-        logic.extractDiscoveredFrom(rewritten)?.equals(self),
+        logic.extractDiscoveredFrom(new BodyVo(rewritten))?.equals(self),
         String(locale),
       );
     }
@@ -62,15 +64,15 @@ describe("発見元の表記", () => {
       "Discovered-From: owner/..",
       "",
     ])
-      assert.equal(logic.extractDiscoveredFrom(body), null, body);
+      assert.equal(logic.extractDiscoveredFrom(new BodyVo(body)), null, body);
   });
 
   it("同じ子が起票した件数だけを大文字小文字を区別せず数える", () => {
     const bodies = [
-      logic.buildDiscoveredIssueBody("a", self),
-      "Discovered-From: owner/CHILD\r\n",
-      logic.buildDiscoveredIssueBody("b", other),
-      "発見元なし",
+      new BodyVo(logic.buildDiscoveredIssueBody(new BodyVo("a"), self)),
+      new BodyVo("Discovered-From: owner/CHILD\r\n"),
+      new BodyVo(logic.buildDiscoveredIssueBody(new BodyVo("b"), other)),
+      new BodyVo("発見元なし"),
       null,
     ];
     assert.equal(logic.countIssuesDiscoveredFrom(bodies, self), 2);
@@ -79,21 +81,24 @@ describe("発見元の表記", () => {
   it("正規化後に同じタイトルを重複と判定する", () => {
     const existing = [new TitleVo("Fix  the Bug")];
     assert.equal(
-      logic.isDuplicateIssueTitle("  fix the\tbug ", existing),
+      logic.isDuplicateIssueTitle(new TextVo("  fix the\tbug "), existing),
       true,
     );
-    assert.equal(logic.isDuplicateIssueTitle("fix the bugs", existing), false);
+    assert.equal(
+      logic.isDuplicateIssueTitle(new TextVo("fix the bugs"), existing),
+      false,
+    );
   });
 });
 
 describe("発見元の行だけの本文", () => {
-  const only = "<!-- memo -->\nDiscovered-From: owner/child\n";
+  const only = new BodyVo("<!-- memo -->\nDiscovered-From: owner/child\n");
 
   it("空とみなし、AI ラベル付与で仕様策定の対象になる", () => {
     assert.equal(risk.isIssueBodyEmptyOrCommentsOnly(only), true);
     const result = risk.evaluateSpecWriteEligibility({
       eventAction: "labeled",
-      issueState: "open",
+      issueState: ItemStateVo.Open,
       issueBody: only,
       currentLabels: [new LabelName("AI")],
     });
@@ -102,7 +107,9 @@ describe("発見元の行だけの本文", () => {
 
   it("他の文章が加わった本文は空とみなさない", () => {
     assert.equal(
-      risk.isIssueBodyEmptyOrCommentsOnly(`${only}\n修正してください`),
+      risk.isIssueBodyEmptyOrCommentsOnly(
+        new BodyVo(`${only.getValue()}\n修正してください`),
+      ),
       false,
     );
   });

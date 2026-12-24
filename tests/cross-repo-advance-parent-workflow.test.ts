@@ -70,6 +70,14 @@ const linkSourceEngine = (dir: string): void => {
   }
 };
 
+import {
+  createMockActionOutputPresenter,
+  createMockAutoMergeGate3Handler,
+  createMockDeployAndDiscoverHandler,
+  createMockPromoteReleaseHandler,
+  createMockWorkflowContextLoader,
+} from "./helpers/mocks.ts";
+
 describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
   it("prepare-trusted-stage expands GitHub App token repositories to same-owner repositories.children / parents with single-repo fallback", () => {
     const actionRaw = readFileSync(
@@ -758,42 +766,49 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       const c = buildApplyContainer({});
       c.rebind<IActionOutputPresenter>(
         DI_TYPES.ActionOutputPresenter,
-      ).toConstantValue({
-        formatOutputs: () => "",
-        writeOutputs: (e) => {
-          captured.push(
-            Object.fromEntries(
-              Object.entries(e).map(([k, v]) => [k, String(v)]),
-            ),
-          );
-        },
-      });
+      ).toConstantValue(
+        createMockActionOutputPresenter({
+          formatOutputs: () => "",
+          writeOutputs: (e) => {
+            captured.push(
+              Object.fromEntries(
+                Object.entries(e).map(([k, v]) => [k, String(v)]),
+              ),
+            );
+          },
+        }),
+      );
       c.rebind<IWorkflowContextLoader>(
         DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        loadPromoteReleaseApplyInput: async () => ({
-          context: {
-            loadParentAdvanceContext: async () => null,
-            loadCrossRepoParentTarget: async () => crossTarget,
-          },
-          prepared: { outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect },
-          patch: null,
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          loadPromoteReleaseApplyInput: async () =>
+            ({
+              context: {
+                loadParentAdvanceContext: async () => null,
+                loadCrossRepoParentTarget: async () => crossTarget,
+              },
+              prepared: { outcome: PromoteReleasePrepareOutcomeVo.ReadyDirect },
+              patch: null,
+            }) as never,
         }),
-      } as unknown as IWorkflowContextLoader);
+      );
       c.rebind<IPromoteReleaseHandler>(
         DI_TYPES.PromoteReleaseHandler,
-      ).toConstantValue({
-        apply: async () => ({
-          success: true,
-          code: "SUCCESS" as never,
-          data: {
-            outcome: PromoteReleaseOutcomeVo.Merged,
-            rebased: new FlagVo(false),
-            explicitlyClosedIssue: new FlagVo(false),
-            advancedParent: new FlagVo(false),
-          },
+      ).toConstantValue(
+        createMockPromoteReleaseHandler({
+          apply: async () => ({
+            success: true,
+            code: "SUCCESS" as never,
+            data: {
+              outcome: PromoteReleaseOutcomeVo.Merged,
+              rebased: new FlagVo(false),
+              explicitlyClosedIssue: new FlagVo(false),
+              advancedParent: new FlagVo(false),
+            },
+          }),
         }),
-      } as unknown as IPromoteReleaseHandler);
+      );
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
         .run("promote-release-apply");
@@ -813,37 +828,44 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       const c = createContainer({});
       c.rebind<IActionOutputPresenter>(
         DI_TYPES.ActionOutputPresenter,
-      ).toConstantValue({
-        formatOutputs: () => "",
-        writeOutputs: (e) => {
-          captured.push(
-            Object.fromEntries(
-              Object.entries(e).map(([k, v]) => [k, String(v)]),
-            ),
-          );
-        },
-      });
-      c.rebind<IWorkflowContextLoader>(
-        DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        rejectUntrustedLabelTrigger: async () => null,
-        loadAutoMergeGate3Context: async () => ({
-          loadParentAdvanceContext: async () => null,
-          loadCrossRepoParentTarget: async () => crossTarget,
-        }),
-      } as unknown as IWorkflowContextLoader);
-      c.rebind<IAutoMergeGate3Handler>(
-        DI_TYPES.AutoMergeGate3Handler,
-      ).toConstantValue({
-        handle: async () => ({
-          success: true,
-          code: "SUCCESS" as never,
-          data: {
-            outcome: AutoMergeGate3OutcomeVo.Merged,
-            reasonCode: Gate3ReasonCodeVo.Ok,
+      ).toConstantValue(
+        createMockActionOutputPresenter({
+          formatOutputs: () => "",
+          writeOutputs: (e) => {
+            captured.push(
+              Object.fromEntries(
+                Object.entries(e).map(([k, v]) => [k, String(v)]),
+              ),
+            );
           },
         }),
-      } as unknown as IAutoMergeGate3Handler);
+      );
+      c.rebind<IWorkflowContextLoader>(
+        DI_TYPES.WorkflowContextLoader,
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          rejectUntrustedLabelTrigger: async () => null,
+          loadAutoMergeGate3Context: async () =>
+            ({
+              loadParentAdvanceContext: async () => null,
+              loadCrossRepoParentTarget: async () => crossTarget,
+            }) as never,
+        }),
+      );
+      c.rebind<IAutoMergeGate3Handler>(
+        DI_TYPES.AutoMergeGate3Handler,
+      ).toConstantValue(
+        createMockAutoMergeGate3Handler({
+          handle: async () => ({
+            success: true,
+            code: "SUCCESS" as never,
+            data: {
+              outcome: AutoMergeGate3OutcomeVo.Merged,
+              reasonCode: Gate3ReasonCodeVo.Ok,
+            },
+          }),
+        }),
+      );
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
         .run("auto-merge-gate3");
@@ -863,35 +885,41 @@ describe("Cross-Repo advance-parent workflow & token scope (#1117)", () => {
       const c = createContainer({});
       c.rebind<IActionOutputPresenter>(
         DI_TYPES.ActionOutputPresenter,
-      ).toConstantValue({
-        formatOutputs: () => "",
-        writeOutputs: (e) => {
-          captured.push(
-            Object.fromEntries(
-              Object.entries(e).map(([k, v]) => [k, String(v)]),
-            ),
-          );
-        },
-      });
-      c.rebind<IWorkflowContextLoader>(
-        DI_TYPES.WorkflowContextLoader,
-      ).toConstantValue({
-        loadDeployAndDiscoverContext: async () => ({}),
-      } as unknown as IWorkflowContextLoader);
-      c.rebind<IDeployAndDiscoverHandler>(
-        DI_TYPES.DeployAndDiscoverHandler,
-      ).toConstantValue({
-        handle: async () => ({
-          success: true,
-          code: "SUCCESS" as never,
-          data: {
-            releasedIssueNumbers: [new IssueNumber(10)],
-            advancedParentCount: new CountVo(0),
-            discoveredIssueNumber: null,
-            crossRepoParentTargets: [crossTarget],
+      ).toConstantValue(
+        createMockActionOutputPresenter({
+          formatOutputs: () => "",
+          writeOutputs: (e) => {
+            captured.push(
+              Object.fromEntries(
+                Object.entries(e).map(([k, v]) => [k, String(v)]),
+              ),
+            );
           },
         }),
-      } as unknown as IDeployAndDiscoverHandler);
+      );
+      c.rebind<IWorkflowContextLoader>(
+        DI_TYPES.WorkflowContextLoader,
+      ).toConstantValue(
+        createMockWorkflowContextLoader({
+          loadDeployAndDiscoverContext: async () => ({}) as never,
+        }),
+      );
+      c.rebind<IDeployAndDiscoverHandler>(
+        DI_TYPES.DeployAndDiscoverHandler,
+      ).toConstantValue(
+        createMockDeployAndDiscoverHandler({
+          handle: async () => ({
+            success: true,
+            code: "SUCCESS" as never,
+            data: {
+              releasedIssueNumbers: [new IssueNumber(10)],
+              advancedParentCount: new CountVo(0),
+              discoveredIssueNumber: null,
+              crossRepoParentTargets: [crossTarget],
+            },
+          }),
+        }),
+      );
       const res = await c
         .get<IWorkflowRouter>(DI_TYPES.WorkflowRouter)
         .run("deploy-and-discover");

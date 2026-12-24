@@ -16,9 +16,8 @@ import * as vo from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
-import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
+import { DecompositionLogic } from "../src/logic/implement/DecompositionLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { ProjectLogic } from "../src/logic/implement/ProjectLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 
@@ -272,7 +271,7 @@ function buildSyncHarness(opts: {
 describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue を冪等に発行する", () => {
   const kanban = new KanbanLogic();
   const risk = new RiskLogic(kanban);
-  const logic = new ProjectLogic(new BranchLogic(), kanban, risk);
+  const logic = new DecompositionLogic(kanban, risk);
 
   it("status:sync を持つ親 Issue は AI ラベルの有無を問わず起動し、影響 Repo N 件に各 1 件ずつ（AI ラベルなし・相互参照あり）発行する", async () => {
     const h = buildSyncHarness({
@@ -547,15 +546,21 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
     // spec-writer の適格性判定は status:sync 付き親 Issue を除外する
     const specElig = risk.evaluateSpecWriteEligibility({
       eventAction: "labeled",
-      issueState: "open",
-      issueBody: "",
-      currentLabels: ["AI", LABEL_STATUS_SYNC],
+      issueState: vo.ItemStateVo.Open,
+      issueBody: new vo.BodyVo(""),
+      currentLabels: [
+        new vo.LabelName("AI"),
+        new vo.LabelName(LABEL_STATUS_SYNC),
+      ],
     });
     assert.equal(specElig.eligible, false);
     assert.equal(
       logic.resolveDecompositionMode({
-        currentLabels: ["status:backlog", LABEL_STATUS_SYNC],
-        triggerLabel: LABEL_STATUS_SYNC,
+        currentLabels: [
+          new vo.LabelName("status:backlog"),
+          new vo.LabelName(LABEL_STATUS_SYNC),
+        ],
+        triggerLabel: new vo.LabelName(LABEL_STATUS_SYNC),
       }),
       "sync",
     );

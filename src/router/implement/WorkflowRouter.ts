@@ -123,8 +123,12 @@ const resolvePrepareLockKey = (
 
 type ParentAdvanceBearer = {
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
-  readonly loadParentAdvanceContext?: () => Promise<AdvanceParentProjectContextDto | null>;
-  readonly loadCrossRepoParentTarget?: () => Promise<CrossRepoParentTargetDto | null>;
+  readonly loadParentAdvanceContext?:
+    | (() => Promise<AdvanceParentProjectContextDto | null>)
+    | null;
+  readonly loadCrossRepoParentTarget?:
+    | (() => Promise<CrossRepoParentTargetDto | null>)
+    | null;
 };
 
 /** Handler コンテキストから親統合リゾルバを切り離し、ジョブ出力 `parent-issue-number` / Cross-Repo 親解決用関数を返す。 */
@@ -373,7 +377,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (isObj(acc)) {
           const outcome = toOutputStr(acc.outcome);
           if (targetStage === "review-gate" && outcome !== "skipped_untrusted")
-            await this.loader.persistEvaluateGateContextBundle?.();
+            await this.loader.persistEvaluateGateContextBundle();
           this.writeNonEmptyOutputs({
             outcome,
             "lock-key": toOutputStr(acc.lockKey),
@@ -410,7 +414,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (res.success && isObj(res.data)) {
           const outcome = toOutputStr(res.data.outcome);
           if (outcome === "escalated_wait") {
-            this.loader.persistDirectApplyBundle?.({
+            this.loader.persistDirectApplyBundle({
               kind: "implement",
               context: ctx,
               prepared: res.data,
@@ -437,7 +441,7 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "implement-think": {
         const { context, prepared } =
           await this.loader.loadImplementThinkInput();
-        if (prepared.baseSha?.isValid() && this.git?.checkoutCommit) {
+        if (prepared.baseSha?.isValid() && this.git) {
           this.git.checkoutCommit(
             prepared.baseSha,
             prepared.workingBranch?.getValue() ?? null,
@@ -451,13 +455,11 @@ export class WorkflowRouter implements IWorkflowRouter {
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         if (!input.thought && prepOutcome !== "escalated_wait") {
           const reason = input.thinkFailedReason ?? "Think stage failed.";
-          if (this.implement.failThink)
-            return this.implement.failThink(
-              input.context,
-              input.prepared,
-              reason,
-            );
-          return fail(ErrorCode.ExternalServiceError, reason);
+          return this.implement.failThink(
+            input.context,
+            input.prepared,
+            reason,
+          );
         }
         const res = await this.implement.apply(
           input.context,
@@ -474,7 +476,7 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "evaluate-gate-think": {
         const context = await this.loader.loadEvaluateGateThinkInput();
         const pr = context?.pullRequest;
-        if (pr?.headSha?.isValid() && this.git?.checkoutCommit) {
+        if (pr?.headSha?.isValid() && this.git) {
           this.git.checkoutCommit(pr.headSha, pr.headBranch.getValue(), {
             cwd: context.cwd,
           });
@@ -483,9 +485,9 @@ export class WorkflowRouter implements IWorkflowRouter {
           Boolean(pr?.baseBranch) &&
           (context.numstatOutput === undefined ||
             context.rawDiffOutput === undefined) &&
-          this.git?.remoteBranchSha?.(pr.baseBranch, { cwd: context.cwd }) !==
-            null &&
-          this.git?.remoteBranchSha !== undefined;
+          this.git !== undefined &&
+          this.git.remoteBranchSha(pr.baseBranch, { cwd: context.cwd }) !==
+            null;
         const thinkContext =
           canUseLocalBase && pr && this.git
             ? {
@@ -510,7 +512,7 @@ export class WorkflowRouter implements IWorkflowRouter {
             : context;
         const res = await this.evaluateGate.think(thinkContext);
         if (res.success && isObj(res.data) && "verdict" in res.data) {
-          this.loader.persistEvaluateGateThinkResult?.(
+          this.loader.persistEvaluateGateThinkResult(
             res.data as unknown as EvaluateGateThinkResultDto,
           );
           this.writeNonEmptyOutputs({
@@ -551,7 +553,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (res.success && isObj(res.data)) {
           const outcome = toOutputStr(res.data.outcome);
           if (outcome === "escalated_wait") {
-            this.loader.persistDirectApplyBundle?.({
+            this.loader.persistDirectApplyBundle({
               kind: "revise-pr",
               context: ctx,
               prepared: res.data,
@@ -592,7 +594,7 @@ export class WorkflowRouter implements IWorkflowRouter {
       case "revise-pr-think": {
         const { context, prepared } =
           await this.loader.loadRevisePrThinkInput();
-        if (prepared.expectedRemote?.isValid() && this.git?.checkoutCommit) {
+        if (prepared.expectedRemote?.isValid() && this.git) {
           this.git.checkoutCommit(
             prepared.expectedRemote,
             context.pullRequest.headBranch.getValue(),
@@ -606,9 +608,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         const prepOutcome = toOutputStr(input.prepared?.outcome);
         if (!input.patch && prepOutcome !== "escalated_wait") {
           const reason = input.thinkFailedReason ?? "Think stage failed.";
-          if (this.revisePr.failThink)
-            return this.revisePr.failThink(input.context, reason);
-          return fail(ErrorCode.ExternalServiceError, reason);
+          return this.revisePr.failThink(input.context, reason);
         }
         const res = await this.revisePr.apply(
           input.context,
@@ -640,7 +640,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         if (res.success && isObj(res.data)) {
           const outcome = toOutputStr(res.data.outcome);
           if (outcome === "ready_direct" || outcome === "escalated_wait") {
-            this.loader.persistDirectApplyBundle?.({
+            this.loader.persistDirectApplyBundle({
               kind: "promote-release",
               context: ctx,
               prepared: res.data,
@@ -671,13 +671,7 @@ export class WorkflowRouter implements IWorkflowRouter {
         } = detachInProcessParentAdvance(input.context);
         if (!input.patch && !directBypass) {
           const reason = input.thinkFailedReason ?? "Think stage failed.";
-          if (this.promoteRelease.failThink)
-            return this.promoteRelease.failThink(
-              context,
-              input.prepared,
-              reason,
-            );
-          return fail(ErrorCode.ExternalServiceError, reason);
+          return this.promoteRelease.failThink(context, input.prepared, reason);
         }
         const res = await this.promoteRelease.apply(
           context,

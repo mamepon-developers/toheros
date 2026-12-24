@@ -53,6 +53,7 @@ describe("PromoteReleaseContextLoader", () => {
           labels: [],
           merged: true,
         }),
+        waitForHeadCiState: async () => "succeeded",
       } as never,
       env,
     );

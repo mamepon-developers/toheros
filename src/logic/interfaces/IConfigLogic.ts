@@ -10,17 +10,15 @@ import type {
   DisplayLocale,
   PromptRepoConfigPlain,
   PullRequestTemplatesVo,
-  RepositoryHierarchyRoleValue,
   RepositoryHierarchyRoleVo,
   RepositorySlug,
-  RiskMatrixPlain,
   TrackerProvider,
 } from "../../../core/entities/vo/index.ts";
 
 /** 設定正規化の任意オプション。`src/logic/` は環境変数を読めないため呼び出し側から渡す。 */
 export interface NormalizeConfigOptions {
   /** 自リポジトリの slug。指定時のみ親子設定の自己参照を除外する。 */
-  readonly selfRepository?: RepositorySlug | string;
+  readonly selfRepository?: RepositorySlug;
 }
 
 export interface IConfigLogic {
@@ -50,7 +48,7 @@ export interface IConfigLogic {
   ): GuardrailsConfigDto;
   normalizeRiskMatrix(
     raw?: Readonly<Record<string, unknown>>,
-    defaults?: RiskMatrixDto | RiskMatrixPlain,
+    defaults?: RiskMatrixDto,
   ): RiskMatrixDto;
   normalizeMaxReviewIterations(raw: unknown): number;
   /**
@@ -71,7 +69,7 @@ export interface IConfigLogic {
   normalizePullRequest(
     raw?: Readonly<Record<string, unknown>>,
     locale?: SupportedLocale,
-    role?: RepositoryHierarchyRoleValue | RepositoryHierarchyRoleVo,
+    role?: RepositoryHierarchyRoleVo,
   ): PullRequestTemplatesVo;
   buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain;
   buildPromptRepoConfigJson(config: AiLoopConfigDto): string;

@@ -27,6 +27,7 @@ import {
   RepositorySlug,
   RiskImpact,
   RiskSeverity,
+  TagBranchPatternVo,
   TextVo,
   ThinkResultStatusVo,
   TitleVo,
@@ -49,7 +50,8 @@ import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
 import { EvaluateGateThinkResultLogic } from "../src/logic/implement/EvaluateGateThinkResultLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
-import { PrMergeLogic } from "../src/logic/implement/PrMergeLogic.ts";
+import { ReleasePromotionLogic } from "../src/logic/implement/ReleasePromotionLogic.ts";
+import { RevisionLogic } from "../src/logic/implement/RevisionLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
@@ -59,6 +61,16 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { buildBoardConfig } from "./helpers/di-policy-adapters.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import {
+  createEvaluateGateContext,
+  createImplementContext,
+  createMockClientBoardApi,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+  createPromoteReleaseContext,
+  createPromoteReleaseReloadableContext,
+} from "./helpers/mocks.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
@@ -157,7 +169,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         labels: [new LabelName("AI")],
       }),
     } as unknown as IClientIssueApi;
-    const boardApi: IClientBoardApi = {
+    const boardApi: IClientBoardApi = createMockClientBoardApi({
       resolveBoard: async () => ({
         id: new TextVo("PVT_1"),
         number: new CountVo(1),
@@ -180,7 +192,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       updateSingleSelectField: async (u) => {
         updates.push(`board:${u.fieldId.getValue()}=${u.optionId.getValue()}`);
       },
-    };
+    });
     const presenter = new KanbanPresenter(labelApi, boardApi, issueApi);
     await presenter.syncIssueLabels({
       repository: repo,
@@ -195,37 +207,36 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
   });
 
   it("統一仕様: shouldExplicitlyCloseLinkedIssueAfterMerge は親統合ブランチおよび feature/tag-* で true、defaultBranch で false を返す", () => {
-    const prMerge = new PrMergeLogic(
+    const releasePromo = new ReleasePromotionLogic(
       new RiskLogic(kanbanLogic),
-      kanbanLogic,
       new DiffGuardrailLogic(),
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "feature/base-issue-100",
-        defaultBranch: "develop",
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        baseBranch: new BranchName("feature/base-issue-100"),
+        defaultBranch: new BranchName("develop"),
       }),
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "feature/tag-2.3.0",
-        defaultBranch: "develop",
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        baseBranch: new BranchName("feature/tag-2.3.0"),
+        defaultBranch: new BranchName("develop"),
       }),
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "release/v2.3.0",
-        defaultBranch: "develop",
-        tagPattern: "release/v{{VERSION}}",
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        baseBranch: new BranchName("release/v2.3.0"),
+        defaultBranch: new BranchName("develop"),
+        tagPattern: new TagBranchPatternVo("release/v{{VERSION}}"),
       }),
       true,
     );
     assert.equal(
-      prMerge.shouldExplicitlyCloseLinkedIssueAfterMerge({
-        baseBranch: "develop",
-        defaultBranch: "develop",
+      releasePromo.shouldExplicitlyCloseLinkedIssueAfterMerge({
+        baseBranch: new BranchName("develop"),
+        defaultBranch: new BranchName("develop"),
       }),
       false,
     );
@@ -240,9 +251,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     }> = [];
     const handler = new PromoteReleaseHandler(
       configLogic,
-      new PrMergeLogic(
+      new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
-        kanbanLogic,
         new DiffGuardrailLogic(),
       ),
       new DiffGuardrailLogic(),
@@ -278,7 +288,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         tag: "feature/tag-{{VERSION}}",
       },
     });
-    const ctx = {
+    const ctx = createPromoteReleaseContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(750),
@@ -307,7 +317,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       },
       config,
       defaultBranch: new BranchName("develop"),
-    };
+    });
     const prep = await handler.prepare(ctx);
     assert.ok(prep.success && prep.data);
     assert.equal(
@@ -377,9 +387,8 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const sha = CommitSha.of("a".repeat(40));
     const handler = new PromoteReleaseHandler(
       configLogic,
-      new PrMergeLogic(
+      new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
-        kanbanLogic,
         new DiffGuardrailLogic(),
       ),
       new DiffGuardrailLogic(),
@@ -415,7 +424,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       impact: RiskImpact.Low,
       severity: RiskSeverity.Low,
     };
-    const ctx = {
+    const ctx = createPromoteReleaseReloadableContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(34),
@@ -441,7 +450,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         // ロック解放後には review-gate が auto-release:eligible を付与済み
         prLabels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
       }),
-    };
+    });
     const prep = await handler.prepare(ctx);
     assert.ok(prep.success && prep.data);
     assert.equal(prep.data.outcome.getValue(), "escalated_wait");
@@ -462,11 +471,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       const thinkHandler = new ImplementThinkHandler(
         configLogic,
         kanbanLogic,
-        new PrMergeLogic(
-          new RiskLogic(kanbanLogic),
-          kanbanLogic,
-          new DiffGuardrailLogic(),
-        ),
+        new RevisionLogic(new RiskLogic(kanbanLogic), kanbanLogic),
         {
           runAgent: async () => {
             claudeCalled = true;
@@ -512,12 +517,12 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
         escalationStatus: null,
       };
       const thought = await thinkHandler.think(
-        {
+        createImplementContext({
           issue,
           config,
           defaultBranch: new BranchName("develop"),
           artifactDir: dir,
-        },
+        }),
         prepared,
       );
       assert.ok(thought.success && thought.data);
@@ -567,54 +572,60 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
           reason: "ok",
         }),
       } as never,
-      {
+      createMockIssuePresenter({
         renderReviewGateComment: () => "ok",
         postComment: async () => {
           order.push("issue:comment");
         },
-      } as never,
-      {
+        postWaitComment: async () => {
+          order.push("issue:comment");
+        },
+      }),
+      createMockPullRequestPresenter({
         setAutoReleaseGateLabel: async () => {
           order.push("pr:eligible");
         },
-      } as never,
-      {
+      }),
+      createMockKanbanPresenter({
         syncIssueLabels: async () => {
           order.push("issue:labels");
         },
-      } as never,
+      }),
       new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
       {} as never,
       new VersionLogic(),
       new StateTransitionLogic(),
       new EvaluateGateThinkResultLogic(),
     );
-    await runEvaluateGate(gate, {
-      pullRequest: {
-        repository: repo,
-        pullRequestNumber: new PullRequestNumber(10),
-        linkedIssueNumber: new IssueNumber(9),
-        headBranch: new BranchName("feature/issue-9"),
-        baseBranch: new BranchName("develop"),
-        title: new TextVo("t"),
-        body: new BodyVo("Refs #9"),
-        labels: [new LabelName("AI")],
-      },
-      linkedIssue: {
-        repository: repo,
-        issueNumber: new IssueNumber(9),
-        state: ItemStateVo.Open,
-        title: new TextVo("t"),
-        body: new BodyVo(""),
-        labels: [new LabelName("AI"), new LabelName("status:inreview")],
-        status: KanbanStatus.InReview,
-        impact: RiskImpact.Low,
-        severity: RiskSeverity.Low,
-      },
-      config: configLogic.normalizeConfig({}),
-      numstatOutput: new TextVo("1\t0\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    await runEvaluateGate(
+      gate,
+      createEvaluateGateContext({
+        pullRequest: {
+          repository: repo,
+          pullRequestNumber: new PullRequestNumber(10),
+          linkedIssueNumber: new IssueNumber(9),
+          headBranch: new BranchName("feature/issue-9"),
+          baseBranch: new BranchName("develop"),
+          title: new TextVo("t"),
+          body: new BodyVo("Refs #9"),
+          labels: [new LabelName("AI")],
+        },
+        linkedIssue: {
+          repository: repo,
+          issueNumber: new IssueNumber(9),
+          state: ItemStateVo.Open,
+          title: new TextVo("t"),
+          body: new BodyVo(""),
+          labels: [new LabelName("AI"), new LabelName("status:inreview")],
+          status: KanbanStatus.InReview,
+          impact: RiskImpact.Low,
+          severity: RiskSeverity.Low,
+        },
+        config: configLogic.normalizeConfig({}),
+        numstatOutput: new TextVo("1\t0\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.deepEqual(order, ["issue:labels", "issue:comment", "pr:eligible"]);
 
     let pollCount = 0;

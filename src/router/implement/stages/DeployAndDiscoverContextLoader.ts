@@ -8,25 +8,17 @@ import {
 import type { ParentDiscoveryStateDto } from "../../../../core/entities/dto/index.ts";
 import { AppError, ErrorCode } from "../../../../core/entities/errors/index.ts";
 import type { IShellExecutor } from "../../../../core/entities/utility/index.ts";
-import {
-  BranchName,
-  CountVo,
-  FlagVo,
-  IssueStateFilterVo,
-  LabelName,
-  type RepositorySlug,
-  TextVo,
-  TrackerScopeVo,
-} from "../../../../core/entities/vo/index.ts";
+import * as vo from "../../../../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../../../client/interfaces/IClientIssueApi.ts";
 import type { IClientPullRequestApi } from "../../../client/interfaces/IClientPullRequestApi.ts";
 import type { IClientRunContext } from "../../../client/interfaces/IClientRunContext.ts";
 import { DI_TYPES } from "../../../DITypes.ts";
 import type { DeployAndDiscoverContextDto } from "../../../handler/interfaces/IDeployAndDiscoverHandler.ts";
+import type { IDiscoveryLogic } from "../../../logic/interfaces/IDiscoveryLogic.ts";
 import type {
-  IPrMergeLogic,
+  IReleasePromotionLogic,
   LoopMergeTriggerKind,
-} from "../../../logic/interfaces/IPrMergeLogic.ts";
+} from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IRiskLogic } from "../../../logic/interfaces/IRiskLogic.ts";
 import type { IStageContextLoader } from "../../interfaces/IStageContextLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
@@ -38,7 +30,6 @@ import type { IRouterConfigSource } from "../../interfaces/shared/IRouterConfigS
 export class DeployAndDiscoverContextLoader
   implements IStageContextLoader<DeployAndDiscoverContextDto>
 {
-  private readonly env: NodeJS.ProcessEnv;
   constructor(
     @inject(DI_TYPES.RouterConfigSource)
     private readonly configSource: IRouterConfigSource,
@@ -50,19 +41,17 @@ export class DeployAndDiscoverContextLoader
     @inject(DI_TYPES.ShellExecutor) _shell: IShellExecutor,
     @inject(DI_TYPES.ClientIssueApi)
     private readonly issueApi: IClientIssueApi,
-    @inject(DI_TYPES.ProcessEnv) env: NodeJS.ProcessEnv,
-    @inject(DI_TYPES.ClientPullRequestApi)
-    _prApi?: IClientPullRequestApi,
-    @inject(DI_TYPES.PrMergeLogic)
-    private readonly prMergeLogic?: IPrMergeLogic,
+    @inject(DI_TYPES.ProcessEnv) private readonly env: NodeJS.ProcessEnv,
+    @inject(DI_TYPES.ClientPullRequestApi) _prApi?: IClientPullRequestApi,
+    @inject(DI_TYPES.DiscoveryLogic) private readonly disc?: IDiscoveryLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly relPromo?: IReleasePromotionLogic,
     @inject(DI_TYPES.ClientRunContext)
     private readonly runContext?: IClientRunContext,
-  ) {
-    this.env = env;
-  }
+  ) {}
   async load(): Promise<DeployAndDiscoverContextDto> {
     const repo = this.configSource.repo(),
-      tracker = TrackerScopeVo.fromRepository(repo),
+      tracker = vo.TrackerScopeVo.fromRepository(repo),
       config = this.configSource.loadConfig(),
       ev = this.configSource.readEventPayload(),
       discoverOnly = this.env.STAGE_DISCOVER_ONLY === "true";
@@ -73,17 +62,15 @@ export class DeployAndDiscoverContextLoader
       skipDeployVerification = false;
     if (ev?.pullRequest) {
       const pr = ev.pullRequest,
-        defBranch = this.configSource.resolveDefaultBranch
-          ? await this.configSource
-              .resolveDefaultBranch(repo, ev)
-              .catch(() => null)
-          : null,
+        defBranch = await this.configSource
+          .resolveDefaultBranch(repo, ev)
+          .catch(() => null),
         isMerged = pr.merged?.getValue() === true;
-      if (isMerged && pr.headBranch && pr.baseBranch && this.prMergeLogic) {
-        mergeTriggerKind = this.prMergeLogic.classifyLoopMergeTrigger({
+      if (isMerged && pr.headBranch && pr.baseBranch && this.relPromo) {
+        mergeTriggerKind = this.relPromo.classifyLoopMergeTrigger({
           headBranch: pr.headBranch,
           baseBranch: pr.baseBranch,
-          defaultBranch: defBranch ?? new BranchName("develop"),
+          defaultBranch: defBranch ?? new vo.BranchName("develop"),
           projectBasePattern: config.branches.projectBase,
           tagPattern: config.branches.tag,
         });
@@ -107,26 +94,26 @@ export class DeployAndDiscoverContextLoader
     ) {
       const knownHosts = this.env.DEPLOY_SSH_KNOWN_HOSTS?.trim();
       sshDeploy = {
-        host: new TextVo(this.env.DEPLOY_SSH_HOST),
-        user: new TextVo(this.env.DEPLOY_SSH_USER || "ubuntu"),
-        privateKey: new TextVo(this.env.DEPLOY_SSH_KEY),
-        knownHosts: knownHosts ? new TextVo(knownHosts) : undefined,
-        command: new TextVo(this.env.DEPLOY_SSH_COMMAND),
+        host: new vo.TextVo(this.env.DEPLOY_SSH_HOST),
+        user: new vo.TextVo(this.env.DEPLOY_SSH_USER || "ubuntu"),
+        privateKey: new vo.TextVo(this.env.DEPLOY_SSH_KEY),
+        knownHosts: knownHosts ? new vo.TextVo(knownHosts) : undefined,
+        command: new vo.TextVo(this.env.DEPLOY_SSH_COMMAND),
       };
     }
     const [backlog, recent] = await Promise.all([
       this.issueApi.listByLabels(tracker, {
-        state: IssueStateFilterVo.Open,
-        labels: [new LabelName(LABEL_STATUS_BACKLOG), config.aiLabel],
-        limit: new CountVo(AI_BACKLOG_ISSUES_QUERY_LIMIT),
+        state: vo.IssueStateFilterVo.Open,
+        labels: [new vo.LabelName(LABEL_STATUS_BACKLOG), config.aiLabel],
+        limit: new vo.CountVo(AI_BACKLOG_ISSUES_QUERY_LIMIT),
       }),
       this.issueApi.listByLabels(tracker, {
-        state: IssueStateFilterVo.All,
-        limit: new CountVo(RECENT_ISSUES_DISCOVERY_LIMIT),
+        state: vo.IssueStateFilterVo.All,
+        limit: new vo.CountVo(RECENT_ISSUES_DISCOVERY_LIMIT),
       }),
     ]);
     const targetRepo = () =>
-      this.requirePrMergeLogic().resolveDiscoveryTargetRepository(
+      this.requireDiscovery().resolveDiscoveryTargetRepository(
         config.repositories,
         repo,
       );
@@ -143,7 +130,9 @@ export class DeployAndDiscoverContextLoader
       loadParentConfig: () => this.configSource.loadRemoteConfig(targetRepo()),
       loadParentDiscoveryState: () =>
         this.loadParentDiscoveryState(targetRepo(), repo),
-      stepSummaryFilePath: this.runContext?.stepSummaryFilePath?.() ?? null,
+      stepSummaryFilePath: this.runContext
+        ? this.runContext.stepSummaryFilePath()
+        : null,
       ...(mergeTriggerMatched !== undefined ? { mergeTriggerMatched } : {}),
       ...(mergeTriggerKind !== undefined ? { mergeTriggerKind } : {}),
       ...(mergedPrSummary !== undefined ? { mergedPrSummary } : {}),
@@ -161,39 +150,41 @@ export class DeployAndDiscoverContextLoader
           ev,
         ),
       loadCrossRepoParentTarget: (n) =>
-        this.parentLoader.resolveCrossRepoParentTarget?.(repo, n) ??
-        Promise.resolve(null),
+        this.parentLoader.resolveCrossRepoParentTarget(repo, n),
     };
   }
 
   /** 親の全 open Issue を取得し、自リポジトリ発・全子発の `ai-discovered` 件数とタイトルを集める。 */
   private async loadParentDiscoveryState(
-    parent: RepositorySlug,
-    self: RepositorySlug,
+    parent: vo.RepositorySlug,
+    self: vo.RepositorySlug,
   ): Promise<ParentDiscoveryStateDto> {
     const issues = await this.issueApi.listByLabels(
-        TrackerScopeVo.fromRepository(parent),
-        { state: IssueStateFilterVo.Open, allPages: new FlagVo(true) },
+        vo.TrackerScopeVo.fromRepository(parent),
+        { state: vo.IssueStateFilterVo.Open, allPages: new vo.FlagVo(true) },
       ),
       bodies = issues.flatMap((i) =>
         i.labels.some((l) => l.getValue().toLowerCase() === LABEL_AI_DISCOVERED)
           ? [i.body]
           : [],
       ),
-      logic = this.requirePrMergeLogic();
+      logic = this.requireDiscovery();
     return {
-      openDiscoveredCount: new CountVo(
+      openDiscoveredCount: new vo.CountVo(
         logic.countIssuesDiscoveredFrom(bodies, self),
       ),
-      openTotalDiscoveredCount: new CountVo(
+      openTotalDiscoveredCount: new vo.CountVo(
         logic.countDiscoveredIssues(bodies),
       ),
       openIssueTitles: issues.flatMap((i) => (i.title ? [i.title] : [])),
     };
   }
-  private requirePrMergeLogic(): IPrMergeLogic {
-    if (!this.prMergeLogic)
-      throw new AppError(ErrorCode.InternalError, "PrMergeLogic is not bound.");
-    return this.prMergeLogic;
+  private requireDiscovery(): IDiscoveryLogic {
+    if (!this.disc)
+      throw new AppError(
+        ErrorCode.InternalError,
+        "DiscoveryLogic is not bound.",
+      );
+    return this.disc;
   }
 }

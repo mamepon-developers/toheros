@@ -44,27 +44,36 @@ const labeledEvent = (
   review: null,
 });
 
+import {
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+} from "./helpers/mocks.ts";
+
 const build = (
   ev: ClientEventPayloadDto | null,
   permissions: Record<string, string> = {},
 ) => {
   const c = createContainer({}),
     permissionChecks: string[] = [];
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => ev,
-    resolveDefaultBranch: async () => DEV,
-  });
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => ev,
+      resolveDefaultBranch: async () => DEV,
+    }),
+  );
   c.rebind<IClientPullRequestApi>(
     DI_TYPES.ClientPullRequestApi,
-  ).toConstantValue({
-    getCollaboratorPermission: async (_r: unknown, login: string) => {
-      permissionChecks.push(login);
-      return vo.CollaboratorPermissionVo.from(permissions[login] ?? "none");
-    },
-  } as unknown as IClientPullRequestApi);
+  ).toConstantValue(
+    createMockClientPullRequestApi({
+      getCollaboratorPermission: async (_r, login: string) => {
+        permissionChecks.push(login);
+        return vo.CollaboratorPermissionVo.from(permissions[login] ?? "none");
+      },
+    }),
+  );
   c.rebind(DI_TYPES.ShellExecutor).toConstantValue(
     new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
   );

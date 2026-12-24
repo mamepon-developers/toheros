@@ -83,40 +83,15 @@ export class WriteSpecHandler implements IWriteSpecHandler {
       repo = issue.repository,
       num = issue.issueNumber,
       locale = config.locale.getValue();
-    if (typeof this.issuePresenter.postWaitComment === "function") {
-      await this.issuePresenter.postWaitComment(
-        repo,
-        num,
-        reason,
-        locale,
-        category,
-        config.aiLabel,
-        undefined,
-        options,
-      );
-      return;
-    }
-    await Promise.resolve(
-      this.issuePresenter.addLabels?.(repo, num, [
-        LABEL_HUMAN_DECISION_REQUIRED,
-      ]),
-    ).catch(() => {});
-    await Promise.resolve(
-      this.issuePresenter.removeAiLabel?.(repo, num, config.aiLabel),
-    ).catch(() => {});
-    await this.issuePresenter.postComment(
+    await this.issuePresenter.postWaitComment(
       repo,
       num,
-      renderUnifiedHumanDecisionComment({
-        locale,
-        reason,
-        statusLabel: options.statusLabel,
-        categoryLabel: getMessages(locale).waitReasonLabels[category],
-        decisionItems: options.decisionItems,
-        humanDecisionLabel: LABEL_HUMAN_DECISION_REQUIRED,
-        aiLabel: config.aiLabel.getValue(),
-        resumeStatusLabel: options.resumeStatusLabel,
-      }),
+      reason,
+      locale,
+      category,
+      config.aiLabel,
+      undefined,
+      options,
     );
   }
 
@@ -132,7 +107,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
     const elig = this.riskLogic.evaluateSpecWriteEligibility({
       eventAction: ctx.eventAction,
       issueState: issue.state,
-      issueBody: issue.body.getValue(),
+      issueBody: issue.body,
       currentLabels: issue.labels,
       issueEvents: ctx.issueEvents,
       aiLabel: config.aiLabel,
@@ -333,7 +308,7 @@ export class WriteSpecHandler implements IWriteSpecHandler {
           recheck = this.riskLogic.evaluateSpecWriteEligibility({
             eventAction: ctx.eventAction,
             issueState: l.issue.state,
-            issueBody: l.issue.body.getValue(),
+            issueBody: l.issue.body,
             currentLabels: l.issue.labels,
             issueEvents: l.issueEvents ?? ctx.issueEvents,
             aiLabel: config.aiLabel,

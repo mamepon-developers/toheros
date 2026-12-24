@@ -20,7 +20,7 @@ export interface IClientBoardApi {
   updateSingleSelectField(
     input: ClientUpdateSingleSelectFieldInputDto,
   ): Promise<void>;
-  ensureSingleSelectOption?(
+  ensureSingleSelectOption(
     input: ClientEnsureSingleSelectOptionInputDto,
   ): Promise<ClientBoardFieldOptionDto | null>;
 }

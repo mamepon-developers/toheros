@@ -39,9 +39,9 @@ import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type {
-  IPrMergeLogic,
+  IRevisionLogic,
   RevisionDecisionEvaluationDto,
-} from "../../logic/interfaces/IPrMergeLogic.ts";
+} from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IActionOutputPresenter } from "../../presenter/interfaces/IActionOutputPresenter.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
@@ -126,7 +126,8 @@ function parseReviseDeciderJson(raw: unknown): ParsedReviseDeciderJson {
 export class ReviseDecideHandler implements IReviseDecideHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
     private readonly diffGuardrailLogic: IDiffGuardrailLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
@@ -146,7 +147,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
       locale = config.locale.getValue(),
       m = getMessages(locale),
       anth = config.anthropic,
-      revision = this.prMergeLogic.evaluateReviewRevision({
+      revision = this.revisionLogic.evaluateReviewRevision({
         prState: ctx.prState,
         prLabels: pr.labels,
         linkedIssueLabels: linkedIssue?.labels,
@@ -163,7 +164,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
       decisionEnabled = config.guardrails.decision.enabled.getValue();
 
     if (!revision.shouldRevise || revision.escalateToWait || !decisionEnabled) {
-      const evaluation = this.prMergeLogic.evaluateRevisionDecision({
+      const evaluation = this.revisionLogic.evaluateRevisionDecision({
         revision,
         decision: null,
       });
@@ -301,7 +302,7 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
           (touchesProtected
             ? "Decision model reported protected paths would be touched."
             : ""),
-        evaluation = this.prMergeLogic.evaluateRevisionDecision({
+        evaluation = this.revisionLogic.evaluateRevisionDecision({
           revision,
           decision: {
             proceed: !needsHuman,
@@ -384,7 +385,9 @@ export class ReviseDecideHandler implements IReviseDecideHandler {
         "utf8",
       );
     }
-    this.actionOutputs?.writeOutputs({ outcome });
+    if (this.actionOutputs) {
+      this.actionOutputs.writeOutputs({ outcome });
+    }
     return ok(ErrorCode.Success, {
       outcome,
       decision,

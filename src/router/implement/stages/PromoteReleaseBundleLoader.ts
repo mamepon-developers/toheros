@@ -9,7 +9,7 @@ import type {
   PromoteReleaseReloadableContext,
 } from "../../../handler/interfaces/IPromoteReleaseHandler.ts";
 import type { IConfigLogic } from "../../../logic/interfaces/IConfigLogic.ts";
-import type { IPrMergeLogic } from "../../../logic/interfaces/IPrMergeLogic.ts";
+import type { IReleasePromotionLogic } from "../../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IPromoteReleaseContextLoader } from "../../interfaces/IPromoteReleaseContextLoader.ts";
 import type { IStageBundleLoader } from "../../interfaces/IStageBundleLoader.ts";
 import type { IIssueContextResolver } from "../../interfaces/shared/IIssueContextResolver.ts";
@@ -54,15 +54,15 @@ export class PromoteReleaseBundleLoader
     @inject(DI_TYPES.PromoteReleaseContextLoader)
     private readonly ctx: IPromoteReleaseContextLoader,
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly pm: IPrMergeLogic,
+    @inject(DI_TYPES.ReleasePromotionLogic)
+    private readonly rp: IReleasePromotionLogic,
     @inject(DI_TYPES.RouterConfigSource) private cfg: IRouterConfigSource,
     @inject(DI_TYPES.IssueContextResolver) private iss: IIssueContextResolver,
     @inject(DI_TYPES.ParentProjectContextLoader)
     private readonly parent: IParentProjectContextLoader,
     @inject(DI_TYPES.ThinkPatchArtifactReader)
     private readonly ar: IThinkPatchArtifactReader,
-    @inject(DI_TYPES.ProcessEnv)
-    private env: NodeJS.ProcessEnv = {},
+    @inject(DI_TYPES.ProcessEnv) private env: NodeJS.ProcessEnv = {},
   ) {}
   load(): Promise<Ctx> {
     return this.ctx.load();
@@ -102,7 +102,7 @@ export class PromoteReleaseBundleLoader
           : null,
       linkedNum =
         linkedIssue?.issueNumber ??
-        this.pm.extractLinkedIssueNumber(
+        this.rp.extractLinkedIssueNumber(
           prBody,
           config.issueKeyPrefix.getValue(),
         ),
@@ -145,8 +145,8 @@ export class PromoteReleaseBundleLoader
                 issNum,
                 defaultBranch,
               ),
-            loadCrossRepoParentTarget: async () =>
-              this.parent.resolveCrossRepoParentTarget?.(repo, issNum) ?? null,
+            loadCrossRepoParentTarget: () =>
+              this.parent.resolveCrossRepoParentTarget(repo, issNum),
           }
         : {}),
     };

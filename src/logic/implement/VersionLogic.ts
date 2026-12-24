@@ -23,29 +23,24 @@ const collectValidSemVers = (tags: readonly string[]): SemVerVo[] =>
     .map((t) => new SemVerVo(t))
     .filter((vo) => vo.isValid());
 
-const normalizeBranchRef = (branch: BranchName | string): string => {
-  const raw = typeof branch === "string" ? branch.trim() : branch.getValue();
+const normalizeBranchRef = (branch: BranchName): string => {
+  const raw = branch.getValue().trim();
   return raw.startsWith("refs/heads/") ? raw.slice("refs/heads/".length) : raw;
 };
 
 @injectable()
 export class VersionLogic implements IVersionLogic {
-  private parseSemVer(raw: SemVerVo | string): SemVerVo {
-    const vo = raw instanceof SemVerVo ? raw : new SemVerVo(raw);
-    if (!vo.isValid()) throw new Error(`Invalid SemVer: ${String(raw)}`);
+  private ensureValidSemVer(vo: SemVerVo): SemVerVo {
+    if (!vo.isValid()) throw new Error(`Invalid SemVer: ${String(vo)}`);
     return new SemVerVo(vo.toPlainString());
   }
 
-  private parsePattern(raw?: TagBranchPatternVo | string): TagBranchPatternVo {
-    if (raw === undefined) return TagBranchPatternVo.default();
-    const vo =
-      raw instanceof TagBranchPatternVo
-        ? raw
-        : new TagBranchPatternVo(
-            typeof raw === "string" ? raw.trim() : String(raw),
-          );
+  private ensureValidPattern(
+    vo?: TagBranchPatternVo | null,
+  ): TagBranchPatternVo {
+    if (vo === undefined || vo === null) return TagBranchPatternVo.default();
     if (!vo.isValid())
-      throw new Error(`Invalid tag branch pattern: ${String(raw)}`);
+      throw new Error(`Invalid tag branch pattern: ${String(vo)}`);
     return vo;
   }
 
@@ -57,12 +52,7 @@ export class VersionLogic implements IVersionLogic {
     return new SemVerVo(latest ? latest.toPlainString() : INITIAL_SEMVER);
   }
 
-  resolveVersionBump(
-    raw?: VersionBumpVo | VersionBumpValue | string | null,
-  ): VersionBumpVo {
-    if (raw instanceof VersionBumpVo) {
-      return raw.isValid() ? raw : VersionBumpVo.fromValue(undefined);
-    }
+  resolveVersionBump(raw?: string | null): VersionBumpVo {
     if (typeof raw !== "string") return VersionBumpVo.fromValue(undefined);
     const normalized = raw.trim().toLowerCase();
     return normalized.startsWith(LABEL_PREFIX_VERSION)
@@ -70,14 +60,10 @@ export class VersionLogic implements IVersionLogic {
       : VersionBumpVo.fromValue(normalized);
   }
 
-  resolveVersionBumpFromLabels(
-    labels: readonly (LabelName | string)[],
-  ): VersionBumpVo {
+  resolveVersionBumpFromLabels(labels: readonly LabelName[]): VersionBumpVo {
     let resolved: VersionBumpVo | null = null;
     for (const label of labels) {
-      const text = (typeof label === "string" ? label : label.getValue())
-        .trim()
-        .toLowerCase();
+      const text = label.getValue().trim().toLowerCase();
       if (!text.startsWith(LABEL_PREFIX_VERSION)) continue;
       const suffix = text.slice(LABEL_PREFIX_VERSION.length);
       if (!(VERSION_BUMP_VALUES as readonly string[]).includes(suffix))
@@ -89,12 +75,14 @@ export class VersionLogic implements IVersionLogic {
   }
 
   calculateNextVersion(
-    baseVersion: SemVerVo | string,
-    bump?: VersionBumpVo | VersionBumpValue | string | null,
+    baseVersion: SemVerVo,
+    bump?: VersionBumpVo | null,
     existingTags: readonly string[] = [],
   ): SemVerVo {
-    const base = this.parseSemVer(baseVersion);
-    const resolvedBump = this.resolveVersionBump(bump);
+    const base = this.ensureValidSemVer(baseVersion);
+    const resolvedBump = bump?.isValid()
+      ? bump
+      : VersionBumpVo.fromValue(undefined);
     const released = new Set(
       collectValidSemVers(existingTags).map((v) => v.toPlainString()),
     );
@@ -104,12 +92,14 @@ export class VersionLogic implements IVersionLogic {
   }
 
   resolveTagBranch(input: ResolveTagBranchInput): TagBranchDecision {
-    const patternVo = this.parsePattern(input.pattern);
+    const patternVo = this.ensureValidPattern(input.pattern);
     const baseVersion =
       input.baseVersion !== undefined && input.baseVersion !== null
-        ? this.parseSemVer(input.baseVersion)
+        ? this.ensureValidSemVer(input.baseVersion)
         : this.extractLatestSemVer(input.tags);
-    const bump = this.resolveVersionBump(input.bump);
+    const bump = input.bump?.isValid()
+      ? input.bump
+      : VersionBumpVo.fromValue(undefined);
     const version = this.calculateNextVersion(baseVersion, bump, input.tags);
     const branch = new BranchName(patternVo.expand(version.toPlainString()));
     if (!branch.isValid()) {

@@ -309,7 +309,6 @@ export class KanbanPresenter implements IKanbanPresenter {
         field &&
         isStatusField &&
         status?.isSync() &&
-        typeof this.boardApi.ensureSingleSelectOption === "function" &&
         (!option ||
           (option.color &&
             option.color.getValue().trim().toUpperCase() !==

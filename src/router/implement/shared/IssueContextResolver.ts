@@ -8,10 +8,13 @@ import type {
   IssueContextDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
+  toLabelNameList,
+  toOptionalLabelName,
+} from "../../../../core/entities/utility/index.ts";
+import {
   BodyVo,
   IssueNumber,
   ItemStateVo,
-  LabelName,
   type RepositorySlug,
   TextVo,
   TrackerScopeVo,
@@ -46,9 +49,8 @@ export class IssueContextResolver implements IIssueContextResolver {
     events?: readonly ClientIssueEventDto[],
     triggerLabel = "",
   ): IssueContextDto {
-    const labels = raw.labels.map((n) =>
-        n instanceof LabelName ? n : new LabelName(n),
-      ),
+    const labels = toLabelNameList(raw.labels),
+      triggerLabelVo = toOptionalLabelName(triggerLabel),
       risk = this.riskLogic.extractRiskFromLabels(labels),
       untrusted = raw.untrusted === true;
     return {
@@ -65,7 +67,7 @@ export class IssueContextResolver implements IIssueContextResolver {
       status: this.kanbanLogic.resolveLatestStatus(
         labels,
         events,
-        triggerLabel,
+        triggerLabelVo,
       ),
       impact: risk.impact,
       severity: risk.severity,
@@ -123,10 +125,9 @@ export class IssueContextResolver implements IIssueContextResolver {
         ev === undefined ? this.configSource.readEventPayload() : ev,
       evIssue = payload?.issue;
     if (evIssue?.issueNumber.equals(num)) {
-      const names = evIssue.labels.map((l) => l.getValue()),
-        events = this.kanbanLogic.needsEventsForDisambiguation(
-          names,
-          triggerLabel,
+      const events = this.kanbanLogic.needsEventsForDisambiguation(
+          evIssue.labels,
+          toOptionalLabelName(triggerLabel),
         )
           ? await this.fetchIssueEvents(repo, num)
           : [],

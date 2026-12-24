@@ -11,7 +11,7 @@ export interface IClientRunContext {
   repository(): RepositorySlug;
   runUrl(repository?: RepositorySlug): TextVo;
   outputFilePath(): Nullable<TextVo>;
-  stepSummaryFilePath?(): Nullable<TextVo>;
+  stepSummaryFilePath(): Nullable<TextVo>;
   resolveDefaultBranch(
     repository: RepositorySlug,
     eventPayload?: Nullable<ClientEventPayloadDto>,

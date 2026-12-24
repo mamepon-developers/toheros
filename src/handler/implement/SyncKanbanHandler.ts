@@ -5,11 +5,13 @@ import type {
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, ok } from "../../../core/entities/errors/index.ts";
+import { toOptionalLabelName } from "../../../core/entities/utility/index.ts";
 import type { IssueNumber } from "../../../core/entities/vo/index.ts";
 import { FlagVo } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IParentAggregationLogic } from "../../logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
@@ -34,8 +36,10 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter?: IPullRequestPresenter,
-    @inject(DI_TYPES.ProjectLogic)
-    private readonly projectLogic?: IProjectLogic,
+    @inject(DI_TYPES.BranchNamingLogic)
+    private readonly branchNamingLogic?: IBranchNamingLogic,
+    @inject(DI_TYPES.ParentAggregationLogic)
+    private readonly parentAggregationLogic?: IParentAggregationLogic,
     @inject(DI_TYPES.VersionLogic)
     private readonly versionLogic?: IVersionLogic,
     @inject(DI_TYPES.IssuePresenter)
@@ -59,10 +63,11 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
         ? await ctx.loadLatestIssue().catch(() => ctx.issue)
         : ctx.issue,
       waitStatus = this.stateTransition.resolveFailureStatus("implementer"),
+      triggerLabelVo = toOptionalLabelName(ctx.triggerLabel),
       latestStatus = this.kanbanLogic.resolveLatestStatus(
         latest.labels,
         ctx.issueEvents,
-        ctx.triggerLabel,
+        triggerLabelVo,
       ),
       linkedPullRequestMerged =
         ctx.linkedPullRequestMerged ??
@@ -109,7 +114,7 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     };
     const intent = this.kanbanLogic.resolveKanbanSyncIntent({
       eventAction: ctx.eventAction,
-      triggerLabel: ctx.triggerLabel,
+      triggerLabel: triggerLabelVo,
       currentLabels: latest.labels,
       issueEvents: ctx.issueEvents,
       hasParent: ctx.hasParent,
@@ -125,7 +130,8 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
         {
           stateTransition: this.stateTransition,
           prPresenter: this.prPresenter,
-          projectLogic: this.projectLogic,
+          branchNamingLogic: this.branchNamingLogic,
+          parentAggregationLogic: this.parentAggregationLogic,
           versionLogic: this.versionLogic,
           issuePresenter: this.issuePresenter,
         },
@@ -176,7 +182,8 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
     const supportDeps = {
       stateTransition: this.stateTransition,
       prPresenter: this.prPresenter,
-      projectLogic: this.projectLogic,
+      branchNamingLogic: this.branchNamingLogic,
+      parentAggregationLogic: this.parentAggregationLogic,
       versionLogic: this.versionLogic,
       issuePresenter: this.issuePresenter,
     };

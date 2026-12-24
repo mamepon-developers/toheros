@@ -10,6 +10,11 @@ import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomp
 import type { IDeployAndDiscoverHandler } from "../src/handler/interfaces/IDeployAndDiscoverHandler.ts";
 import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import {
+  createDecomposeProjectContext,
+  createDeployAndDiscoverContext,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 
@@ -100,11 +105,13 @@ describe("Planning handlers i18n", () => {
         impact: null,
         severity: null,
       };
-    const res = await h.spec.handle({
-      eventAction: "labeled",
-      issue,
-      config: enCfg,
-    });
+    const res = await h.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue,
+        config: enCfg,
+      }),
+    );
     assert.equal(res.success && res.data?.outcome.getValue(), "written");
     assert.match(h.bodies[0], /## 1\. Overview[\s\S]*pass without errors\./);
 
@@ -113,11 +120,13 @@ describe("Planning handlers i18n", () => {
       severity: "Low",
       needs_human_decision: true,
     });
-    const resB = await hB.spec.handle({
-      eventAction: "labeled",
-      issue,
-      config: enCfg,
-    });
+    const resB = await hB.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue,
+        config: enCfg,
+      }),
+    );
     assert.equal(resB.success && resB.data?.outcome.getValue(), "written");
     assert.equal(hB.comments.length, 1);
     assert.match(hB.comments[0], /Human decision required/);
@@ -135,11 +144,13 @@ describe("Planning handlers i18n", () => {
       labels: [new vo.LabelName("AI"), new vo.LabelName("status:taskgroup")],
       status: vo.KanbanStatus.TaskGroup,
     };
-    const dec = await hD.dec.handle({
-      issue: parent,
-      defaultBranch: new vo.BranchName("develop"),
-      config: enCfg,
-    });
+    const dec = await hD.dec.handle(
+      createDecomposeProjectContext({
+        issue: parent,
+        defaultBranch: new vo.BranchName("develop"),
+        config: enCfg,
+      }),
+    );
     assert.equal(dec.success && dec.data?.outcome.getValue(), "decomposed");
     assert.match(
       hD.bodies[0],
@@ -160,27 +171,31 @@ describe("Planning handlers i18n", () => {
       },
       enLoopOff = enCfg;
     const hOk = buildHarness({});
-    await hOk.dep.handle({
-      ...baseDep,
-      config: {
-        ...enLoopOff,
-        loop: { ...enLoopOff.loop, enabled: new vo.FlagVo(false) },
-      },
-    });
+    await hOk.dep.handle(
+      createDeployAndDiscoverContext({
+        ...baseDep,
+        config: {
+          ...enLoopOff,
+          loop: { ...enLoopOff.loop, enabled: new vo.FlagVo(false) },
+        },
+      }),
+    );
     assert.match(hOk.comments[0], /smoke health check succeeded/);
 
     const hErr = buildHarness({}, true);
-    await hErr.dep.handle({
-      ...baseDep,
-      config: {
-        ...enCfg,
-        commands: vo.RepoCommandsVo.fromPlain({
-          ...enCfg.commands.toPlain(),
-          smokeTest: "run",
-        }),
-      },
-      runUrl: "https://e/run/9",
-    });
+    await hErr.dep.handle(
+      createDeployAndDiscoverContext({
+        ...baseDep,
+        config: {
+          ...enCfg,
+          commands: vo.RepoCommandsVo.fromPlain({
+            ...enCfg.commands.toPlain(),
+            smokeTest: "run",
+          }),
+        },
+        runUrl: "https://e/run/9",
+      }),
+    );
     assert.match(hErr.comments[0], /run log: https:\/\/e\/run\/9/);
   });
 
@@ -218,11 +233,13 @@ describe("Planning handlers i18n", () => {
       impact: null,
       severity: null,
     };
-    await h.spec.handle({
-      eventAction: "labeled",
-      issue: blankIssue,
-      config: enCfg,
-    });
+    await h.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue: blankIssue,
+        config: enCfg,
+      }),
+    );
     assert.equal(h.promptVars[0]?.OUTPUT_LANGUAGE, "English");
     assert.equal(h.promptVars[0]?.ISSUE_NOTES, "(none)");
     assert.equal(h.promptVars[0]?.MAX_CHANGED_FILES, "unlimited");
@@ -230,11 +247,13 @@ describe("Planning handlers i18n", () => {
     assert.match(h.bodies[0], /## 1\. Overview[\s\S]*EN overview/);
 
     const hSpecErr = buildHarness({}, false, true);
-    const errRes = await hSpecErr.spec.handle({
-      eventAction: "labeled",
-      issue: blankIssue,
-      config: enCfg,
-    });
+    const errRes = await hSpecErr.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue: blankIssue,
+        config: enCfg,
+      }),
+    );
     assert.equal(errRes.success, false);
     assert.match(
       hSpecErr.comments[0],
@@ -242,14 +261,16 @@ describe("Planning handlers i18n", () => {
     );
 
     const hDisc = buildHarness({ title: "fix: discovered task" });
-    await hDisc.dep.handle({
-      repository: REPO,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-      discoverOnly: true,
-      config: enCfg,
-    });
+    await hDisc.dep.handle(
+      createDeployAndDiscoverContext({
+        repository: REPO,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+        discoverOnly: true,
+        config: enCfg,
+      }),
+    );
     assert.equal(
       hDisc.promptVars[0]?.FOCUS_AREAS,
       "Entire repository (excluding protected paths)",
@@ -293,16 +314,20 @@ describe("Planning handlers i18n", () => {
       status: vo.KanbanStatus.TaskGroup,
     };
 
-    await h.spec.handle({
-      eventAction: "labeled",
-      issue: specIssue,
-      config: finiteCfg,
-    });
-    await h.dec.handle({
-      issue: projectIssue,
-      defaultBranch: new vo.BranchName("develop"),
-      config: finiteCfg,
-    });
+    await h.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue: specIssue,
+        config: finiteCfg,
+      }),
+    );
+    await h.dec.handle(
+      createDecomposeProjectContext({
+        issue: projectIssue,
+        defaultBranch: new vo.BranchName("develop"),
+        config: finiteCfg,
+      }),
+    );
     assert.equal(h.promptVars[0]?.MAX_CHANGED_FILES, "5");
     assert.equal(h.promptVars[1]?.MAX_CHANGED_FILES, "5");
 
@@ -314,16 +339,20 @@ describe("Planning handlers i18n", () => {
         gate2: { maxChangedFiles: null },
       },
     });
-    await h.spec.handle({
-      eventAction: "labeled",
-      issue: specIssue,
-      config: unlimitedCfg,
-    });
-    await h.dec.handle({
-      issue: projectIssue,
-      defaultBranch: new vo.BranchName("develop"),
-      config: unlimitedCfg,
-    });
+    await h.spec.handle(
+      createWriteSpecContext({
+        eventAction: "labeled",
+        issue: specIssue,
+        config: unlimitedCfg,
+      }),
+    );
+    await h.dec.handle(
+      createDecomposeProjectContext({
+        issue: projectIssue,
+        defaultBranch: new vo.BranchName("develop"),
+        config: unlimitedCfg,
+      }),
+    );
     assert.equal(h.promptVars[2]?.MAX_CHANGED_FILES, "unlimited");
     assert.equal(h.promptVars[3]?.MAX_CHANGED_FILES, "unlimited");
   });

@@ -22,9 +22,7 @@ export async function runRevisePrFlow(
   const thought = await h.think(ctx, prep.data);
   if (!thought.success || !thought.data) {
     const msg = (!thought.success && thought.message) || "Think stage failed.";
-    return h.failThink
-      ? h.failThink(ctx, msg)
-      : err.fail(err.ErrorCode.InternalError, msg);
+    return h.failThink(ctx, msg);
   }
   return h.apply(ctx, prep.data, thought.data);
 }

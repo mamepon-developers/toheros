@@ -22,9 +22,11 @@ import {
   TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
 import type { IHierarchyTermLogic } from "../../logic/interfaces/IHierarchyTermLogic.ts";
-import type { IProjectLogic } from "../../logic/interfaces/IProjectLogic.ts";
+import type { IParentAggregationLogic } from "../../logic/interfaces/IParentAggregationLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
+import type { ISyncLogic } from "../../logic/interfaces/ISyncLogic.ts";
 import type { IVersionLogic } from "../../logic/interfaces/IVersionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
@@ -38,7 +40,11 @@ export class AdvanceParentProjectHandler
   implements IAdvanceParentProjectHandler
 {
   constructor(
-    @inject(DI_TYPES.ProjectLogic) private readonly projectLogic: IProjectLogic,
+    @inject(DI_TYPES.ParentAggregationLogic)
+    private readonly parentAggregationLogic: IParentAggregationLogic,
+    @inject(DI_TYPES.SyncLogic) private readonly syncLogic: ISyncLogic,
+    @inject(DI_TYPES.BranchNamingLogic)
+    private readonly branchNamingLogic: IBranchNamingLogic,
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.IssuePresenter)
@@ -85,7 +91,9 @@ export class AdvanceParentProjectHandler
       };
     const parentRepository = ctx.parentRepository ?? ctx.repository,
       role =
-        this.hierarchyTerm?.resolveRepositoryRole(ctx.config.repositories) ??
+        (this.hierarchyTerm
+          ? this.hierarchyTerm.resolveRepositoryRole(ctx.config.repositories)
+          : undefined) ??
         ctx.config.repositories?.role ??
         ((ctx.config.repositories?.children.length ?? 0) > 0
           ? RepositoryHierarchyRoleVo.Parent
@@ -98,9 +106,9 @@ export class AdvanceParentProjectHandler
         issueNumber: s.issueNumber,
         labels: s.labels,
         state: s.state,
-        ...(isCrossRepo(s) ? { repository: s.repository.getValue() } : {}),
+        ...(isCrossRepo(s) ? { repository: s.repository } : {}),
       })),
-      agg = this.projectLogic.aggregateParentStatus({
+      agg = this.parentAggregationLogic.aggregateParentStatus({
         parentLabels: parent.labels,
         parentEvents: ctx.parentEvents,
         parentBody: parent.body,
@@ -109,8 +117,8 @@ export class AdvanceParentProjectHandler
       syncParent = async (st: NonNullable<typeof agg.status>) => {
         if (agg.currentStatus?.equals(st)) return;
         const from = agg.currentStatus;
-        if (from)
-          this.stateTransition?.assertValidTransition(
+        if (from && this.stateTransition)
+          this.stateTransition.assertValidTransition(
             "advance-parent",
             from,
             st,
@@ -149,7 +157,7 @@ export class AdvanceParentProjectHandler
           ...configuredBoardOption(ctx.config.board),
           status:
             agg.status ??
-            this.projectLogic.resolveTerminalStatus({
+            this.parentAggregationLogic.resolveTerminalStatus({
               currentLabels: parent.labels,
               subIssueCount: subIssues.length,
             }),
@@ -168,15 +176,17 @@ export class AdvanceParentProjectHandler
           integrationPrNumber: null,
         });
       };
-    this.stateTransition?.getRulesForStage("advance-parent");
+    if (this.stateTransition) {
+      this.stateTransition.getRulesForStage("advance-parent");
+    }
     if (
-      this.projectLogic.isSyncParentIssue?.({
+      this.syncLogic.isSyncParentIssue({
         parentLabels: parent.labels,
         parentEvents: ctx.parentEvents,
         parentBody: parent.body,
       })
     ) {
-      const syncCompletion = this.projectLogic.evaluateSyncParentCompletion({
+      const syncCompletion = this.syncLogic.evaluateSyncParentCompletion({
         parentRepository,
         parentState: parent.state,
         parentLabels: parent.labels,
@@ -190,7 +200,7 @@ export class AdvanceParentProjectHandler
           integrationPrNumber: null,
         });
       }
-      const terminalStatus = this.projectLogic.resolveTerminalStatus({
+      const terminalStatus = this.parentAggregationLogic.resolveTerminalStatus({
           currentLabels: parent.labels,
           issueEvents: ctx.parentEvents,
           issueBody: parent.body,
@@ -212,8 +222,12 @@ export class AdvanceParentProjectHandler
           nextBody,
           parentScope,
         );
-      if (agg.currentStatus && !agg.currentStatus.equals(terminalStatus)) {
-        this.stateTransition?.assertValidTransition(
+      if (
+        agg.currentStatus &&
+        !agg.currentStatus.equals(terminalStatus) &&
+        this.stateTransition
+      ) {
+        this.stateTransition.assertValidTransition(
           "advance-parent",
           agg.currentStatus,
           terminalStatus,
@@ -236,13 +250,14 @@ export class AdvanceParentProjectHandler
         integrationPrNumber: null,
       });
     }
-    const completion = this.projectLogic.evaluateParentProjectCompletion({
-      parentState: parent.state,
-      parentLabels: parent.labels,
-      parentEvents: ctx.parentEvents,
-      parentBody: parent.body,
-      subIssues: subSummaries,
-    });
+    const completion =
+      this.parentAggregationLogic.evaluateParentProjectCompletion({
+        parentState: parent.state,
+        parentLabels: parent.labels,
+        parentEvents: ctx.parentEvents,
+        parentBody: parent.body,
+        subIssues: subSummaries,
+      });
     if (!completion.shouldComplete) {
       const open = parent.state.getValue().trim().toLowerCase() !== "closed";
       if (open && !agg.isTerminalParent.getValue() && agg.status)
@@ -253,19 +268,20 @@ export class AdvanceParentProjectHandler
       });
     }
 
-    const expectedBranch = this.projectLogic.buildProjectBaseBranch(
+    const expectedBranch = this.branchNamingLogic.buildProjectBaseBranch(
       parent.issueNumber,
       ctx.config.branches.projectBase,
     );
     const projectBranchExists =
       integrationBranch?.equals(expectedBranch) ?? false;
-    const decision = this.projectLogic.evaluateProjectIntegrationAction({
-      projectBranchExists,
-      existingIntegrationPrNumber: ctx.existingIntegrationPrNumber,
-      ...(crossRepo || !agg.isGroupParent.getValue()
-        ? { completeWithoutIntegrationBranch: true }
-        : {}),
-    });
+    const decision =
+      this.parentAggregationLogic.evaluateProjectIntegrationAction({
+        projectBranchExists,
+        existingIntegrationPrNumber: ctx.existingIntegrationPrNumber,
+        ...(crossRepo || !agg.isGroupParent.getValue()
+          ? { completeWithoutIntegrationBranch: true }
+          : {}),
+      });
 
     if (
       decision.action.equals(

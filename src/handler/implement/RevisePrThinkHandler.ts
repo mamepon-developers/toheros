@@ -53,7 +53,7 @@ import { DI_TYPES } from "../../DITypes.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
-import type { IPrMergeLogic } from "../../logic/interfaces/IPrMergeLogic.ts";
+import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
 import type {
@@ -69,7 +69,8 @@ const toErrText = (e: unknown): string | null =>
 export class RevisePrThinkHandler implements IRevisePrThinkHandler {
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
-    @inject(DI_TYPES.PrMergeLogic) private readonly prMergeLogic: IPrMergeLogic,
+    @inject(DI_TYPES.RevisionLogic)
+    private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
     @inject(DI_TYPES.ClaudeRepository)
     private readonly claudeRepo: IClaudeRepository,
@@ -175,7 +176,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       replyTargets =
         ctx.isCiFailureTrigger?.getValue() && !targetRev && !ctx.targetReviewId
           ? []
-          : this.prMergeLogic.selectRevisionReplyTargetComments(
+          : this.revisionLogic.selectRevisionReplyTargetComments(
               ctx.inlineComments,
               targetRev?.id ?? ctx.targetReviewId,
             );
@@ -253,38 +254,36 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       if (!prepared.expectedRemote)
         throw new Error("prepare did not record the PR head SHA.");
       if (artifactDir) {
-        if (typeof this.git.remoteBranchSha === "function") {
-          const currentRemote = this.git.remoteBranchSha(
-            ctx.pullRequest.headBranch,
-            { cwd },
+        const currentRemote = this.git.remoteBranchSha(
+          ctx.pullRequest.headBranch,
+          { cwd },
+        );
+        if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
+          const emptyArtifact: PatchArtifactDto = {
+              baseSha: prepared.expectedRemote,
+              patch: new TextVo(""),
+              changedFiles: [],
+              modeChanges: [],
+            },
+            staleThinkResult: ThinkResultDto = {
+              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
+              status: ThinkResultStatusVo.Success,
+              qualityGates: [],
+              acceptanceCriteria: [],
+            },
+            paths = resolveRevisePrArtifactPaths(artifactDir);
+          mkdirSync(artifactDir, { recursive: true });
+          writeFileSync(
+            paths.patchPath,
+            serializePatchArtifact(emptyArtifact),
+            "utf8",
           );
-          if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
-            const emptyArtifact: PatchArtifactDto = {
-                baseSha: prepared.expectedRemote,
-                patch: new TextVo(""),
-                changedFiles: [],
-                modeChanges: [],
-              },
-              staleThinkResult: ThinkResultDto = {
-                schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-                status: ThinkResultStatusVo.Success,
-                qualityGates: [],
-                acceptanceCriteria: [],
-              },
-              paths = resolveRevisePrArtifactPaths(artifactDir);
-            mkdirSync(artifactDir, { recursive: true });
-            writeFileSync(
-              paths.patchPath,
-              serializePatchArtifact(emptyArtifact),
-              "utf8",
-            );
-            writeFileSync(
-              paths.thinkResultPath,
-              serializeThinkResult(staleThinkResult),
-              "utf8",
-            );
-            return ok(ErrorCode.Success, emptyArtifact);
-          }
+          writeFileSync(
+            paths.thinkResultPath,
+            serializeThinkResult(staleThinkResult),
+            "utf8",
+          );
+          return ok(ErrorCode.Success, emptyArtifact);
         }
         this.shell.setupPackageManager(
           {
