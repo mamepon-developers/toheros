@@ -252,7 +252,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       ).writeOutputs({ "pm-enabled": "true", "pm-paths": "/a\n/b" }, outPath);
       assert.match(
         readFileSync(outPath, "utf8"),
-        /pm-enabled=true\npm-paths<<__AI_LOOP_EOF__\n\/a\n\/b\n__AI_LOOP_EOF__\n/,
+        /pm-enabled=true\npm-paths<<__TOHEROS_EOF__\n\/a\n\/b\n__TOHEROS_EOF__\n/,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

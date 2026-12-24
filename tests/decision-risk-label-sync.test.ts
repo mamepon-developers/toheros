@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import type {
-  AiLoopConfigDto,
   IssueContextDto,
   KanbanLabelSyncRequestDto,
   PatchArtifactDto,
   PullRequestContextDto,
   ThinkResultDto,
+  ToherosConfigDto,
 } from "../core/entities/dto/index.ts";
 import {
   serializePatchArtifact,
@@ -88,7 +88,7 @@ const withTmpDir = async <T>(fn: (dir: string) => Promise<T>): Promise<T> => {
   }
 };
 
-const allowMediumMediumConfig = (c = createContainer({})): AiLoopConfigDto =>
+const allowMediumMediumConfig = (c = createContainer({})): ToherosConfigDto =>
   c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
     guardrails: {
       gate1: {
@@ -155,7 +155,7 @@ const writeValidPatchAndThink = (
 const runImplementDecideAndApply = async (opts: {
   readonly dir: string;
   readonly issue: IssueContextDto;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly deciderOutput?: unknown;
   readonly deciderError?: Error;
   readonly overrideDecisionJson?: string;

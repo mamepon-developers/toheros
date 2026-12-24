@@ -215,8 +215,10 @@ describe("ImplementBundleLoader", () => {
         waitReason: "human_decision_required",
         estimatedImpact: "High",
         estimatedSeverity: "Medium",
-        candidatePaths: [".github/workflows/reusable-implementer.yml"],
-        protectedCandidatePaths: [".github/workflows/reusable-implementer.yml"],
+        candidatePaths: [".github/workflows/reusable-issue-implement.yml"],
+        protectedCandidatePaths: [
+          ".github/workflows/reusable-issue-implement.yml",
+        ],
         bypassed: false,
       });
       const waited = await mk({

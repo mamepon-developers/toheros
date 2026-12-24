@@ -14,7 +14,6 @@ import type {
   Gate2ConfigVo,
   Gate3ConfigVo,
   LabelName,
-  Nullable,
   PositiveIntVo,
   PullRequestTemplatesVo,
   PullRequestTemplateVo,
@@ -63,8 +62,6 @@ export interface GuardrailsConfigDto {
   readonly gate1: Gate1ConfigVo;
   readonly gate2: Gate2ConfigVo;
   readonly gate3: Gate3ConfigVo;
-  readonly maxChangedFiles: Nullable<PositiveIntVo>;
-  readonly maxChangedLines: Nullable<PositiveIntVo>;
   readonly maxReviewIterations: PositiveIntVo;
   readonly autoRebaseOnConflict: FlagVo;
   readonly protectedGlobs: readonly TextVo[];
@@ -130,8 +127,8 @@ export interface RepositoryHierarchyConfigDto {
   readonly parents: readonly RepositoryLinkDto[];
 }
 
-/** Fully-resolved `toheros.json` passed between layers. */
-export interface AiLoopConfigDto {
+/** Fully-resolved `.github/toheros.config.json` passed between layers. */
+export interface ToherosConfigDto {
   readonly aiLabel: LabelName;
   readonly language: TitleVo;
   /** 外部チケットキー接頭辞（例: `PROJ`）。空文字は従来の `#123` 形式。 */

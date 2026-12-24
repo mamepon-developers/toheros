@@ -158,14 +158,14 @@ describe("ProjectLogic.resolveChildTaskDependencyGraph（クリティカルパ�
     assert.deepEqual(g.criticalPath, [1, 2]);
   });
 
-  it("全タスクで depends_on が無い旧形式は直列チェーンにフォールバックする", () => {
+  it("全タスクで depends_on が未指定・非配列の場合は直列フォールバックせず空依存 [] になる", () => {
     const g = logic().resolveChildTaskDependencyGraph([
       task("a"),
       { title: "b", depends_on: null },
       task("c"),
     ]);
-    assert.deepEqual(g.dependencies, [[], [0], [1]]);
-    assert.deepEqual(g.criticalPath, [0, 1, 2]);
+    assert.deepEqual(g.dependencies, [[], [], []]);
+    assert.deepEqual(g.criticalPath, [0]);
   });
 
   it("自分自身・後続・範囲外・非数値・重複は例外なく除外する", () => {
@@ -222,7 +222,7 @@ describe("DecomposeProjectHandler のクリティカルパス表示", () => {
       const res = await h.decomposer.handle(
         createDecomposeProjectContext({
           issue: h.issue,
-          config: h.configLogic.normalizeConfig({ locale }),
+          config: h.configLogic.normalizeConfig({ language: locale }),
           defaultBranch: new BranchName("main"),
         }),
       );

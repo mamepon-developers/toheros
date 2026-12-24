@@ -4,13 +4,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import * as coreConstants from "../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   ClientItemStateDto,
-  GitHubItemStateDto,
   IssueContextDto,
   ParentProjectHierarchyDto,
   PullRequestContextDto,
   ReviewGateVerdictDto,
+  ToherosConfigDto,
 } from "../core/entities/dto/index.ts";
 import {
   BodyVo,
@@ -123,7 +122,7 @@ test("context and decision DTOs are built from value objects", () => {
   assert.equal(verdict.nextStatus.getValue(), "inreview");
 });
 
-test("AiLoopConfigDto can wrap the caller-repo starter config with VO-typed fields", () => {
+test("ToherosConfigDto can wrap the caller-repo starter config with VO-typed fields", () => {
   const raw = JSON.parse(
     readFileSync(
       join(
@@ -137,7 +136,7 @@ test("AiLoopConfigDto can wrap the caller-repo starter config with VO-typed fiel
       "utf8",
     ),
   ) as Record<string, unknown>;
-  const config: AiLoopConfigDto = new ConfigLogic(
+  const config: ToherosConfigDto = new ConfigLogic(
     new BranchLogic(),
   ).normalizeConfig(raw);
   assert.equal(config.aiLabel.isValid(), true);
@@ -158,13 +157,11 @@ test("AiLoopConfigDto can wrap the caller-repo starter config with VO-typed fiel
   );
 });
 
-test("ClientItemStateDto is exported from core/entities/dto and compatible with deprecated GitHubItemStateDto", () => {
+test("ClientItemStateDto is exported from core/entities/dto and deprecated GitHubItemStateDto is removed", () => {
   const openClientState: ClientItemStateDto = ItemStateVo.Open;
-  const closedLegacyState: GitHubItemStateDto = ItemStateVo.Closed;
-  const asLegacy: GitHubItemStateDto = openClientState;
-  const asClient: ClientItemStateDto = closedLegacyState;
-  assert.equal(asLegacy.getValue(), "open");
-  assert.equal(asClient.getValue(), "closed");
+  const closedClientState: ClientItemStateDto = ItemStateVo.Closed;
+  assert.equal(openClientState.getValue(), "open");
+  assert.equal(closedClientState.getValue(), "closed");
 
   const clientDtoSrc = readFileSync(
     join(ROOT, "core", "entities", "dto", "ClientDto.ts"),
@@ -175,10 +172,7 @@ test("ClientItemStateDto is exported from core/entities/dto and compatible with 
     "utf8",
   );
   assert.match(clientDtoSrc, /export\s+type\s+ClientItemStateDto\b/);
-  assert.match(
-    workflowContextDtoSrc,
-    /@deprecated[\s\S]*export\s+type\s+GitHubItemStateDto\s*=\s*ClientItemStateDto/,
-  );
+  assert.doesNotMatch(workflowContextDtoSrc, /\bGitHubItemStateDto\b/);
 
   const collectTsFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -196,9 +190,14 @@ test("ClientItemStateDto is exported from core/entities/dto and compatible with 
   }
 });
 
-test("設定ファイルの既定パスは .github/toheros.json で、旧パスが LEGACY_CONFIG_PATH に定義されている", () => {
-  assert.equal(coreConstants.DEFAULT_CONFIG_PATH, ".github/toheros.json");
-  assert.equal(coreConstants.LEGACY_CONFIG_PATH, ".github/ai-loop.config.json");
+test("設定ファイルの既定パスは .github/toheros.config.json の単一パスで、旧パス定数は削除されている", () => {
+  assert.equal(
+    coreConstants.DEFAULT_CONFIG_PATH,
+    ".github/toheros.config.json",
+  );
+  assert.equal("LEGACY_CONFIG_PATH" in coreConstants, false);
+  assert.equal("PREVIOUS_CONFIG_PATH" in coreConstants, false);
+  assert.equal("CONFIG_PATH_CANDIDATES" in coreConstants, false);
 });
 
 test("IssueContextDto / PullRequestContextDto の title と body は VO で保持される", () => {

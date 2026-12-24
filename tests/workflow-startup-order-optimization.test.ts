@@ -43,7 +43,6 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { EvaluateGateHandler } from "../src/handler/implement/EvaluateGateHandler.ts";
 import { ImplementThinkHandler } from "../src/handler/implement/ImplementThinkHandler.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import type { IImplementApplyHandler } from "../src/handler/interfaces/IImplementHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
@@ -70,6 +69,7 @@ import {
   createMockPullRequestPresenter,
   createPromoteReleaseContext,
   createPromoteReleaseReloadableContext,
+  createWiredPromoteReleaseHandler,
 } from "./helpers/mocks.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
@@ -249,7 +249,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
       prs: ReadonlyArray<{ number: number; title?: string | null }>;
       closes?: readonly number[];
     }> = [];
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),
@@ -385,7 +385,7 @@ describe("ワークフロー起動順序・重複排除・4階層連鎖の最適
     const merged: number[] = [];
     let escalated = false;
     const sha = CommitSha.of("a".repeat(40));
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic,
       new ReleasePromotionLogic(
         new RiskLogic(kanbanLogic),

@@ -42,9 +42,9 @@ const collectMarkdownRelPaths = (rootDir: string, dir = rootDir): string[] =>
 const cleanNodeEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.TSX_TSCONFIG_PATH;
-  delete env.AI_LOOP_RESTORE_TSX_TSCONFIG;
-  delete env.AI_LOOP_ORIG_TSX_TSCONFIG_PATH;
-  delete env.AI_LOOP_ENGINE_ROOT;
+  delete env.TOHEROS_RESTORE_TSX_TSCONFIG;
+  delete env.TOHEROS_ORIG_TSX_TSCONFIG_PATH;
+  delete env.TOHEROS_ENGINE_ROOT;
   delete env.NODE_OPTIONS;
   delete env.NODE_PATH;
   return { ...env, ...extra };
@@ -197,7 +197,7 @@ describe("Engine ESM bundle (scripts/bundle-engine.mjs + Paths.ts)", () => {
       '  spawnFn: () => { throw new Error("Bundled stage must not respawn"); },',
       "});",
       "const childEnvProbe = new util.ShellExecutor().capture(",
-      `  ${JSON.stringify(`${process.execPath} -e 'process.stdout.write(JSON.stringify({ tsx: process.env.TSX_TSCONFIG_PATH ?? null, restore: process.env.AI_LOOP_RESTORE_TSX_TSCONFIG ?? null }))'`)},`,
+      `  ${JSON.stringify(`${process.execPath} -e 'process.stdout.write(JSON.stringify({ tsx: process.env.TSX_TSCONFIG_PATH ?? null, restore: process.env.TOHEROS_RESTORE_TSX_TSCONFIG ?? null }))'`)},`,
       ");",
       "process.stdout.write(JSON.stringify({",
       "  engineRoot: realpathSync(util.ENGINE_ROOT),",
@@ -253,7 +253,7 @@ describe("Engine ESM bundle (scripts/bundle-engine.mjs + Paths.ts)", () => {
     });
   });
 
-  it("honors AI_LOOP_ENGINE_ROOT override and upward root-marker search while keeping default tsx Paths unchanged", () => {
+  it("honors TOHEROS_ENGINE_ROOT override and upward root-marker search while keeping default tsx Paths unchanged", () => {
     assert.equal(ENGINE_ROOT, REPO_ROOT);
     assert.equal(PROMPTS_DIR, join(REPO_ROOT, "prompts"));
     assert.equal(TEMPLATES_DIR, join(REPO_ROOT, "templates"));
@@ -269,7 +269,7 @@ describe("Engine ESM bundle (scripts/bundle-engine.mjs + Paths.ts)", () => {
 
     assert.equal(
       resolveEngineRoot(join(customRoot, "dist"), {
-        AI_LOOP_ENGINE_ROOT: "   ",
+        TOHEROS_ENGINE_ROOT: "   ",
       }),
       customRoot,
     );
@@ -279,7 +279,7 @@ describe("Engine ESM bundle (scripts/bundle-engine.mjs + Paths.ts)", () => {
     );
     assert.equal(
       resolveEngineRoot("/nonexistent/x/y/z", {
-        AI_LOOP_ENGINE_ROOT: customRoot,
+        TOHEROS_ENGINE_ROOT: customRoot,
       }),
       resolve(customRoot),
     );
@@ -300,7 +300,7 @@ describe("Engine ESM bundle (scripts/bundle-engine.mjs + Paths.ts)", () => {
       ],
       {
         cwd: callerDir,
-        env: cleanNodeEnv({ AI_LOOP_ENGINE_ROOT: customRoot }),
+        env: cleanNodeEnv({ TOHEROS_ENGINE_ROOT: customRoot }),
         encoding: "utf8",
       },
     );

@@ -55,13 +55,18 @@ describe("統合キー language の正規化", () => {
     }
   });
 
-  it("有効な旧キー locale を優先し、不正な locale は無視する", () => {
-    const legacy = configLogic.normalizeConfig({
-      language: "Japanese",
+  it("旧キー locale は無視し、language からの導出のみを使用する", () => {
+    const legacyOnly = configLogic.normalizeConfig({
       locale: "en",
     });
+    assert.equal(legacyOnly.locale.getValue(), "ja");
+    assert.equal(legacyOnly.language.getValue(), "Japanese");
+    const legacy = configLogic.normalizeConfig({
+      language: "en",
+      locale: "ja",
+    });
     assert.equal(legacy.locale.getValue(), "en");
-    assert.equal(legacy.language.getValue(), "Japanese");
+    assert.equal(legacy.language.getValue(), "English");
     const invalid = configLogic.normalizeConfig({
       language: "ko",
       locale: "xx-invalid",

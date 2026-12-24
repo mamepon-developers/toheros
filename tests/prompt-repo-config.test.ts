@@ -101,12 +101,14 @@ describe("ConfigLogic.buildPromptRepoConfigJson", () => {
       plainGuardrails.gate1.riskMatrix,
     );
     assert.equal(
-      parsed.guardrails.maxChangedFiles,
-      plainGuardrails.maxChangedFiles,
+      parsed.guardrails.gate2.maxChangedFiles,
+      plainGuardrails.gate2.maxChangedFiles,
     );
     assert.equal(
-      parsed.guardrails.maxChangedLines,
-      plainGuardrails.maxChangedLines,
+      parsed.guardrails.gate2.maxChangedLines,
+      plainGuardrails.gate2.maxChangedLines,
     );
+    assert.equal("maxChangedFiles" in parsed.guardrails, false);
+    assert.equal("maxChangedLines" in parsed.guardrails, false);
   });
 });

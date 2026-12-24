@@ -1,11 +1,7 @@
 import { inject, injectable } from "inversify";
 import {
-  CHILD_PR_LINKS_END_MARKER,
-  CHILD_PR_LINKS_START_MARKER,
   DEFAULT_AI_LABEL,
   LABEL_HUMAN_DECISION_REQUIRED,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   UNIFIED_PR_SECTION_END_MARKER,
   UNIFIED_PR_SECTION_START_MARKER,
@@ -242,17 +238,7 @@ function extractUnifiedPrSectionState(
       UNIFIED_PR_SECTION_START_MARKER,
       UNIFIED_PR_SECTION_END_MARKER,
     ),
-    p = stripPairBlock(
-      u.stripped,
-      PR_SECTION_START_MARKER,
-      PR_SECTION_END_MARKER,
-    ),
-    c = stripPairBlock(
-      p.stripped,
-      CHILD_PR_LINKS_START_MARKER,
-      CHILD_PR_LINKS_END_MARKER,
-    ),
-    leg = stripLegacyIntegrationBlock(c.stripped);
+    leg = stripLegacyIntegrationBlock(u.stripped);
 
   const selfPrLines: string[] = [];
   let integrationLine: string | null = null;
@@ -282,15 +268,6 @@ function extractUnifiedPrSectionState(
     if (/^[-*]\s+/.test(trimmed)) {
       selfPrLines.push(trimmed);
     }
-  }
-  for (const line of p.extractedLines) {
-    const trimmed = line.trim();
-    if (/^[-*]\s+/.test(trimmed) && !selfPrLines.includes(trimmed)) {
-      selfPrLines.push(trimmed);
-    }
-  }
-  for (const line of c.extractedLines) {
-    recordChild(line);
   }
   if (!integrationLine && leg.integrationBullet) {
     const t = getDecisionItemsText(locale);

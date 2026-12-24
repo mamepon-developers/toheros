@@ -132,7 +132,7 @@ export function parseFailedCheckRuns(
 /** CI 失敗契機でスキップ確定時（自身実行・PR 未存在等）の空コンテキストを構築する（純関数）。 */
 export function buildSkippedCiRevisePrContext(
   repo: vo.RepositorySlug,
-  config: dto.AiLoopConfigDto,
+  config: dto.ToherosConfigDto,
   commitAuthor: vo.GitAuthorVo,
   runUrl: string,
   artifactDir?: string,

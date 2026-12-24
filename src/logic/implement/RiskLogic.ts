@@ -528,14 +528,8 @@ export class RiskLogic implements IRiskLogic {
       aiImpact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
       floorImpact = this.deriveMinimumImpact({
         guardrailResult,
-        maxChangedFiles:
-          g2?.maxChangedFiles !== undefined
-            ? g2.maxChangedFiles
-            : guardrails?.maxChangedFiles,
-        maxChangedLines:
-          g2?.maxChangedLines !== undefined
-            ? g2.maxChangedLines
-            : guardrails?.maxChangedLines,
+        maxChangedFiles: g2?.maxChangedFiles,
+        maxChangedLines: g2?.maxChangedLines,
         changedPaths: guardrailResult?.changedFiles,
         riskFloors: guardrails?.riskFloors,
       }),
@@ -607,14 +601,8 @@ export class RiskLogic implements IRiskLogic {
     const matrix = g2?.riskMatrix ?? DEFAULT_RISK_MATRIX_DTO,
       aiImpact = this.normalizeImpact(aiJudgeResult?.impact, "Medium"),
       aiSeverity = this.normalizeSeverity(aiJudgeResult?.severity, "Medium"),
-      maxChangedFiles =
-        g2?.maxChangedFiles !== undefined
-          ? g2.maxChangedFiles
-          : guardrails?.maxChangedFiles,
-      maxChangedLines =
-        g2?.maxChangedLines !== undefined
-          ? g2.maxChangedLines
-          : guardrails?.maxChangedLines,
+      maxChangedFiles = g2?.maxChangedFiles,
+      maxChangedLines = g2?.maxChangedLines,
       impactWithoutFloors = this.maxImpact(
         aiImpact,
         this.deriveMinimumImpact({

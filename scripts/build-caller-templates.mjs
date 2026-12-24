@@ -217,52 +217,52 @@ export const CALLER_TEMPLATE_MANIFEST = Object.freeze(
 export const EXCLUDED_TEMPLATE_PATHS = Object.freeze(
   [
     {
-      path: ".github/workflows/reusable-approve-release.yml",
+      path: ".github/workflows/reusable-board-sync.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-auto-merge-gate3.yml",
+      path: ".github/workflows/reusable-issue-decompose-group.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-deploy-and-loop.yml",
+      path: ".github/workflows/reusable-issue-decompose-project.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-implementer.yml",
+      path: ".github/workflows/reusable-issue-implement.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-kanban-sync.yml",
+      path: ".github/workflows/reusable-issue-write-spec.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-parent-project-decomposer.yml",
+      path: ".github/workflows/reusable-pr-auto-merge.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-project-decomposer.yml",
+      path: ".github/workflows/reusable-pr-review.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-review-gate.yml",
+      path: ".github/workflows/reusable-pr-revise.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-revise-pr.yml",
+      path: ".github/workflows/reusable-release-deploy.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
     {
-      path: ".github/workflows/reusable-spec-writer.yml",
+      path: ".github/workflows/reusable-release-promote.yml",
       kind: "engine-reusable-workflow",
       reason: "workflow_call で提供するエンジン本体のため生成対象外",
     },
@@ -896,8 +896,13 @@ export async function pinEngineRefInCallerTemplates(options) {
   }
 
   const escapedSlug = engineRepoSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const reusablePathsGroup = EXCLUDED_TEMPLATE_PATHS.filter(
+    (e) => e.kind === "engine-reusable-workflow",
+  )
+    .map((e) => e.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
   const pinPattern = new RegExp(
-    `(${escapedSlug}/\\.github/workflows/reusable-[A-Za-z0-9._-]+\\.yml)@[0-9a-f]{40} # v\\S+`,
+    `(${escapedSlug}/(?:${reusablePathsGroup}))@[0-9a-f]{40} # v\\S+`,
     "g",
   );
 

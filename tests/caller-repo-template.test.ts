@@ -401,7 +401,7 @@ describe("kanban-sync concurrency (#423)", () => {
   );
   const reusableWorkflow = readRepoFile(
     selfWorkflowsDir,
-    "reusable-kanban-sync.yml",
+    "reusable-board-sync.yml",
   );
   const activeLines = (yml: string): string[] =>
     yml
@@ -446,7 +446,7 @@ describe("kanban-sync concurrency (#423)", () => {
     assert.ok(callerWorkflow.includes("github.event.action == 'closed'"));
   });
 
-  it("collapses consecutive target-label syncs per Issue via job-level concurrency in reusable-kanban-sync.yml", () => {
+  it("collapses consecutive target-label syncs per Issue via job-level concurrency in reusable-board-sync.yml", () => {
     const lines = activeLines(reusableWorkflow);
     const jobsIdx = lines.findIndex((l) => /^jobs:\s*$/.test(l));
     assert.ok(jobsIdx >= 0, "jobs: section exists");

@@ -226,43 +226,44 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
     }
   });
 
-  it("gate2 の上限値が未設定の場合はトップレベルの maxChangedFiles / maxChangedLines にフォールバックし、設定時は gate2 を優先する", () => {
-    const fallbackOverFiles = logic.evaluateGate2({
+  it("gate2 の上限値が未設定（または null 無制限）の場合は上限引き上げを行わず、gate2 設定時はその上限を適用する", () => {
+    const unsetWithin = logic.evaluateGate2({
       guardrailResult: guard(true, 11, 100),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: {},
-        maxChangedFiles: new PositiveIntVo(10),
-        maxChangedLines: new PositiveIntVo(200),
       },
     });
-    assert.equal(fallbackOverFiles.impact.equals(RiskImpact.High), true);
-    assert.equal(fallbackOverFiles.eligible.getValue(), false);
+    assert.equal(unsetWithin.impact.equals(RiskImpact.Low), true);
+    assert.equal(unsetWithin.eligible.getValue(), true);
 
-    const fallbackOverLines = logic.evaluateGate2({
+    const gate2OverFiles = logic.evaluateGate2({
+      guardrailResult: guard(true, 11, 100),
+      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
+      guardrails: {
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(10),
+          maxChangedLines: new PositiveIntVo(200),
+        },
+      },
+    });
+    assert.equal(gate2OverFiles.impact.equals(RiskImpact.High), true);
+    assert.equal(gate2OverFiles.eligible.getValue(), false);
+
+    const gate2OverLines = logic.evaluateGate2({
       guardrailResult: guard(true, 5, 201),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
-        maxChangedFiles: new PositiveIntVo(10),
-        maxChangedLines: new PositiveIntVo(200),
+        gate2: {
+          maxChangedFiles: new PositiveIntVo(10),
+          maxChangedLines: new PositiveIntVo(200),
+        },
       },
     });
-    assert.equal(fallbackOverLines.impact.equals(RiskImpact.High), true);
-    assert.equal(fallbackOverLines.eligible.getValue(), false);
+    assert.equal(gate2OverLines.impact.equals(RiskImpact.High), true);
+    assert.equal(gate2OverLines.eligible.getValue(), false);
 
-    const fallbackWithin = logic.evaluateGate2({
-      guardrailResult: guard(true, 10, 200),
-      aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
-      guardrails: {
-        gate2: {},
-        maxChangedFiles: new PositiveIntVo(10),
-        maxChangedLines: new PositiveIntVo(200),
-      },
-    });
-    assert.equal(fallbackWithin.impact.equals(RiskImpact.Low), true);
-    assert.equal(fallbackWithin.eligible.getValue(), true);
-
-    const gate2Priority = logic.evaluateGate2({
+    const gate2Within = logic.evaluateGate2({
       guardrailResult: guard(true, 25, 500),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
@@ -270,20 +271,16 @@ describe("RiskLogic.evaluateGate2: AI 判定 Impact と下限 Impact の高い�
           maxChangedFiles: new PositiveIntVo(40),
           maxChangedLines: new PositiveIntVo(800),
         },
-        maxChangedFiles: new PositiveIntVo(10),
-        maxChangedLines: new PositiveIntVo(200),
       },
     });
-    assert.equal(gate2Priority.impact.equals(RiskImpact.Low), true);
-    assert.equal(gate2Priority.eligible.getValue(), true);
+    assert.equal(gate2Within.impact.equals(RiskImpact.Low), true);
+    assert.equal(gate2Within.eligible.getValue(), true);
 
     const gate2ExplicitUnlimited = logic.evaluateGate2({
       guardrailResult: guard(true, 25, 500),
       aiJudgeResult: { impact: "Low", severity: "Low", spec_aligned: true },
       guardrails: {
         gate2: { maxChangedFiles: null, maxChangedLines: null },
-        maxChangedFiles: new PositiveIntVo(10),
-        maxChangedLines: new PositiveIntVo(200),
       },
     });
     assert.equal(gate2ExplicitUnlimited.impact.equals(RiskImpact.Low), true);

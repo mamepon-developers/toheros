@@ -1,10 +1,10 @@
 import type {
-  AiLoopConfigDto,
   ChildDiscoveryAcceptanceDto,
   DiscoveredFromChildrenConfigDto,
   LoopConfigDto,
   ParentDiscoveryQuotaDecisionDto,
   RepositoryHierarchyConfigDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type {
   BodyVo,
@@ -42,7 +42,7 @@ export interface IDiscoveryLogic {
    * `parentConfig` は正規化済みの親設定で、読めない場合は `null`。
    */
   evaluateChildDiscoveryAcceptance(
-    parentConfig: Pick<AiLoopConfigDto, "loop" | "repositories"> | null,
+    parentConfig: Pick<ToherosConfigDto, "loop" | "repositories"> | null,
     child: RepositorySlug,
   ): ChildDiscoveryAcceptanceDto;
   /** 起票先（`repositories.parents` の先頭。未設定・空配列なら自リポジトリ）。 */

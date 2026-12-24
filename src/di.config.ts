@@ -6,7 +6,7 @@ import { Container } from "inversify";
 import {
   CLAUDE_CLI_CACHE_DIR_SUFFIX,
   CLAUDE_CODE_NPM_PACKAGE,
-  CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
   DEFAULT_TRACKER_PROVIDER,
 } from "../core/entities/constants/index.ts";
 import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
@@ -143,8 +143,8 @@ import { WorkspaceFileReader } from "./workspace/implement/WorkspaceFileReader.t
 /**
  * Builds the lazy Claude Code CLI setup: detects `claude` on PATH, plans via
  * `ICacheLogic.planClaudeCliInstall`, installs when needed and prepends the bin dir to `PATH`.
- * The cache prefix honours `AI_LOOP_CLAUDE_CLI_PREFIX` (passed by `reusable-*.yml`) first, then the
- * legacy `CLAUDE_CLI_CACHE_PREFIX`. `pathEnv` stays `process.env` because the OIDC auth env is built from it.
+ * The cache prefix honours `TOHEROS_CLAUDE_CLI_PREFIX` (passed by `reusable-*.yml`).
+ * `pathEnv` stays `process.env` because the OIDC auth env is built from it.
  */
 export function createClaudeCliSetup(
   cacheLogic: ICacheLogic,
@@ -155,8 +155,7 @@ export function createClaudeCliSetup(
 ): ClaudeCliSetupFn {
   return () => {
     const prefix = (
-      env.AI_LOOP_CLAUDE_CLI_PREFIX ??
-      env.CLAUDE_CLI_CACHE_PREFIX ??
+      env.TOHEROS_CLAUDE_CLI_PREFIX ??
       `${homedir()}${CLAUDE_CLI_CACHE_DIR_SUFFIX}`
     ).trim();
     let claudeOnPath = false;
@@ -185,10 +184,7 @@ export function resolveTrackerProvider(
 ): TrackerProvider {
   const logic = new ConfigLogic(new BranchLogic());
   try {
-    const p =
-      env.STAGE_CONFIG_PATH ||
-      (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
+    const p = env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     if (!existsSync(p)) return DEFAULT_TRACKER_PROVIDER;
     return logic
       .normalizeConfig(logic.parseConfigJson(readFileSync(p, "utf8"), p))
@@ -496,18 +492,11 @@ export function buildFullContainer(
   return buildApplyContainer(env);
 }
 
-/** 互換用: 従来の 1 ジョブ構成（Think + Apply の全バインド）。 */
-export function buildLegacyContainer(
-  env: NodeJS.ProcessEnv = process.env,
-): Container {
-  return buildFullContainer(env);
-}
-
-/** 既存呼び出し互換: 統合コンテナを返す。 */
+/** 統合コンテナを返す。 */
 export function createContainer(
   env: NodeJS.ProcessEnv = process.env,
 ): Container {
-  return buildLegacyContainer(env);
+  return buildFullContainer(env);
 }
 
 export type RunWorkflowStageOptions = {
@@ -548,10 +537,7 @@ function loadTranslateReadmeContext(
   env: NodeJS.ProcessEnv,
 ): TranslateReadmeContextDto {
   const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic);
-  const p =
-    env.STAGE_CONFIG_PATH ||
-    (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-      CONFIG_PATH_CANDIDATES[0]);
+  const p = env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
   const config = configLogic.normalizeConfig(
     existsSync(p)
       ? configLogic.parseConfigJson(readFileSync(p, "utf8"), p)

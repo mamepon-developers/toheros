@@ -1,11 +1,11 @@
 import { inject, injectable, optional } from "inversify";
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   ClientEventPayloadDto,
   ClientIssueDto,
   CrossRepoParentTargetDto,
   IssueContextDto,
+  ToherosConfigDto,
 } from "../../../../core/entities/dto/index.ts";
 import {
   type BranchName,
@@ -70,7 +70,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   }
   async buildParentAdvanceContext(
     repo: RepositorySlug,
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
     childNum: IssueNumber,
     defaultBranch?: BranchName,
     ev?: ClientEventPayloadDto | null,
@@ -102,7 +102,7 @@ export class ParentProjectContextLoader implements IParentProjectContextLoader {
   }
   async buildAdvanceContext(
     repo: RepositorySlug,
-    config: AiLoopConfigDto,
+    config: ToherosConfigDto,
     parent: IssueContextDto,
     subIssues: IssueContextDto[],
     defaultBranch?: BranchName,

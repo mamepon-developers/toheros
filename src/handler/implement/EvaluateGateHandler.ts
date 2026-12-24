@@ -83,18 +83,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
   private targetStatus(): ReturnType<
     IStateTransitionLogic["resolveTargetStatus"]
   > {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     return this.stateTransition.resolveTargetStatus("review-gate");
   }
 
   private failureStatus(): ReturnType<
     IStateTransitionLogic["resolveFailureStatus"]
   > {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     return this.stateTransition.resolveFailureStatus("review-gate");
   }
 
@@ -118,9 +112,6 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
       return true;
     if (issue) {
       if (!issue.state.equals(ItemStateVo.Open)) return true;
-      if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
-      }
       if (
         !this.stateTransition.isAllowedFromStatus("review-gate", issue.status, {
           allowInProgress: true,
@@ -308,7 +299,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         outcome: EvaluateGateOutcomeVo.Skipped,
         verdict: null,
       });
-    if (!this.thinkResultLogic || !pr.headSha) return this.staleResult();
+    if (!pr.headSha) return this.staleResult();
     const verified = this.thinkResultLogic.verify(artifact, {
       prNumber: prNum,
       headSha: pr.headSha,
@@ -416,13 +407,12 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         ),
         PR_DIFF: rawDiff.slice(0, 35_000),
         OUTPUT_LANGUAGE: config.language.getValue(),
-        CURRENT_VERSION_LABEL: (this.versionLogic
-          ? this.versionLogic.resolveVersionBumpFromLabels([
-              ...pr.labels,
-              ...(linkedIssue?.labels ?? []),
-            ])
-          : VersionBumpVo.fromValue(undefined)
-        ).toLabel(),
+        CURRENT_VERSION_LABEL: this.versionLogic
+          .resolveVersionBumpFromLabels([
+            ...pr.labels,
+            ...(linkedIssue?.labels ?? []),
+          ])
+          .toLabel(),
       }),
     });
   }

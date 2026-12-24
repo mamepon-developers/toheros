@@ -1,8 +1,8 @@
 import type {
-  AiLoopConfigDto,
   GuardrailsConfigDto,
   RepositoryHierarchyConfigDto,
   RiskMatrixDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
@@ -30,7 +30,7 @@ export interface IConfigLogic {
   normalizeConfig(
     raw?: Readonly<Record<string, unknown>>,
     options?: NormalizeConfigOptions,
-  ): AiLoopConfigDto;
+  ): ToherosConfigDto;
   /**
    * `repositories`（children / parents）を正規化する。`owner/name` 形式でない slug・重複・自己参照は除外し、
    * 有効な要素が無ければ `undefined`（階層無効）を返す。
@@ -71,6 +71,6 @@ export interface IConfigLogic {
     locale?: SupportedLocale,
     role?: RepositoryHierarchyRoleVo,
   ): PullRequestTemplatesVo;
-  buildPromptConfig(config: AiLoopConfigDto): PromptRepoConfigPlain;
-  buildPromptRepoConfigJson(config: AiLoopConfigDto): string;
+  buildPromptConfig(config: ToherosConfigDto): PromptRepoConfigPlain;
+  buildPromptRepoConfigJson(config: ToherosConfigDto): string;
 }

@@ -1,8 +1,4 @@
 import {
-  CHILD_PR_LINKS_END_MARKER,
-  CHILD_PR_LINKS_START_MARKER,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   UNIFIED_PR_SECTION_END_MARKER,
   UNIFIED_PR_SECTION_START_MARKER,
@@ -124,17 +120,6 @@ export function isAcceptanceCriteriaSatisfied(
   );
 }
 
-const stripChildPrLinkBlocks = (source: string): string => {
-  let cur = source;
-  while (true) {
-    const s = cur.indexOf(CHILD_PR_LINKS_START_MARKER),
-      e = cur.indexOf(CHILD_PR_LINKS_END_MARKER);
-    if (s === -1 || e === -1 || e < s) break;
-    cur = `${cur.slice(0, s)}\n${cur.slice(e + CHILD_PR_LINKS_END_MARKER.length)}`;
-  }
-  return cur;
-};
-
 const addPositiveInt = (target: Set<number>, raw: string | undefined): void => {
   const n = Number(raw);
   if (Number.isSafeInteger(n) && n > 0) target.add(n);
@@ -161,27 +146,25 @@ const extractPrNumFromBulletLine = (
 };
 
 /**
- * Issue 本文に記録された当該 Issue 自身の関連 Pull Request 番号（`## Pull Request` 節・`toheros:pr-section`・`ai-pr-link` ブロック・親統合 PR 行）を抽出する。
- * 子 Issue の PR リンク節（`ai-child-pr-links` およびインデント付き子 PR 行）や PR タイトル末尾の `(#Issue番号)` は誤抽出しない。
+ * Issue 本文に記録された当該 Issue 自身の関連 Pull Request 番号（`## Pull Request` 節・`toheros:pr-section` ブロック・親統合 PR 行）を抽出する。
+ * 子 Issue の PR リンク行（インデント付き子 PR 行）や PR タイトル末尾の `(#Issue番号)` は誤抽出しない。
  */
 export function extractLinkedPullRequestNumbersFromIssueBody(
   issueBody: string | null | undefined,
 ): readonly number[] {
-  const cleaned = stripChildPrLinkBlocks(String(issueBody ?? "")),
+  const cleaned = String(issueBody ?? ""),
     found = new Set<number>();
 
-  // 1. 統一 PR セクションおよび旧 ai-pr-link ブロック
-  for (const [startMarker, endMarker] of [
-    [UNIFIED_PR_SECTION_START_MARKER, UNIFIED_PR_SECTION_END_MARKER],
-    [PR_SECTION_START_MARKER, PR_SECTION_END_MARKER],
-  ] as const) {
-    const prStart = cleaned.indexOf(startMarker),
-      prEnd = cleaned.indexOf(endMarker);
-    if (prStart !== -1 && prEnd !== -1 && prEnd > prStart) {
-      const block = cleaned.slice(prStart + startMarker.length, prEnd);
-      for (const line of block.split(/\r?\n/)) {
-        if (/^\s*[-*]\s+/.test(line)) extractPrNumFromBulletLine(line, found);
-      }
+  // 1. 統一 PR セクション（toheros:pr-section）
+  const prStart = cleaned.indexOf(UNIFIED_PR_SECTION_START_MARKER),
+    prEnd = cleaned.indexOf(UNIFIED_PR_SECTION_END_MARKER);
+  if (prStart !== -1 && prEnd !== -1 && prEnd > prStart) {
+    const block = cleaned.slice(
+      prStart + UNIFIED_PR_SECTION_START_MARKER.length,
+      prEnd,
+    );
+    for (const line of block.split(/\r?\n/)) {
+      if (/^\s*[-*]\s+/.test(line)) extractPrNumFromBulletLine(line, found);
     }
   }
 

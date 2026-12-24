@@ -12,13 +12,12 @@ import {
   LABEL_HUMAN_DECISION_REQUIRED,
   LABEL_PREFIX_STATUS,
   LOCKFILES,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_DECOMPOSED_MARKER,
   SPEC_GENERATED_MARKER,
+  UNIFIED_PR_SECTION_END_MARKER,
+  UNIFIED_PR_SECTION_START_MARKER,
 } from "../../core/entities/constants/index.ts";
 import type {
-  AiLoopConfigDto,
   BoardConfigDto,
   ClientIssueCommentDto,
   ClientIssueEventDto,
@@ -27,6 +26,7 @@ import type {
   GuardrailsConfigDto,
   OidcConfigDto,
   RepoCommandsDto,
+  ToherosConfigDto,
 } from "../../core/entities/dto/index.ts";
 import type { SupportedLocale } from "../../core/entities/i18n/index.ts";
 import {
@@ -265,14 +265,14 @@ export type RevisionSummaryOutput = {
 };
 
 export const CLAUDE_CLI_NPM_PACKAGE = "@anthropic-ai/claude-code";
-export const CLAUDE_CLI_PREFIX_ENV = "AI_LOOP_CLAUDE_CLI_PREFIX";
+export const CLAUDE_CLI_PREFIX_ENV = "TOHEROS_CLAUDE_CLI_PREFIX";
 export const MAX_MODEL_OUTPUT_ERROR_PREVIEW_CHARS = 300;
 export const MAX_PROMPT_DIFF_CHARS = 35_000;
 export const MAX_INLINE_DIFF_HUNK_CHARS = 800;
 export const MAX_REVISION_SUMMARY_CHARS = 60_000;
 export const PROJECT_OVERVIEW_MAX_CHARS = 1500;
-export const PR_SECTION_START = PR_SECTION_START_MARKER;
-export const PR_SECTION_END = PR_SECTION_END_MARKER;
+export const PR_SECTION_START = UNIFIED_PR_SECTION_START_MARKER;
+export const PR_SECTION_END = UNIFIED_PR_SECTION_END_MARKER;
 export { PROJECT_DECOMPOSED_MARKER, SPEC_GENERATED_MARKER };
 
 const container = createContainer({});
@@ -337,7 +337,7 @@ export const buildBoardConfig = (
   raw?: Record<string, unknown>,
 ): BoardConfigDto => configLogic.normalizeConfig({ board: raw }).board;
 
-const toPlainConfig = (dto: AiLoopConfigDto): PlainAiLoopConfig => ({
+const toPlainConfig = (dto: ToherosConfigDto): PlainAiLoopConfig => ({
   aiLabel: dto.aiLabel.getValue(),
   language: dto.language.getValue(),
   issueKeyPrefix: dto.issueKeyPrefix.getValue(),

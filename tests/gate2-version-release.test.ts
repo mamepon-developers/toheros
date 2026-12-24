@@ -12,7 +12,6 @@ import {
   TextVo,
 } from "../core/entities/vo/index.ts";
 import { EvaluateGateHandler } from "../src/handler/implement/EvaluateGateHandler.ts";
-import { PromoteReleaseHandler } from "../src/handler/implement/PromoteReleaseHandler.ts";
 import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { ConfigLogic } from "../src/logic/implement/ConfigLogic.ts";
 import { DiffGuardrailLogic } from "../src/logic/implement/DiffGuardrailLogic.ts";
@@ -27,6 +26,7 @@ import {
   createMockIssuePresenter,
   createMockKanbanPresenter,
   createMockPullRequestPresenter,
+  createWiredPromoteReleaseHandler,
 } from "./helpers/mocks.ts";
 import { runPromoteFlow } from "./promote-flow-helper.ts";
 
@@ -174,7 +174,7 @@ describe("PromoteReleaseHandler: リリース候補 PR 作成 (#626)", () => {
       reviewers?: readonly string[];
       bump: string;
     }[] = [];
-    const handler = new PromoteReleaseHandler(
+    const handler = createWiredPromoteReleaseHandler(
       configLogic as never,
       new ReleasePromotionLogic(
         new RiskLogic(kanban),

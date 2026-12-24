@@ -197,7 +197,7 @@ describe("resolve-cache workflow helpers & stage", () => {
       /^2026-W\d{2}$/,
     );
     const out = formatGitHubActionsOutputs({ a: "1", b: "x\ny" });
-    assert.match(out, /a=1\nb<<__AI_LOOP_EOF__\nx\ny\n__AI_LOOP_EOF__\n/);
+    assert.match(out, /a=1\nb<<__TOHEROS_EOF__\nx\ny\n__TOHEROS_EOF__\n/);
   });
 
   it("resolve-cache.ts enables cache with lockfile and skips cleanly without lockfile", () => {

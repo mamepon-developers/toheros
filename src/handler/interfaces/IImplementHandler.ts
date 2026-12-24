@@ -1,5 +1,4 @@
 import type {
-  AiLoopConfigDto,
   ClientIssueCommentDto,
   ClientIssueEventDto,
   ImplementPrepareDto,
@@ -8,6 +7,7 @@ import type {
   ImplementStageContextDto,
   ImplementThinkOutputDto,
   IssueContextDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
@@ -23,7 +23,7 @@ export type ImplementReloadableContext = {
 };
 export type ImplementContextDto = {
   readonly issue: IssueContextDto;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly defaultBranch: BranchName;
   readonly parentIssueNumber?: IssueNumber | null;
   readonly parentLabels?: readonly (LabelName | string)[];

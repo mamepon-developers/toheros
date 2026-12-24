@@ -188,7 +188,7 @@ describe("DeployAndDiscoverHandler discovery trigger", () => {
       extractJson: <T>(s: string) => JSON.parse(s) as T,
       runJson: async <T>() => {
         calls.runJson += 1;
-        return { title: "refactor: next loop task" } as T;
+        return { should_create: true, title: "refactor: next loop task" } as T;
       },
       runAgent: async () => {},
     } as unknown as IClaudeRepository);

@@ -1,11 +1,11 @@
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   ClientIssueEventDto,
   CrossRepoParentTargetDto,
   IssueContextDto,
   StaleWaitMergedIssueDto,
   SyncKanbanResultDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import type {
@@ -23,7 +23,7 @@ export interface SyncKanbanPullRequestLink {
 
 export interface SyncKanbanContextDto {
   readonly issue: IssueContextDto;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly eventAction: string;
   readonly triggerLabel?: string;
   readonly issueEvents?: readonly ClientIssueEventDto[];

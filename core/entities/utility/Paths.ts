@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-declare const __AI_LOOP_BUNDLED__: boolean | undefined;
+declare const __TOHEROS_BUNDLED__: boolean | undefined;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const canonicalizeIfExists = (p: string): string =>
@@ -13,7 +13,7 @@ const hasEngineAssets = (dir: string): boolean =>
 
 /**
  * Resolves the engine root directory:
- * 1. `AI_LOOP_ENGINE_ROOT` environment variable when non-empty.
+ * 1. `TOHEROS_ENGINE_ROOT` environment variable when non-empty.
  * 2. Default 3-level ancestor (`core/entities/utility` or `dist/bundled/stages` -> root) when `prompts/` & `templates/` exist.
  * 3. Upward root-marker search from `startDir` for a directory containing `prompts/` & `templates/`.
  * 4. Fallback to the 3-level ancestor for backward compatibility.
@@ -22,7 +22,7 @@ export function resolveEngineRoot(
   startDir: string = __dirname,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const override = env.AI_LOOP_ENGINE_ROOT?.trim();
+  const override = env.TOHEROS_ENGINE_ROOT?.trim();
   if (override) return resolve(override);
   const defaultRoot = resolve(startDir, "../../..");
   if (hasEngineAssets(defaultRoot)) return defaultRoot;
@@ -95,8 +95,8 @@ export const resolvePromoteReleaseArtifactPaths = (artifactDir: string) => {
   };
 };
 
-const RESTORE_FLAG_ENV = "AI_LOOP_RESTORE_TSX_TSCONFIG";
-const ORIG_TSCONFIG_ENV = "AI_LOOP_ORIG_TSX_TSCONFIG_PATH";
+const RESTORE_FLAG_ENV = "TOHEROS_RESTORE_TSX_TSCONFIG";
+const ORIG_TSCONFIG_ENV = "TOHEROS_ORIG_TSX_TSCONFIG_PATH";
 
 export type StageBootstrapOptions = {
   tsconfigPath?: string;
@@ -119,8 +119,8 @@ export function ensureEngineTsconfig(
   options: StageBootstrapOptions = {},
 ): void {
   if (
-    typeof __AI_LOOP_BUNDLED__ !== "undefined" &&
-    __AI_LOOP_BUNDLED__ &&
+    typeof __TOHEROS_BUNDLED__ !== "undefined" &&
+    __TOHEROS_BUNDLED__ &&
     options.tsconfigPath === undefined
   ) {
     return;

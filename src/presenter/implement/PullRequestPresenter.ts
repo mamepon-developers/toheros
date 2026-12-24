@@ -1,7 +1,5 @@
 import { inject, injectable, optional } from "inversify";
 import {
-  CHILD_PR_LINKS_END_MARKER,
-  CHILD_PR_LINKS_START_MARKER,
   DEFAULT_AI_LABEL,
   DEFAULT_ISSUE_PR_TITLE_TEMPLATE,
   DEFAULT_PARENT_PROJECT_INTEGRATION_PR_TITLE_TEMPLATE,
@@ -11,8 +9,6 @@ import {
   LABEL_AUTO_RELEASE_BLOCKED,
   LABEL_AUTO_RELEASE_ELIGIBLE,
   LABEL_PREFIX_AUTO_RELEASE,
-  PR_SECTION_END_MARKER,
-  PR_SECTION_START_MARKER,
   PROJECT_INTEGRATION_PR_LINE_MARKER,
   REVISION_CHECK_RUN_NAME,
   UNIFIED_PR_SECTION_END_MARKER,
@@ -125,20 +121,10 @@ function stripMarkerRange(
 }
 
 function stripProjectIntegrationPrEntries(source: string): string {
-  let withoutPairs = stripMarkerRange(
+  const withoutPairs = stripMarkerRange(
     source,
     UNIFIED_PR_SECTION_START_MARKER,
     UNIFIED_PR_SECTION_END_MARKER,
-  );
-  withoutPairs = stripMarkerRange(
-    withoutPairs,
-    PR_SECTION_START_MARKER,
-    PR_SECTION_END_MARKER,
-  );
-  withoutPairs = stripMarkerRange(
-    withoutPairs,
-    CHILD_PR_LINKS_START_MARKER,
-    CHILD_PR_LINKS_END_MARKER,
   );
   const rawLines = withoutPairs.split("\n"),
     lineAt = (idx: number): string => rawLines[idx] ?? "",

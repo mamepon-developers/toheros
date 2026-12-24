@@ -1,9 +1,9 @@
 import { inject, injectable } from "inversify";
 import type {
   AdvanceParentProjectContextDto,
-  AiLoopConfigDto,
   CrossRepoParentTargetDto,
   EvaluateGateThinkResultDto,
+  ToherosConfigDto,
 } from "../../../core/entities/dto/index.ts";
 import {
   ErrorCode,
@@ -64,7 +64,7 @@ const toOutputStr = (v: unknown): string | null => {
 };
 
 const extractIssueFromBranch = (
-  config: AiLoopConfigDto | undefined,
+  config: ToherosConfigDto | undefined,
   branch: string,
 ): number | null => {
   const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -105,7 +105,7 @@ const resolvePrepareLockKey = (
         linked = isObj(ctx.linkedIssue) ? ctx.linkedIssue : null,
         headBranch = toOutputStr(pr.headBranch) ?? "",
         cfg = isObj(ctx.config)
-          ? (ctx.config as unknown as AiLoopConfigDto)
+          ? (ctx.config as unknown as ToherosConfigDto)
           : undefined,
         branchIssue = headBranch
           ? extractIssueFromBranch(cfg, headBranch)

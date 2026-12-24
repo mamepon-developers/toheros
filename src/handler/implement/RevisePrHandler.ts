@@ -17,7 +17,6 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import {
   extractProtectedPathFailureReason,
-  type IShellExecutor,
   type QualityGateFailureDetail,
   resolveRevisePrArtifactPaths,
 } from "../../../core/entities/utility/index.ts";
@@ -33,47 +32,33 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
-import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
-import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
-import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IProtectedPathLogic } from "../../logic/interfaces/IProtectedPathLogic.ts";
 import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
-import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
-import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../../workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts";
 import type { IRevisePrApplySupport } from "../interfaces/IRevisePrApplySupport.ts";
 import type { IRevisePrHandler } from "../interfaces/IRevisePrHandler.ts";
 import type { IRevisePrThinkHandler } from "../interfaces/IRevisePrThinkHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
-import { RevisePrApplySupport } from "./RevisePrApplySupport.ts";
-import { RevisePrThinkHandler } from "./RevisePrThinkHandler.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
-  private readonly thinkHandler: IRevisePrThinkHandler;
-  private readonly applySupport: IRevisePrApplySupport;
-
   constructor(
-    @inject(DI_TYPES.ConfigLogic) configLogic: IConfigLogic,
     @inject(DI_TYPES.RevisionLogic)
     private readonly revisionLogic: IRevisionLogic,
     @inject(DI_TYPES.ProtectedPathLogic)
     private readonly protectedPathLogic: IProtectedPathLogic,
-    @inject(DI_TYPES.KanbanLogic) kanbanLogic: IKanbanLogic,
-    @inject(DI_TYPES.ClaudeRepository) claudeRepo: IClaudeRepository,
     @inject(DI_TYPES.IssuePresenter)
     private readonly issuePresenter: IIssuePresenter,
     @inject(DI_TYPES.PullRequestPresenter)
     private readonly prPresenter: IPullRequestPresenter,
     @inject(DI_TYPES.KanbanPresenter)
     private readonly kanbanPresenter: IKanbanPresenter,
-    @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.GitPublisher)
     // 任意: Decide/Think 用の隔離コンテナには登録されず、Apply 用コンテナのみに登録されるため
@@ -86,41 +71,11 @@ export class RevisePrHandler implements IRevisePrHandler {
     @inject(DI_TYPES.StateTransitionLogic)
     private readonly stateTransition: IStateTransitionLogic,
     @inject(DI_TYPES.BranchLogic) private readonly branchLogic: IBranchLogic,
-    @inject(DI_TYPES.RiskLogic) riskLogic: IRiskLogic,
     @inject(DI_TYPES.RevisePrThinkHandler)
-    @optional()
-    thinkHandler?: IRevisePrThinkHandler,
+    private readonly thinkHandler: IRevisePrThinkHandler,
     @inject(DI_TYPES.RevisePrApplySupport)
-    @optional()
-    applySupport?: IRevisePrApplySupport,
-    @inject(DI_TYPES.ExecutionProfileLogic)
-    executionProfileLogic?: IExecutionProfileLogic,
-  ) {
-    // 未注入（直接 new）の場合は自身の依存から think / apply 補助を組み立てる。
-    this.thinkHandler =
-      thinkHandler ??
-      new RevisePrThinkHandler(
-        configLogic,
-        revisionLogic,
-        kanbanLogic,
-        claudeRepo,
-        shell,
-        git,
-        executionProfileLogic,
-      );
-    this.applySupport =
-      applySupport ??
-      new RevisePrApplySupport(
-        revisionLogic,
-        issuePresenter,
-        prPresenter,
-        kanbanPresenter,
-        git,
-        stateTransition,
-        riskLogic,
-        this.thinkHandler,
-      );
-  }
+    private readonly applySupport: IRevisePrApplySupport,
+  ) {}
 
   async think(
     ctx: RevisePrContextDto,
@@ -132,14 +87,10 @@ export class RevisePrHandler implements IRevisePrHandler {
   }
 
   private failureStatus(): KanbanStatus {
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     return this.stateTransition.resolveFailureStatus("revise-pr");
   }
 
   private extractBranchIssueNumber(ctx: RevisePrContextDto) {
-    if (!this.branchLogic) return null;
     const branches = ctx.config.branches;
     return this.branchLogic.extractIssueNumberFromBranch(
       ctx.pullRequest.headBranch.getValue(),
@@ -179,9 +130,6 @@ export class RevisePrHandler implements IRevisePrHandler {
       prNum = pr.pullRequestNumber,
       cwd = ctx.cwd?.getValue(),
       artifactDir = ctx.artifactDir?.getValue();
-    if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
-    }
     if (!prNum.isValid()) {
       return ok(ErrorCode.Success, {
         outcome: RevisePrPrepareOutcomeVo.Skipped,
@@ -250,15 +198,6 @@ export class RevisePrHandler implements IRevisePrHandler {
       });
     }
     try {
-      if (!artifactDir) {
-        this.shell.setupPackageManager(
-          {
-            packageManager: config.packageManager.getValue(),
-            commands: config.commands,
-          },
-          { cwd },
-        );
-      }
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
         cwd,
       });

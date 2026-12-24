@@ -30,15 +30,15 @@ const EXPECTED_CALLER_FILES = [
 const CALLER_TO_REUSABLE: Readonly<
   Record<(typeof EXPECTED_CALLER_FILES)[number], string>
 > = {
-  "board-sync.yml": "reusable-kanban-sync.yml",
-  "issue-decompose-project.yml": "reusable-project-decomposer.yml",
-  "issue-implement.yml": "reusable-implementer.yml",
-  "issue-write-spec.yml": "reusable-spec-writer.yml",
-  "pr-auto-merge.yml": "reusable-auto-merge-gate3.yml",
-  "pr-review.yml": "reusable-review-gate.yml",
-  "pr-revise.yml": "reusable-revise-pr.yml",
-  "release-deploy.yml": "reusable-deploy-and-loop.yml",
-  "release-promote.yml": "reusable-approve-release.yml",
+  "board-sync.yml": "reusable-board-sync.yml",
+  "issue-decompose-project.yml": "reusable-issue-decompose-project.yml",
+  "issue-implement.yml": "reusable-issue-implement.yml",
+  "issue-write-spec.yml": "reusable-issue-write-spec.yml",
+  "pr-auto-merge.yml": "reusable-pr-auto-merge.yml",
+  "pr-review.yml": "reusable-pr-review.yml",
+  "pr-revise.yml": "reusable-pr-revise.yml",
+  "release-deploy.yml": "reusable-release-deploy.yml",
+  "release-promote.yml": "reusable-release-promote.yml",
 };
 
 type ConcurrencySpec = {

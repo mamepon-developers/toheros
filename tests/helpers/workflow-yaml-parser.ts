@@ -646,7 +646,7 @@ export function validateThreeJobWorkflowIsolation(
     prepare &&
     typeof prepare.permissions === "object" &&
     prepare.permissions["id-token"] &&
-    /\bANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/.test(stringifyJobNode(prepare))
+    /\bANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/.test(stringifyJobNode(prepare))
   ) {
     violations.push(
       `Job "${prepareId}" must not receive Anthropic/Claude environment variables.`,
@@ -679,7 +679,7 @@ export function validateThreeJobWorkflowIsolation(
         );
       }
     }
-    if (/\bANTHROPIC_|AI_LOOP_CLAUDE_CLI_PREFIX/.test(raw)) {
+    if (/\bANTHROPIC_|TOHEROS_CLAUDE_CLI_PREFIX/.test(raw)) {
       violations.push(
         `Write-credentialed job "${jobId}" must not receive Anthropic/Claude environment variables.`,
       );

@@ -1,8 +1,8 @@
 import type {
-  AiLoopConfigDto,
   ClientIssueCommentDto,
   ClientIssueEventDto,
   IssueContextDto,
+  ToherosConfigDto,
   WriteSpecLatestStateDto,
   WriteSpecResultDto,
 } from "../../../core/entities/dto/index.ts";
@@ -10,7 +10,7 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 
 export type WriteSpecContextDto = {
   readonly issue: IssueContextDto;
-  readonly config: AiLoopConfigDto;
+  readonly config: ToherosConfigDto;
   readonly eventAction: string;
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly issueComments?: readonly ClientIssueCommentDto[];
