@@ -39,11 +39,11 @@
 - すべての子 Issue が `Release` になると統合 PR（統合ブランチ → ベースブランチ）が作成されます。**統合 PR は人間がレビューしてマージします**（マージされた時点で親 Issue が `Done` になります）。
 
 ## 5. 言語・ロケール設定（i18n）
-- Claude の出力言語（仕様書・PR 説明・監査コメントなどの自然文応答）と、エンジンの定型コメントおよび Issue / PR 内蔵テンプレートの表示言語は、`.github/toheros.config.json` の統合キー `language`（既定: `"ja"`）で決まります。`language` には 9 ロケール（`ja` / `en` / `zh-CN` / `zh-TW` / `es` / `fr` / `de` / `ko` / `pt`）の正規値または別名（`Japanese` / `日本語` / `en-US` / `Traditional Chinese` など）を指定でき、Claude には自然言語名（例: `ja` → `Japanese`）が渡されます。それ以外の自由記述の言語名（例: `Italian`）はそのまま Claude の出力言語になり、表示言語は英語（`en`）になります。旧キー `locale` は非推奨の互換キーで、有効な値なら表示言語として優先されます。
+- Claude の出力言語（仕様書・PR 説明・監査コメントなどの自然文応答）と、エンジンの定型コメントおよび Issue / PR 内蔵テンプレートの表示言語は、`.github/toheros.config.json` の統合キー `language`（既定: `"ja"`）で決まります。`language` には 9 ロケール（`ja` / `en` / `zh-CN` / `zh-TW` / `es` / `fr` / `de` / `ko` / `pt`）の正規値または別名（`Japanese` / `日本語` / `en-US` / `Traditional Chinese` など）を指定でき、Claude には自然言語名（例: `ja` → `Japanese`）が渡されます。それ以外の自由記述の言語名（例: `Italian`）はそのまま Claude の出力言語になり、表示言語は英語（`en`）になります（旧キー `locale` は廃止されており無視されます）。
 - 新しく追加するコードコメントやテスト名はリポジトリの既存の慣習または `language` 設定に合わせ、既存コードの識別子・コメント・型名・ファイルパスの言語はスコープ外で勝手に変更しないでください。
 
 ## 6. 設定ファイルとプライベート運用
-- 設定ファイルは `.github/toheros.config.json` です。旧名 `.github/toheros.config.json` も後方互換のフォールバックとして読み込まれますが、新規導入では `toheros.config.json` を使用してください。
+- 設定ファイルは `.github/toheros.config.json`（単一パス）です。旧名（`.github/ai-loop.config.json` / `.github/toheros.json`）へのフォールバックはありません。
 - エンジンのバージョン固定は、各ワークフローの `uses: ...@<40桁SHA> # vX.Y.Z` の 1 箇所のみで行います。Renovate（`github-actions` マネージャー）または Dependabot（`package-ecosystem: "github-actions"`）で SHA とタグコメントを自動更新し、更新 PR は人間がレビューしてからマージしてください。
 - エンジンを private fork で運用する場合、`uses:` は `${{ }}` で変数化できないため、導入先ごとに `.github/workflows/*.yml` の `uses:` のリポジトリパスのみを fork に書き換え、private 側の Actions アクセス許可（Settings → Actions → General → Access）も設定してください。
 - reusable workflow の Prepare ジョブは専用 audience `toheros-engine-ref` の OIDC で呼び出し元エンジンの SHA を検証します。この audience は Prepare 専用で、他の OIDC とは分離されています。
