@@ -19,32 +19,32 @@ export type { ParentProjectCompletionDecisionDto, SubIssueSummaryInputDto };
 
 export interface IParentAggregationLogic {
   isProjectIssue(input: {
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly issueBody?: BodyVo | string | null;
+    readonly issueBody?: BodyVo | null;
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
   }): boolean;
   resolveTerminalStatus(input: {
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly issueBody?: BodyVo | string | null;
+    readonly issueBody?: BodyVo | null;
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
   }): KanbanStatus;
   aggregateParentStatus(input: {
-    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentLabels: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentStatusAggregationDto;
   evaluateParentProjectCompletion(input: {
-    readonly parentState: ItemStateVo | string;
-    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentState: ItemStateVo;
+    readonly parentLabels: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentProjectCompletionDecisionDto;
   evaluateProjectIntegrationAction(input: {

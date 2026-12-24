@@ -27,8 +27,7 @@ import {
 } from "../../../core/entities/utility/index.ts";
 import {
   CountVo,
-  FlagVo,
-  PositiveIntVo,
+  LabelName,
   PullRequestReviewStateVo,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
@@ -42,6 +41,11 @@ import type {
 import type { IRiskLogic } from "../interfaces/IRiskLogic.ts";
 
 const MAX_SUMMARY_CHARS = 60_000;
+const DEFAULT_AI_LABEL_VO = new LabelName(DEFAULT_AI_LABEL);
+const LABEL_STATUS_WAIT_VO = new LabelName(LABEL_STATUS_WAIT);
+const LABEL_HUMAN_DECISION_REQUIRED_VO = new LabelName(
+  LABEL_HUMAN_DECISION_REQUIRED,
+);
 
 @injectable()
 export class RevisionLogic implements IRevisionLogic {
@@ -60,12 +64,9 @@ export class RevisionLogic implements IRevisionLogic {
   }
   selectRevisionReplyTargetComments(
     inlineComments: readonly ClientReviewCommentDto[] = [],
-    targetReviewId?: CountVo | number | null,
+    targetReviewId?: CountVo | null,
   ): readonly ClientReviewCommentDto[] {
-    const revId =
-      targetReviewId instanceof CountVo
-        ? targetReviewId.getValue()
-        : targetReviewId;
+    const revId = targetReviewId?.isValid() ? targetReviewId.getValue() : null;
     const human = inlineComments.filter(
       (c) =>
         !this.kanbanLogic.isBotLogin(c.user?.login, c.user?.type) &&
@@ -94,7 +95,7 @@ export class RevisionLogic implements IRevisionLogic {
       const text = typeof reply === "string" ? reply.trim() : "";
       if (
         typeof id === "number" &&
-        Number.isInteger(id) &&
+        Number.isSafeInteger(id) &&
         allowed.has(id) &&
         !seen.has(id) &&
         text
@@ -113,8 +114,8 @@ export class RevisionLogic implements IRevisionLogic {
   }: Parameters<
     IRevisionLogic["selectPendingRevisionReview"]
   >[0]): ClientPullRequestReviewDto | null {
-    const toTime = (v?: TextVo | string | null): number =>
-      Date.parse(v instanceof TextVo ? v.getValue() : String(v ?? "")) || 0;
+    const toTime = (v?: TextVo | null): number =>
+      Date.parse(v?.getValue() ?? "") || 0;
     let latest: ClientPullRequestReviewDto | null = null;
     for (const r of reviews) {
       if (
@@ -269,10 +270,7 @@ export class RevisionLogic implements IRevisionLogic {
     }: Parameters<IRevisionLogic["formatReviewFeedback"]>[0],
     localeOverride?: Parameters<IRevisionLogic["formatReviewFeedback"]>[1],
   ): string {
-    const revId =
-        targetReviewId instanceof CountVo
-          ? targetReviewId.getValue()
-          : targetReviewId,
+    const revId = targetReviewId?.isValid() ? targetReviewId.getValue() : null,
       msg = getMessages(localeOverride ?? locale),
       humanRevs = reviews.filter(
         (r) =>
@@ -291,7 +289,7 @@ export class RevisionLogic implements IRevisionLogic {
       );
     const inline = this.selectRevisionReplyTargetComments(
       inlineComments,
-      target?.id ?? revId ?? null,
+      target?.id ?? targetReviewId ?? null,
     );
     if (inline.length > 0)
       sections.push(
@@ -338,44 +336,29 @@ export class RevisionLogic implements IRevisionLogic {
       inlineComments = [],
       targetReviewId,
       failedCheckRuns = [],
-      isCiFailureTrigger = false,
-      priorRevisionCount = 0,
-      maxReviewIterations = DEFAULT_MAX_REVIEW_ITERATIONS,
-      aiLabel = DEFAULT_AI_LABEL,
-      isDraft = false,
+      isCiFailureTrigger,
+      priorRevisionCount,
+      maxReviewIterations,
+      aiLabel = DEFAULT_AI_LABEL_VO,
+      isDraft,
       locale = DEFAULT_LOCALE,
     }: Parameters<IRevisionLogic["evaluateReviewRevision"]>[0],
     localeOverride?: Parameters<IRevisionLogic["evaluateReviewRevision"]>[1],
   ): ReviewRevisionDecisionDto {
     const effLocale = localeOverride ?? locale,
       msg = getMessages(effLocale),
-      isCiTrigger =
-        isCiFailureTrigger instanceof FlagVo
-          ? isCiFailureTrigger.getValue()
-          : isCiFailureTrigger === true,
-      rawPrior =
-        priorRevisionCount instanceof CountVo
-          ? priorRevisionCount.getValue()
-          : priorRevisionCount,
+      isCiTrigger = isCiFailureTrigger?.getValue() === true,
       priorCount =
-        typeof rawPrior === "number" &&
-        Number.isInteger(rawPrior) &&
-        rawPrior > 0
-          ? rawPrior
+        priorRevisionCount?.isValid() && priorRevisionCount.getValue() > 0
+          ? priorRevisionCount.getValue()
           : 0,
-      rawMax =
-        maxReviewIterations instanceof PositiveIntVo
-          ? maxReviewIterations.getValue()
-          : maxReviewIterations,
-      maxIterations =
-        typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax >= 1
-          ? rawMax
-          : DEFAULT_MAX_REVIEW_ITERATIONS;
-    const draftFlag =
-      isDraft instanceof FlagVo ? isDraft.getValue() : isDraft === true;
+      maxIterations = maxReviewIterations?.isValid()
+        ? maxReviewIterations.getValue()
+        : DEFAULT_MAX_REVIEW_ITERATIONS,
+      draftFlag = isDraft?.getValue() === true;
     if (
       draftFlag ||
-      String(prState ?? "").toLowerCase() !== "open" ||
+      prState.getValue().toLowerCase() !== "open" ||
       (!this.riskLogic.hasLabel(prLabels, aiLabel) &&
         !this.riskLogic.hasLabel(linkedIssueLabels, aiLabel))
     )
@@ -387,10 +370,7 @@ export class RevisionLogic implements IRevisionLogic {
         feedbackMarkdown: "",
         reason: "Skipped.",
       };
-    const revId =
-      targetReviewId instanceof CountVo
-        ? targetReviewId.getValue()
-        : targetReviewId;
+    const revId = targetReviewId?.isValid() ? targetReviewId.getValue() : null;
     const humanRevs = reviews.filter(
       (r) =>
         r.state?.equals(PullRequestReviewStateVo.ChangesRequested) &&
@@ -398,8 +378,8 @@ export class RevisionLogic implements IRevisionLogic {
     );
     if (isCiTrigger) {
       const blockedForCi = [
-        LABEL_STATUS_WAIT,
-        LABEL_HUMAN_DECISION_REQUIRED,
+        LABEL_STATUS_WAIT_VO,
+        LABEL_HUMAN_DECISION_REQUIRED_VO,
       ].some(
         (lbl) =>
           this.riskLogic.hasLabel(prLabels, lbl) ||

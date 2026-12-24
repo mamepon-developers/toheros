@@ -8,7 +8,11 @@ import type {
   ParentSplitRecordDto,
   ParentSplitUnitDto,
 } from "../../../core/entities/dto/index.ts";
-import { type BodyVo, KanbanStatus } from "../../../core/entities/vo/index.ts";
+import {
+  type BodyVo,
+  KanbanStatus,
+  LabelName,
+} from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type { IKanbanLogic } from "../interfaces/IKanbanLogic.ts";
 import type {
@@ -23,6 +27,9 @@ import {
   writeParentSplitRecords,
 } from "./ParentSplitPlanning.ts";
 
+const DEFAULT_AI_LABEL_VO = new LabelName(DEFAULT_AI_LABEL);
+const LABEL_STATUS_SYNC_VO = new LabelName(LABEL_STATUS_SYNC);
+
 @injectable()
 export class ParentSplitLogic implements IParentSplitLogic {
   constructor(
@@ -30,7 +37,7 @@ export class ParentSplitLogic implements IParentSplitLogic {
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
   ) {}
   parseParentSplitUnits(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
   ): readonly ParentSplitUnitDto[] {
     return parseParentSplitUnits(body);
   }
@@ -38,8 +45,8 @@ export class ParentSplitLogic implements IParentSplitLogic {
     issueState,
     currentLabels,
     issueEvents = [],
-    triggerLabel = "",
-    aiLabel = DEFAULT_AI_LABEL,
+    triggerLabel,
+    aiLabel = DEFAULT_AI_LABEL_VO,
     hasParent = false,
     parentInDifferentRepository = false,
   }: Parameters<
@@ -50,23 +57,15 @@ export class ParentSplitLogic implements IParentSplitLogic {
       skipWithoutEscalation: true,
       reason,
     });
-    if (
-      String(issueState ?? "")
-        .trim()
-        .toLowerCase() !== "open"
-    )
+    if (issueState.getValue().trim().toLowerCase() !== "open")
       return reject("Issue is not open.");
     if (!this.riskLogic.hasLabel(currentLabels, aiLabel))
       return reject("Missing AI label.");
-    if (this.riskLogic.hasLabel(currentLabels, LABEL_STATUS_SYNC))
+    if (this.riskLogic.hasLabel(currentLabels, LABEL_STATUS_SYNC_VO))
       return reject("Sync parent issue cannot be split.");
-    const trig =
-      typeof triggerLabel === "string"
-        ? triggerLabel
-        : (triggerLabel?.getValue() ?? "");
     if (
       !this.kanbanLogic
-        .resolveLatestStatus(currentLabels, issueEvents, trig)
+        .resolveLatestStatus(currentLabels, issueEvents, triggerLabel)
         ?.equals(KanbanStatus.ProjectGroup)
     )
       return reject("Latest Kanban status is not ProjectGroup.");
@@ -84,12 +83,12 @@ export class ParentSplitLogic implements IParentSplitLogic {
     return planParentSplit(input);
   }
   readParentSplitRecords(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
   ): readonly ParentSplitRecordDto[] {
     return readParentSplitRecords(body);
   }
   writeParentSplitRecords(
-    body: BodyVo | string | null | undefined,
+    body: BodyVo | null | undefined,
     records: readonly ParentSplitRecordDto[],
   ): BodyVo {
     return writeParentSplitRecords(body, records);

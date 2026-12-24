@@ -18,20 +18,20 @@ import {
   type SupportedLocale,
 } from "../../../core/entities/i18n/index.ts";
 import type {
-  ClientActorVo,
-  KanbanStatusValue,
-  RiskLevelValue,
-} from "../../../core/entities/vo/index.ts";
-import {
   AuthorAssociationVo,
   ClientActorTypeVo,
+  ClientActorVo,
+  KanbanStatusValue,
+  LabelName,
+  RiskLevelValue,
+  TextVo,
+} from "../../../core/entities/vo/index.ts";
+import {
   IssueEventTypeVo,
   KANBAN_STATUS_VALUES,
   KanbanStatus,
-  LabelName,
   RiskImpact,
   RiskSeverity,
-  TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type {
   IKanbanLogic,
@@ -41,8 +41,6 @@ import type {
 
 const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
   RISK_SET = new Set<string>(["low", "medium", "high"]),
-  labelStr = (l: LabelName | string): string =>
-    l instanceof LabelName ? l.getValue() : String(l),
   toRiskCase = (s: string): RiskLevelValue =>
     s === "low" ? "Low" : s === "high" ? "High" : "Medium";
 
@@ -64,11 +62,11 @@ const isWaitEscalationCommentBody = (rawBody?: string | null): boolean => {
 @injectable()
 export class KanbanLogic implements IKanbanLogic {
   needsEventsForDisambiguation(
-    labels: readonly (LabelName | string)[],
-    triggerLabel = "",
+    labels: readonly LabelName[],
+    triggerLabel?: LabelName | null,
   ): boolean {
-    const trig = triggerLabel.trim().toLowerCase(),
-      lowers = labels.map((l) => labelStr(l).toLowerCase());
+    const trig = (triggerLabel?.getValue() ?? "").trim().toLowerCase(),
+      lowers = labels.map((l) => l.getValue().toLowerCase());
     return [
       LABEL_PREFIX_STATUS,
       LABEL_PREFIX_IMPACT,
@@ -81,15 +79,15 @@ export class KanbanLogic implements IKanbanLogic {
     );
   }
   pickLatestPrefixedValue(
-    labels: readonly (LabelName | string)[],
+    labels: readonly LabelName[],
     prefix: "status:" | "impact:" | "severity:",
     validSuffixes: ReadonlySet<string>,
     issueEvents: readonly ClientIssueEventDto[] = [],
-    triggerLabel = "",
+    triggerLabel?: LabelName | null,
   ): string {
     const matches: string[] = [];
     for (const raw of labels) {
-      const lower = labelStr(raw).trim().toLowerCase(),
+      const lower = raw.getValue().trim().toLowerCase(),
         suffix = lower.startsWith(prefix) ? lower.slice(prefix.length) : "";
       if (suffix && validSuffixes.has(suffix) && !matches.includes(suffix))
         matches.push(suffix);
@@ -110,7 +108,7 @@ export class KanbanLogic implements IKanbanLogic {
         latest = suffix;
       }
     }
-    const trig = triggerLabel.trim().toLowerCase();
+    const trig = (triggerLabel?.getValue() ?? "").trim().toLowerCase();
     return (
       latest ||
       (trig.startsWith(prefix) && candidates.has(trig.slice(prefix.length))
@@ -119,9 +117,9 @@ export class KanbanLogic implements IKanbanLogic {
     );
   }
   resolveLatestStatus(
-    labels: readonly (LabelName | string)[],
+    labels: readonly LabelName[],
     issueEvents: readonly ClientIssueEventDto[] = [],
-    triggerLabel = "",
+    triggerLabel?: LabelName | null,
   ): KanbanStatus | null {
     const key = this.pickLatestPrefixedValue(
       labels,
@@ -133,29 +131,21 @@ export class KanbanLogic implements IKanbanLogic {
     return key ? new KanbanStatus(key as KanbanStatusValue) : null;
   }
   isBotLogin(
-    login?: TextVo | string | null,
-    userType?: ClientActorTypeVo | string | null,
+    login?: TextVo | null,
+    userType?: ClientActorTypeVo | null,
   ): boolean {
-    const loginStr =
-      login instanceof TextVo ? login.getValue() : String(login ?? "");
-    const typeStr =
-      userType instanceof ClientActorTypeVo
-        ? userType.getValue()
-        : String(userType ?? "");
+    const loginStr = login?.getValue() ?? "";
+    const typeStr = userType?.getValue() ?? "";
     return (
       typeStr.toLowerCase() === "bot" ||
       loginStr.trim().toLowerCase().endsWith("[bot]")
     );
   }
   isTrustedAuthorAssociation(
-    association?: AuthorAssociationVo | string | null,
+    association?: AuthorAssociationVo | null,
     trusted: readonly string[] = TRUSTED_AUTHOR_ASSOCIATIONS,
   ): boolean {
-    const raw =
-      association instanceof AuthorAssociationVo
-        ? association.getValue()
-        : String(association ?? "");
-    const a = raw.trim().toUpperCase();
+    const a = (association?.getValue() ?? "").trim().toUpperCase();
     return a !== "" && trusted.some((t) => t.toUpperCase() === a);
   }
   filterTrustedAuthors<
@@ -257,7 +247,7 @@ export class KanbanLogic implements IKanbanLogic {
 
   resolveKanbanSyncIntent({
     eventAction,
-    triggerLabel = "",
+    triggerLabel,
     currentLabels,
     issueEvents = [],
     hasParent = false,
@@ -339,9 +329,9 @@ export class KanbanLogic implements IKanbanLogic {
         issueEvents,
         triggerLabel,
       ),
-      trig = triggerLabel.trim().toLowerCase();
+      trig = (triggerLabel?.getValue() ?? "").trim().toLowerCase();
     const statusCount = currentLabels.filter((l) =>
-      labelStr(l).trim().toLowerCase().startsWith(LABEL_PREFIX_STATUS),
+      l.getValue().trim().toLowerCase().startsWith(LABEL_PREFIX_STATUS),
     ).length;
     if (
       !trig.startsWith(LABEL_PREFIX_STATUS) &&

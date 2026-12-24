@@ -52,11 +52,11 @@ export type SyncTargetPlan = {
 
 export type SubIssueSummaryInputDto = {
   readonly issueNumber: IssueNumber;
-  readonly labels: readonly (LabelName | string)[];
+  readonly labels: readonly LabelName[];
   /** 子 Issue の open / closed 状態（`status:sync` 親のクローズ連動判定に使用）。 */
-  readonly state?: ItemStateVo | string;
+  readonly state?: ItemStateVo | null;
   /** `owner/repo` 形式（別リポジトリの子を識別する場合のみ）。 */
-  readonly repository?: string;
+  readonly repository?: RepositorySlug | null;
 };
 
 export type ParentProjectCompletionDecisionDto = {
@@ -66,10 +66,10 @@ export type ParentProjectCompletionDecisionDto = {
 
 export interface ISyncLogic {
   evaluateSyncEligibility(input: {
-    readonly issueState: ItemStateVo | string;
-    readonly currentLabels: readonly (LabelName | string)[];
+    readonly issueState: ItemStateVo;
+    readonly currentLabels: readonly LabelName[];
     readonly issueEvents?: readonly ClientIssueEventDto[];
-    readonly triggerLabel?: LabelName | string;
+    readonly triggerLabel?: LabelName | null;
     readonly hasParent?: boolean;
     readonly parentInDifferentRepository?: boolean;
   }): ProjectDecompositionEligibilityDto;
@@ -79,11 +79,11 @@ export interface ISyncLogic {
   ): readonly string[];
   extractExistingSyncedIssues(input: {
     readonly parentRepository: string;
-    readonly parentBody?: string | null;
+    readonly parentBody?: BodyVo | null;
     readonly existingSubIssues?: readonly {
-      readonly repository?: RepositorySlug | string | null;
-      readonly issueNumber: IssueNumber | number;
-      readonly title?: TextVo | string | null;
+      readonly repository?: RepositorySlug | null;
+      readonly issueNumber: IssueNumber;
+      readonly title?: TitleVo | TextVo | null;
     }[];
     readonly configuredChildren: readonly string[];
   }): readonly ExistingSyncedIssue[];
@@ -96,21 +96,21 @@ export interface ISyncLogic {
       | readonly string[];
   }): SyncTargetPlan;
   isSyncParentIssue(input: {
-    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentLabels: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
   }): boolean;
   evaluateSyncParentCompletion(input: {
-    readonly parentRepository?: RepositorySlug | string;
-    readonly parentState: ItemStateVo | string;
-    readonly parentLabels: readonly (LabelName | string)[];
+    readonly parentRepository?: RepositorySlug | null;
+    readonly parentState: ItemStateVo;
+    readonly parentLabels: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
-    readonly parentBody?: BodyVo | string | null;
+    readonly parentBody?: BodyVo | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
   }): ParentProjectCompletionDecisionDto;
   /** 親本文の評価表を優先し、なければラベルから解決する。未設定の項目は null。 */
   resolveSyncParentAssessment(input: {
-    readonly parentBody?: BodyVo | string | null;
-    readonly parentLabels?: readonly (LabelName | string)[];
+    readonly parentBody?: BodyVo | null;
+    readonly parentLabels?: readonly LabelName[];
   }): SyncParentAssessmentDto;
 }
