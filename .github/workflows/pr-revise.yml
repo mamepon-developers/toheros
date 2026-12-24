@@ -34,7 +34,7 @@ jobs:
         github.event.action == 'completed' &&
         contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion) &&
         github.event.workflow_run.name != github.workflow &&
-        !contains(fromJSON('[".github/workflows/approve-release.yml",".github/workflows/auto-merge-gate3.yml",".github/workflows/deploy-and-loop.yml",".github/workflows/implementer.yml",".github/workflows/kanban-sync.yml",".github/workflows/project-decomposer.yml",".github/workflows/review-gate.yml",".github/workflows/revise-pr.yml",".github/workflows/spec-writer.yml",".github/workflows/translate-readme.yml"]'), github.event.workflow_run.path) &&
+        !contains(fromJSON('[".github/workflows/board-sync.yml",".github/workflows/issue-decompose-project.yml",".github/workflows/issue-implement.yml",".github/workflows/issue-write-spec.yml",".github/workflows/pr-auto-merge.yml",".github/workflows/pr-review.yml",".github/workflows/pr-revise.yml",".github/workflows/release-deploy.yml",".github/workflows/release-promote.yml",".github/workflows/translate-readme.yml"]'), github.event.workflow_run.path) &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         (
           github.event.workflow_run.pull_requests[0].number != null ||
