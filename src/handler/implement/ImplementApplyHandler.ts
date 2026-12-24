@@ -266,16 +266,11 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
               prepared.baseSha &&
               prepared.expectedRemote.equals(prepared.baseSha),
           );
-      if (!continuingWorkBranch && this.git.checkoutCommit) {
+      if (!continuingWorkBranch) {
         this.git.fetchBase(baseBranch, { cwd });
         this.git.checkoutCommit(prepared.baseSha, workingBranch, { cwd });
       } else {
-        this.git.checkoutBranch(
-          baseBranch,
-          workingBranch,
-          continuingWorkBranch ? "work" : "base",
-          { cwd },
-        );
+        this.git.checkoutBranch(baseBranch, workingBranch, "work", { cwd });
       }
       const commitSha = this.publisher.applyVerified(
         thought.artifact,
@@ -288,11 +283,9 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
             : `feat: implement #${num.getValue()} (${issue.title.getValue()})`,
         },
       );
-      const currentDiffFiles =
-          continuingWorkBranch &&
-          typeof this.git.changedFilesInLastCommit === "function"
-            ? this.git.changedFilesInLastCommit({ cwd })
-            : this.git.changedFiles(baseBranch, { cwd }),
+      const currentDiffFiles = continuingWorkBranch
+          ? this.git.changedFilesInLastCommit({ cwd })
+          : this.git.changedFiles(baseBranch, { cwd }),
         verifiedMetaSet = new Set(
           metaMatches.map((m) => m.filePath.getValue()),
         ),
@@ -304,7 +297,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           .filter(
             (p) =>
               !verifiedMetaSet.has(p) ||
-              Boolean(this.patchVerifier.isExecutionDefinitionPath?.(p)),
+              this.patchVerifier.isExecutionDefinitionPath(p),
           );
       if (unverifiedProtected.length > 0)
         throw new Error(

@@ -85,7 +85,9 @@ export class AdvanceParentProjectHandler
       };
     const parentRepository = ctx.parentRepository ?? ctx.repository,
       role =
-        this.hierarchyTerm?.resolveRepositoryRole(ctx.config.repositories) ??
+        (this.hierarchyTerm
+          ? this.hierarchyTerm.resolveRepositoryRole(ctx.config.repositories)
+          : undefined) ??
         ctx.config.repositories?.role ??
         ((ctx.config.repositories?.children.length ?? 0) > 0
           ? RepositoryHierarchyRoleVo.Parent
@@ -109,8 +111,8 @@ export class AdvanceParentProjectHandler
       syncParent = async (st: NonNullable<typeof agg.status>) => {
         if (agg.currentStatus?.equals(st)) return;
         const from = agg.currentStatus;
-        if (from)
-          this.stateTransition?.assertValidTransition(
+        if (from && this.stateTransition)
+          this.stateTransition.assertValidTransition(
             "advance-parent",
             from,
             st,
@@ -168,9 +170,11 @@ export class AdvanceParentProjectHandler
           integrationPrNumber: null,
         });
       };
-    this.stateTransition?.getRulesForStage("advance-parent");
+    if (this.stateTransition) {
+      this.stateTransition.getRulesForStage("advance-parent");
+    }
     if (
-      this.projectLogic.isSyncParentIssue?.({
+      this.projectLogic.isSyncParentIssue({
         parentLabels: parent.labels,
         parentEvents: ctx.parentEvents,
         parentBody: parent.body,
@@ -212,8 +216,12 @@ export class AdvanceParentProjectHandler
           nextBody,
           parentScope,
         );
-      if (agg.currentStatus && !agg.currentStatus.equals(terminalStatus)) {
-        this.stateTransition?.assertValidTransition(
+      if (
+        agg.currentStatus &&
+        !agg.currentStatus.equals(terminalStatus) &&
+        this.stateTransition
+      ) {
+        this.stateTransition.assertValidTransition(
           "advance-parent",
           agg.currentStatus,
           terminalStatus,

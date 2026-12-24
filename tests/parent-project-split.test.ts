@@ -7,6 +7,7 @@ import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IDecomposeProjectHandler } from "../src/handler/interfaces/IDecomposeProjectHandler.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import { createDecomposeProjectContext } from "./helpers/mocks.ts";
 
 const PARENT_REPO = "mamepon-developers/project";
 
@@ -145,15 +146,17 @@ function buildHarness(opts: {
     run: () =>
       c
         .get<IDecomposeProjectHandler>(DI_TYPES.DecomposeProjectHandler)
-        .splitParent({
-          issue: parent(),
-          issueNodeId: "I_PARENT_17",
-          defaultBranch: new vo.BranchName("main"),
-          config,
-          triggerLabel: "AI",
-          existingSubIssues: [...subIssues],
-          reloadParentBody: async () => state.body,
-        }),
+        .splitParent(
+          createDecomposeProjectContext({
+            issue: parent(),
+            issueNodeId: "I_PARENT_17",
+            defaultBranch: new vo.BranchName("main"),
+            config,
+            triggerLabel: "AI",
+            existingSubIssues: [...subIssues],
+            reloadParentBody: async () => state.body,
+          }),
+        ),
   };
 }
 

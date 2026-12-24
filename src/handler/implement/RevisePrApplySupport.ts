@@ -323,9 +323,7 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
     }
     if (acceptanceUnmet) {
       const issueBody = ctx.linkedIssue?.body.getValue() ?? "",
-        unchecked =
-          this.issuePresenter.extractUncheckedChecklist?.(issueBody) ??
-          extractUncheckedChecklistItems(issueBody),
+        unchecked = this.issuePresenter.extractUncheckedChecklist(issueBody),
         uSet = new Set(unmet),
         unmetItems =
           unchecked.length > 0 && uSet.size > 0
@@ -406,13 +404,9 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       .catch(() => {});
     const checkRunReviewId = targetRev?.id ?? ctx.targetReviewId;
     if (checkRunReviewId)
-      await Promise.resolve(
-        this.prPresenter.recordRevisionCheckRun?.(
-          repo,
-          headCommitSha,
-          checkRunReviewId,
-        ),
-      ).catch(() => {});
+      await this.prPresenter
+        .recordRevisionCheckRun(repo, headCommitSha, checkRunReviewId)
+        .catch(() => {});
     for (const { commentId, reply } of resolvedSummary.replies) {
       const id = commentId.getValue();
       await this.prPresenter
@@ -465,11 +459,9 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
         config.aiLabel &&
         !this.riskLogic.hasLabel(effectiveLabels, config.aiLabel)
       ) {
-        await Promise.resolve(
-          this.issuePresenter.addLabels?.(repo, linkedIssue.issueNumber, [
-            config.aiLabel,
-          ]),
-        ).catch(() => {});
+        await this.issuePresenter
+          .addLabels(repo, linkedIssue.issueNumber, [config.aiLabel])
+          .catch(() => {});
       }
       if (elevation.elevated && elevation.comment) {
         await this.issuePresenter.postComment(

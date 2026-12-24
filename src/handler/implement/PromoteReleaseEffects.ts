@@ -100,8 +100,7 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
     ctx: AnyPromoteContext,
     reason: string,
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
-    const isProjectIntegration =
-      this.support.isProjectIntegrationPr?.(ctx) ?? false;
+    const isProjectIntegration = this.support.isProjectIntegrationPr(ctx);
     await this.prPresenter
       .setAutoReleaseGateLabel(
         ctx.pullRequest.repository,
@@ -155,8 +154,7 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
   ): Promise<LogicResult<PromoteReleaseResultDto>> {
     const { pullRequest: pr, linkedIssue } = ctx,
       repo = pr.repository,
-      isProjectIntegration =
-        this.support.isProjectIntegrationPr?.(ctx) ?? false;
+      isProjectIntegration = this.support.isProjectIntegrationPr(ctx);
     let explicitlyClosedIssue = false;
     if (
       pr.labels.some(

@@ -57,6 +57,11 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  createImplementContext,
+  createMockIssuePresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 import { parseWorkflowYaml } from "./helpers/workflow-yaml-parser.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -419,33 +424,43 @@ describe("Decide -> BundleLoader -> Think / TranslateReadme E2E routing (#981)",
         });
       thinkContainer
         .rebind<IIssuePresenter>(DI_TYPES.IssuePresenter)
-        .toConstantValue({
-          extractUncheckedChecklist: () => [],
-        } as unknown as IIssuePresenter);
+        .toConstantValue(
+          createMockIssuePresenter({
+            extractUncheckedChecklist: () => [],
+          }),
+        );
       thinkContainer
         .rebind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter)
-        .toConstantValue({} as unknown as IPullRequestPresenter);
+        .toConstantValue(
+          createMockPullRequestPresenter({
+            listTags: async () => [],
+            remoteBranchExists: async () => true,
+            createRemoteBranchFromBase: async () => ({ created: false }),
+          }),
+        );
 
       const implHandler = thinkContainer.get<IImplementHandler>(
         DI_TYPES.ImplementHandler,
       );
-      const prep = await implHandler.prepare({
-        issue: makeIssue(),
-        config,
-        defaultBranch: baseBranch,
-        artifactDir: dir,
-      });
+      const prep = await implHandler.prepare(
+        createImplementContext({
+          issue: makeIssue(),
+          config,
+          defaultBranch: baseBranch,
+          artifactDir: dir,
+        }),
+      );
       assert.ok(prep.success && prep.data);
 
       const decideRes = await decideContainer
         .get<IImplementDecideHandler>(DI_TYPES.ImplementDecideHandler)
         .decide(
-          {
+          createImplementContext({
             issue: makeIssue(),
             config,
             defaultBranch: baseBranch,
             artifactDir: dir,
-          },
+          }),
           prep.data,
         );
       assert.ok(decideRes.success && decideRes.data);
@@ -648,12 +663,14 @@ describe("Decide -> BundleLoader -> Think / TranslateReadme E2E routing (#981)",
       });
       const decRes = await c
         .get<IImplementDecideHandler>(DI_TYPES.ImplementDecideHandler)
-        .decide({
-          issue: makeIssue(),
-          config,
-          defaultBranch: baseBranch,
-          artifactDir: dir,
-        });
+        .decide(
+          createImplementContext({
+            issue: makeIssue(),
+            config,
+            defaultBranch: baseBranch,
+            artifactDir: dir,
+          }),
+        );
       assert.ok(decRes.success && decRes.data);
       assert.equal(decRes.data.outcome, "wait");
 

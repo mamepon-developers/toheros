@@ -127,16 +127,16 @@ export interface IPullRequestPresenter {
       readonly draft?: boolean;
     },
   ): Promise<ClientCreatePullRequestResultDto>;
-  convertToDraft?(
+  convertToDraft(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
   ): Promise<void>;
-  removeAiLabel?(
+  removeAiLabel(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     aiLabel?: LabelName | string,
   ): Promise<void>;
-  upsertBodyNotice?(
+  upsertBodyNotice(
     repository: RepositorySlug,
     pullRequestNumber: PullRequestNumber,
     noticeBlock: string,

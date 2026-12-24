@@ -35,6 +35,7 @@ import {
   RiskImpact,
   RiskSeverity,
   TextVo,
+  TitleVo,
 } from "../core/entities/vo/index.ts";
 import type { IClientIssueApi } from "../src/client/interfaces/IClientIssueApi.ts";
 import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.ts";
@@ -54,6 +55,16 @@ import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresen
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  createDeployAndDiscoverContext,
+  createImplementContext,
+  createMockGitWorkspace,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+  createPromoteReleaseContext,
+  createSyncKanbanContext,
+} from "./helpers/mocks.ts";
 
 describe("Unified 9 Workflow Policies Verification", () => {
   const repo = new RepositorySlug("mamepon-developers/toheros");
@@ -121,13 +132,15 @@ describe("Unified 9 Workflow Policies Verification", () => {
     });
 
     // 1) AI ラベル無しの人間グループ化 (status:taskgroup) で feature/base-issue-100 を自動作成
-    const groupRes = await handler.handle({
-      issue: makeIssue(100, ["status:taskgroup"], "", KanbanStatus.TaskGroup),
-      config,
-      eventAction: "labeled",
-      triggerLabel: "status:taskgroup",
-      defaultBranch,
-    });
+    const groupRes = await handler.handle(
+      createSyncKanbanContext({
+        issue: makeIssue(100, ["status:taskgroup"], "", KanbanStatus.TaskGroup),
+        config,
+        eventAction: "labeled",
+        triggerLabel: "status:taskgroup",
+        defaultBranch,
+      }),
+    );
     assert.equal(groupRes.success, true);
     assert.deepEqual(createdBranches, [
       { branch: "feature/base-issue-100", base: "develop" },
@@ -142,25 +155,27 @@ describe("Unified 9 Workflow Policies Verification", () => {
       KanbanStatus.TaskGroup,
     );
     const childReady = makeIssue(101, ["status:ready"], "", KanbanStatus.Ready);
-    const readyRes = await handler.handle({
-      issue: childReady,
-      config,
-      eventAction: "labeled",
-      triggerLabel: "status:ready",
-      hasParent: true,
-      defaultBranch,
-      parentAdvanceContext: {
-        repository: repo,
-        defaultBranch,
+    const readyRes = await handler.handle(
+      createSyncKanbanContext({
+        issue: childReady,
         config,
-        hierarchy: {
-          parent,
-          subIssues: [childReady],
-          integrationBranch: new BranchName("feature/base-issue-100"),
+        eventAction: "labeled",
+        triggerLabel: "status:ready",
+        hasParent: true,
+        defaultBranch,
+        parentAdvanceContext: {
+          repository: repo,
+          defaultBranch,
+          config,
+          hierarchy: {
+            parent,
+            subIssues: [childReady],
+            integrationBranch: new BranchName("feature/base-issue-100"),
+          },
+          existingIntegrationPrNumber: null,
         },
-        existingIntegrationPrNumber: null,
-      },
-    });
+      }),
+    );
     assert.equal(readyRes.success, true);
     assert.deepEqual(createdBranches, [
       { branch: "feature/base-issue-100", base: "develop" },
@@ -169,18 +184,20 @@ describe("Unified 9 Workflow Policies Verification", () => {
 
     // 3) AI ラベル無しの単体 Issue が status:ready + version:patch で feature/tag-1.2.4 を自動作成
     createdBranches.length = 0;
-    await handler.handle({
-      issue: makeIssue(
-        102,
-        ["status:ready", "version:patch"],
-        "",
-        KanbanStatus.Ready,
-      ),
-      config,
-      eventAction: "labeled",
-      triggerLabel: "status:ready",
-      defaultBranch,
-    });
+    await handler.handle(
+      createSyncKanbanContext({
+        issue: makeIssue(
+          102,
+          ["status:ready", "version:patch"],
+          "",
+          KanbanStatus.Ready,
+        ),
+        config,
+        eventAction: "labeled",
+        triggerLabel: "status:ready",
+        defaultBranch,
+      }),
+    );
     assert.deepEqual(createdBranches, [
       { branch: "feature/tag-1.2.4", base: "develop" },
     ]);
@@ -191,20 +208,28 @@ describe("Unified 9 Workflow Policies Verification", () => {
     const createdBranches: string[] = [];
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      createRemoteBranchFromBase: async (_r: RepositorySlug, b: BranchName) => {
-        createdBranches.push(b.getValue());
-        return { created: true };
-      },
-      listTags: async () => ["v2.0.0"],
-      remoteBranchExists: async () => false,
-    } as unknown as IPullRequestPresenter);
-    c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue({
-      fetchRemoteHeadSha: () => null,
-      fetchBase: () => CommitSha.of("a".repeat(40)),
-      checkoutBranch: () => {},
-      headSha: () => CommitSha.of("a".repeat(40)),
-    } as unknown as IGitWorkspace);
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        createRemoteBranchFromBase: async (
+          _r: RepositorySlug,
+          b: BranchName,
+        ) => {
+          createdBranches.push(b.getValue());
+          return { created: true };
+        },
+        listTags: async () => ["v2.0.0"],
+        remoteBranchExists: async () => false,
+      }),
+    );
+    c.rebind<IGitWorkspace>(DI_TYPES.GitWorkspace).toConstantValue(
+      createMockGitWorkspace({
+        remoteBranchSha: () => null,
+        checkoutCommit: () => {},
+        fetchBase: () => {},
+        checkoutBranch: () => {},
+        headSha: () => CommitSha.of("a".repeat(40)),
+      }),
+    );
 
     const impl = c.get<IImplementHandler>(DI_TYPES.ImplementHandler);
     const config = c.get<IConfigLogic>(DI_TYPES.ConfigLogic).normalizeConfig({
@@ -213,19 +238,21 @@ describe("Unified 9 Workflow Policies Verification", () => {
         tag: "feature/tag-{{VERSION}}",
       },
     });
-    const prep = await impl.prepare({
-      issue: makeIssue(
-        201,
-        ["AI", "status:ready", "impact:low", "severity:low"],
-        "- [ ] ok",
-        KanbanStatus.Ready,
-      ),
-      config,
-      defaultBranch,
-      parentIssueNumber: new IssueNumber(200),
-      parentLabels: ["status:taskgroup", "version:major"],
-      projectBranchExists: false,
-    });
+    const prep = await impl.prepare(
+      createImplementContext({
+        issue: makeIssue(
+          201,
+          ["AI", "status:ready", "impact:low", "severity:low"],
+          "- [ ] ok",
+          KanbanStatus.Ready,
+        ),
+        config,
+        defaultBranch,
+        parentIssueNumber: new IssueNumber(200),
+        parentLabels: ["status:taskgroup", "version:major"],
+        projectBranchExists: false,
+      }),
+    );
     assert.ok(prep.success && prep.data);
     assert.equal(prep.data.outcome.getValue(), "ready");
     assert.equal(prep.data.baseBranch?.getValue(), "feature/base-issue-200");
@@ -268,44 +295,50 @@ describe("Unified 9 Workflow Policies Verification", () => {
       pr: number;
       labels: readonly (LabelName | string)[];
     }> = [];
-    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      formatProjectIntegrationPrLine: () => "",
-      upsertProjectIntegrationPrLine: (b: string) => b,
-      updateIssueBody: async () => {},
-      postComment: async () => {},
-      closeIssue: async () => {},
-    } as unknown as IIssuePresenter);
+    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+      createMockIssuePresenter({
+        formatProjectIntegrationPrLine: () => "",
+        upsertProjectIntegrationPrLine: (b: string) => b,
+        updateIssueBody: async () => {},
+        postComment: async () => {},
+        closeIssue: async () => {},
+      }),
+    );
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      createRemoteBranchFromBase: async () => ({ created: true }),
-      listTags: async () => ["v1.0.0"],
-      remoteBranchExists: async () => false,
-      renderProjectIntegrationPr: () => ({
-        title: new TextVo("Integration PR"),
-        body: new BodyVo("Body"),
-      }),
-      createOrUpdatePullRequest: async () => ({
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(901),
-          htmlUrl: new TextVo("https://github.com/o/r/pull/901"),
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        createRemoteBranchFromBase: async () => ({ created: true }),
+        listTags: async () => ["v1.0.0"],
+        remoteBranchExists: async () => false,
+        renderProjectIntegrationPr: () => ({
+          title: new TitleVo("Integration PR"),
+          body: new BodyVo("Body"),
+        }),
+        createOrUpdatePullRequest: async () => ({
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(901),
+            htmlUrl: new TextVo("https://github.com/o/r/pull/901"),
+          },
+          conflictReason: null,
+        }),
+        addLabels: async (
+          _r: RepositorySlug,
+          pr: PullRequestNumber,
+          ls: readonly (LabelName | string)[],
+        ) => {
+          addedPrLabels.push({ pr: pr.getValue(), labels: ls });
         },
-        conflictReason: null,
+        syncVersionLabel: async () => {},
+        requestReviewers: async () => {},
       }),
-      addLabels: async (
-        _r: RepositorySlug,
-        pr: PullRequestNumber,
-        ls: readonly (LabelName | string)[],
-      ) => {
-        addedPrLabels.push({ pr: pr.getValue(), labels: ls });
-      },
-      syncVersionLabel: async () => {},
-      requestReviewers: async () => {},
-    } as unknown as IPullRequestPresenter);
-    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-      syncIssueLabels: async () => {},
-    } as unknown as IKanbanPresenter);
+    );
+    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+      createMockKanbanPresenter({
+        syncIssueLabels: async () => {},
+      }),
+    );
 
     const adv = c.get<IAdvanceParentProjectHandler>(
       DI_TYPES.AdvanceParentProjectHandler,
@@ -420,7 +453,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
     });
 
     // (a) 子 PR の人間手動マージ (feature/child-issue-401 -> feature/base-issue-400)
-    const childCtx = {
+    const childCtx = createPromoteReleaseContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(501),
@@ -441,7 +474,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
       ),
       config,
       defaultBranch,
-    };
+    });
     const childPrep = await handler.prepare(childCtx);
     assert.ok(childPrep.success && childPrep.data);
     assert.equal(
@@ -454,7 +487,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
     assert.equal(childApply.data.parentIssueNumber?.getValue(), 401);
 
     // (b) 単体 PR の人間手動マージ (feature/issue-402 -> feature/tag-1.1.0)
-    const singleCtx = {
+    const singleCtx = createPromoteReleaseContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(502),
@@ -475,7 +508,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
       ),
       config,
       defaultBranch,
-    };
+    });
     const singlePrep = await handler.prepare(singleCtx);
     assert.ok(singlePrep.success && singlePrep.data);
     const singleApply = await handler.apply(singleCtx, singlePrep.data, null);
@@ -483,7 +516,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
     assert.equal(singleApply.data.explicitlyClosedIssue.getValue(), true);
 
     // (c) 親統合 PR の人間手動マージ (feature/base-issue-400 -> feature/tag-1.1.0)
-    const parentCtx = {
+    const parentCtx = createPromoteReleaseContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(503),
@@ -504,7 +537,7 @@ describe("Unified 9 Workflow Policies Verification", () => {
       ),
       config,
       defaultBranch,
-    };
+    });
     const parentPrep = await handler.prepare(parentCtx);
     assert.ok(parentPrep.success && parentPrep.data);
     const parentApply = await handler.apply(parentCtx, parentPrep.data, null);
@@ -566,48 +599,52 @@ describe("Unified 9 Workflow Policies Verification", () => {
     );
 
     // 親に子 PR を手動作成時に記録
-    await handler.handle({
-      issue: child,
-      config,
-      eventAction: "opened",
-      hasParent: true,
-      parentAdvanceContext: {
-        repository: repo,
-        defaultBranch,
+    await handler.handle(
+      createSyncKanbanContext({
+        issue: child,
         config,
-        hierarchy: {
-          parent,
-          subIssues: [child],
-          integrationBranch: new BranchName("feature/base-issue-600"),
+        eventAction: "opened",
+        hasParent: true,
+        parentAdvanceContext: {
+          repository: repo,
+          defaultBranch,
+          config,
+          hierarchy: {
+            parent,
+            subIssues: [child],
+            integrationBranch: new BranchName("feature/base-issue-600"),
+          },
+          existingIntegrationPrNumber: null,
         },
-        existingIntegrationPrNumber: null,
-      },
-      pullRequestLink: {
-        pullRequestNumber: new PullRequestNumber(701),
-        htmlUrl: "https://github.com/o/r/pull/701",
-        title: "feat: manual child PR",
-        headBranch: new BranchName("feature/child-issue-601"),
-      },
-    });
+        pullRequestLink: {
+          pullRequestNumber: new PullRequestNumber(701),
+          htmlUrl: "https://github.com/o/r/pull/701",
+          title: "feat: manual child PR",
+          headBranch: new BranchName("feature/child-issue-601"),
+        },
+      }),
+    );
 
     // さらに親統合 PR が作成された場合も単一の ## Pull Request セクション内に集約される
-    await handler.handle({
-      issue: makeIssue(
-        600,
-        ["status:taskgroup"],
-        parentBody,
-        KanbanStatus.TaskGroup,
-      ),
-      config,
-      eventAction: "opened",
-      pullRequestLink: {
-        pullRequestNumber: new PullRequestNumber(702),
-        htmlUrl: "https://github.com/o/r/pull/702",
-        title: "feat: parent integration PR",
-        headBranch: new BranchName("feature/base-issue-600"),
-        isProjectIntegrationPr: true,
-      },
-    });
+    await handler.handle(
+      createSyncKanbanContext({
+        issue: makeIssue(
+          600,
+          ["status:taskgroup"],
+          parentBody,
+          KanbanStatus.TaskGroup,
+        ),
+        config,
+        eventAction: "opened",
+        pullRequestLink: {
+          pullRequestNumber: new PullRequestNumber(702),
+          htmlUrl: "https://github.com/o/r/pull/702",
+          title: "feat: parent integration PR",
+          headBranch: new BranchName("feature/base-issue-600"),
+          isProjectIntegrationPr: true,
+        },
+      }),
+    );
 
     const childUpdated = updatedBodies.get(601) ?? "";
     assert.ok(childUpdated.includes(UNIFIED_PR_SECTION_START_MARKER));
@@ -844,17 +881,20 @@ describe("Unified 9 Workflow Policies Verification", () => {
     });
 
     // 0 件: Haiku が should_create: false と判定した場合は Issue を作成しない
-    const resZero = await discoverHandler.handle({
-      repository: repo,
-      config: cfg,
-      discoverOnly: true,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-      mergeTriggerMatched: true,
-      mergeTriggerKind: "child_to_project_base",
-      mergedPrSummary: "PR #501: Child task merged into feature/base-issue-400",
-    });
+    const resZero = await discoverHandler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config: cfg,
+        discoverOnly: true,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+        mergeTriggerMatched: true,
+        mergeTriggerKind: "child_to_project_base",
+        mergedPrSummary:
+          "PR #501: Child task merged into feature/base-issue-400",
+      }),
+    );
     assert.ok(resZero.success && resZero.data);
     assert.equal(resZero.data.discoveredIssueNumber, null);
     assert.equal(createdIssues.length, 0);
@@ -866,18 +906,20 @@ describe("Unified 9 Workflow Policies Verification", () => {
       reason: "統合ブランチ境界での異常系テストが未整備のため",
       title: "test: add integration branch edge-case coverage",
     };
-    const resOne = await discoverHandler.handle({
-      repository: repo,
-      config: cfg,
-      discoverOnly: true,
-      releaseTargets: [],
-      openAiBacklogCount: 0,
-      recentIssueTitles: [],
-      mergeTriggerMatched: true,
-      mergeTriggerKind: "project_to_tag",
-      mergedPrSummary:
-        "PR #503: Parent integration merged into feature/tag-1.4.0",
-    });
+    const resOne = await discoverHandler.handle(
+      createDeployAndDiscoverContext({
+        repository: repo,
+        config: cfg,
+        discoverOnly: true,
+        releaseTargets: [],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+        mergeTriggerMatched: true,
+        mergeTriggerKind: "project_to_tag",
+        mergedPrSummary:
+          "PR #503: Parent integration merged into feature/tag-1.4.0",
+      }),
+    );
     assert.ok(resOne.success && resOne.data);
     assert.equal(resOne.data.discoveredIssueNumber?.getValue(), 950);
     assert.deepEqual(createdIssues, [

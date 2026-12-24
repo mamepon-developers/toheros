@@ -58,6 +58,12 @@ import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepo
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { runEvaluateGate } from "./helpers/evaluateGateFlow.ts";
+import {
+  createDecomposeProjectContext,
+  createEvaluateGateContext,
+  createMockPullRequestPresenter,
+  createWriteSpecContext,
+} from "./helpers/mocks.ts";
 
 type HarnessState = {
   nextJson: unknown;
@@ -146,7 +152,7 @@ const createHarness = (startIssueNum: number) => {
     },
     linkSubIssue: async () => {},
   } as unknown as IIssuePresenter;
-  const mockPr = {
+  const mockPr = createMockPullRequestPresenter({
     createRemoteBranchFromBase: async (_r: RepositorySlug, b: BranchName) => {
       createdBranches.push(b.getValue());
       return { created: true };
@@ -158,7 +164,7 @@ const createHarness = (startIssueNum: number) => {
     ) => {
       gateLabels.push(eligible);
     },
-  } as unknown as IPullRequestPresenter;
+  });
   const mockShell = new ShellExecutor({
     runFn: (cmd) => {
       if (state.failQualityGate && cmd.includes("test"))
@@ -320,7 +326,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       },
       linkSubIssue: async () => {},
     } as unknown as IIssuePresenter;
-    const mockPr = {
+    const mockPr = createMockPullRequestPresenter({
       createRemoteBranchFromBase: async (_r: RepositorySlug, b: BranchName) => {
         createdBranches.push(b.getValue());
         return { created: true };
@@ -332,7 +338,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       ) => {
         gateLabels.push(eligible);
       },
-    } as unknown as IPullRequestPresenter;
+    });
     const mockShell = new ShellExecutor({
       runFn: (cmd) => {
         if (failQualityGate && cmd.includes("test"))
@@ -397,11 +403,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: true,
       decision_reason: "Ambiguous scope",
     };
-    const decWait = await decomposer.handle({
-      issue: projIssue,
-      config,
-      defaultBranch: new BranchName("develop"),
-    });
+    const decWait = await decomposer.handle(
+      createDecomposeProjectContext({
+        issue: projIssue,
+        config,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     assert.equal(
       decWait.success &&
         decWait.data?.outcome.getValue() === "escalated_wait" &&
@@ -423,11 +431,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         },
       ],
     };
-    const decOk = await decomposer.handle({
-      issue: projIssue,
-      config,
-      defaultBranch: new BranchName("develop"),
-    });
+    const decOk = await decomposer.handle(
+      createDecomposeProjectContext({
+        issue: projIssue,
+        config,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     assert.equal(
       decOk.success &&
         decOk.data?.outcome.getValue() === "decomposed" &&
@@ -449,22 +459,26 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       severity: null,
     };
     const syncedBeforeSpec = synced.length;
-    const openedSkipped = await writer.handle({
-      issue: { ...blankIssue, labels: [] },
-      config,
-      eventAction: "opened",
-    });
+    const openedSkipped = await writer.handle(
+      createWriteSpecContext({
+        issue: { ...blankIssue, labels: [] },
+        config,
+        eventAction: "opened",
+      }),
+    );
     assert.equal(
       openedSkipped.success &&
         openedSkipped.data?.outcome.getValue() === "skipped" &&
         synced.length === syncedBeforeSpec,
       true,
     );
-    const projectOpenedSkipped = await writer.handle({
-      issue: projIssue,
-      config,
-      eventAction: "opened",
-    });
+    const projectOpenedSkipped = await writer.handle(
+      createWriteSpecContext({
+        issue: projIssue,
+        config,
+        eventAction: "opened",
+      }),
+    );
     assert.equal(
       projectOpenedSkipped.success &&
         projectOpenedSkipped.data?.outcome.getValue() === "skipped" &&
@@ -479,11 +493,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: true,
       decision_reason: "Need details",
     };
-    const specNeedsDecisionWritten = await writer.handle({
-      issue: { ...blankIssue, labels: [new LabelName("AI")], status: null },
-      config,
-      eventAction: "labeled",
-    });
+    const specNeedsDecisionWritten = await writer.handle(
+      createWriteSpecContext({
+        issue: { ...blankIssue, labels: [new LabelName("AI")], status: null },
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(
       specNeedsDecisionWritten.success &&
         specNeedsDecisionWritten.data?.outcome.getValue() === "written" &&
@@ -499,17 +515,19 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: false,
       overview: "Clean spec",
     };
-    const specWritten = await writer.handle({
-      issue: { ...blankIssue, body: new BodyVo("") },
-      config,
-      eventAction: "labeled",
-      issueComments: [
-        {
-          body: new BodyVo("Initial memo via comment"),
-          user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
-        },
-      ],
-    });
+    const specWritten = await writer.handle(
+      createWriteSpecContext({
+        issue: { ...blankIssue, body: new BodyVo("") },
+        config,
+        eventAction: "labeled",
+        issueComments: [
+          {
+            body: new BodyVo("Initial memo via comment"),
+            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+          },
+        ],
+      }),
+    );
     assert.equal(
       specWritten.success && specWritten.data?.outcome.getValue(),
       "written",
@@ -535,13 +553,16 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     failQualityGate = true;
     assert.equal(
       !(
-        await runEvaluateGate(gate, {
-          pullRequest: prCtx,
-          linkedIssue: linked,
-          config,
-          numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-          rawDiffOutput: new TextVo(""),
-        })
+        await runEvaluateGate(
+          gate,
+          createEvaluateGateContext({
+            pullRequest: prCtx,
+            linkedIssue: linked,
+            config,
+            numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+            rawDiffOutput: new TextVo(""),
+          }),
+        )
       ).success &&
         gateLabels.at(-1) === false &&
         synced.at(-1)?.status?.equals(KanbanStatus.Wait),
@@ -554,13 +575,16 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: true,
       reason: "LGTM",
     };
-    const gatePass = await runEvaluateGate(gate, {
-      pullRequest: prCtx,
-      linkedIssue: linked,
-      config,
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const gatePass = await runEvaluateGate(
+      gate,
+      createEvaluateGateContext({
+        pullRequest: prCtx,
+        linkedIssue: linked,
+        config,
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(
       gatePass.success &&
         gateLabels.at(-1) === true &&
@@ -573,13 +597,16 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: false,
       reason: "Risky",
     };
-    const gateBlock = await runEvaluateGate(gate, {
-      pullRequest: prCtx,
-      linkedIssue: linked,
-      config,
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const gateBlock = await runEvaluateGate(
+      gate,
+      createEvaluateGateContext({
+        pullRequest: prCtx,
+        linkedIssue: linked,
+        config,
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(
       gateBlock.success &&
         gateLabels.at(-1) === false &&
@@ -594,11 +621,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const config = h.configLogic.normalizeConfig({});
     const decomposer = h.decomposer;
     state.nextJson = { needs_human_decision: true, decision_reason: "?" };
-    await decomposer.handle({
-      issue: projIssue,
-      config,
-      defaultBranch: new BranchName("develop"),
-    });
+    await decomposer.handle(
+      createDecomposeProjectContext({
+        issue: projIssue,
+        config,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     assert.equal(labelSyncs[0]?.status?.equals(KanbanStatus.TaskGroup), true);
     assert.equal(labelSyncs.at(-1)?.status?.equals(KanbanStatus.Wait), true);
     state.nextJson = {
@@ -607,11 +636,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         { title: "Step 1", impact: "Low", severity: "Low", ai_eligible: true },
       ],
     };
-    await decomposer.handle({
-      issue: projIssue,
-      config,
-      defaultBranch: new BranchName("develop"),
-    });
+    await decomposer.handle(
+      createDecomposeProjectContext({
+        issue: projIssue,
+        config,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     const child = labelSyncs.at(-1);
     assert.equal(child?.issueNumber.getValue(), 301);
     assert.equal(child?.impact?.equals(RiskImpact.Low), true);
@@ -633,11 +664,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       overview: "Spec",
     };
     const syncsBeforeSpec = labelSyncs.length;
-    const written = await writer.handle({
-      issue,
-      config,
-      eventAction: "labeled",
-    });
+    const written = await writer.handle(
+      createWriteSpecContext({
+        issue,
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(
       written.success && written.data?.outcome.getValue(),
       "written",
@@ -650,7 +683,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     assert.equal(specSync?.severity?.equals(RiskSeverity.Medium), true);
 
     const gate = h.gate;
-    const gateCtx = {
+    const gateCtx = createEvaluateGateContext({
       pullRequest: {
         repository: repo,
         pullRequestNumber: new PullRequestNumber(182),
@@ -670,7 +703,7 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       config,
       numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
       rawDiffOutput: new TextVo(""),
-    };
+    });
     state.failQualityGate = true;
     await runEvaluateGate(gate, gateCtx);
     assert.equal(labelSyncs.at(-1)?.status?.equals(KanbanStatus.Wait), true);
@@ -705,11 +738,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
 
     // DecomposeProject: catch 分岐で Wait へ退避
     state.failClaude = true;
-    const decErr = await h.decomposer.handle({
-      issue: projIssue,
-      config,
-      defaultBranch: new BranchName("develop"),
-    });
+    const decErr = await h.decomposer.handle(
+      createDecomposeProjectContext({
+        issue: projIssue,
+        config,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     assert.equal(decErr.success, false);
     assert.equal(synced.at(-1)?.status?.equals(KanbanStatus.Wait), true);
     assert.equal(synced.at(-1)?.issueNumber.getValue(), 152);
@@ -725,11 +760,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       status: null,
     };
     const beforeSpec = synced.length;
-    const specErr = await h.writer.handle({
-      issue,
-      config,
-      eventAction: "labeled",
-    });
+    const specErr = await h.writer.handle(
+      createWriteSpecContext({
+        issue,
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(specErr.success, false);
     assert.equal(synced.length, beforeSpec + 1);
     assert.equal(synced.at(-1)?.status?.equals(KanbanStatus.Backlog), true);
@@ -739,22 +776,25 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     const gate2Off = h.configLogic.normalizeConfig({
       guardrails: { gate2: { enabled: false } },
     });
-    const res = await runEvaluateGate(h.gate, {
-      pullRequest: {
-        repository: repo,
-        pullRequestNumber: new PullRequestNumber(182),
-        linkedIssueNumber: new IssueNumber(162),
-        headBranch: new BranchName("feature/issue-162"),
-        baseBranch: new BranchName("develop"),
-        title: new TextVo("feat"),
-        body: new BodyVo("Closes #162"),
-        labels: [new LabelName("AI")],
-      },
-      linkedIssue: { ...issue, status: KanbanStatus.InReview },
-      config: gate2Off,
-      numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    const res = await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: {
+          repository: repo,
+          pullRequestNumber: new PullRequestNumber(182),
+          linkedIssueNumber: new IssueNumber(162),
+          headBranch: new BranchName("feature/issue-162"),
+          baseBranch: new BranchName("develop"),
+          title: new TextVo("feat"),
+          body: new BodyVo("Closes #162"),
+          labels: [new LabelName("AI")],
+        },
+        linkedIssue: { ...issue, status: KanbanStatus.InReview },
+        config: gate2Off,
+        numstatOutput: new TextVo("5\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
     assert.equal(
       res.success && res.data?.outcome.getValue() === "evaluated",
       true,
@@ -787,11 +827,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: false,
       overview: "Spec",
     };
-    await h.writer.handle({
-      issue: blankIssue,
-      config: defaultConfig,
-      eventAction: "labeled",
-    });
+    await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config: defaultConfig,
+        eventAction: "labeled",
+      }),
+    );
 
     h.state.nextJson = {
       needs_human_decision: false,
@@ -799,11 +841,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         { title: "Step 1", impact: "Low", severity: "Low", ai_eligible: true },
       ],
     };
-    await h.decomposer.handle({
-      issue: h.projIssue,
-      config: defaultConfig,
-      defaultBranch: new BranchName("develop"),
-    });
+    await h.decomposer.handle(
+      createDecomposeProjectContext({
+        issue: h.projIssue,
+        config: defaultConfig,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
 
     h.state.nextJson = {
       impact: "Low",
@@ -811,22 +855,25 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       spec_aligned: true,
       reason: "OK",
     };
-    await runEvaluateGate(h.gate, {
-      pullRequest: {
-        repository: h.repo,
-        pullRequestNumber: new PullRequestNumber(550),
-        linkedIssueNumber: new IssueNumber(501),
-        headBranch: new BranchName("feature/issue-501"),
-        baseBranch: new BranchName("develop"),
-        title: new TextVo("feat"),
-        body: new BodyVo("Closes #501"),
-        labels: [new LabelName("AI")],
-      },
-      linkedIssue: { ...blankIssue, status: KanbanStatus.InReview },
-      config: defaultConfig,
-      numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
-      rawDiffOutput: new TextVo(""),
-    });
+    await runEvaluateGate(
+      h.gate,
+      createEvaluateGateContext({
+        pullRequest: {
+          repository: h.repo,
+          pullRequestNumber: new PullRequestNumber(550),
+          linkedIssueNumber: new IssueNumber(501),
+          headBranch: new BranchName("feature/issue-501"),
+          baseBranch: new BranchName("develop"),
+          title: new TextVo("feat"),
+          body: new BodyVo("Closes #501"),
+          labels: [new LabelName("AI")],
+        },
+        linkedIssue: { ...blankIssue, status: KanbanStatus.InReview },
+        config: defaultConfig,
+        numstatOutput: new TextVo("2\t1\tsrc/a.ts"),
+        rawDiffOutput: new TextVo(""),
+      }),
+    );
 
     assert.equal(h.claudeRequests.length, 3);
     assert.equal(
@@ -882,11 +929,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         },
       },
     });
-    await h.writer.handle({
-      issue: blankIssue,
-      config: customConfig,
-      eventAction: "labeled",
-    });
+    await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config: customConfig,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(h.claudeRequests[3]?.model?.getValue(), "opus");
     assert.equal(h.claudeRequests[3]?.effort?.getValue(), "high");
   });
@@ -943,11 +992,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: false,
       overview: "No decision banner",
     };
-    const resNoDecision = await h.writer.handle({
-      issue: blankIssue,
-      config,
-      eventAction: "labeled",
-    });
+    const resNoDecision = await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(resNoDecision.success, true);
     assert.equal(resNoDecision.data?.outcome.getValue(), "written");
     assert.equal(h.specVarsCalls[1]?.HUMAN_DECISION_BANNER, "");
@@ -955,11 +1006,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
 
     // 3. 例外発生時は統一要判断コメント投稿（postWaitComment）・Backlog 戻し・ExternalServiceError
     h.state.failClaude = true;
-    const resErr = await h.writer.handle({
-      issue: blankIssue,
-      config,
-      eventAction: "labeled",
-    });
+    const resErr = await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(resErr.success, false);
     assert.equal(resErr.code, ErrorCode.ExternalServiceError);
     assert.equal(h.waitComments.length, 2);
@@ -1065,11 +1118,13 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
       needs_human_decision: false,
       overview: "Spec",
     };
-    await h.writer.handle({
-      issue: blankIssue,
-      config: defaultCfg,
-      eventAction: "labeled",
-    });
+    await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config: defaultCfg,
+        eventAction: "labeled",
+      }),
+    );
     assert.equal(
       h.claudeRequests[0]?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
       "10",
@@ -1092,22 +1147,26 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
         testDirs: ["tests", "src/**/__tests__"],
       },
     });
-    await h.writer.handle({
-      issue: blankIssue,
-      config: withTestDirsCfg,
-      eventAction: "labeled",
-    });
+    await h.writer.handle(
+      createWriteSpecContext({
+        issue: blankIssue,
+        config: withTestDirsCfg,
+        eventAction: "labeled",
+      }),
+    );
     h.state.nextJson = {
       needs_human_decision: false,
       tasks: [
         { title: "Step 1", impact: "Low", severity: "Low", ai_eligible: true },
       ],
     };
-    await h.decomposer.handle({
-      issue: h.projIssue,
-      config: withTestDirsCfg,
-      defaultBranch: new BranchName("develop"),
-    });
+    await h.decomposer.handle(
+      createDecomposeProjectContext({
+        issue: h.projIssue,
+        config: withTestDirsCfg,
+        defaultBranch: new BranchName("develop"),
+      }),
+    );
     for (const req of [h.claudeRequests[1], h.claudeRequests[2]]) {
       assert.equal(
         req?.variables?.get("MAX_CHANGED_FILES")?.getValue(),
@@ -1218,30 +1277,34 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     });
 
     // 別リポジトリ親でも status:project または subIssueCount > 0 の子 Project は skipped になる
-    const crossProjByLabel = await h.writer.handle({
-      issue: makeIssue(
-        ["AI", "status:taskgroup"],
-        KanbanStatus.TaskGroup,
-        true,
-      ),
-      config,
-      eventAction: "labeled",
-      hasParent: true,
-      subIssueCount: 0,
-    });
+    const crossProjByLabel = await h.writer.handle(
+      createWriteSpecContext({
+        issue: makeIssue(
+          ["AI", "status:taskgroup"],
+          KanbanStatus.TaskGroup,
+          true,
+        ),
+        config,
+        eventAction: "labeled",
+        hasParent: true,
+        subIssueCount: 0,
+      }),
+    );
     assert.equal(
       crossProjByLabel.success &&
         crossProjByLabel.data?.outcome.getValue() === "skipped",
       true,
     );
 
-    const crossProjBySubs = await h.writer.handle({
-      issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, true),
-      config,
-      eventAction: "labeled",
-      hasParent: true,
-      subIssueCount: 2,
-    });
+    const crossProjBySubs = await h.writer.handle(
+      createWriteSpecContext({
+        issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, true),
+        config,
+        eventAction: "labeled",
+        hasParent: true,
+        subIssueCount: 2,
+      }),
+    );
     assert.equal(
       crossProjBySubs.success &&
         crossProjBySubs.data?.outcome.getValue() === "skipped",
@@ -1249,13 +1312,15 @@ describe("Handler layer Part 2 (DecomposeProject / WriteSpec / EvaluateGate)", (
     );
 
     // 同一リポジトリ親の Sub-issue も skipped になる
-    const sameRepoChild = await h.writer.handle({
-      issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, false),
-      config,
-      eventAction: "labeled",
-      hasParent: true,
-      subIssueCount: 0,
-    });
+    const sameRepoChild = await h.writer.handle(
+      createWriteSpecContext({
+        issue: makeIssue(["AI", "status:backlog"], KanbanStatus.Backlog, false),
+        config,
+        eventAction: "labeled",
+        hasParent: true,
+        subIssueCount: 0,
+      }),
+    );
     assert.equal(
       sameRepoChild.success &&
         sameRepoChild.data?.outcome.getValue() === "skipped",

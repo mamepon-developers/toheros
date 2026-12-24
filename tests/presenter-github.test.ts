@@ -57,6 +57,8 @@ const BOARD: BoardConfigDto = buildBoardConfig({
   projectNumber: 1,
 });
 
+import { createMockClientPullRequestApi } from "./helpers/mocks.ts";
+
 describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => {
   it("keeps src/presenter/ free of router / handler / repository / logic / legacy dependencies and cross-implement imports", () => {
     const presRoot = join(import.meta.dirname, "..", "src", "presenter");
@@ -403,7 +405,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
         pullRequest: ref(301),
         conflictReason: null,
       };
-    const fakePrApi: IClientPullRequestApi = {
+    const fakePrApi: IClientPullRequestApi = createMockClientPullRequestApi({
       branchExists: async () => false,
       createBranchFromBase: async () => BranchCreateResultVo.Created,
       listTags: async () => [],
@@ -434,7 +436,7 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
       countUnresolvedReviewThreads: async () => 0,
       getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
       squashMerge: async () => {},
-    };
+    });
     const pres = new PullRequestPresenter(
         new TemplateRenderer(),
         new ShellExecutor({ runFn: () => {} }),
@@ -558,47 +560,49 @@ describe("Presenter layer (Kanban / Issue / PullRequest / ActionOutput)", () => 
     });
     c.bind<IClientPullRequestApi>(
       DI_TYPES.ClientPullRequestApi,
-    ).toConstantValue({
-      branchExists: async () => false,
-      createBranchFromBase: async () => BranchCreateResultVo.Exists,
-      listTags: async () => [],
-      findOpenByHead: async () => null,
-      get: async () => {
-        throw new Error("unexpected get");
-      },
-      listReviews: async () => [],
-      listReviewComments: async () => [],
-      getSelfAppIdentity: () => null,
-      listComments: async () => [],
-      createComment: async (_r, num, body) => {
-        log.push(`comment:${num.getValue()}:${body}`);
-      },
-      create: async () => ({
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(271),
-          htmlUrl: new TextVo("https://example.test/pull/271"),
+    ).toConstantValue(
+      createMockClientPullRequestApi({
+        branchExists: async () => false,
+        createBranchFromBase: async () => BranchCreateResultVo.Exists,
+        listTags: async () => [],
+        findOpenByHead: async () => null,
+        get: async () => {
+          throw new Error("unexpected get");
         },
-        conflictReason: null,
+        listReviews: async () => [],
+        listReviewComments: async () => [],
+        getSelfAppIdentity: () => null,
+        listComments: async () => [],
+        createComment: async (_r, num, body) => {
+          log.push(`comment:${num.getValue()}:${body}`);
+        },
+        create: async () => ({
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(271),
+            htmlUrl: new TextVo("https://example.test/pull/271"),
+          },
+          conflictReason: null,
+        }),
+        update: async (_r, num) => ({
+          pullRequestNumber: num,
+          htmlUrl: new TextVo("https://example.test/pull/271"),
+        }),
+        requestReviewers: async (_r, num, reviewers) => {
+          log.push(`reviewers:${num.getValue()}:${reviewers.join(",")}`);
+        },
+        replyToReviewComment: async (_r, num, cid, body) => {
+          log.push(`reply:${num.getValue()}:${cid}:${body}`);
+        },
+        listChangedFiles: async () => [],
+        isHeadCiSucceeded: async () => false,
+        countUnresolvedReviewThreads: async () => 0,
+        getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
+        squashMerge: async (_r, num, title) => {
+          log.push(`merge:${num.getValue()}:${title ?? ""}`);
+        },
       }),
-      update: async (_r, num) => ({
-        pullRequestNumber: num,
-        htmlUrl: new TextVo("https://example.test/pull/271"),
-      }),
-      requestReviewers: async (_r, num, reviewers) => {
-        log.push(`reviewers:${num.getValue()}:${reviewers.join(",")}`);
-      },
-      replyToReviewComment: async (_r, num, cid, body) => {
-        log.push(`reply:${num.getValue()}:${cid}:${body}`);
-      },
-      listChangedFiles: async () => [],
-      isHeadCiSucceeded: async () => false,
-      countUnresolvedReviewThreads: async () => 0,
-      getCollaboratorPermission: async () => CollaboratorPermissionVo.None,
-      squashMerge: async (_r, num, title) => {
-        log.push(`merge:${num.getValue()}:${title ?? ""}`);
-      },
-    });
+    );
     c.bind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter)
       .to(PullRequestPresenter)
       .inSingletonScope();

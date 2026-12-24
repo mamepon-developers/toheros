@@ -39,6 +39,7 @@ import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogi
 import { VersionLogic } from "../src/logic/implement/VersionLogic.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import { DeployAndDiscoverContextLoader } from "../src/router/implement/stages/DeployAndDiscoverContextLoader.ts";
+import { createPromoteReleaseReloadableContext } from "./helpers/mocks.ts";
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const REPO = new RepositorySlug("mamepon-developers/toheros");
@@ -256,7 +257,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
       impact: null,
       severity: null,
     };
-    const ctx = {
+    const ctx = createPromoteReleaseReloadableContext({
       pullRequest: {
         repository: REPO,
         pullRequestNumber: new PullRequestNumber(1268),
@@ -284,7 +285,7 @@ describe("Issue #919: feature/tag-* トリガー移行と Bot 自動マージに
         prMerged: new FlagVo(false),
         headCiState: HeadCiStateVo.Succeeded,
       }),
-    };
+    });
 
     const prep = await handler.prepare(ctx);
     assert.ok(prep.success && prep.data);

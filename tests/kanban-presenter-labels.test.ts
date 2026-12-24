@@ -26,6 +26,8 @@ import type { IClientLabelApi } from "../src/client/interfaces/IClientLabelApi.t
 import { KanbanPresenter } from "../src/presenter/implement/KanbanPresenter.ts";
 import { buildBoardConfig } from "./helpers/di-policy-adapters.ts";
 
+import { createMockClientBoardApi } from "./helpers/mocks.ts";
+
 const BOARD: BoardConfigDto = buildBoardConfig({
   owner: "org",
   projectNumber: 1,
@@ -315,7 +317,7 @@ describe("KanbanPresenter.syncIssueLabels / ensureItemId (search-first)", () => 
         labels: [new LabelName("AI"), new LabelName("status:backlog")],
       }),
     } as unknown as IClientIssueApi;
-    const boardApi: IClientBoardApi = {
+    const boardApi: IClientBoardApi = createMockClientBoardApi({
       resolveBoard: async () => ({
         id: new TextVo("PVT_273"),
         number: new CountVo(1),
@@ -338,7 +340,7 @@ describe("KanbanPresenter.syncIssueLabels / ensureItemId (search-first)", () => 
           `field:${u.itemId.getValue()}:${u.fieldId.getValue()}=${u.optionId.getValue()}`,
         );
       },
-    };
+    });
     const presenter = new KanbanPresenter(labelApi, boardApi, issueApi);
     const res = await presenter.syncIssueKanban({
       repository: new RepositorySlug("org/repo"),
@@ -388,7 +390,7 @@ describe("KanbanPresenter.syncIssueLabels / ensureItemId (search-first)", () => 
         removeLabel: async () => {},
         listLabels: async () => [],
       },
-      {
+      createMockClientBoardApi({
         resolveBoard: async (inp) => {
           resolvedNumbers.push(inp.projectNumber?.getValue() ?? null);
           return null;
@@ -400,7 +402,7 @@ describe("KanbanPresenter.syncIssueLabels / ensureItemId (search-first)", () => 
           conflictReason: null,
         }),
         updateSingleSelectField: async () => {},
-      },
+      }),
       {
         getIssue: async (_r: RepositorySlug, num: IssueNumber) => ({
           issueNumber: num,

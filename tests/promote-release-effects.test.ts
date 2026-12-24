@@ -14,7 +14,10 @@ describe("PromoteReleaseEffects", () => {
       { setAutoReleaseGateLabel: async () => void calls.push("gate") } as never,
       { syncIssueLabels: async () => void calls.push("kanban") } as never,
       {} as never,
-      { failureStatus: () => "wait" } as never,
+      {
+        failureStatus: () => "wait",
+        isProjectIntegrationPr: () => false,
+      } as never,
     );
     const ctx = {
       pullRequest: { repository: {}, pullRequestNumber: num(1) },
@@ -38,7 +41,11 @@ describe("PromoteReleaseEffects", () => {
       } as never,
       {} as never,
       {} as never,
-      {} as never,
+      {
+        isProjectIntegrationPr: () => false,
+        isMergedNonDefaultBranchPr: () => false,
+        isMergedProjectIntegrationOnTag: () => false,
+      } as never,
     );
     await effects.upsertReleaseCandidatePr({
       pullRequest: {},

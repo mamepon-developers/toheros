@@ -26,6 +26,7 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IWorkflowRouter } from "../src/router/interfaces/IWorkflowRouter.ts";
+import { createMockClientRunContext } from "./helpers/mocks.ts";
 
 type Run = {
   status: string;
@@ -239,41 +240,44 @@ describe("Low×Low PR の Gate 3 自動マージ統合検証 (#755)", () => {
 
     container
       .rebind<IClientRunContext>(DI_TYPES.ClientRunContext)
-      .toConstantValue({
-        repository: () => repo,
-        runUrl: () =>
-          new TextVo(
-            "https://github.com/mamepon-developers/toheros/actions/runs/49032957452",
-          ),
-        outputFilePath: () => null,
-        readEventPayload: () => ({
-          action: EventActionVo.Labeled,
-          label: new LabelName("auto-release:eligible"),
-          sender: ClientActorVo.fromPlain({
-            login: "toheros[bot]",
-            type: "Bot",
+      .toConstantValue(
+        createMockClientRunContext({
+          repository: () => repo,
+          runUrl: () =>
+            new TextVo(
+              "https://github.com/mamepon-developers/toheros/actions/runs/49032957452",
+            ),
+          outputFilePath: () => null,
+          stepSummaryFilePath: () => null,
+          readEventPayload: () => ({
+            action: EventActionVo.Labeled,
+            label: new LabelName("auto-release:eligible"),
+            sender: ClientActorVo.fromPlain({
+              login: "toheros[bot]",
+              type: "Bot",
+            }),
+            issue: null,
+            pullRequest: {
+              pullRequestNumber: new PullRequestNumber(754),
+              state: ItemStateVo.Open,
+              title: new TextVo("feat: fix (#753)"),
+              body: new BodyVo("Refs #753"),
+              mergeable: new FlagVo(true),
+              mergeableState: PullRequestMergeableStateVo.Clean,
+              headBranch: new BranchName("feature/issue-753"),
+              baseBranch: new BranchName("feature/tag-2.2.1"),
+              labels: [
+                new LabelName("AI"),
+                new LabelName("auto-release:eligible"),
+              ],
+            },
+            defaultBranch: new BranchName("develop"),
+            headCommitMessage: null,
+            review: null,
           }),
-          issue: null,
-          pullRequest: {
-            pullRequestNumber: new PullRequestNumber(754),
-            state: ItemStateVo.Open,
-            title: new TextVo("feat: fix (#753)"),
-            body: new BodyVo("Refs #753"),
-            mergeable: new FlagVo(true),
-            mergeableState: PullRequestMergeableStateVo.Clean,
-            headBranch: new BranchName("feature/issue-753"),
-            baseBranch: new BranchName("feature/tag-2.2.1"),
-            labels: [
-              new LabelName("AI"),
-              new LabelName("auto-release:eligible"),
-            ],
-          },
-          defaultBranch: new BranchName("develop"),
-          headCommitMessage: null,
-          review: null,
+          resolveDefaultBranch: async () => new BranchName("develop"),
         }),
-        resolveDefaultBranch: async () => new BranchName("develop"),
-      });
+      );
 
     container
       .rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter)

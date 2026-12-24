@@ -26,9 +26,7 @@ export async function runImplementFlow(
   const thought = await h.think(ctx, prep.data);
   if (!thought.success || !thought.data) {
     const msg = (!thought.success && thought.message) || "Think stage failed.";
-    return h.failThink
-      ? h.failThink(ctx, prep.data, msg)
-      : err.fail(err.ErrorCode.InternalError, msg);
+    return h.failThink(ctx, prep.data, msg);
   }
   return h.apply(ctx, prep.data, thought.data);
 }

@@ -26,7 +26,7 @@ export async function resolveTagBaseBranch(deps: {
   readonly tagPattern?: TagBranchPatternVo;
 }): Promise<TagBaseBranchResolution | null> {
   const { versionLogic: v, prPresenter: p, repository } = deps;
-  if (!v || typeof p.listTags !== "function") return null;
+  if (!v) return null;
   const bump = v.resolveVersionBumpFromLabels(deps.labels),
     tags = await p.listTags(repository),
     probe = v.resolveTagBranch({

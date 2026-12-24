@@ -145,8 +145,8 @@ export class PromoteReleaseBundleLoader
                 issNum,
                 defaultBranch,
               ),
-            loadCrossRepoParentTarget: async () =>
-              this.parent.resolveCrossRepoParentTarget?.(repo, issNum) ?? null,
+            loadCrossRepoParentTarget: () =>
+              this.parent.resolveCrossRepoParentTarget(repo, issNum),
           }
         : {}),
     };

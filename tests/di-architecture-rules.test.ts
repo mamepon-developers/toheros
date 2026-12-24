@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import ts from "typescript";
 import { ErrorCode, fail, ok } from "../core/entities/errors/index.ts";
 import {
   type IGitHubHttpClient,
@@ -32,6 +33,7 @@ import {
   type IWorkflowRouter,
   WORKFLOW_STAGES,
 } from "../src/router/interfaces/IWorkflowRouter.ts";
+import { createMockWorkflowContextLoader } from "./helpers/mocks.ts";
 
 const collectTsFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -109,90 +111,95 @@ describe("Inversify DI Composition Root (di.config.ts) & 6-layer architecture co
       dispatched: string[] = [];
     container
       .rebind<IWorkflowContextLoader>(DI_TYPES.WorkflowContextLoader)
-      .toConstantValue({
-        rejectUntrustedLabelTrigger: async () => null,
-        resolveAcceptance: async () => {
-          dispatched.push("resolve-lock");
-          return "resolve-lock" as never;
-        },
-        loadAdvanceParentContext: async () =>
-          ({ tag: "advance-parent" }) as never,
-        loadAutoMergeGate3Context: async () =>
-          ({ tag: "auto-merge-gate3" }) as never,
-        loadSyncKanbanContext: async () => ({ tag: "sync-kanban" }) as never,
-        loadResolveCacheContext: async () =>
-          ({ tag: "resolve-cache" }) as never,
-        loadResolveTokenScopeContext: async () =>
-          ({ tag: "resolve-token-scope" }) as never,
-        loadVerifyAppReposContext: async () =>
-          ({ tag: "verify-app-repos" }) as never,
-        loadResolveDispatchScopeContext: async () =>
-          ({ tag: "resolve-dispatch-scope" }) as never,
-        loadDispatchCrossParentContext: async () =>
-          ({ tag: "dispatch-cross-parent" }) as never,
-        loadDecomposeProjectContext: async () =>
-          ({ tag: "decompose-project" }) as never,
-        loadWriteSpecContext: async () => ({ tag: "write-spec" }) as never,
-        loadImplementContext: async () => ({ tag: "implement" }) as never,
-        loadImplementThinkInput: async () =>
-          ({
-            context: { tag: "implement-think" },
-            prepared: { baseSha: null, workingBranch: null },
-          }) as never,
-        loadImplementDecideInput: async () =>
-          ({
-            context: { tag: "implement-decide" },
-            prepared: {},
-          }) as never,
-        loadReviseDecideInput: async () =>
-          ({
-            context: { tag: "revise-pr-decide" },
-            prepared: {},
-          }) as never,
-        loadImplementApplyInput: async () =>
-          ({
-            context: { tag: "implement-apply" },
-            prepared: {},
-            thought: {},
-          }) as never,
-        loadEvaluateGateThinkInput: async () =>
-          ({ tag: "evaluate-gate-think" }) as never,
-        loadEvaluateGateApplyInput: async () =>
-          ({
-            context: { tag: "evaluate-gate-apply" },
-            artifact: {},
-          }) as never,
-        loadRevisePrContext: async () => ({ tag: "revise-pr" }) as never,
-        loadRevisePrThinkInput: async () =>
-          ({
-            context: {
-              tag: "revise-pr-think",
-              pullRequest: { headBranch: { getValue: () => "feature/x" } },
-            },
-            prepared: { expectedRemote: null },
-          }) as never,
-        loadRevisePrApplyInput: async () =>
-          ({
-            context: { tag: "revise-pr-apply" },
-            prepared: {},
-            patch: {},
-          }) as never,
-        loadPromoteReleaseContext: async () =>
-          ({ tag: "promote-release" }) as never,
-        loadPromoteReleaseThinkInput: async () =>
-          ({
-            context: { tag: "promote-release-think" },
-            prepared: {},
-          }) as never,
-        loadPromoteReleaseApplyInput: async () =>
-          ({
-            context: { tag: "promote-release-apply" },
-            prepared: {},
-            patch: {},
-          }) as never,
-        loadDeployAndDiscoverContext: async () =>
-          ({ tag: "deploy-and-discover" }) as never,
-      });
+      .toConstantValue(
+        createMockWorkflowContextLoader({
+          rejectUntrustedLabelTrigger: async () => null,
+          resolveAcceptance: async () => {
+            dispatched.push("resolve-lock");
+            return "resolve-lock" as never;
+          },
+          loadAdvanceParentContext: async () =>
+            ({ tag: "advance-parent" }) as never,
+          loadAutoMergeGate3Context: async () =>
+            ({ tag: "auto-merge-gate3" }) as never,
+          loadSyncKanbanContext: async () => ({ tag: "sync-kanban" }) as never,
+          loadResolveCacheContext: async () =>
+            ({ tag: "resolve-cache" }) as never,
+          loadResolveTokenScopeContext: async () =>
+            ({ tag: "resolve-token-scope" }) as never,
+          loadVerifyAppReposContext: async () =>
+            ({ tag: "verify-app-repos" }) as never,
+          loadResolveDispatchScopeContext: async () =>
+            ({ tag: "resolve-dispatch-scope" }) as never,
+          loadDispatchCrossParentContext: async () =>
+            ({ tag: "dispatch-cross-parent" }) as never,
+          loadDecomposeProjectContext: async () =>
+            ({ tag: "decompose-project" }) as never,
+          loadWriteSpecContext: async () => ({ tag: "write-spec" }) as never,
+          loadImplementContext: async () => ({ tag: "implement" }) as never,
+          loadImplementThinkInput: async () =>
+            ({
+              context: { tag: "implement-think" },
+              prepared: { baseSha: null, workingBranch: null },
+            }) as never,
+          loadImplementDecideInput: async () =>
+            ({
+              context: { tag: "implement-decide" },
+              prepared: {},
+            }) as never,
+          loadReviseDecideInput: async () =>
+            ({
+              context: { tag: "revise-pr-decide" },
+              prepared: {},
+            }) as never,
+          loadImplementApplyInput: async () =>
+            ({
+              context: { tag: "implement-apply" },
+              prepared: {},
+              thought: {},
+            }) as never,
+          loadEvaluateGateThinkInput: async () =>
+            ({ tag: "evaluate-gate-think" }) as never,
+          loadEvaluateGateApplyInput: async () =>
+            ({
+              context: { tag: "evaluate-gate-apply" },
+              artifact: {},
+            }) as never,
+          loadRevisePrContext: async () => ({ tag: "revise-pr" }) as never,
+          loadRevisePrThinkInput: async () =>
+            ({
+              context: {
+                tag: "revise-pr-think",
+                pullRequest: { headBranch: { getValue: () => "feature/x" } },
+              },
+              prepared: { expectedRemote: null },
+            }) as never,
+          loadRevisePrApplyInput: async () =>
+            ({
+              context: { tag: "revise-pr-apply" },
+              prepared: {},
+              patch: {},
+            }) as never,
+          loadPromoteReleaseContext: async () =>
+            ({ tag: "promote-release" }) as never,
+          loadPromoteReleaseThinkInput: async () =>
+            ({
+              context: { tag: "promote-release-think" },
+              prepared: {},
+            }) as never,
+          loadPromoteReleaseApplyInput: async () =>
+            ({
+              context: { tag: "promote-release-apply" },
+              prepared: {},
+              patch: {},
+            }) as never,
+          loadDeployAndDiscoverContext: async () =>
+            ({ tag: "deploy-and-discover" }) as never,
+          persistEvaluateGateContextBundle: async () => {},
+          persistEvaluateGateThinkResult: () => {},
+          persistDirectApplyBundle: () => {},
+        }),
+      );
     for (const token of [
       DI_TYPES.SyncKanbanHandler,
       DI_TYPES.ResolveCacheHandler,
@@ -851,6 +858,142 @@ describe("Logger の依存方向と LOG_LEVEL 参照箇所", () => {
       (name) =>
         /from\s+["'](\.\.\/)+src\//.test(readFileSync(join(dir, name), "utf8")),
     );
+    assert.deepEqual(offenders, []);
+  });
+});
+
+function containsFunctionType(typeNode: ts.TypeNode | undefined): boolean {
+  if (!typeNode) return false;
+  if (ts.isFunctionTypeNode(typeNode)) return true;
+  if (ts.isParenthesizedTypeNode(typeNode)) {
+    return containsFunctionType(typeNode.type);
+  }
+  if (ts.isUnionTypeNode(typeNode) || ts.isIntersectionTypeNode(typeNode)) {
+    return typeNode.types.some(containsFunctionType);
+  }
+  return false;
+}
+
+export function findOptionalInterfaceMethodViolations(
+  filePath: string,
+  sourceText: string,
+): string[] {
+  const sf = ts.createSourceFile(
+    filePath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const violations: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isMethodSignature(node) && node.questionToken !== undefined) {
+      const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      violations.push(
+        `${filePath}:${line + 1}: optional method "${node.name.getText(sf)}?()"`,
+      );
+    } else if (
+      ts.isPropertySignature(node) &&
+      node.questionToken !== undefined &&
+      containsFunctionType(node.type)
+    ) {
+      const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      violations.push(
+        `${filePath}:${line + 1}: optional function property "${node.name.getText(sf)}?:"`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+describe("interface の任意メソッド禁止と DI 依存への ?.() 呼び出し禁止 (#1362)", () => {
+  it("src/**/interfaces/** に任意メソッド宣言（method?() / method?: () => void）が 0 件である", () => {
+    const repoRoot = resolve(import.meta.dirname, "..");
+    const srcRoot = join(repoRoot, "src");
+    const interfaceFiles = collectTsFiles(srcRoot).filter((f) =>
+      f.replaceAll("\\", "/").includes("/interfaces/"),
+    );
+    assert.ok(interfaceFiles.length > 0);
+    const violations = interfaceFiles.flatMap((file) => {
+      const rel = file.slice(repoRoot.length + 1).replaceAll("\\", "/");
+      return findOptionalInterfaceMethodViolations(
+        rel,
+        readFileSync(file, "utf8"),
+      );
+    });
+    assert.deepEqual(violations, []);
+  });
+
+  it("任意メソッド検出は method?(): void と method?: () => void を違反とし、method(): void とデータ用の name?: string を違反としない", () => {
+    assert.equal(
+      findOptionalInterfaceMethodViolations(
+        "src/sample/interfaces/ISample.ts",
+        "export interface ISample { method?(): void; }",
+      ).length,
+      1,
+    );
+    assert.equal(
+      findOptionalInterfaceMethodViolations(
+        "src/sample/interfaces/ISample.ts",
+        "export interface ISample { method?: () => void; }",
+      ).length,
+      1,
+    );
+    assert.equal(
+      findOptionalInterfaceMethodViolations(
+        "src/sample/interfaces/ISample.ts",
+        "export type Ctx = { readonly reload?: (() => Promise<string>) | null; };",
+      ).length,
+      1,
+    );
+    assert.deepEqual(
+      findOptionalInterfaceMethodViolations(
+        "src/sample/interfaces/ISample.ts",
+        [
+          "export interface ISample {",
+          "  method(): void;",
+          "  name?: string;",
+          "  readonly count?: number | null;",
+          "  readonly reload: (() => Promise<string>) | null;",
+          "}",
+        ].join("\n"),
+      ),
+      [],
+    );
+  });
+
+  it("src/ 内に DI で注入した依存を ?.() で呼ぶ箇所がない", () => {
+    const repoRoot = resolve(import.meta.dirname, "..");
+    const srcFiles = collectTsFiles(join(repoRoot, "src"));
+    const offenders: string[] = [];
+    for (const file of srcFiles) {
+      const rel = file.slice(repoRoot.length + 1).replaceAll("\\", "/");
+      const text = readFileSync(file, "utf8");
+      const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        if (ts.isCallExpression(node)) {
+          if (node.questionDotToken !== undefined) {
+            const { line } = sf.getLineAndCharacterOfPosition(
+              node.getStart(sf),
+            );
+            offenders.push(`${rel}:${line + 1}: ${node.getText(sf)}`);
+          } else if (
+            ts.isPropertyAccessChain(node.expression) &&
+            ts.isPropertyAccessExpression(node.expression.expression) &&
+            node.expression.expression.expression.kind ===
+              ts.SyntaxKind.ThisKeyword
+          ) {
+            const { line } = sf.getLineAndCharacterOfPosition(
+              node.getStart(sf),
+            );
+            offenders.push(`${rel}:${line + 1}: ${node.getText(sf)}`);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
     assert.deepEqual(offenders, []);
   });
 });

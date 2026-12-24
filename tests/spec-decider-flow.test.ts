@@ -9,6 +9,7 @@ import type { IWriteSpecHandler } from "../src/handler/interfaces/IWriteSpecHand
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import { renderPrompt } from "./helpers/di-policy-adapters.ts";
+import { createWriteSpecContext } from "./helpers/mocks.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
 
@@ -74,11 +75,13 @@ const build = (responses: Record<string, unknown>, failDecider = false) => {
     issue,
     cfg,
     run: (config: ReturnType<IConfigLogic["normalizeConfig"]>) =>
-      c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
-        issue,
-        config,
-        eventAction: "labeled",
-      }),
+      c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+        createWriteSpecContext({
+          issue,
+          config,
+          eventAction: "labeled",
+        }),
+      ),
   };
 };
 
@@ -250,11 +253,13 @@ const buildWithLabelRemoval = (
     order,
     cfg,
     run: (config: ReturnType<IConfigLogic["normalizeConfig"]>) =>
-      c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle({
-        issue,
-        config,
-        eventAction: "labeled",
-      }),
+      c.get<IWriteSpecHandler>(DI_TYPES.WriteSpecHandler).handle(
+        createWriteSpecContext({
+          issue,
+          config,
+          eventAction: "labeled",
+        }),
+      ),
   };
 };
 

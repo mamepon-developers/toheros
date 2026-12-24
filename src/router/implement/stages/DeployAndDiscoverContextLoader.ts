@@ -73,11 +73,9 @@ export class DeployAndDiscoverContextLoader
       skipDeployVerification = false;
     if (ev?.pullRequest) {
       const pr = ev.pullRequest,
-        defBranch = this.configSource.resolveDefaultBranch
-          ? await this.configSource
-              .resolveDefaultBranch(repo, ev)
-              .catch(() => null)
-          : null,
+        defBranch = await this.configSource
+          .resolveDefaultBranch(repo, ev)
+          .catch(() => null),
         isMerged = pr.merged?.getValue() === true;
       if (isMerged && pr.headBranch && pr.baseBranch && this.prMergeLogic) {
         mergeTriggerKind = this.prMergeLogic.classifyLoopMergeTrigger({
@@ -143,7 +141,9 @@ export class DeployAndDiscoverContextLoader
       loadParentConfig: () => this.configSource.loadRemoteConfig(targetRepo()),
       loadParentDiscoveryState: () =>
         this.loadParentDiscoveryState(targetRepo(), repo),
-      stepSummaryFilePath: this.runContext?.stepSummaryFilePath?.() ?? null,
+      stepSummaryFilePath: this.runContext
+        ? this.runContext.stepSummaryFilePath()
+        : null,
       ...(mergeTriggerMatched !== undefined ? { mergeTriggerMatched } : {}),
       ...(mergeTriggerKind !== undefined ? { mergeTriggerKind } : {}),
       ...(mergedPrSummary !== undefined ? { mergedPrSummary } : {}),
@@ -161,8 +161,7 @@ export class DeployAndDiscoverContextLoader
           ev,
         ),
       loadCrossRepoParentTarget: (n) =>
-        this.parentLoader.resolveCrossRepoParentTarget?.(repo, n) ??
-        Promise.resolve(null),
+        this.parentLoader.resolveCrossRepoParentTarget(repo, n),
     };
   }
 

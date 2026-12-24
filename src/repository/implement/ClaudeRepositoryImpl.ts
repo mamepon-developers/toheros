@@ -100,6 +100,7 @@ function defaultProcessRunner(
 @injectable()
 export class ClaudeRepositoryImpl implements IClaudeRepository {
   private readonly runProcess: ClaudeProcessRunnerFn;
+  private readonly cliSetup: ClaudeCliSetupFn;
   private cliReady = false;
 
   constructor(
@@ -112,17 +113,18 @@ export class ClaudeRepositoryImpl implements IClaudeRepository {
     processRunner?: ClaudeProcessRunnerFn,
     @inject(DI_TYPES.ClaudeCliSetup)
     @optional()
-    private readonly cliSetup?: ClaudeCliSetupFn,
+    cliSetup?: ClaudeCliSetupFn,
     @inject(DI_TYPES.Logger)
     private readonly logger: ILogger = new Logger(),
   ) {
     this.runProcess = processRunner ?? defaultProcessRunner;
+    this.cliSetup = cliSetup ?? (() => {});
   }
 
   /** Runs the injected CLI setup at most once per process, before auth env (and its PATH) is built. */
   private ensureCliReady(): void {
     if (this.cliReady) return;
-    this.cliSetup?.();
+    this.cliSetup();
     this.cliReady = true;
   }
 

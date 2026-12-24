@@ -126,11 +126,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
     try {
       if (!prepared.baseSha) throw new Error("Missing baseSha from prepare.");
       // 3-job 分離時、待機中に先行 Run が既にリモート作業ブランチを更新済みなら Claude 推論を省略する。
-      if (
-        artifactDir &&
-        prepared.workingBranch &&
-        typeof this.git.remoteBranchSha === "function"
-      ) {
+      if (artifactDir && prepared.workingBranch) {
         const currentRemote = this.git.remoteBranchSha(prepared.workingBranch, {
           cwd,
         });

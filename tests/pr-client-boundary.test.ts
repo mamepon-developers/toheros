@@ -20,6 +20,11 @@ import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createImplementContext,
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+} from "./helpers/mocks.ts";
 import { runRevisePrFlow } from "./helpers/revisePrFlow.ts";
 
 const REPO = new vo.RepositorySlug("mamepon-developers/toheros");
@@ -47,13 +52,15 @@ function buildHarness(opts?: {
     prAdds: [] as Array<{ n: number; labels: string[] }>,
   };
 
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => opts?.ev ?? null,
-    resolveDefaultBranch: async () => DEV,
-  });
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => opts?.ev ?? null,
+      resolveDefaultBranch: async () => DEV,
+    }),
+  );
 
   c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
     getIssue: async (_r, num) => ({
@@ -109,66 +116,68 @@ function buildHarness(opts?: {
   });
   c.rebind<IClientPullRequestApi>(
     DI_TYPES.ClientPullRequestApi,
-  ).toConstantValue({
-    branchExists: async () => false,
-    createBranchFromBase: async () => vo.BranchCreateResultVo.Created,
-    listTags: async () => [],
-    findOpenByHead: async () => (opts?.openPr ? prRef(opts.openPr) : null),
-    get: async (_r, pullRequestNumber) => ({
-      pullRequestNumber,
-      state: vo.ItemStateVo.Open,
-      title: new vo.TextVo("PR"),
-      body: new vo.BodyVo("Refs #419"),
-      headBranch: new vo.BranchName("feature/issue-419"),
-      baseBranch: DEV,
-      labels: [new vo.LabelName("AI")],
-      mergeable: new vo.FlagVo(true),
-      mergeableState: vo.PullRequestMergeableStateVo.Clean,
-    }),
-    listReviews: async () => [
-      {
-        id: new vo.CountVo(77),
-        state: vo.PullRequestReviewStateVo.ChangesRequested,
-        body: new vo.BodyVo("Fix"),
-        submittedAt: new vo.TextVo("2026-12-09T00:00:00Z"),
-        htmlUrl: null,
-        authorAssociation: vo.AuthorAssociationVo.Member,
-        user: vo.ClientActorVo.fromPlain({ login: "rev" }),
+  ).toConstantValue(
+    createMockClientPullRequestApi({
+      branchExists: async () => false,
+      createBranchFromBase: async () => vo.BranchCreateResultVo.Created,
+      listTags: async () => [],
+      findOpenByHead: async () => (opts?.openPr ? prRef(opts.openPr) : null),
+      get: async (_r, pullRequestNumber) => ({
+        pullRequestNumber,
+        state: vo.ItemStateVo.Open,
+        title: new vo.TextVo("PR"),
+        body: new vo.BodyVo("Refs #419"),
+        headBranch: new vo.BranchName("feature/issue-419"),
+        baseBranch: DEV,
+        labels: [new vo.LabelName("AI")],
+        mergeable: new vo.FlagVo(true),
+        mergeableState: vo.PullRequestMergeableStateVo.Clean,
+      }),
+      listReviews: async () => [
+        {
+          id: new vo.CountVo(77),
+          state: vo.PullRequestReviewStateVo.ChangesRequested,
+          body: new vo.BodyVo("Fix"),
+          submittedAt: new vo.TextVo("2026-12-09T00:00:00Z"),
+          htmlUrl: null,
+          authorAssociation: vo.AuthorAssociationVo.Member,
+          user: vo.ClientActorVo.fromPlain({ login: "rev" }),
+        },
+      ],
+      listReviewComments: empty,
+      getSelfAppIdentity: () => null,
+      listComments: async (_r, p) => {
+        prLog.listComments.push({
+          n: p.getValue(),
+          isPr: p instanceof vo.PullRequestNumber,
+        });
+        return [];
       },
-    ],
-    listReviewComments: empty,
-    getSelfAppIdentity: () => null,
-    listComments: async (_r, p) => {
-      prLog.listComments.push({
-        n: p.getValue(),
-        isPr: p instanceof vo.PullRequestNumber,
-      });
-      return [];
-    },
-    createComment: async (_r, p, body) => {
-      prLog.createComment.push({
-        n: p.getValue(),
-        isPr: p instanceof vo.PullRequestNumber,
-        body,
-      });
-    },
-    create: async () => ({
-      created: new vo.FlagVo(true),
-      pullRequest: prRef(901),
-      conflictReason: null,
+      createComment: async (_r, p, body) => {
+        prLog.createComment.push({
+          n: p.getValue(),
+          isPr: p instanceof vo.PullRequestNumber,
+          body,
+        });
+      },
+      create: async () => ({
+        created: new vo.FlagVo(true),
+        pullRequest: prRef(901),
+        conflictReason: null,
+      }),
+      update: async (_r, p) => prRef(p.getValue()),
+      requestReviewers: noop,
+      replyToReviewComment: noop,
+      listChangedFiles: async () => [],
+      isHeadCiSucceeded: async () => false,
+      countUnresolvedReviewThreads: async () => 0,
+      getCollaboratorPermission: async (_r, login) =>
+        login === "rev"
+          ? vo.CollaboratorPermissionVo.Write
+          : vo.CollaboratorPermissionVo.None,
+      squashMerge: noop,
     }),
-    update: async (_r, p) => prRef(p.getValue()),
-    requestReviewers: noop,
-    replyToReviewComment: noop,
-    listChangedFiles: async () => [],
-    isHeadCiSucceeded: async () => false,
-    countUnresolvedReviewThreads: async () => 0,
-    getCollaboratorPermission: async (_r, login) =>
-      login === "rev"
-        ? vo.CollaboratorPermissionVo.Write
-        : vo.CollaboratorPermissionVo.None,
-    squashMerge: noop,
-  });
+  );
 
   const labelApiMock: IClientLabelApi = {
     ensureLabel: noop,
@@ -270,11 +279,14 @@ describe("PR / Issue client boundary & STAGE_TRIGGER_LABEL (#419)", () => {
 
   it("routes ImplementHandler (normal + Wait resume) and detectReviewResume PR comments/labels only to PR APIs", async () => {
     const hNorm = buildHarness({ openPr: null });
-    const norm = await runImplementFlow(hNorm.implement, {
-      issue: readyIssue,
-      config: hNorm.config,
-      defaultBranch: DEV,
-    });
+    const norm = await runImplementFlow(
+      hNorm.implement,
+      createImplementContext({
+        issue: readyIssue,
+        config: hNorm.config,
+        defaultBranch: DEV,
+      }),
+    );
     assert.equal(norm.success && norm.data?.outcome.getValue(), "implemented");
     assert.deepEqual(hNorm.labelLog.prAdds, [{ n: 901, labels: ["AI"] }]);
     assert.equal(

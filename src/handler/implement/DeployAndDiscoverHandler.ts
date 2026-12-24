@@ -449,9 +449,15 @@ export class DeployAndDiscoverHandler implements IDeployAndDiscoverHandler {
     ctx: DeployAndDiscoverContextDto,
   ): void {
     this.logger.warn(message);
-    this.actionOutputs?.writeStepSummary?.(
-      `${message}\n`,
-      ctx.stepSummaryFilePath,
-    );
+    if (
+      this.actionOutputs &&
+      ctx.stepSummaryFilePath !== null &&
+      ctx.stepSummaryFilePath !== undefined
+    ) {
+      this.actionOutputs.writeStepSummary(
+        `${message}\n`,
+        ctx.stepSummaryFilePath,
+      );
+    }
   }
 }

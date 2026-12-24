@@ -29,6 +29,7 @@ import {
   CommitSha,
   CountVo,
   FlagVo,
+  HeadCiStateVo,
   IssueNumber,
   ItemStateVo,
   KanbanStatus,
@@ -56,6 +57,14 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
+import {
+  createMockClientPullRequestApi,
+  createMockClientRunContext,
+  createMockGitWorkspace,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 import {
   expandLocalCompositeSteps,
   parseWorkflowYaml,
@@ -306,20 +315,22 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
     const c =
       kind === "think" ? buildThinkContainer(env) : buildApplyContainer(env);
     const repo = new RepositorySlug("mamepon-developers/toheros");
-    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-      repository: () => repo,
-      runUrl: () =>
-        new TextVo(
-          "https://github.com/mamepon-developers/toheros/actions/runs/1",
-        ),
-      outputFilePath: () =>
-        env.GITHUB_OUTPUT ? new TextVo(env.GITHUB_OUTPUT) : null,
-      readEventPayload: () => null,
-      resolveDefaultBranch: async () => {
-        logs.apiCalls.push("resolveDefaultBranch");
-        return new BranchName("develop");
-      },
-    });
+    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+      createMockClientRunContext({
+        repository: () => repo,
+        runUrl: () =>
+          new TextVo(
+            "https://github.com/mamepon-developers/toheros/actions/runs/1",
+          ),
+        outputFilePath: () =>
+          env.GITHUB_OUTPUT ? new TextVo(env.GITHUB_OUTPUT) : null,
+        readEventPayload: () => null,
+        resolveDefaultBranch: async () => {
+          logs.apiCalls.push("resolveDefaultBranch");
+          return new BranchName("develop");
+        },
+      }),
+    );
     c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
       getIssue: async (_r: RepositorySlug, num: IssueNumber) => {
         logs.apiCalls.push(`getIssue:${num.getValue()}`);
@@ -352,13 +363,16 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
     } as unknown as IClientIssueApi);
     c.rebind<IClientPullRequestApi>(
       DI_TYPES.ClientPullRequestApi,
-    ).toConstantValue({
-      findOpenByHead: async () => {
-        logs.apiCalls.push("findOpenByHead");
-        return null;
-      },
-      branchExists: async () => new FlagVo(false),
-    } as unknown as IClientPullRequestApi);
+    ).toConstantValue(
+      createMockClientPullRequestApi({
+        findOpenByHead: async () => {
+          logs.apiCalls.push("findOpenByHead");
+          return null;
+        },
+        branchExists: async () => false,
+        listTags: async () => [],
+      }),
+    );
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
@@ -430,58 +444,70 @@ describe("3-stage runtime pipeline (implement-prepare -> implement-think -> impl
         },
       });
     }
-    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-      ensureLabel: async () => {},
-      syncIssueLabels: async ({ status }: { status: KanbanStatus }) => {
-        logs.statuses.push(status);
-      },
-    } as unknown as IKanbanPresenter);
-    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      extractUncheckedChecklist: () => [
-        {
-          index: new CountVo(0),
-          text: new TextVo("Isolate jobs"),
-          details: new TextVo(""),
+    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+      createMockKanbanPresenter({
+        ensureLabel: async () => {},
+        syncIssueLabels: async ({ status }) => {
+          if (status) logs.statuses.push(status);
         },
-      ],
-      applyVerifiedChecklist: () => "- [x] Isolate jobs",
-      upsertPullRequestSection: (b: string, u: string) => `PR: ${u}\n\n${b}`,
-      updateIssueBody: async () => {},
-      postWaitComment: async (
-        _r: RepositorySlug,
-        _n: IssueNumber,
-        reason: string,
-      ) => {
-        logs.waitComments.push(reason);
-      },
-      postComment: async () => {},
-    } as unknown as IIssuePresenter);
+      }),
+    );
+    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+      createMockIssuePresenter({
+        extractUncheckedChecklist: () => [
+          {
+            index: new CountVo(0),
+            text: new TextVo("Isolate jobs"),
+            details: new TextVo(""),
+          },
+        ],
+        applyVerifiedChecklist: () => "- [x] Isolate jobs",
+        upsertPullRequestSection: (b: string, u: string) => `PR: ${u}\n\n${b}`,
+        updateIssueBody: async () => {},
+        postWaitComment: async (
+          _r: RepositorySlug,
+          _n: IssueNumber,
+          reason: string,
+        ) => {
+          logs.waitComments.push(reason);
+        },
+        postComment: async () => {},
+        addLabels: async () => {},
+        removeAiLabel: async () => {},
+        linkChildPullRequestToParent: async () => {},
+      }),
+    );
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      clearAutoReleaseGateLabels: async () => {},
-      setAutoReleaseGateLabel: async () => {},
-      postComment: async () => {},
-      renderIssuePr: () => ({
-        title: new TitleVo("feat: #475"),
-        body: new BodyVo("Refs #475"),
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        clearAutoReleaseGateLabels: async () => {},
+        setAutoReleaseGateLabel: async () => {},
+        postComment: async () => {},
+        listTags: async () => [],
+        remoteBranchExists: async () => true,
+        createRemoteBranchFromBase: async () => ({ created: false }),
+        renderIssuePr: () => ({
+          title: new TitleVo("feat: #475"),
+          body: new BodyVo("Refs #475"),
+        }),
+        createOrUpdatePullRequest: async () => ({
+          created: new FlagVo(true),
+          pullRequest: {
+            pullRequestNumber: new PullRequestNumber(609),
+            htmlUrl: new TextVo(
+              "https://github.com/mamepon-developers/toheros/pull/609",
+            ),
+          },
+          conflictReason: null,
+        }),
+        syncVersionLabel: async () => {},
+        addLabels: async () => {},
+        requestReviewers: async () => {},
+        replyToReviewComment: async () => {},
+        pushBranch: () => {},
       }),
-      createOrUpdatePullRequest: async () => ({
-        created: new FlagVo(true),
-        pullRequest: {
-          pullRequestNumber: new PullRequestNumber(609),
-          htmlUrl: new TextVo(
-            "https://github.com/mamepon-developers/toheros/pull/609",
-          ),
-        },
-        conflictReason: null,
-      }),
-      syncVersionLabel: async () => {},
-      addLabels: async () => {},
-      requestReviewers: async () => {},
-      replyToReviewComment: async () => {},
-      pushBranch: () => {},
-    } as unknown as IPullRequestPresenter);
+    );
     return c;
   }
 
@@ -1132,17 +1158,19 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
     const c =
       kind === "think" ? buildThinkContainer(env) : buildApplyContainer(env);
     const repo = new RepositorySlug("mamepon-developers/toheros");
-    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-      repository: () => repo,
-      runUrl: () =>
-        new TextVo(
-          "https://github.com/mamepon-developers/toheros/actions/runs/2",
-        ),
-      outputFilePath: () =>
-        env.GITHUB_OUTPUT ? new TextVo(env.GITHUB_OUTPUT) : null,
-      readEventPayload: () => null,
-      resolveDefaultBranch: async () => new BranchName("develop"),
-    });
+    c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+      createMockClientRunContext({
+        repository: () => repo,
+        runUrl: () =>
+          new TextVo(
+            "https://github.com/mamepon-developers/toheros/actions/runs/2",
+          ),
+        outputFilePath: () =>
+          env.GITHUB_OUTPUT ? new TextVo(env.GITHUB_OUTPUT) : null,
+        readEventPayload: () => null,
+        resolveDefaultBranch: async () => new BranchName("develop"),
+      }),
+    );
     c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
       getIssue: async (_r: RepositorySlug, num: IssueNumber) => {
         logs.apiCalls.push(`getIssue:${num.getValue()}`);
@@ -1172,65 +1200,73 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
     } as unknown as IClientIssueApi);
     c.rebind<IClientPullRequestApi>(
       DI_TYPES.ClientPullRequestApi,
-    ).toConstantValue({
-      get: async (_r: RepositorySlug, prNumber: PullRequestNumber) => {
-        logs.apiCalls.push(`getPr:${prNumber.getValue()}`);
-        return {
-          pullRequestNumber: prNumber,
-          state: ItemStateVo.Open,
-          title: new TextVo("feat: PR #50"),
-          body: new BodyVo("Closes #476"),
-          headBranch: new BranchName("feature/issue-476"),
-          baseBranch: new BranchName("develop"),
-          labels: [new LabelName("AI"), new LabelName("auto-release:eligible")],
-          mergeable: new FlagVo(!opts.rebaseFails),
-          mergeableState: opts.rebaseFails
-            ? PullRequestMergeableStateVo.Dirty
-            : PullRequestMergeableStateVo.Clean,
-        };
-      },
-      listReviews: async () => {
-        logs.apiCalls.push("listReviews");
-        return [
-          {
-            id: new CountVo(99),
-            state: PullRequestReviewStateVo.ChangesRequested,
-            body: new BodyVo("Please refine variable name"),
-            submittedAt: null,
-            htmlUrl: null,
-            authorAssociation: AuthorAssociationVo.Owner,
-            user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
-          },
-          ...(opts.approvedSha
-            ? [
-                {
-                  id: new CountVo(100),
-                  state: PullRequestReviewStateVo.Approved,
-                  body: new BodyVo(""),
-                  submittedAt: null,
-                  htmlUrl: null,
-                  authorAssociation: AuthorAssociationVo.Owner,
-                  user: ClientActorVo.fromPlain({
-                    login: "alice",
-                    type: "User",
-                  }),
-                  commitId: CommitSha.of(opts.approvedSha),
-                },
-              ]
-            : []),
-        ];
-      },
-      listReviewComments: async () => {
-        logs.apiCalls.push("listReviewComments");
-        return [];
-      },
-      listComments: async () => [],
-      getCollaboratorPermission: async (_r: RepositorySlug, login: string) =>
-        login === "alice"
-          ? CollaboratorPermissionVo.Write
-          : CollaboratorPermissionVo.None,
-      branchExists: async () => new FlagVo(false),
-    } as unknown as IClientPullRequestApi);
+    ).toConstantValue(
+      createMockClientPullRequestApi({
+        get: async (_r: RepositorySlug, prNumber: PullRequestNumber) => {
+          logs.apiCalls.push(`getPr:${prNumber.getValue()}`);
+          return {
+            pullRequestNumber: prNumber,
+            state: ItemStateVo.Open,
+            title: new TextVo("feat: PR #50"),
+            body: new BodyVo("Closes #476"),
+            headBranch: new BranchName("feature/issue-476"),
+            baseBranch: new BranchName("develop"),
+            labels: [
+              new LabelName("AI"),
+              new LabelName("auto-release:eligible"),
+            ],
+            mergeable: new FlagVo(!opts.rebaseFails),
+            mergeableState: opts.rebaseFails
+              ? PullRequestMergeableStateVo.Dirty
+              : PullRequestMergeableStateVo.Clean,
+          };
+        },
+        listReviews: async () => {
+          logs.apiCalls.push("listReviews");
+          return [
+            {
+              id: new CountVo(99),
+              state: PullRequestReviewStateVo.ChangesRequested,
+              body: new BodyVo("Please refine variable name"),
+              submittedAt: null,
+              htmlUrl: null,
+              authorAssociation: AuthorAssociationVo.Owner,
+              user: ClientActorVo.fromPlain({ login: "alice", type: "User" }),
+            },
+            ...(opts.approvedSha
+              ? [
+                  {
+                    id: new CountVo(100),
+                    state: PullRequestReviewStateVo.Approved,
+                    body: new BodyVo(""),
+                    submittedAt: null,
+                    htmlUrl: null,
+                    authorAssociation: AuthorAssociationVo.Owner,
+                    user: ClientActorVo.fromPlain({
+                      login: "alice",
+                      type: "User",
+                    }),
+                    commitId: CommitSha.of(opts.approvedSha),
+                  },
+                ]
+              : []),
+          ];
+        },
+        listReviewComments: async () => {
+          logs.apiCalls.push("listReviewComments");
+          return [];
+        },
+        listComments: async () => [],
+        listFailedCheckRuns: async () => [],
+        getSelfAppIdentity: () => null,
+        waitForHeadCiState: async () => HeadCiStateVo.Succeeded,
+        getCollaboratorPermission: async (_r: RepositorySlug, login: string) =>
+          login === "alice"
+            ? CollaboratorPermissionVo.Write
+            : CollaboratorPermissionVo.None,
+        branchExists: async () => false,
+      }),
+    );
     c.rebind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue({
       extractJson: <T>(raw: string) => JSON.parse(raw) as T,
       runAgent: async (o) => {
@@ -1304,36 +1340,44 @@ describe("3-stage runtime pipelines for revise-pr and promote-release (#476)", (
         }),
       });
     }
-    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-      ensureLabel: async () => {},
-      syncIssueLabels: async ({ status }: { status: KanbanStatus }) => {
-        logs.statuses.push(status);
-      },
-    } as unknown as IKanbanPresenter);
-    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue({
-      postWaitComment: async () => {},
-      postComment: async () => {},
-      closeIssue: async () => {},
-    } as unknown as IIssuePresenter);
+    c.rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+      createMockKanbanPresenter({
+        ensureLabel: async () => {},
+        syncIssueLabels: async ({ status }) => {
+          if (status) logs.statuses.push(status);
+        },
+      }),
+    );
+    c.rebind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(
+      createMockIssuePresenter({
+        extractUncheckedChecklist: () => [],
+        addLabels: async () => {},
+        postWaitComment: async () => {},
+        postComment: async () => {},
+        closeIssue: async () => {},
+      }),
+    );
     c.rebind<IPullRequestPresenter>(
       DI_TYPES.PullRequestPresenter,
-    ).toConstantValue({
-      clearAutoReleaseGateLabels: async () => {},
-      setAutoReleaseGateLabel: async () => {},
-      postComment: async (
-        _r: RepositorySlug,
-        _p: PullRequestNumber,
-        body: string,
-      ) => {
-        logs.prComments.push(body);
-      },
-      replyToReviewComment: async () => {},
-      requestReviewers: async () => {},
-      squashMerge: async () => {
-        logs.published.push("squashMerge");
-      },
-      pushBranch: () => {},
-    } as unknown as IPullRequestPresenter);
+    ).toConstantValue(
+      createMockPullRequestPresenter({
+        clearAutoReleaseGateLabels: async () => {},
+        setAutoReleaseGateLabel: async () => {},
+        postComment: async (
+          _r: RepositorySlug,
+          _p: PullRequestNumber,
+          body: string,
+        ) => {
+          logs.prComments.push(body);
+        },
+        replyToReviewComment: async () => {},
+        requestReviewers: async () => {},
+        squashMerge: async () => {
+          logs.published.push("squashMerge");
+        },
+        pushBranch: () => {},
+      }),
+    );
     return c;
   }
 
@@ -1539,13 +1583,15 @@ describe("4-stage runtime pipelines with decide stage (#886)", () => {
           | ReturnType<typeof buildApplyContainer>
           | ReturnType<typeof buildDecideContainer>,
       ) => {
-        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-          repository: () => repo,
-          runUrl: () => new TextVo("https://github.com/o/r/actions/runs/1"),
-          outputFilePath: () => new TextVo(outFile),
-          readEventPayload: () => null,
-          resolveDefaultBranch: async () => new BranchName("develop"),
-        });
+        c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+          createMockClientRunContext({
+            repository: () => repo,
+            runUrl: () => new TextVo("https://github.com/o/r/actions/runs/1"),
+            outputFilePath: () => new TextVo(outFile),
+            readEventPayload: () => null,
+            resolveDefaultBranch: async () => new BranchName("develop"),
+          }),
+        );
         c.rebind<IClientIssueApi>(DI_TYPES.ClientIssueApi).toConstantValue({
           getIssue: async (_r: RepositorySlug, num: IssueNumber) => ({
             issueNumber: num,
@@ -1572,33 +1618,37 @@ describe("4-stage runtime pipelines with decide stage (#886)", () => {
         } as unknown as IClientIssueApi);
         c.rebind<IClientPullRequestApi>(
           DI_TYPES.ClientPullRequestApi,
-        ).toConstantValue({
-          findOpenByHead: async () => null,
-          branchExists: async () => new FlagVo(false),
-          listTags: async () => [],
-        } as unknown as IClientPullRequestApi);
+        ).toConstantValue(
+          createMockClientPullRequestApi({
+            findOpenByHead: async () => null,
+            branchExists: async () => true,
+            listTags: async () => [],
+          }),
+        );
         return c;
       };
 
       const prepContainer = bindCommon(buildApplyContainer(env));
       prepContainer
         .rebind<IGitWorkspace>(DI_TYPES.GitWorkspace)
-        .toConstantValue({
-          checkoutBranch: () => {},
-          remoteBranchSha: () => null,
-          diffAgainst: () => "",
-          changedFiles: () => [],
-          fetchBase: () => {},
-          diffLastCommit: () => "",
-          changedFilesInLastCommit: () => [],
-          conflictedFiles: () => [],
-          numstatAgainst: () => "",
-          hasUncommittedChanges: () => false,
-          headSha: () => CommitSha.of(BASE_SHA),
-          exportPatch: () => {
-            throw new Error("unused");
-          },
-        });
+        .toConstantValue(
+          createMockGitWorkspace({
+            checkoutBranch: () => {},
+            remoteBranchSha: () => null,
+            diffAgainst: () => "",
+            changedFiles: () => [],
+            fetchBase: () => {},
+            diffLastCommit: () => "",
+            changedFilesInLastCommit: () => [],
+            conflictedFiles: () => [],
+            numstatAgainst: () => "",
+            hasUncommittedChanges: () => false,
+            headSha: () => CommitSha.of(BASE_SHA),
+            exportPatch: () => {
+              throw new Error("unused");
+            },
+          }),
+        );
       const prepRes = await runWorkflowStage("implement-prepare", {
         env,
         container: prepContainer,
@@ -1657,28 +1707,34 @@ describe("4-stage runtime pipelines with decide stage (#886)", () => {
         });
       applyContainer
         .rebind<IKanbanPresenter>(DI_TYPES.KanbanPresenter)
-        .toConstantValue({
-          ensureLabel: async () => {},
-          syncIssueLabels: async ({ status }: { status: KanbanStatus }) => {
-            statuses.push(status);
-          },
-        } as unknown as IKanbanPresenter);
+        .toConstantValue(
+          createMockKanbanPresenter({
+            ensureLabel: async () => {},
+            syncIssueLabels: async ({ status }) => {
+              if (status) statuses.push(status);
+            },
+          }),
+        );
       applyContainer
         .rebind<IIssuePresenter>(DI_TYPES.IssuePresenter)
-        .toConstantValue({
-          postWaitComment: async (
-            _r: RepositorySlug,
-            _n: IssueNumber,
-            reason: string,
-          ) => {
-            waitComments.push(reason);
-          },
-        } as unknown as IIssuePresenter);
+        .toConstantValue(
+          createMockIssuePresenter({
+            postWaitComment: async (
+              _r: RepositorySlug,
+              _n: IssueNumber,
+              reason: string,
+            ) => {
+              waitComments.push(reason);
+            },
+          }),
+        );
       applyContainer
         .rebind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter)
-        .toConstantValue({
-          setAutoReleaseGateLabel: async () => {},
-        } as unknown as IPullRequestPresenter);
+        .toConstantValue(
+          createMockPullRequestPresenter({
+            setAutoReleaseGateLabel: async () => {},
+          }),
+        );
 
       writeFileSync(outFile, "", "utf8");
       const applyRes = await runWorkflowStage("implement-apply", {

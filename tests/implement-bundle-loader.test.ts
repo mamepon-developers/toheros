@@ -15,6 +15,8 @@ import type { IStageBundleLoader } from "../src/router/interfaces/IStageBundleLo
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
 import type { IIssueContextResolver } from "../src/router/interfaces/shared/IIssueContextResolver.ts";
 
+import { createImplementContext } from "./helpers/mocks.ts";
+
 const SHA = "b".repeat(40);
 const writeJson = (p: string, v: unknown) =>
   writeFileSync(p, JSON.stringify(v));
@@ -69,13 +71,13 @@ describe("ImplementBundleLoader", () => {
           labels: ["AI"],
         },
         issue = iss.toIssueDto(new vo.RepositorySlug("owner/repo"), raw),
-        context: ImplementContextDto = {
+        context: ImplementContextDto = createImplementContext({
           issue,
           config,
           defaultBranch: new vo.BranchName("develop"),
           parentIssueNumber: new vo.IssueNumber(461),
           issueComments: [{ body: new vo.BodyVo("note") }],
-        },
+        }),
         prepared: ImplementPrepareDto = {
           outcome: vo.ImplementPrepareOutcomeVo.EscalatedWait,
           workingBranch: new vo.BranchName("feature/issue-778"),
@@ -92,7 +94,7 @@ describe("ImplementBundleLoader", () => {
           escalationStatus: vo.KanbanStatus.Wait,
         };
       const kind = "implement" as const;
-      f.persistDirectApplyBundle?.({ kind, context, prepared });
+      f.persistDirectApplyBundle({ kind, context, prepared });
       const { contextPath } = resolveImplementArtifactPaths(dir),
         saved = JSON.parse(readFileSync(contextPath, "utf8"));
       assert.equal(saved.outcome, "escalated_wait");
@@ -255,11 +257,11 @@ describe("ImplementBundleLoader", () => {
           state: "open",
           labels: ["AI"],
         }),
-        context: ImplementContextDto = {
+        context: ImplementContextDto = createImplementContext({
           issue,
           config,
           defaultBranch: new vo.BranchName("develop"),
-        },
+        }),
         bundleMarkdown =
           "## 事前抽出された変更候補ファイルの型定義・シグネチャ抜粋（Prepare 自動添付）\n### `src/a.ts`\n```ts\nexport interface A { readonly id: string; }\n```",
         prepared: ImplementPrepareDto = {
@@ -276,7 +278,7 @@ describe("ImplementBundleLoader", () => {
           contextJson: new vo.TextVo("{}"),
           fileBundle: new vo.TextVo(bundleMarkdown),
         };
-      f.persistDirectApplyBundle?.({ kind: "implement", context, prepared });
+      f.persistDirectApplyBundle({ kind: "implement", context, prepared });
       const loaded = await f.loadImplementThinkInput();
       assert.equal(loaded.prepared.fileBundle?.getValue(), bundleMarkdown);
 

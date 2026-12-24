@@ -33,7 +33,7 @@ export interface IPromoteReleaseSupport {
   /** 親 Project 統合 PR（`branches.projectBase` -> ベースブランチ）か判定する。 */
   isProjectIntegrationPr(ctx: AnyPromoteContext): boolean;
   /** 既に人間が手動マージした非デフォルトブランチ向け PR（単体->tag / 子->projectBase / 親統合->tag）か判定する。 */
-  isMergedNonDefaultBranchPr?(
+  isMergedNonDefaultBranchPr(
     ctx: AnyPromoteContext,
     latest?: PromoteReleaseLatestStateDto | null,
   ): boolean;

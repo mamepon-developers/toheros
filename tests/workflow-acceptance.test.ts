@@ -10,6 +10,7 @@ import type { IClientRunContext } from "../src/client/interfaces/IClientRunConte
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import type { IWorkflowContextLoader } from "../src/router/interfaces/IWorkflowContextLoader.ts";
+import { createMockClientRunContext } from "./helpers/mocks.ts";
 
 const REPO = new vo.RepositorySlug("o/r");
 const DEV = new vo.BranchName("develop");
@@ -69,13 +70,15 @@ function build(opts: {
 }) {
   const c = createContainer({});
   const calls: string[] = [];
-  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue({
-    repository: () => REPO,
-    runUrl: () => new vo.TextVo("https://e.test/runs/1"),
-    outputFilePath: () => null,
-    readEventPayload: () => opts.ev,
-    resolveDefaultBranch: async () => DEV,
-  });
+  c.rebind<IClientRunContext>(DI_TYPES.ClientRunContext).toConstantValue(
+    createMockClientRunContext({
+      repository: () => REPO,
+      runUrl: () => new vo.TextVo("https://e.test/runs/1"),
+      outputFilePath: () => null,
+      readEventPayload: () => opts.ev,
+      resolveDefaultBranch: async () => DEV,
+    }),
+  );
   c.rebind<IClientPullRequestApi>(
     DI_TYPES.ClientPullRequestApi,
   ).toConstantValue({

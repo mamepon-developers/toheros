@@ -79,6 +79,8 @@ function build(
   };
   const workspace = {
     checkoutBranch: () => calls.push("checkout"),
+    checkoutCommit: () => calls.push("checkout"),
+    remoteBranchSha: () => CommitSha.of(A),
     fetchBase: () => {},
     headSha: () => CommitSha.of(A),
     conflictedFiles: () => ["src/a.ts"],

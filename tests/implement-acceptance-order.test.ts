@@ -60,6 +60,12 @@ import { WorkspaceFileReader } from "../src/workspace/implement/WorkspaceFileRea
 import type { IGitPublisher } from "../src/workspace/interfaces/IGitPublisher.ts";
 import type { IGitWorkspace } from "../src/workspace/interfaces/IGitWorkspace.ts";
 import { makeTestPatch, runImplementFlow } from "./helpers/implementFlow.ts";
+import {
+  createImplementContext,
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 type Scenario = {
   checklist: boolean;
@@ -110,7 +116,7 @@ const runImplement = async (scenario: Scenario) => {
       }
     },
   };
-  const mockIssue = {
+  const mockIssue = createMockIssuePresenter({
     extractUncheckedChecklist: () =>
       scenario.checklist
         ? [
@@ -126,7 +132,7 @@ const runImplement = async (scenario: Scenario) => {
             },
           ]
         : [],
-    applyVerifiedChecklist: (md: string, idx: number[]) =>
+    applyVerifiedChecklist: (md: string, idx: readonly number[]) =>
       idx.reduce(
         (b, i) => b.replace(`- [ ] ${"AB"[i]}`, `- [x] ${"AB"[i]}`),
         md,
@@ -159,8 +165,8 @@ const runImplement = async (scenario: Scenario) => {
     addLabels: async () => {
       calls.push("addLabels");
     },
-  } as unknown as IIssuePresenter;
-  const mockPr = {
+  });
+  const mockPr = createMockPullRequestPresenter({
     pushBranch: () => {
       calls.push("pushBranch");
       if (scenario.pushFail) throw new Error("push failed");
@@ -169,6 +175,10 @@ const runImplement = async (scenario: Scenario) => {
       calls.push("requestReviewers");
     },
     clearAutoReleaseGateLabels: async () => {},
+    setAutoReleaseGateLabel: async () => {},
+    listTags: async () => [],
+    remoteBranchExists: async () => true,
+    createRemoteBranchFromBase: async () => ({ created: false }),
     postComment: async (
       _r: RepositorySlug,
       pr: PullRequestNumber,
@@ -198,7 +208,7 @@ const runImplement = async (scenario: Scenario) => {
       };
     },
     replyToReviewComment: async () => {},
-  } as unknown as IPullRequestPresenter;
+  });
   const realShell = new ShellExecutor();
   const mockShell = new ShellExecutor({
     runFn: (cmd, opts) => {
@@ -255,15 +265,17 @@ const runImplement = async (scenario: Scenario) => {
   c.bind<IClaudeRepository>(DI_TYPES.ClaudeRepository).toConstantValue(
     mockClaude,
   );
-  c.bind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue({
-    async ensureLabel() {},
-    async syncIssueLabels(req: KanbanLabelSyncRequestDto) {
-      calls.push(`sync:${req.status?.getValue() ?? "-"}`);
-    },
-    async syncIssueKanban() {
-      return { projectItemId: "P1" };
-    },
-  } as unknown as IKanbanPresenter);
+  c.bind<IKanbanPresenter>(DI_TYPES.KanbanPresenter).toConstantValue(
+    createMockKanbanPresenter({
+      async ensureLabel() {},
+      async syncIssueLabels(req: KanbanLabelSyncRequestDto) {
+        calls.push(`sync:${req.status?.getValue() ?? "-"}`);
+      },
+      async syncIssueKanban() {
+        return { projectItemId: "P1" };
+      },
+    }),
+  );
   c.bind<IIssuePresenter>(DI_TYPES.IssuePresenter).toConstantValue(mockIssue);
   c.bind<IPullRequestPresenter>(DI_TYPES.PullRequestPresenter).toConstantValue(
     mockPr,
@@ -303,14 +315,16 @@ const runImplement = async (scenario: Scenario) => {
     impact: RiskImpact.Low,
     severity: RiskSeverity.Low,
   };
-  const ctx: ImplementContextDto = {
+  const ctx: ImplementContextDto = createImplementContext({
     issue,
     config,
     defaultBranch: new BranchName("develop"),
     ...(scenario.parent
       ? {
           parentIssueNumber: new IssueNumber(scenario.parent),
-          parentLabels: [`status:${KanbanStatus.TaskGroup.getValue()}`],
+          parentLabels: scenario.noProjectBranch
+            ? [`status:${KanbanStatus.Sync.getValue()}`]
+            : [`status:${KanbanStatus.TaskGroup.getValue()}`],
           projectBranchExists: !scenario.noProjectBranch,
         }
       : {}),
@@ -333,7 +347,7 @@ const runImplement = async (scenario: Scenario) => {
           }),
         }
       : {}),
-  };
+  });
   const res = await runImplementFlow(
     c.get<IImplementHandler>(DI_TYPES.ImplementHandler),
     ctx,

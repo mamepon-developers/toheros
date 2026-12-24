@@ -31,6 +31,11 @@ import { BranchLogic } from "../src/logic/implement/BranchLogic.ts";
 import { KanbanLogic } from "../src/logic/implement/KanbanLogic.ts";
 import { RiskLogic } from "../src/logic/implement/RiskLogic.ts";
 import { StateTransitionLogic } from "../src/logic/implement/StateTransitionLogic.ts";
+import {
+  createMockIssuePresenter,
+  createMockKanbanPresenter,
+  createMockPullRequestPresenter,
+} from "./helpers/mocks.ts";
 
 const A = "a".repeat(40);
 const patch: PatchArtifactDto = {
@@ -73,6 +78,8 @@ function build(
   };
   const git = {
     checkoutBranch: () => calls.push("checkout"),
+    checkoutCommit: () => calls.push("checkout"),
+    remoteBranchSha: () => CommitSha.of(A),
     headSha: () => CommitSha.of(A),
     hasUncommittedChanges: () => opts.hasChanges ?? true,
     changedFiles: () => [
@@ -118,18 +125,20 @@ function build(
     }),
   };
   const waits: string[] = [];
-  const kanban = {
-    syncIssueLabels: async (req: { status?: KanbanStatus }) => {
+  const kanban = createMockKanbanPresenter({
+    syncIssueLabels: async (req) => {
       statuses.push(req.status?.getValue() ?? "-");
     },
-  };
-  const issue = {
+  });
+  const issue = createMockIssuePresenter({
+    extractUncheckedChecklist: () => [],
+    addLabels: async () => {},
     postWaitComment: async (_r: unknown, _n: unknown, reason: string) => {
       waits.push(reason);
     },
     postComment: async () => {},
-  };
-  const prPresenter = {
+  });
+  const prPresenter = createMockPullRequestPresenter({
     setAutoReleaseGateLabel: async () => {},
     clearAutoReleaseGateLabels: async () => {},
     postComment: async (_r: unknown, _p: unknown, body: string) => {
@@ -140,7 +149,7 @@ function build(
     },
     replyToReviewComment: async () => {},
     requestReviewers: async () => {},
-  };
+  });
   const claude = {
     runAgent: async () => {
       calls.push("runAgent");

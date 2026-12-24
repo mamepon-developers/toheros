@@ -43,6 +43,12 @@ export function buildSyncKanbanDispatchContext(input: {
     }),
     config,
     eventAction: "workflow_dispatch",
+    loadDefaultBranch: null,
+    checkLinkedPullRequestMerged: null,
+    loadStaleWaitMergedIssues: null,
+    loadLatestIssue: null,
+    loadParentAdvanceContext: null,
+    loadCrossRepoParentTarget: null,
     dispatchAdvanceParentTarget: {
       parentRepository,
       parentIssueNumber,
@@ -108,7 +114,13 @@ export async function loadSyncKanbanPullRequestContext(
       issue: issueResolver.toIssueDto(repo, { number: 1, labels: [] }),
       config,
       eventAction: "pull_request.unlinked",
+      loadDefaultBranch: null,
       pullRequestLink: null,
+      checkLinkedPullRequestMerged: null,
+      loadStaleWaitMergedIssues: null,
+      loadLatestIssue: null,
+      loadParentAdvanceContext: null,
+      loadCrossRepoParentTarget: null,
     };
   }
   const num = linked.issueNumber,
@@ -148,6 +160,8 @@ export async function loadSyncKanbanPullRequestContext(
         branchLogic,
       ),
     },
+    checkLinkedPullRequestMerged: null,
+    loadStaleWaitMergedIssues: null,
     loadLatestIssue: async () => {
       const latest = (await issueResolver.fetchIssue(repo, num)).dto;
       return hasParent ? { ...latest, parentInDifferentRepository } : latest;
@@ -161,6 +175,7 @@ export async function loadSyncKanbanPullRequestContext(
             undefined,
             ev,
           )
-      : undefined,
+      : null,
+    loadCrossRepoParentTarget: null,
   };
 }

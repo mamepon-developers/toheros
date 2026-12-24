@@ -90,9 +90,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const { pullRequest: pr, config } = ctx,
       m = getMessages(config.locale.getValue()),
       latest = await this.thinkHandler.reloadLatest(ctx),
-      isManualMerged = this.support.isMergedNonDefaultBranchPr
-        ? this.support.isMergedNonDefaultBranchPr(ctx, latest)
-        : this.support.isMergedProjectIntegrationOnTag(ctx, latest);
+      isManualMerged = this.support.isMergedNonDefaultBranchPr(ctx, latest);
     if (isManualMerged) {
       return this.effects.finalizeMerged(
         {
@@ -104,8 +102,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     }
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const isProjectIntegration =
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+    const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
       effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
@@ -167,8 +164,7 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
     const latest = await this.thinkHandler.reloadLatest(ctx);
     if (this.thinkHandler.isStale(latest))
       return this.thinkHandler.staleResult(ctx);
-    const isProjectIntegration =
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+    const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
       effectiveLinked = latest?.linkedIssue ?? ctx.linkedIssue,
       linkedBody =
         typeof effectiveLinked?.body?.getValue === "function"
@@ -338,15 +334,9 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           throw new Error("Think stage did not complete with success status.");
       }
       this.workspace.fetchBase(pr.baseBranch, { cwd });
-      if (this.workspace.checkoutCommit) {
-        this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
-          cwd,
-        });
-      } else {
-        this.workspace.checkoutBranch(pr.baseBranch, pr.headBranch, "base", {
-          cwd,
-        });
-      }
+      this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
+        cwd,
+      });
       this.publisher.applyVerified(patch, prepared.baseSha, {
         cwd,
         author,

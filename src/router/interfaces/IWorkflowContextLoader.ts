@@ -47,8 +47,8 @@ export interface IWorkflowContextLoader {
   loadImplementDecideInput(): Promise<ImplementThinkStageInputDto>;
   loadEvaluateGateThinkInput(): Promise<EvaluateGateReloadableContext>;
   loadEvaluateGateApplyInput(): Promise<EvaluateGateApplyStageInput>;
-  persistEvaluateGateContextBundle?(): Promise<void>;
-  persistEvaluateGateThinkResult?(result: EvaluateGateThinkResultDto): void;
+  persistEvaluateGateContextBundle(): Promise<void>;
+  persistEvaluateGateThinkResult(result: EvaluateGateThinkResultDto): void;
   loadRevisePrContext(): Promise<RevisePrContextDto>;
   loadRevisePrThinkInput(): Promise<RevisePrThinkStageInputDto>;
   loadRevisePrApplyInput(): Promise<RevisePrApplyStageInputDto>;
@@ -73,7 +73,7 @@ export interface IWorkflowContextLoader {
    * Think をスキップして Apply へ直行する経路（`ready_direct` / `escalated_wait`）で、
    * Prepare が未出力の場合にコンテキスト成果物 JSON を書き出す。
    */
-  persistDirectApplyBundle?(
+  persistDirectApplyBundle(
     input:
       | {
           readonly kind: "implement";

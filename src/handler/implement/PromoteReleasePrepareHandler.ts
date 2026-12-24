@@ -123,8 +123,7 @@ export class PromoteReleasePrepareHandler
         },
       );
     if (action.action.equals(MergeConflictActionVo.MergeDirect)) {
-      const isProjectIntegration =
-          this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      const isProjectIntegration = this.support.isProjectIntegrationPr(ctx),
         linkedBody =
           typeof linkedIssue?.body?.getValue === "function"
             ? linkedIssue.body.getValue()
@@ -318,9 +317,7 @@ export class PromoteReleasePrepareHandler
   async prepare(
     ctx: PromoteReleaseContextDto,
   ): Promise<LogicResult<PromoteReleasePrepareDto>> {
-    const isManualMerged = this.support.isMergedNonDefaultBranchPr
-      ? this.support.isMergedNonDefaultBranchPr(ctx)
-      : this.support.isMergedProjectIntegrationOnTag(ctx);
+    const isManualMerged = this.support.isMergedNonDefaultBranchPr(ctx);
     if (isManualMerged) {
       return this.support.terminal(
         {
@@ -349,8 +346,7 @@ export class PromoteReleasePrepareHandler
       headCiState: ctx.headCiState ?? null,
       headBranch: pr.headBranch,
       tagPattern: config.branches?.tag,
-      isProjectIntegrationPr:
-        this.support.isProjectIntegrationPr?.(ctx) ?? false,
+      isProjectIntegrationPr: this.support.isProjectIntegrationPr(ctx),
       isDraft: pr.draft,
       locale,
     });

@@ -53,6 +53,7 @@ import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullReq
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
 import type { IOidcAuthProvider } from "../src/repository/interfaces/IOidcAuthProvider.ts";
 import { GitWorkspace } from "../src/workspace/implement/GitWorkspace.ts";
+import { createAutoMergeGate3Context } from "./helpers/mocks.ts";
 
 const setup = (gate3Enabled: boolean, failMerge = false) => {
   const shellCmds: string[] = [],
@@ -156,23 +157,24 @@ const setup = (gate3Enabled: boolean, failMerge = false) => {
     ctx = (
       over: Partial<AutoMergeGate3ContextDto> = {},
       labels = okLabels,
-    ): AutoMergeGate3ContextDto => ({
-      pullRequest: pullRequest(labels),
-      prState: ItemStateVo.Open,
-      linkedIssue: issue,
-      config,
-      defaultBranch: new BranchName("develop"),
-      mergeable: true,
-      mergeableState: "clean",
-      changedFiles: 2,
-      changedLines: 20,
-      protectedPathChanged: false,
-      ciSucceeded: true,
-      unresolvedReviewComments: 0,
-      isParentProjectPr: false,
-      isProjectChildPr: false,
-      ...over,
-    });
+    ): AutoMergeGate3ContextDto =>
+      createAutoMergeGate3Context({
+        pullRequest: pullRequest(labels),
+        prState: ItemStateVo.Open,
+        linkedIssue: issue,
+        config,
+        defaultBranch: new BranchName("develop"),
+        mergeable: true,
+        mergeableState: "clean",
+        changedFiles: 2,
+        changedLines: 20,
+        protectedPathChanged: false,
+        ciSucceeded: true,
+        unresolvedReviewComments: 0,
+        isParentProjectPr: false,
+        isProjectChildPr: false,
+        ...over,
+      });
   return {
     handler: c.get<IAutoMergeGate3Handler>(DI_TYPES.AutoMergeGate3Handler),
     configLogic,

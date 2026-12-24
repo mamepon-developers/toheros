@@ -37,6 +37,7 @@ import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresente
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import type { IClaudeRepository } from "../src/repository/interfaces/IClaudeRepository.ts";
+import { createDecomposeProjectContext } from "./helpers/mocks.ts";
 
 const createHarness = (nextJson: unknown) => {
   let nextIssueNum = 100;
@@ -213,11 +214,13 @@ describe("DecomposeProjectHandler のクリティカルパス表示", () => {
   ] as const) {
     it(`親 Issue 本文の子 Issue 一覧の後にクリティカルパスと前提注記を表示する（${locale}）`, async () => {
       const h = createHarness(json);
-      const res = await h.decomposer.handle({
-        issue: h.issue,
-        config: h.configLogic.normalizeConfig({ locale }),
-        defaultBranch: new BranchName("main"),
-      });
+      const res = await h.decomposer.handle(
+        createDecomposeProjectContext({
+          issue: h.issue,
+          config: h.configLogic.normalizeConfig({ locale }),
+          defaultBranch: new BranchName("main"),
+        }),
+      );
       assert.equal(res.success && res.data?.outcome.getValue(), "decomposed");
       const body = h.bodies.get(50) ?? "";
       const lines = body.split("\n");
