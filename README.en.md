@@ -752,7 +752,7 @@ ANTHROPIC_ADMIN_API_KEY=sk-ant-admin-... bash .github/scripts/cost-dashboard.sh 
 Output files (`cost-dashboard.html`, `cost-dashboard.csv`, and `cost-dashboard.json`) are written under `.cache/toheros-cost/`, and CSV / JSON can also be downloaded directly from buttons in the HTML dashboard.
 
 > [!NOTE]
-> **Generated from a single implementation**: `.github/scripts/cost-dashboard.sh` and `templates/caller-repo/{parent,child}/.github/scripts/cost-dashboard.sh` are bundled into a single ESM file with `esbuild` from `scripts/cost-dashboard/` (CLI, `gh` fetching, and cache I/O) and `src/logic/implement/CostDashboard*.ts` (the pure Logic layer for aggregation, lead time, imputation, and HTML/CSV/JSON rendering). Whenever you modify the dashboard logic or UI, run `pnpm build:cost-dashboard` (`node scripts/build-cost-dashboard.mjs`) to regenerate all three `.sh` files (CI's `tests/cost-dashboard-generate.test.ts` checks for an exact match against the regenerated output).
+> **Generated from a single implementation**: `.github/scripts/cost-dashboard.sh` (and the `cost-dashboard.sh` in the parent and child starters output by `build-caller-templates.mjs`) is bundled into a single ESM file with `esbuild` from `scripts/cost-dashboard/` (CLI, `gh` fetching, and cache I/O) and `src/logic/implement/CostDashboard*.ts` (the pure Logic layer for aggregation, lead time, imputation, and HTML/CSV/JSON rendering). Whenever you modify the dashboard logic or UI, run `pnpm build:cost-dashboard` (or `pnpm build:templates`) to regenerate `.github/scripts/cost-dashboard.sh` (CI's `tests/cost-dashboard-generate.test.ts` and `tests/caller-template-generator.test.ts` check for an exact match against the regenerated output).
 
 ### The four workflow stages (prepare → decide → think → apply)
 
@@ -1006,22 +1006,10 @@ toheros/
 │   │   └── en/{issue,pull-request}/*.md
 │   ├── locales/                       # Multilingual templates (8 locales: de / en / es / fr / ko / pt / zh-CN / zh-TW)
 │   │   └── {de,en,es,fr,ko,pt,zh-CN,zh-TW}/{github,caller-repo}/**
-│   └── caller-repo/                   # Starter sets to copy into the adopting repository (parent / child & standalone)
-│       ├── child/                     # Starter set for child / standalone repositories
-│       │   ├── .github/ISSUE_TEMPLATE/      # Issue templates (config.yml / task-spec.md / task-spec.en.md)
-│       │   ├── .github/toheros.config.json
-│       │   ├── .github/workflows/*.yml      # Calling workflows (all 9, including project-decomposer.yml)
-│       │   ├── .github/scripts/setup-board.sh    # Create the Kanban board (--role parent|child required)
-│       │   ├── .github/scripts/setup-labels.sh   # Create labels (--role parent|child required)
-│       │   ├── .github/scripts/cost-dashboard.sh # Aggregate Claude cost & generate HTML dashboard (--role required)
-│       │   ├── .github/scripts/smoke-test.sh     # Smoke test template (--role required)
-│       │   └── CLAUDE.md                    # Template of development rules for Claude Code
-│       └── parent/                    # Starter set for the parent repository (Cross-Repo orchestration)
-│           ├── .github/ISSUE_TEMPLATE/      # Issue templates (config.yml / task-spec.md / task-spec.en.md)
-│           ├── .github/toheros.config.json  # Includes example repositories.role: "parent" / children settings
-│           ├── .github/workflows/{spec-writer,parent-project-decomposer,project-decomposer,kanban-sync}.yml # Parent workflows (4 files)
-│           ├── .github/scripts/{setup-board,setup-labels,cost-dashboard,smoke-test}.sh # Same as child (--role required)
-│           └── CLAUDE.md                    # Template of development rules for Claude Code
+│   └── caller-repo/                   # Source of the adopter starter sets and this repository's shared assets (20 canonical files, no duplicates)
+│       ├── shared/                    # Source files common to parent & child (9 files: 3 ISSUE_TEMPLATE / 3 scripts / 2 workflows / CLAUDE.md)
+│       ├── child/                     # Source files specific to child / standalone (8 files: toheros.config.json + 7 calling workflows)
+│       └── parent/                    # Source files specific to the parent (3 files: toheros.config.json + parent-project-decomposer.yml + project-decomposer.yml)
 ├── README.md                          # Japanese version (source of truth)
 ├── README.en.md                       # English version (auto-translated by translate-readme.yml; do not edit manually)
 ├── CLAUDE.md                          # Claude Code development rules for this repository itself
@@ -1138,18 +1126,16 @@ These are the steps to adopt this into a product repository (`<product-org>/<pro
 ### Step 1. Check Actions permissions and copy the files
 
 1. Open **Settings > Actions > General** of the product-side Org and confirm that **Allow all actions and reusable workflows** is selected (because workflows from another Org are called).
-2. Depending on the role of the adopting repository, copy [`templates/caller-repo/child/`](./templates/caller-repo/child) (**for child / standalone repositories**) or [`templates/caller-repo/parent/`](./templates/caller-repo/parent) (**for the parent repository in Cross-Repo**), and make the scripts executable.
-   - **For child / standalone repositories (`child/`)**: Includes the full set of 9 workflows, including `project-decomposer.yml`. Use this for a normal single-repository adoption and for child repositories in Cross-Repo.
-   - **For the parent repository (`parent/`)**: `.github/workflows/` contains **4** workflows: `spec-writer.yml` for Issue spec writing, `parent-project-decomposer.yml` for the parent-Repo-only decomposition (`status:projectgroup` + `AI`), `project-decomposer.yml` for child Repo synchronization (`status:sync` / `status:taskgroup`), and `kanban-sync.yml` for kanban synchronization and receiving progress notifications from children (the configuration file includes example `repositories.role: "parent"` / `children` settings).
+2. Depending on the role of the adopting repository, use [`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) to generate the starter set **for child / standalone repositories (`--role child`)** or **for the parent repository in Cross-Repo (`--role parent`)** directly into the adopting directory (execute permission is also granted to the scripts automatically).
+   - **For child / standalone repositories (`--role child`, 18 files in total)**: Includes the full set of 9 workflows, including `project-decomposer.yml`. Use this for a normal single-repository adoption and for child repositories in Cross-Repo.
+   - **For the parent repository (`--role parent`, 13 files in total)**: `.github/workflows/` contains **4** workflows: `spec-writer.yml` for Issue spec writing, `parent-project-decomposer.yml` for the parent-Repo-only decomposition (`status:projectgroup` + `AI`), `project-decomposer.yml` for child Repo synchronization (`status:sync` / `status:taskgroup`), and `kanban-sync.yml` for kanban synchronization and receiving progress notifications from children (the configuration file includes example `repositories.role: "parent"` / `children` settings).
 
 ```bash
 # When adopting into a child / standalone repository
-cp -R path/to/toheros/templates/caller-repo/child/. /path/to/your-product-repo/
-chmod +x /path/to/your-product-repo/.github/scripts/*.sh
+node path/to/toheros/scripts/build-caller-templates.mjs --role child --out /path/to/your-product-repo
 
 # When adopting into the parent repository of Cross-Repo (the workflows are the 4 files spec-writer.yml / parent-project-decomposer.yml / project-decomposer.yml / kanban-sync.yml)
-cp -R path/to/toheros/templates/caller-repo/parent/. /path/to/your-parent-repo/
-chmod +x /path/to/your-parent-repo/.github/scripts/*.sh
+node path/to/toheros/scripts/build-caller-templates.mjs --role parent --out /path/to/your-parent-repo
 ```
 
 | Copied file | Target set | When it runs |
@@ -1891,7 +1877,7 @@ In the Think job (`ubuntu-latest`), the engine pre-installs only Node.js for run
 - **Release procedure for this repository (completed within `feature/tag-X.Y.Z`)**: No separate post-release PR is created; tag creation and engine reference updates are completed within a single release PR (`feature/tag-X.Y.Z` → `develop`).
   1. **Identify `C1`**: On `feature/tag-X.Y.Z`, identify the commit (`C1`) where the included changes and the `README.en.md` translation commit are all in place and the 4 required checks (`Require feature/tag-x.y.z head branch` / `lint` / `typecheck` / `test`) are Green.
   2. **Create the `vX.Y.Z` tag**: Create the release tag `vX.Y.Z` on `C1` and push it.
-  3. **Update engine references in `C2`**: On the same `feature/tag-X.Y.Z` branch, add and push a commit (`C2`) that updates the `uses:` of the 20 workflows in total (self-invocation and starters) to `@<40-digit SHA of C1> # vX.Y.Z`, and confirm the 4 required checks are Green (because `require_last_push_approval: false`, the maintainer can still approve the PR created by `toheros[bot]` after `C2` is pushed).
+  3. **Update the engine reference in `C2`**: On the same `feature/tag-X.Y.Z` branch, run `node scripts/build-caller-templates.mjs --pin-engine <40-char SHA of C1> vX.Y.Z`, add and push a commit (`C2`) that bulk-updates `uses:` to `@<40-char SHA of C1> # vX.Y.Z` in the 11 workflow source files under `templates/caller-repo/{shared,child,parent}/` and the 9 self-calling workflows in this repository's `.github/workflows/`, and confirm that the 4 required checks turn Green (because of `require_last_push_approval: false`, a maintainer can still Approve a PR created by `toheros[bot]` after `C2` is pushed).
   4. **Approve → Create a merge commit**: Approve the release PR (use PR Bypass only when the PR was created by the maintainer) and merge it into `develop` with **Create a merge commit**.
 - **Release runbook**: For the steps from updating the CHANGELOG to creating a GitHub Release and retroactively creating releases for existing tags, see [`docs/release.md`](./docs/release.md).
 
@@ -2003,8 +1989,29 @@ pnpm test                                             # Unit tests (node --impor
 bash .github/scripts/smoke-test.sh                                  # Run all smoke tests
 bash .github/scripts/setup-board.sh --role child --check-workflows  # Audit the Kanban built-in Workflows settings
 bash .github/scripts/cost-dashboard.sh --role child --days 14       # Generate Claude cost dashboard for the past 14 days
-pnpm build:cost-dashboard                                           # Regenerate the three cost-dashboard.sh scripts from TypeScript (Logic + CLI)
+pnpm build:cost-dashboard                                           # Regenerate .github/scripts/cost-dashboard.sh from TypeScript (Logic + CLI)
+pnpm build:templates                                                # Update this repository's 12 shared .github/** files and generate the starter sets in dist/caller-repo/{parent,child}
+node scripts/build-caller-templates.mjs --check                     # Non-destructively check byte equality between sources and the 12 committed outputs, and no unregistered duplicate files
 ```
+
+### Generating and editing the starter and self-calling templates
+
+[`templates/caller-repo/{shared,child,parent}/`](./templates/caller-repo) in this repository holds **no duplicate copies at all, only 20 static source files**. A total of **43 outputs** (the adopter starter sets, 13 for parent and 18 for child, plus the 12 files this repository itself uses in common: 9 calling workflows, `setup-board.sh`, `cost-dashboard.sh`, and `.github/ISSUE_TEMPLATE/config.yml`) are generated without headers from the single manifest definition in [`scripts/build-caller-templates.mjs`](./scripts/build-caller-templates.mjs) (`CALLER_TEMPLATE_MANIFEST`, 21 entries in total: the 20 files in `templates/caller-repo/` plus 1 entry bundled directly with esbuild from `scripts/cost-dashboard/main.ts`). Only the 12 files in this repository's `.github/**` that GitHub Actions needs in order to run are committed; the parent and child starter sets are output on demand to `dist/caller-repo/{parent,child}` or to `--role <parent|child> --out <dir>`.
+
+- **Editing procedure (do not edit generated files directly)**:
+  1. Do not directly edit this repository's generated outputs (12 files such as `.github/workflows/{spec-writer,...}.yml`); edit the corresponding source files in `templates/caller-repo/{shared,child,parent}/` instead (for `cost-dashboard.sh`, edit `scripts/cost-dashboard/` and `src/logic/implement/CostDashboard*.ts`).
+  2. Running `pnpm build:templates` (`node scripts/build-caller-templates.mjs`) updates the 12 files in this repository's `.github/**` and also outputs the parent and child starter sets to `dist/caller-repo/{parent,child}` (covered by `.gitignore`).
+  3. When updating the pinned engine SHA in release procedure `C2`, running `node scripts/build-caller-templates.mjs --pin-engine <40-char SHA> vX.Y.Z` bulk-updates the 11 source files and the 9 files in this repository's `.github/workflows/` (as well as `dist/caller-repo`) (`.github/dependabot.yml` also excludes `mamepon-developers/toheros*`, preventing standalone rewrites of only the generated files).
+  4. `pnpm test` (`tests/caller-template-generator.test.ts`) checks, without rewriting the working tree, for byte equality with all outputs and that no duplicate files have crept into `templates/caller-repo/`, and fails with the relevant paths if there is any inconsistency.
+
+| Category | Source files | Destinations | Count / Notes |
+| :--- | :--- | :--- | :--- |
+| **Identical across all 3**<br>(parent, child, toheros) | `shared/.github/ISSUE_TEMPLATE/config.yml`<br>`shared/.github/scripts/setup-board.sh`<br>`shared/.github/workflows/{kanban-sync,spec-writer}.yml`<br>`scripts/cost-dashboard/main.ts` (generated directly with `esbuild`) | `parent` / `child` / `toheros` | 5 source entries → 15 outputs (of these, the 2 workflows are the overlap between the "10 parent = child files" and the "9 child = toheros workflows") |
+| **Identical between parent and child** | `shared/.github/ISSUE_TEMPLATE/{task-spec.md,task-spec.en.md}`<br>`shared/.github/scripts/{setup-labels,smoke-test}.sh`<br>`shared/CLAUDE.md` | `parent` / `child` | 5 source files → 10 outputs (together with the 5 above, a total of **10** files are identical between parent and child) |
+| **Identical between child and toheros** | `child/.github/workflows/{approve-release,auto-merge-gate3,deploy-and-loop,implementer,review-gate,revise-pr}.yml` | `child` / `toheros` | 6 source files → 12 outputs (together with the 2 files identical across all 3 and the `child` version of `project-decomposer.yml` below, a total of **9** workflows are identical between child and toheros) |
+| **Only one exists** | `parent/.github/workflows/parent-project-decomposer.yml` | `parent` | 1 source file → 1 output (parent starter only; there are 0 files exclusive to the child starter alone) |
+| **Same name, different content** | `parent/.github/workflows/project-decomposer.yml` (→ `parent`)<br>`child/.github/workflows/project-decomposer.yml` (→ `child` / `toheros`)<br>`parent/.github/toheros.config.json` (→ `parent`)<br>`child/.github/toheros.config.json` (→ `child`) | Role-specific destinations | 2 pairs (4 source files → 5 outputs). Kept per destination as valid YAML / JSON, without introducing any custom substitution syntax |
+| **Not generated** | `.github/workflows/reusable-*.yml` (10 files)<br>`.github/actions/*/action.yml` (4 files)<br>`.github/workflows/{check-develop-base,check-release-version,lint,release,test,translate-readme,typecheck}.yml` (7 files) and `.github/dependabot.yml`<br>Root `CLAUDE.md`, `.github/toheros.config.json`, `.github/scripts/{smoke-test,setup-labels}.sh`, `.github/ISSUE_TEMPLATE/task-spec.md` (5 files)<br>`templates/{github,locales}/**` | None (managed directly) | `reusable-*` and `actions/*` are the engine itself; the 7 CI / Release / translation files and `dependabot.yml` are toheros-specific CI (targets of Dependabot updates); the 5 files such as the root `CLAUDE.md` are toheros's own product-specific settings; `templates/{github,locales}/**` are excluded because they are templates for runtime rendering |
 
 - **Parallel CI workflows and `develop` Rulesets**: On Push / Pull Request, the 3 workflows [`.github/workflows/lint.yml`](./.github/workflows/lint.yml) (check name: `lint`), [`.github/workflows/typecheck.yml`](./.github/workflows/typecheck.yml) (`typecheck`), and [`.github/workflows/test.yml`](./.github/workflows/test.yml) (`test`) run automatically in parallel. In addition, for Pull Requests targeting `develop`, [`.github/workflows/check-develop-base.yml`](./.github/workflows/check-develop-base.yml) (check name: `Require feature/tag-x.y.z head branch`) inspects the head branch name and rejects direct merges from anything other than `feature/tag-<x.y.z>` (SemVer without `v`). These 4 checks are enforced as Required status checks (`integration_id: 15368`) by the Ruleset `protect-develop-branch` targeting `refs/heads/develop` (no Bypass; direct push / force push / deletion prohibited; Merge commit only), and `require-develop-review` (1 approval required; PR Bypass allowed only for Repository Admin) additionally leaves a review record (see ["Version management and release procedure"](#version-management-and-release-procedure-semver-4-level-branches) for details).
 
