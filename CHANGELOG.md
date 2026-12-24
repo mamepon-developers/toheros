@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-24
+
 破壊的変更: あり
 
 - エンジン本体の Reusable Workflow 全 10 本（`.github/workflows/reusable-*.yml`）を `reusable-<対象ドメイン>-<動作>.yml` 形式にリネームし、呼び出し側ワークフロー（`templates/caller-repo/**`）も `<対象ドメイン>-<動作>.yml` 形式に統一しました（子リポジトリ完了時の親リポジトリ通知 `advance-parent` の `workflow_dispatch` 先は `kanban-sync.yml` から `board-sync.yml` に変更。いずれも旧ファイル名へのフォールバックはありません）。
@@ -828,7 +830,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...v5.0.0
 [4.6.1]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...v4.6.0
 [4.5.0]: https://github.com/mamepon-developers/toheros/compare/v4.4.0...v4.5.0
