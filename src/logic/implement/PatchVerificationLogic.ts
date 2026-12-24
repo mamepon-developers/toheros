@@ -1,6 +1,6 @@
 import { inject, injectable } from "inversify";
 import {
-  CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_PROTECTED_GLOBS,
@@ -41,7 +41,7 @@ const DEFAULT_PROTECTED_GLOB_VOS: readonly TextVo[] =
   DEFAULT_PROTECTED_GLOBS.map((g) => new TextVo(g));
 const EXECUTION_DEFINITION_GLOB_VOS: readonly TextVo[] = [
   ...EXECUTION_DEFINITION_GLOBS,
-  ...CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
 ].map((g) => new TextVo(g));
 
 type FileBlock = {
@@ -263,16 +263,12 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     const maxFilesVo =
         guardrails.gate2?.maxChangedFiles !== undefined
           ? guardrails.gate2.maxChangedFiles
-          : guardrails.maxChangedFiles !== undefined
-            ? guardrails.maxChangedFiles
-            : DEFAULT_MAX_CHANGED_FILES_VO,
+          : DEFAULT_MAX_CHANGED_FILES_VO,
       maxFiles = maxFilesVo?.getValue() ?? null;
     const maxLinesVo =
         guardrails.gate2?.maxChangedLines !== undefined
           ? guardrails.gate2.maxChangedLines
-          : guardrails.maxChangedLines !== undefined
-            ? guardrails.maxChangedLines
-            : DEFAULT_MAX_CHANGED_LINES_VO,
+          : DEFAULT_MAX_CHANGED_LINES_VO,
       maxLines = maxLinesVo?.getValue() ?? null;
     if (maxFiles !== null && countedFiles > maxFiles)
       recordHard(

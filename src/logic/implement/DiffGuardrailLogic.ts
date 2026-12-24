@@ -1,6 +1,6 @@
 import { injectable } from "inversify";
 import {
-  CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
   DEFAULT_PROTECTED_GLOBS,
@@ -29,9 +29,7 @@ const DEFAULT_MAX_CHANGED_LINES_VO = new PositiveIntVo(
 const DEFAULT_FORBID_TEST_DELETION_VO = new FlagVo(true);
 const DEFAULT_PROTECTED_GLOB_VOS: readonly TextVo[] =
   DEFAULT_PROTECTED_GLOBS.map((g) => new TextVo(g));
-const CONFIG_PATH_CANDIDATE_VOS: readonly TextVo[] = CONFIG_PATH_CANDIDATES.map(
-  (g) => new TextVo(g),
-);
+const DEFAULT_CONFIG_PATH_VO = new TextVo(DEFAULT_CONFIG_PATH);
 
 function resolveRenamedPath(path: string): string {
   const braced = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(path);
@@ -214,22 +212,18 @@ export class DiffGuardrailLogic implements IDiffGuardrailLogic {
     const maxFilesVo =
         guardrails.gate2?.maxChangedFiles !== undefined
           ? guardrails.gate2.maxChangedFiles
-          : guardrails.maxChangedFiles !== undefined
-            ? guardrails.maxChangedFiles
-            : DEFAULT_MAX_CHANGED_FILES_VO,
+          : DEFAULT_MAX_CHANGED_FILES_VO,
       maxFiles = maxFilesVo?.getValue() ?? null;
     const maxLinesVo =
         guardrails.gate2?.maxChangedLines !== undefined
           ? guardrails.gate2.maxChangedLines
-          : guardrails.maxChangedLines !== undefined
-            ? guardrails.maxChangedLines
-            : DEFAULT_MAX_CHANGED_LINES_VO,
+          : DEFAULT_MAX_CHANGED_LINES_VO,
       maxLines = maxLinesVo?.getValue() ?? null;
     // 設定ファイル自体は protectedGlobs の設定内容に関わらず常に保護する
     // （PR が自分でガードレール・品質ゲートコマンドを緩和できないようにするため）。
     const globs: readonly TextVo[] = [
       ...(guardrails.protectedGlobs ?? DEFAULT_PROTECTED_GLOB_VOS),
-      ...CONFIG_PATH_CANDIDATE_VOS,
+      DEFAULT_CONFIG_PATH_VO,
     ];
     const files = this.parseNumstat(numstatOutput);
     const sourcePaths = extractRenameSourcePaths(numstatOutput);

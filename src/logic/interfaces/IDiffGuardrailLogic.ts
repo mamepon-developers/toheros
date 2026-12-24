@@ -18,8 +18,6 @@ export type EvaluateDiffGuardrailsInput = {
       readonly maxChangedFiles?: DiffGuardrailLimitInput;
       readonly maxChangedLines?: DiffGuardrailLimitInput;
     };
-    readonly maxChangedFiles?: DiffGuardrailLimitInput;
-    readonly maxChangedLines?: DiffGuardrailLimitInput;
     readonly protectedGlobs?: readonly TextVo[];
     readonly testDirs?: readonly TextVo[];
     readonly forbidTestDeletion?: FlagVo;

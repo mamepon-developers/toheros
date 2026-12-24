@@ -6,7 +6,7 @@ import { Container } from "inversify";
 import {
   CLAUDE_CLI_CACHE_DIR_SUFFIX,
   CLAUDE_CODE_NPM_PACKAGE,
-  CONFIG_PATH_CANDIDATES,
+  DEFAULT_CONFIG_PATH,
   DEFAULT_TRACKER_PROVIDER,
 } from "../core/entities/constants/index.ts";
 import type { TranslateReadmeContextDto } from "../core/entities/dto/index.ts";
@@ -185,10 +185,7 @@ export function resolveTrackerProvider(
 ): TrackerProvider {
   const logic = new ConfigLogic(new BranchLogic());
   try {
-    const p =
-      env.STAGE_CONFIG_PATH ||
-      (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
+    const p = env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     if (!existsSync(p)) return DEFAULT_TRACKER_PROVIDER;
     return logic
       .normalizeConfig(logic.parseConfigJson(readFileSync(p, "utf8"), p))
@@ -548,10 +545,7 @@ function loadTranslateReadmeContext(
   env: NodeJS.ProcessEnv,
 ): TranslateReadmeContextDto {
   const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic);
-  const p =
-    env.STAGE_CONFIG_PATH ||
-    (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-      CONFIG_PATH_CANDIDATES[0]);
+  const p = env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
   const config = configLogic.normalizeConfig(
     existsSync(p)
       ? configLogic.parseConfigJson(readFileSync(p, "utf8"), p)

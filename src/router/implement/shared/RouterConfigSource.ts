@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { inject, injectable } from "inversify";
-import { CONFIG_PATH_CANDIDATES } from "../../../../core/entities/constants/index.ts";
+import { DEFAULT_CONFIG_PATH } from "../../../../core/entities/constants/index.ts";
 import type {
   AiLoopConfigDto,
   ClientEventPayloadDto,
@@ -60,11 +60,7 @@ export class RouterConfigSource implements IRouterConfigSource {
     }
   }
   loadConfig(): AiLoopConfigDto {
-    const explicit = this.env.STAGE_CONFIG_PATH;
-    const p = explicit
-      ? explicit
-      : (CONFIG_PATH_CANDIDATES.find((c) => existsSync(c)) ??
-        CONFIG_PATH_CANDIDATES[0]);
+    const p = this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     return existsSync(p)
       ? this.normalizeRawConfig(
           this.configLogic.parseConfigJson(readFileSync(p, "utf8"), p),
@@ -77,29 +73,24 @@ export class RouterConfigSource implements IRouterConfigSource {
    * 取得できない場合は既定値（安全側）を使う。
    */
   private loadConfigFromBaseRef(baseRef: string): AiLoopConfigDto {
-    const candidates = (
-      this.env.STAGE_CONFIG_PATH
-        ? [this.env.STAGE_CONFIG_PATH]
-        : CONFIG_PATH_CANDIDATES
-    ).map((c) => c.replace(/^\.\//, ""));
-    let lastErr: unknown;
-    for (const p of candidates) {
-      try {
-        const raw = this.shell.capture(
-          `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
-        );
-        return this.normalizeRawConfig(
-          this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
-        );
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-    this.logger.warn(
-      `[config] Could not load ${candidates.join(" / ")} from base branch "${baseRef}" (${lastErr instanceof Error ? lastErr.message : String(lastErr)}); falling back to default configuration.`,
-      { error: lastErr },
+    const p = (this.env.STAGE_CONFIG_PATH || DEFAULT_CONFIG_PATH).replace(
+      /^\.\//,
+      "",
     );
-    return this.normalizeRawConfig({});
+    try {
+      const raw = this.shell.capture(
+        `git fetch --no-tags --quiet origin ${shellQuote(baseRef)} && git show ${shellQuote(`FETCH_HEAD:${p}`)}`,
+      );
+      return this.normalizeRawConfig(
+        this.configLogic.parseConfigJson(raw, `${baseRef}:${p}`),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[config] Could not load ${p} from base branch "${baseRef}" (${err instanceof Error ? err.message : String(err)}); falling back to default configuration.`,
+        { error: err },
+      );
+      return this.normalizeRawConfig({});
+    }
   }
   /** PR のベースブランチ名を解決する（イベントペイロード優先、無ければ API で取得）。 */
   private async resolvePrBaseRef(
@@ -147,18 +138,15 @@ export class RouterConfigSource implements IRouterConfigSource {
         "ClientRepositoryFileApi is not bound.",
       );
     try {
-      for (const p of CONFIG_PATH_CANDIDATES) {
-        const raw = await this.repositoryFileApi.readDefaultBranchFile(
-          repo,
-          new TextVo(p),
-        );
-        if (raw === null) continue;
-        return this.configLogic.normalizeConfig(
-          this.configLogic.parseConfigJson(raw.getValue(), p),
-          { selfRepository: repo },
-        );
-      }
-      return null;
+      const raw = await this.repositoryFileApi.readDefaultBranchFile(
+        repo,
+        new TextVo(DEFAULT_CONFIG_PATH),
+      );
+      if (raw === null) return null;
+      return this.configLogic.normalizeConfig(
+        this.configLogic.parseConfigJson(raw.getValue(), DEFAULT_CONFIG_PATH),
+        { selfRepository: repo },
+      );
     } catch {
       return null;
     }
