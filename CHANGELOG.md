@@ -9,12 +9,23 @@
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-25
+
 破壊的変更: あり
 
 - 完了時の到達ステータスを親子関係の種類に応じて統一しました。子 Issue が別リポジトリにしかない親 Issue（`status:sync` 等）の完了先を `Done`（`status:done`）から `Release`（`status:release`）へ変更しています。同一リポジトリ内に子 Issue を持つ `ProjectGroup` / `TaskGroup` は従来どおり `Done`、子 Issue・単体 Issue は `Release` です。 (#1379)
 - 移行手順: `status:done` や `Done` 列を条件にした自動化がある場合は、上記の親 Issue について `status:release` / `Release` 列も対象にしてください。すでに `Done` のアイテムは書き換えません。 (#1379)
 
 呼び出し側の更新: 不要
+
+### Changed
+
+- 親子関係の種類（同一リポジトリ内の子 Issue の有無）に応じて完了時の到達ステータスを `Done` / `Release` に統一 (#1379, #1380)
+- `MetaPathMessages` の定型文言を `messages` 定数へ切り出して全 9 ロケールに対応し、`GitWorkspace` および各 Handler の検証例外・エラーコードを `core` の `AppError` / `ErrorCode` に統一 (#1385, #1386)
+
+### Security
+
+- `protectedGlobs` 設定に依存せず `.claude/**`・`CLAUDE.md`・`.mcp.json`（大文字小文字違い・シンボリックリンク等を含む）を実行定義として扱い、AI による push を拒否するとともに、対象ファイルにベースブランチからの差分や未追跡変更があるブランチでのツール付き Claude 実行（実装・手直し・競合解消・ツール付き監査）を事前に停止して `Wait` へ退避するガードを追加 (#1385, #1386)
 
 ## [5.0.1] - 2026-12-25
 
@@ -847,7 +858,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.0.1...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/mamepon-developers/toheros/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/mamepon-developers/toheros/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...v5.0.0
 [4.6.1]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...v4.6.1
