@@ -6,6 +6,7 @@ import {
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
   getMessages,
+  MAX_REVIEW_DIFF_CHARS,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -19,6 +20,7 @@ import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
   buildPrClaudeUsageContext,
+  formatPromptDiff,
   formatQualityGateFailure,
   type IShellExecutor,
   withoutTestCommand,
@@ -405,7 +407,7 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
           null,
           2,
         ),
-        PR_DIFF: rawDiff.slice(0, 35_000),
+        PR_DIFF: formatPromptDiff(rawDiff, MAX_REVIEW_DIFF_CHARS),
         OUTPUT_LANGUAGE: config.language.getValue(),
         CURRENT_VERSION_LABEL: this.versionLogic
           .resolveVersionBumpFromLabels([

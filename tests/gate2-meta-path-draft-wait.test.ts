@@ -443,6 +443,7 @@ function buildEndToEndHarness(opts?: {
     checkoutCommit: () => {},
     remoteBranchSha: () => null,
     diffAgainst: () => combinedPatch,
+    diffWorkingTreeAgainst: () => combinedPatch,
     changedFiles: () => opts?.branchAllChangedFiles ?? allPatchFiles,
     fetchBase: () => {},
     diffLastCommit: () => combinedPatch,

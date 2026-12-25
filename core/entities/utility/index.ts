@@ -95,6 +95,7 @@ export {
   resolveRevisePrArtifactPaths,
   TEMPLATES_DIR,
 } from "./Paths.ts";
+export { formatPromptDiff } from "./PromptDiff.ts";
 export { withoutTestCommand } from "./QualityGateCommands.ts";
 export type { QualityGateFailureDetail } from "./QualityGateFailure.ts";
 export {
