@@ -5,6 +5,7 @@ import type {
 import type { SupportedLocale } from "../../../core/entities/i18n/index.ts";
 import type {
   AuthorAssociationVo,
+  BodyVo,
   ClientActorTypeVo,
   ClientActorVo,
   KanbanStatus,
@@ -86,5 +87,8 @@ export interface IKanbanLogic {
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
     readonly linkedPullRequestMerged?: boolean;
+    readonly issueBody?: BodyVo | null;
+    /** 子 Issue がすべて別リポジトリにあるか（不明な場合は省略）。 */
+    readonly childrenOnlyInOtherRepositories?: boolean;
   }): KanbanSyncDecisionDto;
 }

@@ -331,7 +331,7 @@ export class StateTransitionLogic implements IStateTransitionLogic {
             }
           } else if (
             r.on.getValue() === "issues.closed" &&
-            r.to.equals(KanbanStatus.Done)
+            (r.to.equals(KanbanStatus.Done) || f.isSync())
           ) {
             add(
               human,
@@ -357,7 +357,11 @@ export class StateTransitionLogic implements IStateTransitionLogic {
         } else {
           add(solid, f, r.to, wfLabel);
           for (const alt of r.alternateTargets) {
-            if (stage === "advance-parent" && alt.equals(KanbanStatus.Release))
+            // Sync 親の完了は Release、グループ親の完了は Done を描く（例外経路は図から省く）。
+            if (
+              stage === "advance-parent" &&
+              alt.equals(f.isSync() ? KanbanStatus.Done : KanbanStatus.Release)
+            )
               continue;
             add(solid, f, alt, wfLabel);
           }

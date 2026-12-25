@@ -201,7 +201,7 @@ describe("AdvanceParentProjectHandler 複数子 Repository 横断 (#1114)", () =
     assert.deepEqual(h.calls, [
       "createPr",
       "updateBody",
-      "status:done",
+      "status:release",
       "close",
     ]);
   });

@@ -56,7 +56,7 @@ describe("状態遷移表の実態整合", () => {
     const [dl] = logic.getRulesForStage("deploy-and-loop");
     assert.equal(dl?.to.getValue(), "release");
   });
-  it("kanban-sync の issues.closed は親 ProjectGroup / TaskGroup / Sync のみ Done、他は Release", () => {
+  it("kanban-sync の issues.closed は親 ProjectGroup / TaskGroup のみ Done、Sync を含む他は Release", () => {
     const rules = logic
       .getRulesForStage("kanban-sync")
       .filter((r) => r.on.getValue() === "issues.closed");
@@ -70,8 +70,9 @@ describe("状態遷移表の実態整合", () => {
     }
     assert.deepEqual(
       rules[0]?.from.map((f) => f.getValue()),
-      ["projectgroup", "taskgroup", "sync"],
+      ["projectgroup", "taskgroup"],
     );
+    assert.ok(rules[1]?.from.some((f) => f.equals(KanbanStatus.Sync)));
   });
   it("図に spec-writer / kanban-sync / advance-parent の Wait 点線エッジが無い", () => {
     const dotted = logic
