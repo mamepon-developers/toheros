@@ -738,12 +738,12 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
   it("他の Gate 2 違反（maxChangedFiles 超過 / 品質ゲート失敗 / spec_aligned=false）が併存する場合は現行の失敗・Wait 挙動を維持する", async () => {
     // 1. maxChangedFiles 超過 + protectedGlobs
     const hMax = buildEndToEndHarness({
-      filePath: "CLAUDE.md",
+      filePath: "prompts/review-judge.md",
       extraFiles: ["src/1.ts", "src/2.ts"],
       rawConfig: {
         guardrails: {
           gate2: { maxChangedFiles: 2 },
-          protectedGlobs: ["CLAUDE.md"],
+          protectedGlobs: ["prompts/**"],
         },
       },
     });
@@ -757,7 +757,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
 
     // 2. 品質ゲート失敗 + protectedGlobs
     const hGate = buildEndToEndHarness({
-      filePath: "CLAUDE.md",
+      filePath: "prompts/review-judge.md",
       qualityGateFail: true,
     });
     const resGate = await runImplementFlow(
@@ -846,7 +846,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
   it("meta path Draft PR 経路の追加行に秘密鍵ヘッダーやトークンが含まれる場合は push も PR 作成も行わず、秘密値そのものを出さずに Wait へ移行する", async () => {
     const fakeToken = `ghp_${"A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}`;
     const hToken = buildEndToEndHarness({
-      filePath: "CLAUDE.md",
+      filePath: "prompts/review-judge.md",
       addedLine: `export TOKEN=${fakeToken}`,
     });
     const resToken = await runImplementFlow(
@@ -861,7 +861,10 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
     assert.equal(hToken.state.pushedBranches.length, 0);
     assert.equal(hToken.state.prs.length, 0);
     assert.equal(hToken.state.issueLabels.has("status:wait"), true);
-    assert.match(hToken.state.issueComments[0] ?? "", /CLAUDE\.md/);
+    assert.match(
+      hToken.state.issueComments[0] ?? "",
+      /prompts\/review-judge\.md/,
+    );
     assert.match(hToken.state.issueComments[0] ?? "", /github-token/);
     assert.equal(
       (hToken.state.issueComments[0] ?? "").includes(fakeToken),
@@ -889,7 +892,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
 
   it("meta path ブランチの push が権限不足・ブランチ保護等で失敗した場合は PR を作成せず、理由と該当パスを Issue に記録して Wait に移行する", async () => {
     const h = buildEndToEndHarness({
-      filePath: "CLAUDE.md",
+      filePath: "prompts/review-judge.md",
       pushError:
         "remote: error: GH006: Protected branch update failed or refusing to allow an integration to update protected path",
     });
@@ -902,7 +905,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
     assert.equal(h.state.prs.length, 0);
     assert.equal(h.state.issueLabels.has("status:wait"), true);
     assert.equal(h.state.issueLabels.has("AI"), false);
-    assert.match(h.state.issueComments[0] ?? "", /CLAUDE\.md/);
+    assert.match(h.state.issueComments[0] ?? "", /prompts\/review-judge\.md/);
     assert.match(h.state.issueComments[0] ?? "", /push/);
   });
 
@@ -1014,7 +1017,7 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
   });
 
   it("親 Issue（TaskGroup）配下の子 Issue で meta path 違反が起きた場合、Draft PR の base は親の統合ブランチになり develop を向かない", async () => {
-    const h = buildEndToEndHarness({ filePath: "CLAUDE.md" });
+    const h = buildEndToEndHarness({ filePath: "prompts/review-judge.md" });
     const childCtx = h.makeImplementCtx({
       issue: h.makeIssue(1361),
       parentIssueNumber: new IssueNumber(1300),
@@ -1148,9 +1151,9 @@ describe("Issue #1360: Gate 2 meta path 違反時の Draft PR 作成と Wait 移
 
     // 5. 再開後の差分に新たな meta path 変更が含まれる場合は再び Wait に移行する
     const hNewMeta = buildEndToEndHarness({
-      filePath: "CLAUDE.md",
-      branchAllChangedFiles: ["prompts/implementer.md", "CLAUDE.md"],
-      lastCommitChangedFiles: ["CLAUDE.md"],
+      filePath: "prompts/review-judge.md",
+      branchAllChangedFiles: ["prompts/implementer.md"],
+      lastCommitChangedFiles: ["prompts/review-judge.md"],
       existingPr: {
         number: 700,
         head: "ai/issue-1360",
