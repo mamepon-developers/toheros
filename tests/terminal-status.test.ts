@@ -4,23 +4,33 @@ import { describe, it } from "node:test";
 import { PROJECT_SYNCED_MARKER } from "../core/entities/constants/index.ts";
 import type {
   AdvanceParentProjectContextDto,
+  ClientIssueDto,
   IssueContextDto,
 } from "../core/entities/dto/index.ts";
+import { Logger, ShellExecutor } from "../core/entities/utility/index.ts";
 import * as vo from "../core/entities/vo/index.ts";
 import { DI_TYPES } from "../src/DITypes.ts";
 import { createContainer } from "../src/di.config.ts";
 import { AdvanceParentProjectHandler } from "../src/handler/implement/AdvanceParentProjectHandler.ts";
+import { DeployAndDiscoverHandler } from "../src/handler/implement/DeployAndDiscoverHandler.ts";
+import { PromoteReleaseEffects } from "../src/handler/implement/PromoteReleaseEffects.ts";
+import { PromoteReleaseSupport } from "../src/handler/implement/PromoteReleaseSupport.ts";
+import type { IBranchLogic } from "../src/logic/interfaces/IBranchLogic.ts";
 import type { IBranchNamingLogic } from "../src/logic/interfaces/IBranchNamingLogic.ts";
 import type { IConfigLogic } from "../src/logic/interfaces/IConfigLogic.ts";
+import type { IDiscoveryLogic } from "../src/logic/interfaces/IDiscoveryLogic.ts";
 import type { IKanbanLogic } from "../src/logic/interfaces/IKanbanLogic.ts";
 import type { IParentAggregationLogic } from "../src/logic/interfaces/IParentAggregationLogic.ts";
+import type { IReleasePromotionLogic } from "../src/logic/interfaces/IReleasePromotionLogic.ts";
 import type { IStateTransitionLogic } from "../src/logic/interfaces/IStateTransitionLogic.ts";
 import type { ISyncLogic } from "../src/logic/interfaces/ISyncLogic.ts";
 import type { IVersionLogic } from "../src/logic/interfaces/IVersionLogic.ts";
+import { KanbanPresenter } from "../src/presenter/implement/KanbanPresenter.ts";
 import type { IIssuePresenter } from "../src/presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../src/presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../src/presenter/interfaces/IPullRequestPresenter.ts";
 import { SyncKanbanContextLoader } from "../src/router/implement/stages/SyncKanbanContextLoader.ts";
+import * as mocks from "./helpers/mocks.ts";
 
 const PARENT_REPO = new vo.RepositorySlug("org/parent"),
   CHILD_REPO = new vo.RepositorySlug("org/child"),
@@ -306,6 +316,239 @@ describe("親子関係の種類に応じた完了ステータス", () => {
           vo.KanbanStatus.Release,
         ),
       );
+  });
+
+  it("子 Repo の子 Issue が複数あり 1 件でも未完了なら、sync 親はクローズされず Release にも遷移しない", async () => {
+    const syncMulti = `${SYNC_BODY}\n<!-- ai-sync-child: org/child#4 -->`,
+      doneChild = issue(
+        CHILD_REPO,
+        3,
+        vo.KanbanStatus.Release,
+        "g",
+        vo.ItemStateVo.Closed,
+      ),
+      openChild = issue(CHILD_REPO, 4, vo.KanbanStatus.InProgress),
+      { res, calls } = await runAdvance(
+        issue(PARENT_REPO, 1, vo.KanbanStatus.Sync, syncMulti),
+        [doneChild, openChild],
+      );
+    assert.equal(res.success && res.data?.action.getValue(), "not_ready");
+    assert.deepEqual(calls, []);
+  });
+
+  it("Done / Release への遷移後、Issue に付く status:* ラベルは常に 1 つだけである", async () => {
+    const S = vo.KanbanStatus;
+    for (const [initial, status, expected] of [
+      [["AI", "status:sync", "version:minor"], S.Release, "status:release"],
+      [["AI", "status:inreview", "status:wait"], S.Release, "status:release"],
+      [["AI", "status:projectgroup", "status:inreview"], S.Done, "status:done"],
+    ] as const) {
+      const store = new Set<string>(initial),
+        sOf = (l: vo.LabelName | string) =>
+          l instanceof vo.LabelName ? l.getValue() : String(l),
+        toVos = () => [...store].map((n) => new vo.LabelName(n)),
+        presenter = new KanbanPresenter(
+          mocks.createMockClientLabelApi({
+            ensureLabel: async () => {},
+            listLabels: async () => toVos(),
+            addLabels: async (_s, _n, ls) => {
+              for (const l of ls) store.add(sOf(l));
+            },
+            removeLabel: async (_s, _n, l) => void store.delete(sOf(l)),
+          }),
+          mocks.createMockClientBoardApi(),
+          mocks.createMockClientIssueApi({
+            getIssue: async () =>
+              ({
+                nodeId: new vo.TextVo("I_1"),
+                labels: toVos(),
+              }) as unknown as ClientIssueDto,
+          }),
+        );
+      await presenter.syncIssueLabels({
+        repository: PARENT_REPO,
+        issueNumber: new vo.IssueNumber(1),
+        status,
+      });
+      assert.deepEqual(
+        [...store].filter((n) => n.startsWith("status:")),
+        [expected],
+      );
+      assert.ok(store.has("AI"));
+    }
+  });
+
+  it("統合ブランチを使う ProjectGroup では全子完了で統合 PR が作成され、そのマージで親が Done になる", async () => {
+    const calls: string[] = [],
+      config = container
+        .get<IConfigLogic>(DI_TYPES.ConfigLogic)
+        .normalizeConfig({}),
+      parent = issue(PARENT_REPO, 1, vo.KanbanStatus.ProjectGroup),
+      realIssue = container.get<IIssuePresenter>(DI_TYPES.IssuePresenter),
+      prNum = new vo.PullRequestNumber(50),
+      advRes = await new AdvanceParentProjectHandler(
+        aggregation,
+        container.get<ISyncLogic>(DI_TYPES.SyncLogic),
+        container.get<IBranchNamingLogic>(DI_TYPES.BranchNamingLogic),
+        mocks.createMockPullRequestPresenter({
+          listTags: async () => [],
+          remoteBranchExists: async () => true,
+          createRemoteBranchFromBase: async () => ({ created: true }),
+          renderProjectIntegrationPr: () => ({
+            title: new vo.TitleVo("t"),
+            body: new vo.BodyVo("b"),
+          }),
+          createOrUpdatePullRequest: async () => ({
+            created: new vo.FlagVo(true),
+            pullRequest: {
+              pullRequestNumber: prNum,
+              htmlUrl: new vo.TextVo("https://github.com/org/parent/pull/50"),
+            },
+            conflictReason: null,
+          }),
+          syncVersionLabel: async () => {},
+          requestReviewers: async () => {},
+        }),
+        Object.assign(Object.create(realIssue), {
+          updateIssueBody: async () => {},
+          closeIssue: async () => void calls.push("earlyClose"),
+          postComment: async () => {},
+        }) as IIssuePresenter,
+        container.get<IVersionLogic>(DI_TYPES.VersionLogic),
+        transitions,
+        mocks.createMockKanbanPresenter({
+          syncIssueLabels: async (r) =>
+            void calls.push(`adv:${r.status?.getValue()}`),
+        }),
+      ).handle({
+        repository: PARENT_REPO,
+        defaultBranch: new vo.BranchName("develop"),
+        config,
+        hierarchy: {
+          parent,
+          subIssues: [
+            issue(PARENT_REPO, 2, vo.KanbanStatus.Release),
+            issue(PARENT_REPO, 3, vo.KanbanStatus.Done),
+          ],
+          integrationBranch: new vo.BranchName("ai/project-1"),
+        },
+      });
+    assert.ok(advRes.success);
+    assert.equal(advRes.data?.action.getValue(), "opened_integration_pr");
+    assert.equal(advRes.data?.integrationPrNumber?.getValue(), 50);
+    assert.ok(!calls.includes("earlyClose") && !calls.includes("adv:done"));
+
+    const mergeCalls: string[] = [],
+      mergeRes = await new PromoteReleaseEffects(
+        container.get<IReleasePromotionLogic>(DI_TYPES.ReleasePromotionLogic),
+        mocks.createMockIssuePresenter({
+          closeIssue: async () => void mergeCalls.push("close"),
+        }),
+        mocks.createMockPullRequestPresenter({
+          createOrUpdateReleaseCandidatePr: async () => ({
+            pullRequestNumber: new vo.PullRequestNumber(51),
+            htmlUrl: "https://github.com/org/parent/pull/51",
+          }),
+        }),
+        mocks.createMockKanbanPresenter({
+          syncIssueLabels: async (r) =>
+            void mergeCalls.push(`merge:${r.status?.getValue()}`),
+        }),
+        container.get<IVersionLogic>(DI_TYPES.VersionLogic),
+        new PromoteReleaseSupport(
+          new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
+          transitions,
+          container.get<IBranchLogic>(DI_TYPES.BranchLogic),
+        ),
+      ).finalizeMerged(
+        mocks.createPromoteReleaseContext({
+          pullRequest: {
+            repository: PARENT_REPO,
+            pullRequestNumber: prNum,
+            title: new vo.TextVo("t"),
+            body: new vo.BodyVo("b"),
+            headBranch: new vo.BranchName("ai/project-1"),
+            baseBranch: new vo.BranchName("feature/tag-0.1.0"),
+            labels: [],
+            linkedIssueNumber: new vo.IssueNumber(1),
+          },
+          prState: vo.ItemStateVo.Closed,
+          prMerged: true,
+          linkedIssue: parent,
+          config,
+          defaultBranch: new vo.BranchName("develop"),
+        }),
+        false,
+      );
+    assert.equal(mergeRes.success, true);
+    assert.deepEqual(mergeCalls, ["merge:done", "close"]);
+  });
+
+  it("Release でクローズ済みの sync 親が存在しても DeployAndDiscoverHandler は完了更新や smoke test を重複実行しない", async () => {
+    const configLogic = container.get<IConfigLogic>(DI_TYPES.ConfigLogic),
+      config = configLogic.normalizeConfig({
+        commands: { smokeTest: "echo smoke" },
+        loop: { enabled: false },
+      });
+    let smokeCount = 0;
+    const postCalls: string[] = [],
+      closedSync = issue(
+        PARENT_REPO,
+        1,
+        vo.KanbanStatus.Release,
+        SYNC_BODY,
+        vo.ItemStateVo.Closed,
+      ),
+      deploy = new DeployAndDiscoverHandler(
+        configLogic,
+        container.get<IDiscoveryLogic>(DI_TYPES.DiscoveryLogic),
+        mocks.createMockClaudeRepository(),
+        mocks.createMockIssuePresenter({
+          postComment: async () => void postCalls.push("comment"),
+          closeIssue: async () => void postCalls.push("close"),
+        }),
+        mocks.createMockKanbanPresenter({
+          syncIssueLabels: async () => void postCalls.push("labels"),
+        }),
+        new ShellExecutor({
+          runFn: () => {
+            smokeCount += 1;
+          },
+          captureFn: () => "",
+        }),
+        transitions,
+        aggregation,
+        new Logger("ERROR", { writer: () => {} }),
+        mocks.createMockActionOutputPresenter(),
+      ),
+      baseCtx = {
+        repository: PARENT_REPO,
+        config,
+        discoverOnly: false,
+        releaseTargets: [closedSync],
+        openAiBacklogCount: 0,
+        recentIssueTitles: [],
+      };
+    const skipped = await deploy.handle(
+      mocks.createDeployAndDiscoverContext({
+        ...baseCtx,
+        skipDeployVerification: true,
+      }),
+    );
+    assert.equal(skipped.success && smokeCount, 0);
+    const verified = await deploy.handle(
+      mocks.createDeployAndDiscoverContext({
+        ...baseCtx,
+        loadLatestIssue: async () => closedSync,
+      }),
+    );
+    assert.ok(verified.success);
+    assert.equal(smokeCount, 1);
+    assert.deepEqual(
+      (verified.data?.skippedStaleIssueNumbers ?? []).map((n) => n.getValue()),
+      [1],
+    );
+    assert.deepEqual(postCalls, []);
   });
 });
 
