@@ -1,5 +1,6 @@
 import { inject, injectable } from "inversify";
 import {
+  AGENT_CONFIG_GLOBS,
   DEFAULT_CONFIG_PATH,
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_CHANGED_LINES,
@@ -39,8 +40,15 @@ const DEFAULT_MAX_CHANGED_LINES_VO = new PositiveIntVo(
 );
 const DEFAULT_PROTECTED_GLOB_VOS: readonly TextVo[] =
   DEFAULT_PROTECTED_GLOBS.map((g) => new TextVo(g));
+const AGENT_CONFIG_CHECK_GLOB_VOS: readonly TextVo[] = [
+  ...AGENT_CONFIG_GLOBS,
+  ".claude",
+  "**/.claude",
+].map((g) => new TextVo(g));
 const EXECUTION_DEFINITION_GLOB_VOS: readonly TextVo[] = [
   ...EXECUTION_DEFINITION_GLOBS,
+  ".claude",
+  "**/.claude",
   DEFAULT_CONFIG_PATH,
 ].map((g) => new TextVo(g));
 
@@ -189,6 +197,7 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       expectedBaseSha,
       guardrails = {},
       allowProtectedMetaPaths = false,
+      enforceAgentConfigGlobs = true,
     } = input;
     const allViolations: string[] = [],
       hardViolations: string[] = [],
@@ -257,6 +266,16 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
           filePath: new TextVo(p),
           matchedGlobs: m.map((g) => new TextVo(g)),
         });
+      } else if (!allowProtectedMetaPaths && enforceAgentConfigGlobs) {
+        const am = this.diffGuardrailLogic.matchesAnyGlob(
+          p,
+          AGENT_CONFIG_CHECK_GLOB_VOS,
+        );
+        if (am.length > 0) {
+          allViolations.push(
+            `Protected path modified: ${p} (matched: ${am.join(", ")})`,
+          );
+        }
       }
     }
 
@@ -295,7 +314,13 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
     if (hardViolations.length > 0 || !think.success || !think.data)
       return fail(ErrorCode.ValidationError, allViolations.join("\n"));
 
-    if (metaPathMatches.length === 0) {
+    const agentConfigPaths = [...paths].filter(
+      (p) =>
+        this.diffGuardrailLogic.matchesAnyGlob(p, AGENT_CONFIG_CHECK_GLOB_VOS)
+          .length > 0,
+    );
+
+    if (metaPathMatches.length === 0 && agentConfigPaths.length === 0) {
       return ok(ErrorCode.Success, {
         changedFiles: [...paths].map((p) => new TextVo(p)),
         totalLinesChanged: new CountVo(totalLines),
@@ -303,11 +328,15 @@ export class PatchVerificationLogic implements IPatchVerificationLogic {
       });
     }
 
-    const blockedExecutionPaths = [...paths]
-      .filter((p) => this.isExecutionDefinitionPath(p))
-      .map((p) => new TextVo(p));
+    const blockedSet = new Set<string>(agentConfigPaths);
+    if (metaPathMatches.length > 0) {
+      for (const p of paths) {
+        if (this.isExecutionDefinitionPath(p)) blockedSet.add(p);
+      }
+    }
+    const blockedExecutionPaths = [...blockedSet].map((p) => new TextVo(p));
     const secretFindings =
-      blockedExecutionPaths.length === 0
+      blockedExecutionPaths.length === 0 && metaPathMatches.length > 0
         ? this.detectAddedLineSecrets(patchText)
         : [];
     return ok(ErrorCode.Success, {

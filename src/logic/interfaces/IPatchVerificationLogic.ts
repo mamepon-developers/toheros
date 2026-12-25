@@ -31,6 +31,11 @@ export type VerifyPatchInput = {
    * `PatchVerificationDto.metaPathMatches` / `blockedExecutionPaths` / `secretFindings` として分類する。
    */
   readonly allowProtectedMetaPaths?: boolean;
+  /**
+   * `allowProtectedMetaPaths: false` 時に `protectedGlobs` の設定内容に関わらず
+   * エージェント設定ファイル（`AGENT_CONFIG_GLOBS`）の変更も拒否するか（既定 true）。
+   */
+  readonly enforceAgentConfigGlobs?: boolean;
 };
 
 export interface IPatchVerificationLogic {
