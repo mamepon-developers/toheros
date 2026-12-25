@@ -2,7 +2,30 @@ import type { WaitReasonCategory } from "../constants/WaitReasonConst.ts";
 
 type NumStr = number | string;
 
-export interface MessageCatalog {
+export interface MetaPathMessageCatalog {
+  readonly metaPathNoticeHeading: string;
+  readonly metaPathNoticeBody: (
+    ruleLabel: string,
+    discussionLabel: string,
+    aiLabel: string,
+  ) => string;
+  readonly metaPathNoticePathsHeading: string;
+  readonly metaPathDraftWaitIntro: (
+    ruleLabel: string,
+    pullRequestNumber: NumStr,
+    discussionLabel: string,
+  ) => string;
+  readonly metaPathMatchedPathsHeading: string;
+  readonly metaPathBlockedExecutionPathsReason: string;
+  readonly metaPathSecretDetectedReason: string;
+  readonly metaPathPushFailedReason: string;
+  readonly metaPathEmptyThinkDiffReason: string;
+  readonly metaPathDecideStoppedHeader: string;
+  readonly agentConfigDiffToolBlockedReason: string;
+  readonly agentConfigInspectionFailedReason: string;
+}
+
+export interface MessageCatalog extends MetaPathMessageCatalog {
   readonly none: string;
   readonly noBody: string;
   readonly unlimited: string;

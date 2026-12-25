@@ -1,7 +1,39 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const zhTWMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading: "### ⚠️ 偵測到 Meta Path 變更（等待人工審查）",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `偵測到符合 ${ruleLabel} 的變更。本 Pull Request 已設為 **Draft**，附加了 \`${discussionLabel}\` 標籤並移除了 \`${aiLabel}\` 標籤。在完成人工審查與核准前，自動合併與自動處理將維持暫停。`,
+  metaPathNoticePathsHeading: "**符合路徑與違規詳情**：",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `於 Gate 2 偵測到 meta path（${ruleLabel}）變更，已建立（或轉換）Draft PR #${pullRequestNumber} 並移至 \`Wait\`。已為 Issue 與 PR 附加 \`${discussionLabel}\` 標籤，在人工確認完成前暫停自動處理。`,
+  metaPathMatchedPathsHeading: "**符合路徑**：",
+  metaPathBlockedExecutionPathsReason:
+    "因變更包含定義 CI 或建置執行內容的受保護路徑（執行定義檔案），已略過分支推送與 Pull Request 建立，並移至 `Wait`。",
+  metaPathSecretDetectedReason:
+    "因在新增行中偵測到疑似機密資訊（私鑰標頭或權杖格式），已略過分支推送與 Pull Request 建立，並移至 `Wait`（未輸出偵測到的實際值）。",
+  metaPathPushFailedReason:
+    "因推送包含 meta path 變更的分支失敗（權杖權限不足或分支保護等），已略過 Pull Request 建立並移至 `Wait`。",
+  metaPathEmptyThinkDiffReason:
+    "已執行至 Think 階段，但產生的差異為空，因此略過 Pull Request 建立並移至 `Wait`。",
+  metaPathDecideStoppedHeader:
+    "**已在 Decide 階段停止**（未執行後續實作與 Pull Request 建立）。",
+  agentConfigDiffToolBlockedReason:
+    "因與基礎分支之間或工作樹中偵測到 Claude Code 執行設定或指示檔案（`.claude/**`、`CLAUDE.md`、`.mcp.json`）的差異，為防止觸發 hooks 執行或提示詞注入，已略過啟用工具的 AI 執行並移至 `Wait`。",
+  agentConfigInspectionFailedReason:
+    "因無法驗證與基礎分支之間 Claude Code 執行設定或指示檔案（`.claude/**`、`CLAUDE.md`、`.mcp.json`）的差異，已採故障安全策略略過啟用工具的 AI 執行並移至 `Wait`。",
+};
 
 export const zhTWMessages: MessageCatalog = {
+  ...zhTWMetaPathMessages,
   none: "（無）",
   noBody: "（無內文）",
   unlimited: "無限制",

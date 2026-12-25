@@ -14,7 +14,10 @@ import {
   SUPPORTED_LOCALES,
   type SupportedLocale,
 } from "./Locale.ts";
-import type { MessageCatalog } from "./MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "./MessageCatalog.ts";
 import {
   AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX,
   buildAgentConfigToolGuardMarker,
@@ -30,6 +33,7 @@ import {
   formatSecretDetectedWaitReason,
   hasActiveDuplicateWaitMarker,
   isAgentConfigToolGuardReason,
+  META_PATH_RULE_LABELS,
   type MetaPathViolationSource,
   upsertMetaPathNoticeInBody,
 } from "./MetaPathMessages.ts";
@@ -39,6 +43,19 @@ import { esMessages } from "./messages/es.ts";
 import { frMessages } from "./messages/fr.ts";
 import { jaMessages } from "./messages/ja.ts";
 import { koMessages } from "./messages/ko.ts";
+import {
+  deMetaPathMessages,
+  enMetaPathMessages,
+  esMetaPathMessages,
+  frMetaPathMessages,
+  getMetaPathMessages,
+  jaMetaPathMessages,
+  koMetaPathMessages,
+  META_PATH_LOCALE_MESSAGES,
+  ptMetaPathMessages,
+  zhCNMetaPathMessages,
+  zhTWMetaPathMessages,
+} from "./messages/metaPath.ts";
 import { ptMessages } from "./messages/pt.ts";
 import { zhCNMessages } from "./messages/zh-CN.ts";
 import { zhTWMessages } from "./messages/zh-TW.ts";
@@ -68,8 +85,11 @@ export {
   DEFAULT_LOCALE,
   type DecisionItemsText,
   deMessages,
+  deMetaPathMessages,
   enMessages,
+  enMetaPathMessages,
   esMessages,
+  esMetaPathMessages,
   formatAgentConfigDiffToolBlockedWaitReason,
   formatAgentConfigInspectionFailedWaitReason,
   formatBlockedExecutionPathsWaitReason,
@@ -80,20 +100,28 @@ export {
   formatMetaPathPushFailedWaitReason,
   formatSecretDetectedWaitReason,
   frMessages,
+  frMetaPathMessages,
   getDecisionItemsText,
+  getMetaPathMessages,
   getParentSplitMessages,
   getSyncMessages,
   hasActiveDuplicateWaitMarker,
   isAgentConfigToolGuardReason,
   isSupportedLocale,
   jaMessages,
+  jaMetaPathMessages,
   koMessages,
+  koMetaPathMessages,
   localeToLanguageName,
+  META_PATH_LOCALE_MESSAGES,
+  META_PATH_RULE_LABELS,
   type MessageCatalog,
+  type MetaPathMessageCatalog,
   type MetaPathViolationSource,
   type ParentSplitLocaleMessages,
   parseLocaleAlias,
   ptMessages,
+  ptMetaPathMessages,
   renderDecisionComment,
   renderDecisionItems,
   renderSyncAssessmentBlock,
@@ -108,7 +136,9 @@ export {
   stripProjectSyncedSection,
   upsertMetaPathNoticeInBody,
   zhCNMessages,
+  zhCNMetaPathMessages,
   zhTWMessages,
+  zhTWMetaPathMessages,
 };
 
 /** カタログ登録済みのロケール。未登録のロケールは `en` へ代替する。 */
