@@ -19,6 +19,7 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { isAgentConfigToolGuardReason } from "../../../core/entities/i18n/index.ts";
 import {
   applyVerifiedChecklistItems,
   extractUncheckedChecklistItems,
@@ -50,6 +51,7 @@ import type {
 } from "../interfaces/IRevisePrApplySupport.ts";
 import type { RevisePrReloadableContext } from "../interfaces/IRevisePrHandler.ts";
 import type { IRevisePrThinkHandler } from "../interfaces/IRevisePrThinkHandler.ts";
+import { postPullRequestWaitComment } from "./agentConfigWorkspaceGuard.ts";
 import {
   configuredBoardOption,
   resolveUpwardRiskUpdate,
@@ -200,6 +202,9 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
     const { pullRequest: pr, linkedIssue, config } = ctx,
       repo = pr.repository,
       prNum = pr.pullRequestNumber,
+      locale = config.locale.getValue(),
+      reasonText = prepared.escalationReason?.getValue() ?? "",
+      isAgentGuard = isAgentConfigToolGuardReason(reasonText),
       waitReasonVal = prepared.escalationWaitReason?.getValue(),
       waitReason =
         waitReasonVal &&
@@ -207,10 +212,23 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
           waitReasonVal,
         )
           ? (waitReasonVal as WaitReasonCategory)
-          : WaitReasonCategory.ReviewLimitExceeded;
+          : isAgentGuard
+            ? WaitReasonCategory.GateRejected
+            : WaitReasonCategory.ReviewLimitExceeded;
     if ((await this.inspectLatestState(ctx, null)).stale)
       return this.staleResult(prepared.iteration);
     await this.prPresenter.setAutoReleaseGateLabel(repo, prNum, false);
+    if (isAgentGuard) {
+      await postPullRequestWaitComment({
+        prPresenter: this.prPresenter,
+        repository: repo,
+        pullRequestNumber: prNum,
+        reason: reasonText,
+        locale,
+        category: waitReason,
+        aiLabel: config.aiLabel,
+      });
+    }
     if (linkedIssue) {
       await this.kanbanPresenter.syncIssueLabels({
         repository: repo,
@@ -221,8 +239,8 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
       await this.issuePresenter.postWaitComment(
         repo,
         linkedIssue.issueNumber,
-        prepared.escalationReason?.getValue() ?? "",
-        config.locale.getValue(),
+        reasonText,
+        locale,
         waitReason,
         config.aiLabel,
         undefined,

@@ -24,6 +24,7 @@ import {
   TrackerScopeVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IProtectedPathLogic } from "../../logic/interfaces/IProtectedPathLogic.ts";
 import type { IRevisionLogic } from "../../logic/interfaces/IRevisionLogic.ts";
@@ -40,6 +41,7 @@ import type {
   IImplementApplyHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
+import { resolveAgentConfigGuardLogic } from "./agentConfigWorkspaceGuard.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   finalizeMetaPathDraftPullRequest,
@@ -56,6 +58,8 @@ const optStr = (v?: TextVo | string): string | undefined =>
 @injectable()
 export class ImplementApplyHandler implements IImplementApplyHandler {
   private readonly support: IImplementApplySupport;
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
 
   constructor(
     @inject(DI_TYPES.ProtectedPathLogic)
@@ -156,6 +160,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
       support: this.support,
       kanbanPresenter: this.kanbanPresenter,
       issuePresenter: this.issuePresenter,
+      prPresenter: this.prPresenter,
       failureStatus: this.failureStatus(),
     });
   }
@@ -189,6 +194,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         support: this.support,
         kanbanPresenter: this.kanbanPresenter,
         issuePresenter: this.issuePresenter,
+        prPresenter: this.prPresenter,
         failureStatus: this.failureStatus(),
         ticketScope,
         retreatExecutionWait: (extra) =>
@@ -252,6 +258,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         support: this.support,
         kanbanPresenter: this.kanbanPresenter,
         issuePresenter: this.issuePresenter,
+        prPresenter: this.prPresenter,
         failureStatus: this.failureStatus(),
         ticketScope,
         retreatExecutionWait: (extra) =>
@@ -292,16 +299,21 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
         verifiedMetaSet = new Set(
           metaMatches.map((m) => m.filePath.getValue()),
         ),
-        unverifiedProtected = this.protectedPathLogic
-          .findProtectedPathChanges(
-            currentDiffFiles.join("\n"),
-            config.guardrails.protectedGlobs,
-          )
-          .filter(
-            (p) =>
-              !verifiedMetaSet.has(p) ||
-              this.patchVerifier.isExecutionDefinitionPath(p),
-          );
+        unverifiedProtected = [
+          ...new Set([
+            ...this.protectedPathLogic
+              .findProtectedPathChanges(
+                currentDiffFiles.join("\n"),
+                config.guardrails.protectedGlobs,
+              )
+              .filter(
+                (p) =>
+                  !verifiedMetaSet.has(p) ||
+                  this.patchVerifier.isExecutionDefinitionPath(p),
+              ),
+            ...this.agentConfigGuard.findAgentConfigPaths(currentDiffFiles),
+          ]),
+        ];
       if (unverifiedProtected.length > 0)
         throw new Error(
           `Refusing to push changes to protected paths: ${unverifiedProtected.join(", ")}`,

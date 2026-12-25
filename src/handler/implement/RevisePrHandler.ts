@@ -15,8 +15,8 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { isAgentConfigToolGuardReason } from "../../../core/entities/i18n/index.ts";
 import {
-  extractProtectedPathFailureReason,
   type QualityGateFailureDetail,
   resolveRevisePrArtifactPaths,
 } from "../../../core/entities/utility/index.ts";
@@ -31,6 +31,7 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IBranchLogic } from "../../logic/interfaces/IBranchLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IProtectedPathLogic } from "../../logic/interfaces/IProtectedPathLogic.ts";
@@ -44,10 +45,18 @@ import type { IGitWorkspace } from "../../workspace/interfaces/IGitWorkspace.ts"
 import type { IRevisePrApplySupport } from "../interfaces/IRevisePrApplySupport.ts";
 import type { IRevisePrHandler } from "../interfaces/IRevisePrHandler.ts";
 import type { IRevisePrThinkHandler } from "../interfaces/IRevisePrThinkHandler.ts";
-import { configuredBoardOption } from "./configuredBoardOption.ts";
+import {
+  escalateReviseAgentConfigWait,
+  failRevisePrWithWait,
+  inspectWorkspaceAgentConfigBeforeTools,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 @injectable()
 export class RevisePrHandler implements IRevisePrHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.RevisionLogic)
     private readonly revisionLogic: IRevisionLogic,
@@ -201,6 +210,27 @@ export class RevisePrHandler implements IRevisePrHandler {
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
         cwd,
       });
+      const preCheck = inspectWorkspaceAgentConfigBeforeTools({
+        git: this.git,
+        guard: this.agentConfigGuard,
+        baseBranch: pr.baseBranch,
+        cwd,
+        locale: config.locale.getValue(),
+      });
+      if (preCheck.waitReason !== null) {
+        return ok(ErrorCode.Success, {
+          outcome: RevisePrPrepareOutcomeVo.EscalatedWait,
+          iteration: new CountVo(dec.iteration),
+          maxIterations: new CountVo(dec.maxIterations),
+          feedbackMarkdown: new TextVo(""),
+          expectedRemote: null,
+          contextJson: new TextVo("{}"),
+          lockKey,
+          parentIssueNumber,
+          escalationReason: new TextVo(preCheck.waitReason),
+          escalationWaitReason: new TextVo(WaitReasonCategory.GateRejected),
+        });
+      }
       const expectedRemote = this.git.headSha({ cwd }),
         contextJson = stringifyWithVo({
           repository: repo.getValue(),
@@ -287,6 +317,22 @@ export class RevisePrHandler implements IRevisePrHandler {
       );
       if (latestCheck.stale)
         return this.applySupport.staleResult(prepared.iteration);
+      const agentBlockReason = ctx.agentErrorMessage?.getValue() ?? "";
+      if (isAgentConfigToolGuardReason(agentBlockReason)) {
+        await escalateReviseAgentConfigWait({
+          ctx,
+          reason: agentBlockReason,
+          prPresenter: this.prPresenter,
+          kanbanPresenter: this.kanbanPresenter,
+          issuePresenter: this.issuePresenter,
+          failureStatus: this.failureStatus(),
+        });
+        return ok(ErrorCode.Success, {
+          outcome: RevisePrOutcomeVo.EscalatedWait,
+          iteration: prepared.iteration,
+          commitSha: null,
+        });
+      }
       if (patch.changedFiles.length === 0 && patch.patch.getValue() === "")
         return this.applySupport.staleResult(prepared.iteration);
       if (this.patchVerifier && ctx.thinkResult && prepared.expectedRemote) {
@@ -301,12 +347,19 @@ export class RevisePrHandler implements IRevisePrHandler {
         }
       }
       const protectedChanges = this.protectedPathLogic.findProtectedPathChanges(
-        patch.changedFiles.map((f) => f.getValue()).join("\n"),
-        config.guardrails.protectedGlobs,
-      );
-      if (protectedChanges.length > 0)
+          patch.changedFiles.map((f) => f.getValue()).join("\n"),
+          config.guardrails.protectedGlobs,
+        ),
+        agentConfigChanges = this.agentConfigGuard.findAgentConfigPaths([
+          ...patch.changedFiles.map((f) => f.getValue()),
+          ...this.agentConfigGuard.extractDiffPaths(patch.patch.getValue()),
+        ]),
+        allBlockedPaths = [
+          ...new Set([...protectedChanges, ...agentConfigChanges]),
+        ];
+      if (allBlockedPaths.length > 0)
         throw new Error(
-          `Refusing to push changes to protected paths: ${protectedChanges.join(", ")}`,
+          `Refusing to push changes to protected paths: ${allBlockedPaths.join(", ")}`,
         );
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
         cwd,
@@ -367,60 +420,21 @@ export class RevisePrHandler implements IRevisePrHandler {
     return this.failWithWait(ctx, new Error(msg));
   }
 
-  private async failWithWait(
+  private failWithWait(
     ctx: RevisePrContextDto,
     err: unknown,
     qualityGateDetail: QualityGateFailureDetail | null = null,
     extraNotice: string | null = null,
   ): Promise<LogicResult<never>> {
-    const { pullRequest: pr, linkedIssue, config } = ctx,
-      locale = config.locale.getValue(),
-      m = getMessages(locale),
-      repo = pr.repository,
-      prNum = pr.pullRequestNumber,
-      protectedReason = extractProtectedPathFailureReason(err);
-    await this.prPresenter
-      .setAutoReleaseGateLabel(repo, prNum, false)
-      .catch(() => {});
-    if (linkedIssue) {
-      await this.kanbanPresenter
-        .syncIssueLabels({
-          repository: repo,
-          issueNumber: linkedIssue.issueNumber,
-          ...configuredBoardOption(config.board),
-          status: this.failureStatus(),
-        })
-        .catch(() => {});
-      const detailSuffix =
-        qualityGateDetail !== null
-          ? `\n\n${m.qualityGateFailureDetail(
-              qualityGateDetail.block,
-              qualityGateDetail.truncated,
-            )}`
-          : protectedReason !== null
-            ? `\n\n${protectedReason}`
-            : extraNotice !== null
-              ? `\n\n${extraNotice}`
-              : "";
-      await this.issuePresenter
-        .postWaitComment(
-          repo,
-          linkedIssue.issueNumber,
-          m.reviseErrorWaitReason(
-            prNum.getValue(),
-            m.runLogSuffix(ctx.runUrl?.getValue()),
-          ) + detailSuffix,
-          locale,
-          WaitReasonCategory.ExecutionError,
-          config.aiLabel,
-          undefined,
-          { pullRequestNumber: prNum.getValue() },
-        )
-        .catch(() => {});
-    }
-    return fail(
-      ErrorCode.ExternalServiceError,
-      err instanceof Error ? err.message : String(err),
-    );
+    return failRevisePrWithWait({
+      ctx,
+      err,
+      prPresenter: this.prPresenter,
+      kanbanPresenter: this.kanbanPresenter,
+      issuePresenter: this.issuePresenter,
+      failureStatus: this.failureStatus(),
+      qualityGateDetail,
+      extraNotice,
+    });
   }
 }
