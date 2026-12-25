@@ -17,6 +17,7 @@ import {
   type ThinkResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -107,11 +108,17 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
     const { pullRequest: pr, linkedIssue, config } = ctx;
     try {
       if (!prepared.baseSha)
-        throw new Error("prepare did not record base SHA.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "prepare did not record base SHA.",
+        );
       let conflicted = prepared.conflictedFiles.map((f) => f.getValue());
       if (artifactDir) {
         if (!prepared.expectedRemote)
-          throw new Error("prepare did not record PR head SHA.");
+          throw new AppError(
+            ErrorCode.ValidationError,
+            "prepare did not record PR head SHA.",
+          );
         const author = this.support.commitAuthorOf(ctx);
         this.shell.run(
           `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
@@ -158,7 +165,10 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
               artifactDir,
             );
           }
-          throw new Error(preAgentCheck.waitReason);
+          throw new AppError(
+            ErrorCode.ValidationError,
+            preAgentCheck.waitReason,
+          );
         }
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("conflict-resolver.md"),
@@ -193,7 +203,10 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
           if (
             this.releasePromotionLogic.hasUnresolvedConflictMarkers(readFn(f))
           )
-            throw new Error(`Unresolved conflict markers in "${f}".`);
+            throw new AppError(
+              ErrorCode.Conflict,
+              `Unresolved conflict markers in "${f}".`,
+            );
       }
       if (artifactDir) {
         this.shell.runQualityGates(config.commands, { cwd });
@@ -230,7 +243,7 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
       this.support.abortRebase(ctx);
       if (artifactDir) {
         return fail(
-          ErrorCode.ExternalServiceError,
+          err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -255,7 +268,10 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
     if (latest.linkedIssue) {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
       if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
+        throw new AppError(
+          ErrorCode.InternalError,
+          "IStateTransitionLogic is required.",
+        );
       }
       if (
         !this.stateTransition.isAllowedFromStatus(

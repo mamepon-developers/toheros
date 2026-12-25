@@ -20,6 +20,7 @@ import {
   unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -517,7 +518,10 @@ export async function failRevisePrWithWait(input: {
       issuePresenter,
       failureStatus,
     });
-    return fail(ErrorCode.ExternalServiceError, errMsg);
+    return fail(
+      err instanceof AppError ? err.code : ErrorCode.ValidationError,
+      errMsg,
+    );
   }
   const { pullRequest: pr, linkedIssue, config } = ctx,
     locale = config.locale.getValue(),
@@ -576,5 +580,8 @@ export async function failRevisePrWithWait(input: {
       )
       .catch(() => {});
   }
-  return fail(ErrorCode.ExternalServiceError, errMsg);
+  return fail(
+    err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
+    errMsg,
+  );
 }

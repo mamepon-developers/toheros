@@ -10,6 +10,7 @@ import type {
   PromoteReleaseResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -303,7 +304,11 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         "apply requires a verified patch artifact; non-artifact apply is rejected.",
       );
     try {
-      if (!this.publisher) throw new Error("IGitPublisher is not available.");
+      if (!this.publisher)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "IGitPublisher is not available.",
+        );
       const latest = await this.thinkHandler.reloadLatest(ctx);
       if (this.thinkHandler.isStale(latest))
         return this.thinkHandler.staleResult(ctx);
@@ -327,9 +332,13 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         "agentErrorMessage" in ctx
           ? ctx.agentErrorMessage?.getValue()
           : undefined;
-      if (agentErrMsg) throw new Error(agentErrMsg);
+      if (agentErrMsg)
+        throw new AppError(ErrorCode.ValidationError, agentErrMsg);
       if (!patch || !prepared.baseSha)
-        throw new Error("Rebased patch artifact is missing.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "Rebased patch artifact is missing.",
+        );
       if (this.patchVerifier && ctx.thinkResult) {
         const verified = this.patchVerifier.verify({
           expectedBaseSha: prepared.baseSha,
@@ -339,11 +348,17 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           enforceAgentConfigGlobs: !rebaseClean,
         });
         if (!verified.success)
-          throw new Error(verified.message ?? "Patch verification failed.");
+          throw new AppError(
+            verified.code,
+            verified.message ?? "Patch verification failed.",
+          );
         if (
           !verified.data?.thinkResult.status.equals(ThinkResultStatusVo.Success)
         )
-          throw new Error("Think stage did not complete with success status.");
+          throw new AppError(
+            ErrorCode.ValidationError,
+            "Think stage did not complete with success status.",
+          );
       }
       if (!rebaseClean) {
         const blockedAgentPaths = this.agentConfigGuard.findAgentConfigPaths([
@@ -351,7 +366,8 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
           ...this.agentConfigGuard.extractDiffPaths(patch.patch.getValue()),
         ]);
         if (blockedAgentPaths.length > 0) {
-          throw new Error(
+          throw new AppError(
+            ErrorCode.ValidationError,
             `Refusing to push changes to protected paths: ${blockedAgentPaths.join(", ")}`,
           );
         }
@@ -379,7 +395,8 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         guardrails: config.guardrails,
       });
       if (!gr.passed.getValue())
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           `Post-rebase diff violated guardrails: ${gr.violations.map((v) => v.getValue()).join("; ")}`,
         );
       try {

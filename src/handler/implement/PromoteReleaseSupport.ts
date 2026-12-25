@@ -5,6 +5,7 @@ import type {
   PromoteReleaseResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -49,7 +50,10 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
     isProjectIntegration = false,
   ): ReturnType<IStateTransitionLogic["resolveTargetStatus"]> {
     if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
+      throw new AppError(
+        ErrorCode.InternalError,
+        "IStateTransitionLogic is required.",
+      );
     }
     const groupFrom = from?.isGroup()
       ? from
@@ -68,7 +72,10 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
 
   failureStatus(): ReturnType<IStateTransitionLogic["resolveFailureStatus"]> {
     if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
+      throw new AppError(
+        ErrorCode.InternalError,
+        "IStateTransitionLogic is required.",
+      );
     }
     return this.stateTransition.resolveFailureStatus("approve-release");
   }
@@ -165,9 +172,11 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
     err: unknown,
     escalateWait: PromoteEscalateWaitFn,
   ): Promise<LogicResult<never>> {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = err instanceof Error ? err.message : String(err),
+      code =
+        err instanceof AppError ? err.code : ErrorCode.ExternalServiceError;
     await escalateWait(ctx, this.withDirectError(prepared, msg));
-    return fail(ErrorCode.ExternalServiceError, msg);
+    return fail(code, msg);
   }
 
   terminal(
@@ -215,7 +224,10 @@ export class PromoteReleaseSupport implements IPromoteReleaseSupport {
 
   keysOf(ctx: AnyPromoteContext) {
     if (!this.stateTransition) {
-      throw new Error("IStateTransitionLogic is required.");
+      throw new AppError(
+        ErrorCode.InternalError,
+        "IStateTransitionLogic is required.",
+      );
     }
     const branches = ctx.config.branches;
     const branchIssue = this.branchLogic

@@ -8,6 +8,7 @@ import type {
   ImplementThinkOutputDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -315,7 +316,8 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           ]),
         ];
       if (unverifiedProtected.length > 0)
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           `Refusing to push changes to protected paths: ${unverifiedProtected.join(", ")}`,
         );
       const branchProtectedChanges =
@@ -442,7 +444,7 @@ export class ImplementApplyHandler implements IImplementApplyHandler {
           null,
       );
       return fail(
-        ErrorCode.ExternalServiceError,
+        err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
         err instanceof Error ? err.message : String(err),
       );
     }

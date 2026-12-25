@@ -21,6 +21,7 @@ import {
   unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -264,7 +265,10 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     let gateErr: unknown = null;
     try {
       if (!prepared.expectedRemote)
-        throw new Error("prepare did not record the PR head SHA.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "prepare did not record the PR head SHA.",
+        );
       if (artifactDir) {
         const currentRemote = this.git.remoteBranchSha(
           ctx.pullRequest.headBranch,
@@ -301,7 +305,10 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
             preReviserCheck.waitReason,
           );
         }
-        throw new Error(preReviserCheck.waitReason);
+        throw new AppError(
+          ErrorCode.ValidationError,
+          preReviserCheck.waitReason,
+        );
       }
       await this.runReviser(ctx, dec, prepared);
       try {
@@ -314,7 +321,8 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       }
       if (!this.git.hasUncommittedChanges({ cwd })) {
         if (gateErr !== null) throw gateErr;
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           "No code changes were produced to address the review feedback.",
         );
       }
@@ -442,7 +450,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     } catch (err) {
       if (artifactDir) {
         return fail(
-          ErrorCode.ExternalServiceError,
+          err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
           err instanceof Error ? err.message : String(err),
         );
       }

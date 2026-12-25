@@ -10,6 +10,7 @@ import type {
   RevisePrResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -310,7 +311,11 @@ export class RevisePrHandler implements IRevisePrHandler {
     if (prepared.outcome.equals(RevisePrPrepareOutcomeVo.EscalatedWait))
       return this.applySupport.escalateWait(ctx, prepared);
     try {
-      if (!this.publisher) throw new Error("IGitPublisher is not available.");
+      if (!this.publisher)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "IGitPublisher is not available.",
+        );
       const latestCheck = await this.applySupport.inspectLatestState(
         ctx,
         prepared.expectedRemote,
@@ -343,7 +348,10 @@ export class RevisePrHandler implements IRevisePrHandler {
           guardrails: config.guardrails,
         });
         if (!verified.success) {
-          throw new Error(verified.message ?? "Patch verification failed.");
+          throw new AppError(
+            verified.code,
+            verified.message ?? "Patch verification failed.",
+          );
         }
       }
       const protectedChanges = this.protectedPathLogic.findProtectedPathChanges(
@@ -358,7 +366,8 @@ export class RevisePrHandler implements IRevisePrHandler {
           ...new Set([...protectedChanges, ...agentConfigChanges]),
         ];
       if (allBlockedPaths.length > 0)
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           `Refusing to push changes to protected paths: ${allBlockedPaths.join(", ")}`,
         );
       this.git.checkoutBranch(pr.baseBranch, pr.headBranch, "work", {
