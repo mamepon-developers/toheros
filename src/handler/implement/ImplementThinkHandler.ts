@@ -65,7 +65,9 @@ import type {
 } from "../interfaces/IImplementHandler.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
-  v instanceof TextVo ? v.getValue() : v;
+    v instanceof TextVo ? v.getValue() : v,
+  toErrText = (e: unknown): string | null =>
+    e === null ? null : e instanceof Error ? e.message : String(e);
 
 @injectable()
 export class ImplementThinkHandler implements IImplementThinkHandler {
@@ -160,6 +162,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
           locale,
         ),
         resume = prepared.resume,
+        cwdVo = cwd !== undefined ? new TextVo(cwd) : undefined,
+        usageContext = buildClaudeUsageContext({
+          stage: "Implement",
+          issue: num,
+          parentIssue: ctx.parentIssueNumber,
+          pullRequest: resume?.pullRequestNumber ?? prepared.pullRequestNumber,
+        }),
         reviewSection = resume
           ? m.implementResumeReviewSection(
               resume.pullRequestNumber.getValue(),
@@ -201,20 +210,14 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       try {
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("implementer.md"),
-          usageContext: buildClaudeUsageContext({
-            stage: "Implement",
-            issue: ctx.issue.issueNumber,
-            parentIssue: ctx.parentIssueNumber,
-            pullRequest:
-              prepared.resume?.pullRequestNumber ?? prepared.pullRequestNumber,
-          }),
+          usageContext,
           allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
           maxTurns: resolvedMaxTurns,
           model: resolvedModel,
           effort: resolvedEffort,
           maxBudgetUsd: anth?.maxBudgetUsd?.implementer,
           oidcConfig: anth?.oidc,
-          cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+          cwd: cwdVo,
           variables: TemplateVariablesVo.fromPlain({
             ISSUE_NUMBER: num.getValue(),
             ISSUE_TITLE: issue.title.getValue(),
@@ -295,14 +298,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
             promptFileName: new TextVo("acceptance-checker.md"),
-            usageContext: buildClaudeUsageContext({
-              stage: "Implement",
-              issue: ctx.issue.issueNumber,
-              parentIssue: ctx.parentIssueNumber,
-              pullRequest:
-                prepared.resume?.pullRequestNumber ??
-                prepared.pullRequestNumber,
-            }),
+            usageContext,
             tools: new TextVo(checkerTools),
             allowedTools: new TextVo(checkerTools),
             maxTurns: new PositiveIntVo(checkerMaxTurns),
@@ -313,7 +309,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             effort: anth?.efforts?.acceptanceChecker,
             maxBudgetUsd: anth?.maxBudgetUsd?.acceptanceChecker,
             oidcConfig: anth?.oidc,
-            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            cwd: cwdVo,
             variables: TemplateVariablesVo.fromPlain({
               ISSUE_NUMBER: num.getValue(),
               ISSUE_TITLE: issue.title.getValue(),
@@ -373,14 +369,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         const sumOut = await this.claudeRepo
           .runJson<unknown>({
             promptFileName: new TextVo("revision-summarizer.md"),
-            usageContext: buildClaudeUsageContext({
-              stage: "Implement",
-              issue: ctx.issue.issueNumber,
-              parentIssue: ctx.parentIssueNumber,
-              pullRequest:
-                prepared.resume?.pullRequestNumber ??
-                prepared.pullRequestNumber,
-            }),
+            usageContext,
             tools: new TextVo(CLAUDE_TOOLS_NONE),
             maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS_TOOLLESS),
             model: new TextVo(
@@ -390,7 +379,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             effort: anth?.efforts?.revisionSummarizer,
             maxBudgetUsd: anth?.maxBudgetUsd?.revisionSummarizer,
             oidcConfig: anth?.oidc,
-            cwd: cwd !== undefined ? new TextVo(cwd) : undefined,
+            cwd: cwdVo,
             variables: TemplateVariablesVo.fromPlain({
               PR_NUMBER: resume.pullRequestNumber.getValue(),
               ITERATION: resume.iteration.getValue(),
@@ -450,18 +439,8 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
           }),
         },
         resultJson = serializeThinkResult(thinkResult),
-        qualityGateErrorMessage =
-          gateErr === null
-            ? null
-            : gateErr instanceof Error
-              ? gateErr.message
-              : String(gateErr),
-        agentErrorMessage =
-          agentErr === null
-            ? null
-            : agentErr instanceof Error
-              ? agentErr.message
-              : String(agentErr);
+        qualityGateErrorMessage = toErrText(gateErr),
+        agentErrorMessage = toErrText(agentErr);
       if (artifactDir) {
         mkdirSync(artifactDir, { recursive: true });
         const paths = resolveImplementArtifactPaths(artifactDir);
