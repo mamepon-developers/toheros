@@ -355,6 +355,7 @@ describe("遷移表とロックキーの単一正本化 (#791)", () => {
       headSha: () => sha,
       remoteBranchSha: () => sha,
       diffAgainst: () => "",
+      diffWorkingTreeAgainst: () => "",
       conflictedFiles: () => [],
     } as unknown as IGitWorkspace);
     c.rebind(DI_TYPES.ShellExecutor).toConstantValue(

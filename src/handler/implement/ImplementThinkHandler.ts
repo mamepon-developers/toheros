@@ -8,6 +8,8 @@ import {
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
   getMessages,
+  MAX_COMMIT_DIFF_CHARS,
+  MAX_REVIEW_DIFF_CHARS,
 } from "../../../core/entities/constants/index.ts";
 import {
   emptyRevisionSummary,
@@ -33,6 +35,7 @@ import {
 } from "../../../core/entities/errors/index.ts";
 import {
   buildClaudeUsageContext,
+  formatPromptDiff,
   type IShellExecutor,
   isExemptAcceptanceCriterion,
   resolveImplementArtifactPaths,
@@ -251,7 +254,10 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
         );
       }
       const artifact = this.git.exportPatch(prepared.baseSha, { cwd }),
-        patchSlice = artifact.patch.getValue().slice(0, 35_000),
+        patchSlice = formatPromptDiff(
+          artifact.patch.getValue(),
+          MAX_COMMIT_DIFF_CHARS,
+        ),
         currentIssueBodyStr = prepared.currentIssueBody.getValue(),
         unchecked =
           this.issuePresenter.extractUncheckedChecklist(currentIssueBodyStr),
@@ -279,6 +285,13 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
           checkerMaxTurns = decisionEnabled
             ? CLAUDE_MAX_TURNS_TOOLLESS
             : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER;
+        // 再開時の先行コミットも検収対象にするため、ベースブランチ対比の累積差分を渡す。
+        const implementedDiff = formatPromptDiff(
+          prepared.baseBranch
+            ? this.git.diffWorkingTreeAgainst(prepared.baseBranch, { cwd })
+            : artifact.patch.getValue(),
+          MAX_REVIEW_DIFF_CHARS,
+        );
         try {
           const checkRaw = await this.claudeRepo.runJson<unknown>({
             promptFileName: new TextVo("acceptance-checker.md"),
@@ -308,7 +321,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               HUMAN_COMMENTS: humanComments,
               CHECKLIST_ITEMS_JSON: stringifyWithVo(activeUnchecked),
               QUALITY_GATES_STATUS: m.allQualityGatesPassed,
-              IMPLEMENTED_DIFF: patchSlice,
+              IMPLEMENTED_DIFF: implementedDiff,
               OUTPUT_LANGUAGE: config.language.getValue(),
             }),
           });

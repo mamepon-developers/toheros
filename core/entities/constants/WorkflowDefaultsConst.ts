@@ -201,6 +201,11 @@ export const LOCKFILES = [
   "npm-shrinkwrap.json",
 ] as const;
 
+/** 検収・監査など PR 全体の差分をプロンプトへ埋め込む際の本文上限文字数。 */
+export const MAX_REVIEW_DIFF_CHARS = 80_000;
+/** リビジョン要約など単コミット分の差分をプロンプトへ埋め込む際の本文上限文字数。 */
+export const MAX_COMMIT_DIFF_CHARS = 35_000;
+
 /** 品質ゲート失敗メッセージの末尾切り詰め上限文字数。 */
 export const QUALITY_GATE_DETAIL_MAX_CHARS = 3000;
 

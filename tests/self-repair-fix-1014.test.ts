@@ -336,6 +336,7 @@ describe("Issue #1014 Fix 1: 関門②（EvaluateGateHandler）と RevisePr 自�
         remoteBranchSha: () => CommitSha.of(SHA_A),
         headSha: () => CommitSha.of(SHA_A),
         diffAgainst: () => "",
+        diffWorkingTreeAgainst: () => "",
         diffLastCommit: () => "",
         changedFilesInLastCommit: () => ["src/a.ts"],
         hasUncommittedChanges: () => true,

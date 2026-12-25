@@ -25,6 +25,14 @@ export interface IGitWorkspace {
     maxBytes: number,
     options?: GitWorkspaceOptions,
   ): string;
+  /**
+   * `origin/<base>` と `HEAD` の merge-base から現在の作業ツリーまでの累積差分を切り詰めずに返す。
+   * 未追跡ファイルも含めるため intent-to-add を行う。
+   */
+  diffWorkingTreeAgainst(
+    base: BranchName,
+    options?: GitWorkspaceOptions,
+  ): string;
   /** `origin/<base>...HEAD` で変更されたファイルパス一覧。 */
   changedFiles(base: BranchName, options?: GitWorkspaceOptions): string[];
   /** `origin/<base>` のみを fetch する（チェックアウトはしない）。 */

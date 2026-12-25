@@ -90,6 +90,7 @@ function build(
     },
     numstatAgainst: () => "",
     diffAgainst: () => "",
+    diffWorkingTreeAgainst: () => "",
   };
   const publisher = {
     applyVerified: () => {

@@ -143,6 +143,7 @@ function buildHarness(opts?: {
       },
       remoteBranchSha: () => null,
       diffAgainst: () => VALID_PATCH,
+      diffWorkingTreeAgainst: () => VALID_PATCH,
       changedFiles: () => artifact.changedFiles.map((f) => f.getValue()),
       fetchBase: () => {},
       diffLastCommit: () => VALID_PATCH,
