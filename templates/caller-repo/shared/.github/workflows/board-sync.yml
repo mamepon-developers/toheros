@@ -65,7 +65,7 @@ jobs:
           github.event.action == 'edited'
         )
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-board-sync.yml@b05e6631c63dd3ea1b432853024ff2769dfaf84b # v5.0.0
+    uses: mamepon-developers/toheros/.github/workflows/reusable-board-sync.yml@a8655c78597b303593602c67c8cd119bc24f9d9c # v5.0.1
     with:
       issue-number: ${{ github.event.issue.number || inputs.parent_issue_number || format('pr-{0}', github.event.pull_request.number) }}
       pr-number: ${{ github.event.pull_request.number || '' }}
