@@ -16,11 +16,13 @@ import {
 import type { LogicResult } from "../../../core/entities/errors/index.ts";
 import { ErrorCode, fail, ok } from "../../../core/entities/errors/index.ts";
 import {
+  appendSyncSupplement,
   buildSyncChildMarker,
   buildSyncedParentSection,
   getSyncMessages,
   renderSyncAssessmentBlock,
   renderSyncedChildIssueBody,
+  renderVerbatimSyncedChildIssueBody,
   stripProjectSyncedSection,
 } from "../../../core/entities/i18n/index.ts";
 import {
@@ -28,16 +30,20 @@ import {
   type ILogger,
   toOptionalLabelName,
 } from "../../../core/entities/utility/index.ts";
-import type { IssueNumber } from "../../../core/entities/vo/index.ts";
+import type {
+  IssueNumber,
+  RiskImpact,
+  RiskSeverity,
+} from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
   PositiveIntVo,
+  RepositorySlug,
   TemplateVariablesVo,
   TextVo,
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
-import type { IDecompositionLogic } from "../../logic/interfaces/IDecompositionLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
 import type {
@@ -50,11 +56,14 @@ import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresent
 import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepository.ts";
 import type { DecomposeProjectContextDto } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
+import {
+  determineSyncImpact,
+  summarizeSyncSupplement,
+} from "./DecomposeProjectSyncAi.ts";
 
 export type ProjectSyncDependencies = {
   readonly configLogic: IConfigLogic;
   readonly syncLogic: ISyncLogic;
-  readonly decompositionLogic: IDecompositionLogic;
   readonly kanbanLogic: IKanbanLogic;
   readonly claudeRepo: IClaudeRepository;
   readonly issuePresenter: IIssuePresenter;
@@ -163,6 +172,7 @@ export async function executeProjectSync(
     triggerLabelVo = toOptionalLabelName(ctx.triggerLabel),
     waitStatus =
       deps.stateTransition.resolveFailureStatus("project-decomposer"),
+    backlogStatus = deps.stateTransition.resolveTargetStatus("spec-writer"),
     eligibility = deps.syncLogic.evaluateSyncEligibility({
       issueState: issue.state,
       currentLabels: issue.labels,
@@ -246,42 +256,121 @@ export async function executeProjectSync(
   }
   const createdChildNumbers: IssueNumber[] = [],
     createdChildRefs: string[] = [];
-  try {
-    const outRaw = await deps.claudeRepo.runJson<unknown>({
-      promptFileName: new TextVo("project-sync.md"),
-      usageContext: buildClaudeUsageContext({
-        stage: "Decompose",
-        issue: num,
-      }),
-      tools: new TextVo(CLAUDE_TOOLS_READONLY),
-      allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
-      maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER),
-      model: new TextVo(
-        config.anthropic?.models?.projectDecomposer?.getValue() ??
-          CLAUDE_DEFAULT_MODELS.projectDecomposer,
+  const skipAlreadySynced = (
+    repositories: readonly string[],
+  ): LogicResult<DecomposeProjectResultDto> => {
+    deps.logger.info(
+      `[decompose-project] Skipping sync #${num.getValue()}: impacted repositories (${repositories.join(", ")}) already have synced issues.`,
+    );
+    return ok(ErrorCode.Success, {
+      outcome: DecomposeProjectOutcomeVo.Skipped,
+      createdChildNumbers: [],
+      integrationBranch: null,
+    });
+  };
+  const escalateNoImpact = (
+    out: ProjectSyncOutputDto,
+    ignored: readonly string[],
+  ): Promise<LogicResult<DecomposeProjectResultDto>> =>
+    escalateWait(
+      syncMsg.noImpactedReposWaitReason(
+        [
+          out.decisionReason?.getValue()?.trim() ||
+            out.syncSummary?.getValue()?.trim() ||
+            "",
+          ignored.length > 0 ? syncMsg.unregisteredIgnoredWarning(ignored) : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       ),
-      effort: config.anthropic?.efforts?.projectDecomposer,
-      maxBudgetUsd: config.anthropic?.maxBudgetUsd?.projectDecomposer,
-      oidcConfig: config.anthropic?.oidc,
-      variables: TemplateVariablesVo.fromPlain({
+      out.decisionItems,
+    );
+  const escalateDecision = (
+    out: ProjectSyncOutputDto,
+  ): Promise<LogicResult<DecomposeProjectResultDto>> =>
+    escalateWait(
+      syncMsg.needsDecisionWaitReason(out.decisionReason?.getValue()),
+      out.decisionItems,
+    );
+  const planTargets = (
+    out: ProjectSyncOutputDto,
+    alreadySynced: readonly string[],
+  ) =>
+    deps.syncLogic.planSyncTargetIssues({
+      rawTargets: toRawSyncTargets(out.targets),
+      parentRepository: parentSlug,
+      configuredChildren,
+      alreadySyncedRepositories: alreadySynced,
+    });
+  try {
+    const humanComments = deps.kanbanLogic.formatHumanIssueComments(
+        ctx.issueComments ?? [],
+        undefined,
+        locale,
+      ),
+      variables = {
         ISSUE_TITLE: issue.title.getValue(),
         ISSUE_BODY: issue.body.getValue().trim() || msg.noBody,
-        HUMAN_COMMENTS: deps.kanbanLogic.formatHumanIssueComments(
-          ctx.issueComments ?? [],
-          undefined,
-          locale,
-        ),
+        HUMAN_COMMENTS: humanComments,
         REPO_CONFIG_JSON: deps.configLogic.buildPromptRepoConfigJson(config),
-        OUTPUT_LANGUAGE: config.language.getValue(),
-      }),
-    });
-    const parsedOut = unwrapParsed(parseProjectSyncOutput(outRaw));
-    if (parsedOut.needsHumanDecision.getValue()) {
-      return escalateWait(
-        syncMsg.needsDecisionWaitReason(parsedOut.decisionReason?.getValue()),
-        parsedOut.decisionItems,
-      );
+      },
+      haikuInput = (repositories: readonly string[]) => ({
+        claudeRepo: deps.claudeRepo,
+        config,
+        issueNumber: num,
+        variables: {
+          ...variables,
+          CHILD_REPOSITORIES: repositories.join(", "),
+        },
+      });
+    let impacted = configuredChildren,
+      triage: ProjectSyncOutputDto | null = null,
+      ignoredUnregistered: readonly string[] = [];
+    if (configuredChildren.length > 1) {
+      triage = await determineSyncImpact(haikuInput(configuredChildren));
+      if (triage.needsHumanDecision.getValue()) return escalateDecision(triage);
+      const triaged = planTargets(triage, []);
+      ignoredUnregistered = triaged.ignoredUnregisteredRepositories;
+      impacted = triaged.toCreate.map((t) => t.targetRepository.getValue());
+      if (impacted.length === 0)
+        return escalateNoImpact(triage, ignoredUnregistered);
+      if (
+        impacted.every((r) => initialExisting.some((e) => e.repository === r))
+      )
+        return skipAlreadySynced(impacted);
     }
+    // 起票先が 1 つなら分割・再要約をせず、親の内容をそのまま引き継ぐ
+    let split: ProjectSyncOutputDto | null = null;
+    if (impacted.length > 1) {
+      const outRaw = await deps.claudeRepo.runJson<unknown>({
+        promptFileName: new TextVo("project-sync.md"),
+        usageContext: buildClaudeUsageContext({
+          stage: "Decompose",
+          issue: num,
+        }),
+        tools: new TextVo(CLAUDE_TOOLS_READONLY),
+        allowedTools: new TextVo(CLAUDE_TOOLS_READONLY),
+        maxTurns: new PositiveIntVo(CLAUDE_MAX_TURNS.PROJECT_DECOMPOSER),
+        model: new TextVo(
+          config.anthropic?.models?.projectDecomposer?.getValue() ??
+            CLAUDE_DEFAULT_MODELS.projectDecomposer,
+        ),
+        effort: config.anthropic?.efforts?.projectDecomposer,
+        maxBudgetUsd: config.anthropic?.maxBudgetUsd?.projectDecomposer,
+        oidcConfig: config.anthropic?.oidc,
+        variables: TemplateVariablesVo.fromPlain({
+          ...variables,
+          HUMAN_COMMENTS: `${humanComments}\n\n${syncMsg.splitPreservationRules(impacted)}`,
+          OUTPUT_LANGUAGE: config.language.getValue(),
+        }),
+      });
+      split = unwrapParsed(parseProjectSyncOutput(outRaw));
+      if (split.needsHumanDecision.getValue()) return escalateDecision(split);
+    }
+    const supplement =
+      humanComments === msg.noSupplementalComments
+        ? ""
+        : await summarizeSyncSupplement(haikuInput(impacted));
     let parentNodeId = initialNodeId,
       parentSnapshot = issue,
       existingSynced = initialExisting;
@@ -317,83 +406,89 @@ export async function executeProjectSync(
         configuredChildren,
       });
     }
-    const plan = deps.syncLogic.planSyncTargetIssues({
-      rawTargets: toRawSyncTargets(parsedOut.targets),
-      parentRepository: parentSlug,
-      configuredChildren,
-      alreadySyncedRepositories: existingSynced.map((e) => e.repository),
-    });
-    if (plan.toCreate.length === 0) {
-      if (plan.skippedExistingRepositories.length > 0) {
-        deps.logger.info(
-          `[decompose-project] Skipping sync #${num.getValue()}: impacted repositories (${plan.skippedExistingRepositories.join(", ")}) already have synced issues.`,
-        );
-        return ok(ErrorCode.Success, {
-          outcome: DecomposeProjectOutcomeVo.Skipped,
-          createdChildNumbers: [],
-          integrationBranch: null,
-        });
-      }
-      const detailParts = [
-        parsedOut.decisionReason?.getValue()?.trim() ||
-          parsedOut.syncSummary?.getValue()?.trim() ||
-          "",
-        plan.ignoredUnregisteredRepositories.length > 0
-          ? syncMsg.unregisteredIgnoredWarning(
-              plan.ignoredUnregisteredRepositories,
-            )
-          : "",
-      ].filter(Boolean);
-      return escalateWait(
-        syncMsg.noImpactedReposWaitReason(detailParts.join("\n\n")),
-        parsedOut.decisionItems,
-      );
-    }
     const parentRef = `${parentSlug}#${num.getValue()}`,
       // 親の version ラベルを AI 判定値へ付け替える前に、全子 Issue 共通の値を解決する
+      assessment = deps.syncLogic.resolveSyncParentAssessment({
+        parentBody: parentSnapshot.body,
+        parentLabels: parentSnapshot.labels,
+      }),
       assessmentBlock = renderSyncAssessmentBlock({
-        assessment: deps.syncLogic.resolveSyncParentAssessment({
-          parentBody: parentSnapshot.body,
-          parentLabels: parentSnapshot.labels,
-        }),
+        assessment,
         aiLabel: config.aiLabel.getValue(),
         locale,
       }),
-      createdMeta: Array<{
-        readonly repository: string;
-        readonly issueNumber: number;
+      syncedRepositories = existingSynced.map((e) => e.repository),
+      drafts: Array<{
+        readonly targetRepository: RepositorySlug;
         readonly title: string;
-        readonly impact: string;
-        readonly severity: string;
+        readonly body: string;
+        readonly impact: RiskImpact | null;
+        readonly severity: RiskSeverity | null;
+        readonly versionBump: VersionBumpVo | null;
       }> = [];
-    for (const item of plan.toCreate) {
+    if (split) {
+      const plan = planTargets(split, syncedRepositories);
+      ignoredUnregistered = [
+        ...new Set([
+          ...ignoredUnregistered,
+          ...plan.ignoredUnregisteredRepositories,
+        ]),
+      ];
+      if (plan.toCreate.length === 0)
+        return plan.skippedExistingRepositories.length > 0
+          ? skipAlreadySynced(plan.skippedExistingRepositories)
+          : escalateNoImpact(split, ignoredUnregistered);
+      for (const item of plan.toCreate)
+        drafts.push({
+          ...item,
+          title: item.title.getValue(),
+          body: renderSyncedChildIssueBody({
+            parentRef,
+            overview: item.overview,
+            acceptanceCriteria:
+              item.acceptanceCriteria ||
+              msg.defaultAcceptanceCriteriaLine(
+                config.commands.typecheck.getValue(),
+                config.commands.test.getValue(),
+              ),
+            msg,
+            assessmentBlock,
+          }),
+        });
+    } else {
+      const target = impacted[0] ?? "";
+      if (syncedRepositories.includes(target))
+        return skipAlreadySynced(impacted);
+      // 本文に評価表があればそのまま引き継がれるため、表示ブロックを重ねない
+      const inBody = deps.syncLogic.resolveSyncParentAssessment({
+        parentBody: parentSnapshot.body,
+      });
+      drafts.push({
+        ...assessment,
+        targetRepository: new RepositorySlug(target),
+        title: parentSnapshot.title.getValue(),
+        body: renderVerbatimSyncedChildIssueBody({
+          parentRef,
+          parentBody: parentSnapshot.body.getValue(),
+          syncMsg,
+          assessmentBlock:
+            inBody.impact || inBody.severity ? "" : assessmentBlock,
+        }),
+      });
+    }
+    const createdMeta: Array<{
+      readonly repository: string;
+      readonly issueNumber: number;
+      readonly title: string;
+      readonly impact: string;
+      readonly severity: string;
+    }> = [];
+    for (const item of drafts) {
       const target = item.targetRepository,
         targetSlug = target.getValue().toLowerCase(),
-        initialChildStatus =
-          deps.decompositionLogic.normalizeDecomposedChildTask(
-            {
-              title: item.title.getValue(),
-              impact: item.impact.getValue(),
-              severity: item.severity.getValue(),
-              ai_eligible: false,
-            },
-            config.guardrails.gate1.riskMatrix,
-          ).initialStatus,
-        childBody = renderSyncedChildIssueBody({
-          parentRef,
-          overview: item.overview,
-          acceptanceCriteria:
-            item.acceptanceCriteria ||
-            msg.defaultAcceptanceCriteriaLine(
-              config.commands.typecheck.getValue(),
-              config.commands.test.getValue(),
-            ),
-          msg,
-          assessmentBlock,
-        }),
         child = await deps.issuePresenter.createIssue(target, {
-          title: item.title.getValue(),
-          body: childBody,
+          title: item.title,
+          body: appendSyncSupplement(item.body, supplement, syncMsg),
         });
       createdChildNumbers.push(child.issueNumber);
       createdChildRefs.push(`${targetSlug}#${child.issueNumber.getValue()}`);
@@ -412,30 +507,34 @@ export async function executeProjectSync(
         repository: target,
         issueNumber: child.issueNumber,
         ...configuredBoardOption(childBoard),
-        status: initialChildStatus,
+        status: backlogStatus,
         impact: item.impact,
         severity: item.severity,
       });
-      await deps.kanbanPresenter.syncVersionLabel(
-        target,
-        child.issueNumber,
-        item.versionBump,
-      );
+      if (item.versionBump)
+        await deps.kanbanPresenter.syncVersionLabel(
+          target,
+          child.issueNumber,
+          item.versionBump,
+        );
       createdMeta.push({
         repository: targetSlug,
         issueNumber: child.issueNumber.getValue(),
-        title: item.title.getValue(),
-        impact: item.impact.getValue(),
-        severity: item.severity.getValue(),
+        title: item.title,
+        impact: item.impact?.getValue() ?? "-",
+        severity: item.severity?.getValue() ?? "-",
       });
     }
     const rawParentBody = ctx.reloadParentBody
         ? await ctx.reloadParentBody()
         : issue.body.getValue(),
       baseBody = stripProjectSyncedSection(rawParentBody),
-      summary = parsedOut.syncSummary?.getValue().trim() ?? "",
-      parentBump = VersionBumpVo.fromValue(parsedOut.versionBump?.getValue());
-    await deps.kanbanPresenter.syncVersionLabel(repo, num, parentBump);
+      summary = (split ?? triage)?.syncSummary?.getValue().trim() ?? "",
+      parentBump = split
+        ? VersionBumpVo.fromValue(split.versionBump?.getValue())
+        : assessment.versionBump;
+    if (split && parentBump)
+      await deps.kanbanPresenter.syncVersionLabel(repo, num, parentBump);
     const { allLines, newLines } = buildMergedSyncedChildLines({
         existing: existingSynced,
         created: createdMeta,
@@ -453,8 +552,8 @@ export async function executeProjectSync(
       baseBody ? `${baseBody}\n\n---\n\n${section}\n` : `${section}\n`,
     );
     const unregisteredNote =
-      plan.ignoredUnregisteredRepositories.length > 0
-        ? `\n\n${syncMsg.unregisteredIgnoredWarning(plan.ignoredUnregisteredRepositories)}`
+      ignoredUnregistered.length > 0
+        ? `\n\n${syncMsg.unregisteredIgnoredWarning(ignoredUnregistered)}`
         : "";
     await deps.issuePresenter.postComment(
       repo,

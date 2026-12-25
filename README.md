@@ -264,7 +264,11 @@ block-beta
     - **起動条件**: 親 Issue に **`status:projectgroup` と `AI` が揃ったとき（付与順にかかわらず）**、この新ワークフローだけが起動します。`status:sync` を持つ Issue では起動せず、親スターターの既存 `issue-decompose-project.yml` は `status:projectgroup` では起動しません（`status:sync` と `status:taskgroup` + `AI` は従来どおり既存 `issue-decompose-project.yml` が起動します）。また、書き込み権限を持たない未信頼の操作者によるラベル付与では子 Issue を作成しません。
     - **分割ルール（Claude 不使用・構文解析による機械的分割）**: ①親 Issue 本文に `##` 見出しが 1 件以上あれば `##` 見出しごとに子 Issue を 1 件作成、②`##` 見出しが無い場合のみ未完了チェックリスト（`- [ ]`）の項目ごとに 1 件作成、③どちらも 0 件なら子 Issue を作成せず `Wait`（`human-decision-required`）コメントを投稿して停止します（コードブロック・HTML コメント・エンジンの管理ブロック内の `##` と `- [ ]` は除外）。作成した各子 Issue には `status:backlog` を付与し（`AI` ラベルは付与しない）、親 Issue の Sub-issue としてリンクしたうえでボードの Status を `Backlog` に同期します（統合ブランチや子リポジトリへの Issue は作成せず、再実行時は不足分のみ作成する冪等動作です）。
     - **運用上の注意（親 Issue の `##` 見出し）**: テンプレートの章（概要・テスト計画など）を除外する規則は含まないため、**親 Issue の `##` 見出しは「開発のまとまり」（分割したい機能・体験区分）だけに使う運用**としてください。
-  - **子リポジトリへの 1Repo1Issue 同期（`status:sync`）**: 親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` の中から影響のある子リポジトリを AI が判定して各子リポジトリにつき 1 件だけ（**1Repo1Issue**、`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Release`（`status:release`）へ同期されてクローズされます（なお、同一リポジトリ内に親を持つ子 Issue は現行 `status:sync` の対象外です）。
+  - **子リポジトリへの 1Repo1Issue 同期（`status:sync`）**: 親 Issue に **`status:sync`** を付与すると（`AI` ラベル不要）、カンバンの青系統ステータス **`Sync`**（`board.statuses.sync` で名称変更可、省略時 `"Sync"`）に同期されたうえで、`repositories.children` のうち影響のある子リポジトリごとに 1 件だけ（**1Repo1Issue**、`status:backlog`・`AI` ラベル無し・相互参照マーカー＆Cross-Repo Sub-issue 紐付け付き）を冪等に発行し、起票された全ての子リポジトリ Issue がクローズされた時点で親 Issue も自動的に `Release`（`status:release`）へ同期されてクローズされます（なお、同一リポジトリ内に親を持つ子 Issue は現行 `status:sync` の対象外です）。
+    - **登録が 1 件**: 影響先判定と要約を行わず、親 Issue のタイトルと本文をそのまま起票します。人間のコメントがなければ LLM を呼びません。
+    - **登録が 2 件以上**: Haiku が影響先を判定します。1 つなら同じく本文をそのまま起票し、複数なら `projectDecomposer` モデルが親の記述をなるべく維持して関係する仕様だけに分割します。0 件または判断不能の場合は `status:wait` + `human-decision-required` で退避します。
+    - **人間のコメントがある場合**: Haiku が仕様上の補足を整理し、子 Issue 本文の「補足」セクションに追記します。
+    - **リスク評価の引き継ぎ**: 起票先が 1 つなら親の `impact:*` / `severity:*` / `version:*` をそのまま付与します（親に値がなければ付与しません）。複数なら子ごとの AI 判定値を付与します。
     - **子 Issue に表示するリスク評価**: 新規作成する子 Issue の本文には「初期 Impact / 初期 Severity / 次のアクション（人間）」の表と「**バージョン影響度 (SemVer)**: `version:*`」の行が表示されます（全子 Issue で同じ値です）。値は親 Issue から引き継ぎます。Impact / Severity は親本文の評価表を優先し、読み取れない項目は親の `impact:*` / `severity:*` ラベルで補います。バージョン影響度は sync が AI 判定値へ付け替える前の親の `version:*` ラベルです。値がない項目は `-` と表示されます。子 Issue のラベルは従来どおり子ごとの AI 判定値で付与されるため、本文の表示と異なる場合があります（発行済みの子 Issue の本文は再実行しても更新されません）。
 - **親Issue（`TaskGroup` / `ProjectGroup`）の完了**: 統合ブランチ `ai/project-<親Issue番号>`（既定値。`branches.projectBase` で変更可）上に子Issue の PR を積み上げ、全子Issue が `Release` になると統合 PR（統合ブランチ → `feature/tag-<x.y.z>`）が作成されます。**人がこの統合 PR をレビューして Approve し、Bot がマージしてスモークテストを通過した時点**（または親Issue の手動クローズ時）で **`Done`** になり完了します（人が自分でマージ操作を行うのは `feature/tag-<x.y.z>` → `develop` のリリース PR のみです）。
 - **図の見方**: 太線 `==>`（`👤`）は**人間操作**（ラベル付与・統合 PR マージ／クローズ）、細線 `-->`（`🤖`）は**ワークフロー**による通常遷移、点線 `-.->`（`🤖`）は**ワークフロー**による `Wait` への退避を表します（親リポジトリでは `TaskGroup` / `status:taskgroup` が `ProjectGroup` / `status:projectgroup` に置き換わります）。
@@ -1673,7 +1677,7 @@ gh secret list   --repo "$TARGET_REPO"
   },
 
   "repositories": {
-    // object[] (default: []) — `status:sync` 付与時に影響判定のうえ 1Repo1Issue で起票できる管理対象の子リポジトリ一覧（`status:projectgroup` / `status:taskgroup` の分解では他リポジトリへ分割せず同一リポジトリ内に起票）
+    // object[] (default: []) — `status:sync` 付与時に影響判定（登録 1 件なら省略）のうえ 1Repo1Issue で起票できる管理対象の子リポジトリ一覧（`status:projectgroup` / `status:taskgroup` の分解では他リポジトリへ分割せず同一リポジトリ内に起票）
     "children": [
       // slug: "owner/repo" 形式（必須）、role / description: 任意（分割時の振り分けの手がかり）
       { "slug": "your-org/your-backend", "role": "backend", "description": "API サーバー" }

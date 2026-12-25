@@ -66,17 +66,20 @@ import {
 import { SECTION_HEADINGS, type SectionHeadingSet } from "./SectionHeadings.ts";
 import { renderSyncAssessmentBlock } from "./SyncAssessmentMessages.ts";
 import {
+  appendSyncSupplement,
   buildSyncChildMarker,
   buildSyncedParentSection,
   buildSyncParentMarker,
   getSyncMessages,
   renderSyncedChildIssueBody,
+  renderVerbatimSyncedChildIssueBody,
   type SyncLocaleMessages,
   stripProjectSyncedSection,
 } from "./SyncMessages.ts";
 
 export {
   AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX,
+  appendSyncSupplement,
   buildAgentConfigToolGuardMarker,
   buildMetaPathWaitMarker,
   buildSyncChildMarker,
@@ -127,6 +130,7 @@ export {
   renderSyncAssessmentBlock,
   renderSyncedChildIssueBody,
   renderUnifiedHumanDecisionComment,
+  renderVerbatimSyncedChildIssueBody,
   resolveLocale,
   SECTION_HEADINGS,
   type SectionHeadingSet,

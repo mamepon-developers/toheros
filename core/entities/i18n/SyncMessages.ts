@@ -9,6 +9,9 @@ import type { MessageCatalog } from "./MessageCatalog.ts";
 
 export interface SyncLocaleMessages {
   readonly syncedIssuesHeading: string;
+  readonly parentIssueHeading: string;
+  readonly supplementHeading: string;
+  readonly splitPreservationRules: (repositories: readonly string[]) => string;
   readonly emptyChildrenWaitReason: string;
   readonly noImpactedReposWaitReason: (detail?: string) => string;
   readonly needsDecisionWaitReason: (reason?: string) => string;
@@ -23,6 +26,10 @@ export interface SyncLocaleMessages {
 
 const JA_SYNC: SyncLocaleMessages = {
   syncedIssuesHeading: "## 同期発行された子 Issue（Synced Child Issues）",
+  parentIssueHeading: "## 親 Issue",
+  supplementHeading: "## 補足",
+  splitPreservationRules: (repositories): string =>
+    `## 本文の維持ルール（必須）\n影響対象の子リポジトリは ${repositories.join(", ")} です。\n各 \`overview\` は親 Issue 本文を要約・言い換えせず、記述・表現・構成をなるべく維持したまま、そのリポジトリに関係する仕様だけを抜き出して分割してください。`,
   emptyChildrenWaitReason:
     "`repositories.children` が未設定または空のため、`status:sync` による子リポジトリへの Issue 発行対象がありません。\n\n`.github/toheros.config.json` の `repositories.children` を設定したうえで、再度 `status:sync` ラベルを付与してください。",
   noImpactedReposWaitReason: (detail): string =>
@@ -39,6 +46,10 @@ const JA_SYNC: SyncLocaleMessages = {
 
 const EN_SYNC: SyncLocaleMessages = {
   syncedIssuesHeading: "## Synced Child Issues",
+  parentIssueHeading: "## Parent Issue",
+  supplementHeading: "## Supplementary Notes",
+  splitPreservationRules: (repositories): string =>
+    `## Body Preservation Rules (Required)\nImpacted child repositories: ${repositories.join(", ")}.\nFor each \`overview\`, do not summarize or paraphrase the parent Issue body; preserve its wording and structure as much as possible while extracting only the specifications relevant to that repository.`,
   emptyChildrenWaitReason:
     "`repositories.children` is unset or empty, so there are no child repositories to emit issues to for `status:sync`.\n\nPlease configure `repositories.children` in `.github/toheros.config.json` and re-apply the `status:sync` label.",
   noImpactedReposWaitReason: (detail): string =>
@@ -83,6 +94,44 @@ export function renderSyncedChildIssueBody(input: {
   return `${buildSyncParentMarker(normalizedRef)}\n${block}${requirementBody}`;
 }
 
+/** 行全体を占める `<!-- ai-* -->` 自動化マーカー（親の状態メタデータ）を除去する。 */
+export function stripAutomationMarkers(text: string): string {
+  return text
+    .replace(
+      /^[ \t]*<!--\s*ai-[a-z0-9-]+(?::.*?)?\s*-->[ \t]*(?:\r?\n|$)/gm,
+      "",
+    )
+    .trim();
+}
+
+/** 親本文を再要約せずにそのまま引き継ぐ子 Issue 本文を生成する。 */
+export function renderVerbatimSyncedChildIssueBody(input: {
+  readonly parentRef: string;
+  readonly parentBody: string;
+  readonly syncMsg: SyncLocaleMessages;
+  readonly assessmentBlock?: string;
+}): string {
+  const ref = input.parentRef.trim().toLowerCase();
+  return [
+    buildSyncParentMarker(ref),
+    input.assessmentBlock ?? "",
+    stripAutomationMarkers(stripProjectSyncedSection(input.parentBody)),
+    `${input.syncMsg.parentIssueHeading}\n\n${ref}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** 人間コメントを整理した「補足」セクションを追記する。空の場合は本文を変えない。 */
+export function appendSyncSupplement(
+  body: string,
+  supplement: string,
+  syncMsg: SyncLocaleMessages,
+): string {
+  const text = stripAutomationMarkers(supplement);
+  return text ? `${body}\n\n${syncMsg.supplementHeading}\n\n${text}` : body;
+}
+
 export function stripProjectSyncedSection(body: string): string {
   const raw = String(body ?? "");
   const markerIdx = raw.indexOf(PROJECT_SYNCED_MARKER);
@@ -95,7 +144,7 @@ export function stripProjectSyncedSection(body: string): string {
 }
 
 export function buildSyncedParentSection(input: {
-  readonly parentBump: VersionBumpVo;
+  readonly parentBump: VersionBumpVo | null;
   readonly summary: string;
   readonly lines: readonly string[];
   readonly syncMsg: SyncLocaleMessages;
@@ -104,7 +153,7 @@ export function buildSyncedParentSection(input: {
   return [
     PROJECT_SYNCED_MARKER,
     syncMsg.syncedIssuesHeading,
-    `**Version impact (SemVer)**: \`${parentBump.toLabel()}\`\n`,
+    `**Version impact (SemVer)**: \`${parentBump?.toLabel() ?? "-"}\`\n`,
     summary ? `${summary}\n` : "",
     ...lines,
   ]
