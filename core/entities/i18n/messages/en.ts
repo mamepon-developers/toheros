@@ -1,7 +1,40 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const enMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading:
+    "### ⚠️ Meta Path Changes Detected (Awaiting Human Review)",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `Changes matching ${ruleLabel} were detected. This Pull Request has been kept as **Draft** with the \`${discussionLabel}\` label attached and the \`${aiLabel}\` label removed. Automated merge and processing remain paused until human review and approval.`,
+  metaPathNoticePathsHeading: "**Matched Paths & Violation Details**:",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Detected meta path (${ruleLabel}) changes in Gate 2; opened/converted Draft PR #${pullRequestNumber}, attached \`${discussionLabel}\`, and moved to \`Wait\`.`,
+  metaPathMatchedPathsHeading: "**Matched paths**:",
+  metaPathBlockedExecutionPathsReason:
+    "Skipped branch push and Pull Request creation because changes include CI/build execution definition files; moved to `Wait`.",
+  metaPathSecretDetectedReason:
+    "Skipped branch push and Pull Request creation because potential secret material (private key header or token pattern) was detected in added lines (values omitted).",
+  metaPathPushFailedReason:
+    "Failed to push branch containing meta path changes (insufficient token permissions or branch protection); skipped Pull Request creation and moved to `Wait`.",
+  metaPathEmptyThinkDiffReason:
+    "Reached the Think stage, but no code changes (empty diff) were produced; skipped Pull Request creation and moved to `Wait`.",
+  metaPathDecideStoppedHeader:
+    "**Stopped at the Decide stage** (subsequent implementation and Pull Request creation were skipped).",
+  agentConfigDiffToolBlockedReason:
+    "Detected differences in Claude Code configuration or instruction files (`.claude/**`, `CLAUDE.md`, `.mcp.json`) against the base branch or in the working tree; skipped tool-enabled AI execution to prevent hook execution or prompt injection and moved to `Wait`.",
+  agentConfigInspectionFailedReason:
+    "Could not verify differences in Claude Code configuration or instruction files (`.claude/**`, `CLAUDE.md`, `.mcp.json`) against the base branch; skipped tool-enabled AI execution (fail-closed) and moved to `Wait`.",
+};
 
 export const enMessages: MessageCatalog = {
+  ...enMetaPathMessages,
   none: "(none)",
   noBody: "(no body)",
   unlimited: "unlimited",

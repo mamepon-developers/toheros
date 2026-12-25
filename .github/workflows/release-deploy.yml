@@ -29,7 +29,7 @@ jobs:
         github.event.pull_request.base.ref != github.event.repository.default_branch &&
         !startsWith(github.event.pull_request.head.ref, 'feature/tag-')
       )
-    uses: mamepon-developers/toheros/.github/workflows/reusable-release-deploy.yml@a8655c78597b303593602c67c8cd119bc24f9d9c # v5.0.1
+    uses: mamepon-developers/toheros/.github/workflows/reusable-release-deploy.yml@f3e859e30e7f616b285808034196b4476b0da340 # v5.1.0
     with:
       discover-only: ${{ inputs.discover_only || false }}
       gh-app-id: ${{ vars.GH_APP_ID }}

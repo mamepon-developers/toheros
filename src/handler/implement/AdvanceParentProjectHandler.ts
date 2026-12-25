@@ -102,6 +102,8 @@ export class AdvanceParentProjectHandler
         !s.repository.equals(parentRepository),
       crossRepo =
         ctx.parentRepository !== undefined || subIssues.some(isCrossRepo),
+      childrenOnlyInOtherRepositories =
+        subIssues.length > 0 && subIssues.every(isCrossRepo),
       subSummaries = subIssues.map((s) => ({
         issueNumber: s.issueNumber,
         labels: s.labels,
@@ -113,6 +115,7 @@ export class AdvanceParentProjectHandler
         parentEvents: ctx.parentEvents,
         parentBody: parent.body,
         subIssues: subSummaries,
+        childrenOnlyInOtherRepositories,
       }),
       syncParent = async (st: NonNullable<typeof agg.status>) => {
         if (agg.currentStatus?.equals(st)) return;
@@ -131,7 +134,7 @@ export class AdvanceParentProjectHandler
           status: st,
         });
       },
-      // 統合 PR 無しの完了更新（進捗リンク更新 + Done 進行）。親が既に Done なら completion が NotReady を返すため冪等。
+      // 統合 PR 無しの完了更新（進捗リンク更新 + Done / Release 進行）。親は完了時にクローズされ、以降 completion が NotReady を返すため冪等。
       completeWithoutPr = async (): Promise<
         LogicResult<AdvanceParentProjectResultDto>
       > => {
@@ -160,6 +163,7 @@ export class AdvanceParentProjectHandler
             this.parentAggregationLogic.resolveTerminalStatus({
               currentLabels: parent.labels,
               subIssueCount: subIssues.length,
+              childrenOnlyInOtherRepositories,
             }),
         });
         if (parent.state.getValue().trim().toLowerCase() !== "closed") {
@@ -205,6 +209,7 @@ export class AdvanceParentProjectHandler
           issueEvents: ctx.parentEvents,
           issueBody: parent.body,
           subIssueCount: subIssues.length,
+          childrenOnlyInOtherRepositories,
         }),
         parentScope = TrackerScopeVo.fromRepository(parentRepository),
         nextBody = this.issuePresenter.upsertSubIssueProgressLinks(
@@ -257,6 +262,7 @@ export class AdvanceParentProjectHandler
         parentEvents: ctx.parentEvents,
         parentBody: parent.body,
         subIssues: subSummaries,
+        childrenOnlyInOtherRepositories,
       });
     if (!completion.shouldComplete) {
       const open = parent.state.getValue().trim().toLowerCase() !== "closed";

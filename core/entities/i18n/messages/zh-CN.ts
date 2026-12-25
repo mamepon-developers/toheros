@@ -1,7 +1,39 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const zhCNMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading: "### ⚠️ 检测到 Meta Path 变更（等待人工审查）",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `检测到与 ${ruleLabel} 匹配的变更。本 Pull Request 已设为 **Draft**，添加了 \`${discussionLabel}\` 标签并移除了 \`${aiLabel}\` 标签。在完成人工审查与批准前，自动合并与自动处理将保持暂停。`,
+  metaPathNoticePathsHeading: "**匹配路径与违规详情**：",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `在 Gate 2 中检测到 meta path（${ruleLabel}）变更，已创建（或转换）Draft PR #${pullRequestNumber} 并移至 \`Wait\`。已为 Issue 和 PR 添加 \`${discussionLabel}\` 标签，在人工确认完成前暂停自动处理。`,
+  metaPathMatchedPathsHeading: "**匹配路径**：",
+  metaPathBlockedExecutionPathsReason:
+    "由于变更包含定义 CI 或构建执行内容的受保护路径（执行定义文件），已跳过分支推送与 Pull Request 创建，并移至 `Wait`。",
+  metaPathSecretDetectedReason:
+    "由于在新增行中检测到疑似机密信息（私钥头或令牌格式），已跳过分支推送与 Pull Request 创建，并移至 `Wait`（未输出检测到的具体值）。",
+  metaPathPushFailedReason:
+    "由于推送包含 meta path 变更的分支失败（令牌权限不足或分支保护等），已跳过 Pull Request 创建并移至 `Wait`。",
+  metaPathEmptyThinkDiffReason:
+    "已执行至 Think 阶段，但生成的差异为空，因此跳过 Pull Request 创建并移至 `Wait`。",
+  metaPathDecideStoppedHeader:
+    "**已在 Decide 阶段停止**（未执行后续实现与 Pull Request 创建）。",
+  agentConfigDiffToolBlockedReason:
+    "由于与基础分支之间或工作树中检测到 Claude Code 执行配置或指令文件（`.claude/**`、`CLAUDE.md`、`.mcp.json`）的差异，为防止触发 hooks 执行或提示词注入，已跳过启用工具的 AI 执行并移至 `Wait`。",
+  agentConfigInspectionFailedReason:
+    "由于无法验证与基础分支之间 Claude Code 执行配置或指令文件（`.claude/**`、`CLAUDE.md`、`.mcp.json`）的差异，已按故障安全策略跳过启用工具的 AI 执行并移至 `Wait`。",
+};
 
 export const zhCNMessages: MessageCatalog = {
+  ...zhCNMetaPathMessages,
   none: "（无）",
   noBody: "（无正文）",
   unlimited: "无上限",

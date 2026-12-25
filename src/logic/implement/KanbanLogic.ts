@@ -38,6 +38,7 @@ import type {
   KanbanSyncDecisionDto,
   WaitResumeAnswersDto,
 } from "../interfaces/IKanbanLogic.ts";
+import { isCrossRepoOnlyParent } from "./CrossRepoParentClassification.ts";
 
 const STATUS_SET = new Set<string>(KANBAN_STATUS_VALUES),
   RISK_SET = new Set<string>(["low", "medium", "high"]),
@@ -254,6 +255,8 @@ export class KanbanLogic implements IKanbanLogic {
     subIssueCount = 0,
     parentInDifferentRepository = false,
     linkedPullRequestMerged = false,
+    issueBody,
+    childrenOnlyInOtherRepositories,
   }: Parameters<
     IKanbanLogic["resolveKanbanSyncIntent"]
   >[0]): KanbanSyncDecisionDto {
@@ -283,7 +286,12 @@ export class KanbanLogic implements IKanbanLogic {
           (prev?.isGroup() ||
             prev?.isSync() ||
             prev?.equals(KanbanStatus.Done) ||
-            subIssueCount > 0);
+            subIssueCount > 0) &&
+          !isCrossRepoOnlyParent({
+            currentStatus: prev,
+            body: issueBody,
+            childrenOnlyInOtherRepositories,
+          });
       return {
         shouldSync: true,
         status: isProj ? KanbanStatus.Done : KanbanStatus.Release,
@@ -305,7 +313,12 @@ export class KanbanLogic implements IKanbanLogic {
         (!hasParent || parentInDifferentRepository) &&
         (currentStatus.isGroup() ||
           currentStatus.equals(KanbanStatus.Done) ||
-          subIssueCount > 0);
+          subIssueCount > 0) &&
+        !isCrossRepoOnlyParent({
+          currentStatus,
+          body: issueBody,
+          childrenOnlyInOtherRepositories,
+        });
       return {
         shouldSync: true,
         status: isProj ? KanbanStatus.Done : KanbanStatus.Release,

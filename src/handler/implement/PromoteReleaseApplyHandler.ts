@@ -10,6 +10,7 @@ import type {
   PromoteReleaseResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -30,6 +31,7 @@ import {
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IPatchVerificationLogic } from "../../logic/interfaces/IPatchVerificationLogic.ts";
 import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
@@ -46,6 +48,7 @@ import type {
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
 import type { IPromoteReleaseThinkHandler } from "../interfaces/IPromoteReleaseThinkHandler.ts";
+import { resolveAgentConfigGuardLogic } from "./agentConfigWorkspaceGuard.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -53,6 +56,9 @@ const optStr = (v?: TextVo | string): string | undefined =>
 /** PromoteReleaseHandler の apply 段階（直接マージ・Wait 退避・リベース済みパッチ検証と反映）。 */
 @injectable()
 export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ReleasePromotionLogic)
     private readonly releasePromotionLogic: IReleasePromotionLogic,
@@ -298,7 +304,11 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         "apply requires a verified patch artifact; non-artifact apply is rejected.",
       );
     try {
-      if (!this.publisher) throw new Error("IGitPublisher is not available.");
+      if (!this.publisher)
+        throw new AppError(
+          ErrorCode.InternalError,
+          "IGitPublisher is not available.",
+        );
       const latest = await this.thinkHandler.reloadLatest(ctx);
       if (this.thinkHandler.isStale(latest))
         return this.thinkHandler.staleResult(ctx);
@@ -318,21 +328,49 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
         { cwd },
       );
+      const agentErrMsg =
+        "agentErrorMessage" in ctx
+          ? ctx.agentErrorMessage?.getValue()
+          : undefined;
+      if (agentErrMsg)
+        throw new AppError(ErrorCode.ValidationError, agentErrMsg);
       if (!patch || !prepared.baseSha)
-        throw new Error("Rebased patch artifact is missing.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "Rebased patch artifact is missing.",
+        );
       if (this.patchVerifier && ctx.thinkResult) {
         const verified = this.patchVerifier.verify({
           expectedBaseSha: prepared.baseSha,
           artifact: patch,
           thinkResult: ctx.thinkResult,
           guardrails: config.guardrails,
+          enforceAgentConfigGlobs: !rebaseClean,
         });
         if (!verified.success)
-          throw new Error(verified.message ?? "Patch verification failed.");
+          throw new AppError(
+            verified.code,
+            verified.message ?? "Patch verification failed.",
+          );
         if (
           !verified.data?.thinkResult.status.equals(ThinkResultStatusVo.Success)
         )
-          throw new Error("Think stage did not complete with success status.");
+          throw new AppError(
+            ErrorCode.ValidationError,
+            "Think stage did not complete with success status.",
+          );
+      }
+      if (!rebaseClean) {
+        const blockedAgentPaths = this.agentConfigGuard.findAgentConfigPaths([
+          ...patch.changedFiles.map((f) => f.getValue()),
+          ...this.agentConfigGuard.extractDiffPaths(patch.patch.getValue()),
+        ]);
+        if (blockedAgentPaths.length > 0) {
+          throw new AppError(
+            ErrorCode.ValidationError,
+            `Refusing to push changes to protected paths: ${blockedAgentPaths.join(", ")}`,
+          );
+        }
       }
       this.workspace.fetchBase(pr.baseBranch, { cwd });
       this.workspace.checkoutCommit(prepared.baseSha, pr.headBranch, {
@@ -357,7 +395,8 @@ export class PromoteReleaseApplyHandler implements IPromoteReleaseApplyHandler {
         guardrails: config.guardrails,
       });
       if (!gr.passed.getValue())
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           `Post-rebase diff violated guardrails: ${gr.violations.map((v) => v.getValue()).join("; ")}`,
         );
       try {

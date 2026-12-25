@@ -6,29 +6,85 @@ import {
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
+  AgentConfigDiffCheckDto,
   DecisionItemDto,
   EvaluateGateAuditSummaryDto,
   EvaluateGateContextDto,
+  EvaluateGateThinkResultDto,
+  GuardrailEvaluationDto,
   ReviewGateCommentInputDto,
   ReviewGateVerdictDto,
 } from "../../../core/entities/dto/index.ts";
+import {
+  ErrorCode,
+  type LogicResult,
+  ok,
+} from "../../../core/entities/errors/index.ts";
 import {
   buildMetaPathWaitMarker,
   formatMetaPathDraftWaitReason,
   formatMetaPathNoticeBlock,
   hasActiveDuplicateWaitMarker,
-  renderUnifiedHumanDecisionComment,
+  isAgentConfigToolGuardReason,
 } from "../../../core/entities/i18n/index.ts";
 import {
+  type CommitSha,
+  CountVo,
+  EvaluateGateVerdictVo,
   FlagVo,
   type KanbanStatus,
+  type PullRequestNumber,
+  RiskImpact,
+  RiskSeverity,
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
 import type { IIssuePresenter } from "../../presenter/interfaces/IIssuePresenter.ts";
 import type { IKanbanPresenter } from "../../presenter/interfaces/IKanbanPresenter.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
+import { postPullRequestWaitComment } from "./agentConfigWorkspaceGuard.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
+
+export function buildAgentConfigBlockedGateThinkResult(input: {
+  readonly prNumber: PullRequestNumber;
+  readonly headSha: CommitSha;
+  readonly guardrailResult: GuardrailEvaluationDto | null;
+  readonly check: AgentConfigDiffCheckDto;
+  readonly waitReason: string;
+}): LogicResult<EvaluateGateThinkResultDto> {
+  const { prNumber, headSha, guardrailResult, check, waitReason } = input,
+    extraViolations =
+      check.matchedPaths.length > 0
+        ? check.matchedPaths.map(
+            (p) =>
+              new TextVo(
+                `Agent config path diff blocked tool execution: \`${p.getValue()}\``,
+              ),
+          )
+        : [new TextVo("Agent config diff inspection failed (fail-closed).")];
+  return ok(ErrorCode.Success, {
+    prNumber,
+    headSha,
+    qualityGate: {
+      passed: new FlagVo(true),
+      failureDetail: new TextVo(""),
+    },
+    verdict: new EvaluateGateVerdictVo("wait"),
+    audit: {
+      impact: new RiskImpact("High"),
+      severity: new RiskSeverity("Medium"),
+      specAligned: new FlagVo(true),
+      hardPassed: new FlagVo(false),
+      changedFilesCount: guardrailResult?.changedFilesCount ?? new CountVo(0),
+      totalLinesChanged: guardrailResult?.totalLinesChanged ?? new CountVo(0),
+      changedFiles: guardrailResult?.changedFiles ?? check.matchedPaths,
+      violations: [...(guardrailResult?.violations ?? []), ...extraViolations],
+      aiReason: new TextVo(waitReason),
+      keepRiskLabels: new FlagVo(true),
+      versionBump: null,
+    },
+  });
+}
 
 export async function postEvaluateGateWaitComment(input: {
   readonly ctx: EvaluateGateContextDto;
@@ -340,6 +396,17 @@ export async function applyEvaluateGateVerdict(input: {
         );
       }
     }
+  }
+  if (!approved && isAgentConfigToolGuardReason(audit?.aiReason.getValue())) {
+    await postPullRequestWaitComment({
+      prPresenter,
+      repository: repo,
+      pullRequestNumber: prNum,
+      reason: audit?.aiReason.getValue() ?? "",
+      locale: config.locale.getValue(),
+      category: WaitReasonCategory.GateRejected,
+      aiLabel: config.aiLabel,
+    });
   }
   await prPresenter.setAutoReleaseGateLabel(repo, prNum, approved);
 }

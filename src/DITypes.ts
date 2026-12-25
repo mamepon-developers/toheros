@@ -1,3 +1,7 @@
+export const AGENT_CONFIG_GUARD_LOGIC_TOKEN = Symbol.for(
+  "DI.AgentConfigGuardLogic",
+);
+
 /** InversifyJS DI service identifiers (`Symbol.for(...)`), extended across subsequent layer steps. */
 export const DI_TYPES = {
   TemplateRenderer: Symbol.for("DI.TemplateRenderer"),

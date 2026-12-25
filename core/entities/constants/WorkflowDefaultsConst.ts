@@ -102,9 +102,28 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
 ];
 
 /**
+ * Claude Code が作業ディレクトリから読み込む設定・指示・MCP 起動定義ファイル群。
+ * hooks 等により実質的に実行内容を定義するため、`protectedGlobs` の設定内容に関係なく実行定義として扱う。
+ */
+export const AGENT_CONFIG_GLOBS: readonly string[] = [
+  ".claude/**",
+  "**/.claude/**",
+  "CLAUDE.md",
+  "**/CLAUDE.md",
+  ".mcp.json",
+  "**/.mcp.json",
+];
+
+/**
  * CI やビルドの実行内容を定義するファイル群（draft PR でも pull_request CI 等で実行される恐れがあるため push せず Wait にする）。
  */
 export const EXECUTION_DEFINITION_GLOBS: readonly string[] = [
+  ".claude/**",
+  "**/.claude/**",
+  "CLAUDE.md",
+  "**/CLAUDE.md",
+  ".mcp.json",
+  "**/.mcp.json",
   ".github/**",
   "**/.github/**",
   ".gitlab-ci.yml",

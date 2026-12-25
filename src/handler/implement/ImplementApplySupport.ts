@@ -22,6 +22,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  buildAgentConfigToolGuardMarker,
   buildMetaPathWaitMarker,
   formatBlockedExecutionPathsWaitReason,
   formatDecideStoppedWaitReason,
@@ -31,6 +32,7 @@ import {
   formatMetaPathPushFailedWaitReason,
   formatSecretDetectedWaitReason,
   hasActiveDuplicateWaitMarker,
+  isAgentConfigToolGuardReason,
   upsertMetaPathNoticeInBody,
 } from "../../../core/entities/i18n/index.ts";
 import {
@@ -73,6 +75,7 @@ import type {
   ImplementContextDto,
   ImplementReloadableContext,
 } from "../interfaces/IImplementHandler.ts";
+import { postPullRequestWaitComment } from "./agentConfigWorkspaceGuard.ts";
 import {
   configuredBoardOption,
   resolveUpwardRiskUpdate,
@@ -510,6 +513,7 @@ export async function handlePreCommitImplementGuards(input: {
   readonly support: IImplementApplySupport;
   readonly kanbanPresenter: IKanbanPresenter;
   readonly issuePresenter: IIssuePresenter;
+  readonly prPresenter?: IPullRequestPresenter;
   readonly failureStatus: KanbanStatus;
   readonly ticketScope: TrackerScopeVo;
   readonly retreatExecutionWait: (extra: string) => Promise<void>;
@@ -525,11 +529,14 @@ export async function handlePreCommitImplementGuards(input: {
       support,
       kanbanPresenter,
       issuePresenter,
+      prPresenter,
       failureStatus,
       ticketScope,
       retreatExecutionWait,
     } = input,
     locale = ctx.config.locale.getValue(),
+    associatedPr =
+      prepared.pullRequestNumber ?? prepared.resume?.pullRequestNumber ?? null,
     emptyWait = (): LogicResult<ImplementResultDto> =>
       ok(ErrorCode.Success, {
         outcome: ImplementOutcomeVo.EscalatedWait,
@@ -537,6 +544,39 @@ export async function handlePreCommitImplementGuards(input: {
         workingBranch: null,
         baseBranch: null,
       });
+  const agentErrReason = thought.agentErrorMessage?.getValue() ?? "";
+  if (isAgentConfigToolGuardReason(agentErrReason)) {
+    const firstLine = agentErrReason.split("\n")[0]?.trim() ?? "",
+      marker = firstLine.startsWith("<!--")
+        ? firstLine
+        : buildAgentConfigToolGuardMarker(
+            `agent-config-guard-${ctx.issue.issueNumber.getValue()}`,
+          );
+    await support.releaseAutoGate(ctx, prepared);
+    if (associatedPr && prPresenter) {
+      await postPullRequestWaitComment({
+        prPresenter,
+        repository: ctx.issue.repository,
+        pullRequestNumber: associatedPr,
+        reason: agentErrReason,
+        locale,
+        category: WaitReasonCategory.GateRejected,
+        aiLabel: ctx.config.aiLabel,
+      });
+    }
+    await transitionImplementIssueToWait({
+      ctx,
+      kanbanPresenter,
+      issuePresenter,
+      failureStatus,
+      ticketScope,
+      reason: agentErrReason,
+      marker,
+      category: WaitReasonCategory.GateRejected,
+      pullRequestNumber: associatedPr?.getValue() ?? null,
+    });
+    return emptyWait();
+  }
   if (
     thought.artifact.changedFiles.length === 0 &&
     thought.artifact.patch.getValue().trim() === ""
@@ -577,22 +617,35 @@ export async function handlePreCommitImplementGuards(input: {
   }
   if (blockedExecPaths.length > 0) {
     const marker = buildMetaPathWaitMarker(
-      `blocked-exec:${blockedExecPaths.join(",")}`,
-    );
+        `blocked-exec:${blockedExecPaths.join(",")}`,
+      ),
+      blockedReason = formatBlockedExecutionPathsWaitReason({
+        paths: blockedExecPaths,
+        marker,
+        locale,
+      });
     await support.releaseAutoGate(ctx, prepared);
+    if (associatedPr && prPresenter) {
+      await postPullRequestWaitComment({
+        prPresenter,
+        repository: ctx.issue.repository,
+        pullRequestNumber: associatedPr,
+        reason: blockedReason,
+        locale,
+        category: WaitReasonCategory.GateRejected,
+        aiLabel: ctx.config.aiLabel,
+      });
+    }
     await transitionImplementIssueToWait({
       ctx,
       kanbanPresenter,
       issuePresenter,
       failureStatus,
       ticketScope,
-      reason: formatBlockedExecutionPathsWaitReason({
-        paths: blockedExecPaths,
-        marker,
-        locale,
-      }),
+      reason: blockedReason,
       marker,
       category: WaitReasonCategory.GateRejected,
+      pullRequestNumber: associatedPr?.getValue() ?? null,
     });
     return emptyWait();
   }
@@ -811,6 +864,7 @@ export async function performImplementEscalationWait(input: {
   readonly support: IImplementApplySupport;
   readonly kanbanPresenter: IKanbanPresenter;
   readonly issuePresenter: IIssuePresenter;
+  readonly prPresenter?: IPullRequestPresenter;
   readonly failureStatus: KanbanStatus;
 }): Promise<LogicResult<ImplementResultDto>> {
   const {
@@ -819,6 +873,7 @@ export async function performImplementEscalationWait(input: {
       support,
       kanbanPresenter,
       issuePresenter,
+      prPresenter,
       failureStatus,
     } = input,
     { issue, config } = ctx,
@@ -826,10 +881,9 @@ export async function performImplementEscalationWait(input: {
     repo = issue.repository,
     num = issue.issueNumber,
     ticketScope = TrackerScopeVo.fromRepository(repo),
-    prNumber =
-      prepared.pullRequestNumber?.getValue() ??
-      prepared.resume?.pullRequestNumber.getValue() ??
-      null;
+    prNumberVo =
+      prepared.pullRequestNumber ?? prepared.resume?.pullRequestNumber ?? null,
+    prNumber = prNumberVo?.getValue() ?? null;
   if ((await support.inspectLatestState(ctx, false)).stale) {
     return ok(ErrorCode.Success, {
       outcome: ImplementOutcomeVo.SkippedStaleState,
@@ -855,6 +909,17 @@ export async function performImplementEscalationWait(input: {
       rawWait && VALID_WAIT_REASONS.has(rawWait)
         ? (rawWait as WaitReasonCategory)
         : WaitReasonCategory.GateRejected;
+  if (prNumberVo && prPresenter && isAgentConfigToolGuardReason(reasonText)) {
+    await postPullRequestWaitComment({
+      prPresenter,
+      repository: repo,
+      pullRequestNumber: prNumberVo,
+      reason: reasonText,
+      locale,
+      category: waitCat,
+      aiLabel: config.aiLabel,
+    });
+  }
   await issuePresenter.postWaitComment(
     repo,
     num,

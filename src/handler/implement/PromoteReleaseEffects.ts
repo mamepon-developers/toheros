@@ -10,6 +10,8 @@ import {
   type LogicResult,
   ok,
 } from "../../../core/entities/errors/index.ts";
+import { isAgentConfigToolGuardReason } from "../../../core/entities/i18n/index.ts";
+import { extractProtectedPathFailureReason } from "../../../core/entities/utility/index.ts";
 import {
   FlagVo,
   ItemStateVo,
@@ -27,6 +29,10 @@ import type {
   AnyPromoteContext,
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
+import {
+  hasAgentConfigProtectedPathFailure,
+  postPullRequestWaitComment,
+} from "./agentConfigWorkspaceGuard.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
@@ -116,6 +122,22 @@ export class PromoteReleaseEffects implements IPromoteReleaseEffects {
         reason,
         m.runLogSuffix(optStr(ctx.runUrl)),
       );
+    if (
+      isAgentConfigToolGuardReason(reason) ||
+      hasAgentConfigProtectedPathFailure(
+        extractProtectedPathFailureReason(reason),
+      )
+    ) {
+      await postPullRequestWaitComment({
+        prPresenter: this.prPresenter,
+        repository: ctx.pullRequest.repository,
+        pullRequestNumber: ctx.pullRequest.pullRequestNumber,
+        reason: holdBody,
+        locale,
+        category: WaitReasonCategory.ReleaseHold,
+        aiLabel: ctx.config.aiLabel,
+      });
+    }
     if (ctx.linkedIssue) {
       if (!isProjectIntegration) {
         await this.kanbanPresenter.syncIssueLabels({

@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -17,7 +17,6 @@ import {
   type ImplementPrepareDto,
   type ImplementStageContextDto,
   type ImplementThinkOutputDto,
-  parseAcceptanceCheckOutput,
   parseRevisionSummary,
   type RevisionSummaryDto,
   serializePatchArtifact,
@@ -42,7 +41,6 @@ import {
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
-  type CommitSha,
   CountVo,
   FlagVo,
   PositiveIntVo,
@@ -52,6 +50,7 @@ import {
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
@@ -63,6 +62,13 @@ import type {
   IImplementThinkHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
+import {
+  formatAgentConfigCheckWaitReason,
+  inspectWorkspaceAgentConfigBeforeTools,
+  persistEmptyImplementThinkOutput,
+  resolveAcceptanceCheckIndices,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
     v instanceof TextVo ? v.getValue() : v,
@@ -71,6 +77,9 @@ const optStr = (v?: TextVo | string): string | undefined =>
 
 @injectable()
 export class ImplementThinkHandler implements IImplementThinkHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.KanbanLogic) private readonly kanbanLogic: IKanbanLogic,
@@ -83,40 +92,9 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.ExecutionProfileLogic)
+    @optional()
     private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
-
-  private persistEmptyOutput(
-    baseSha: CommitSha,
-    status: ThinkResultStatusVo,
-    qualityGates: ThinkResultDto["qualityGates"],
-    artifactDir?: string,
-  ): LogicResult<ImplementThinkOutputDto> {
-    const artifact = {
-        baseSha,
-        patch: new TextVo(""),
-        changedFiles: [],
-        modeChanges: [],
-      },
-      thinkResult: ThinkResultDto = {
-        schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-        status,
-        qualityGates,
-        acceptanceCriteria: [],
-      },
-      resultJson = serializeThinkResult(thinkResult);
-    if (artifactDir) {
-      const p = resolveImplementArtifactPaths(artifactDir);
-      mkdirSync(artifactDir, { recursive: true });
-      writeFileSync(p.patchPath, serializePatchArtifact(artifact), "utf8");
-      writeFileSync(p.thinkResultPath, resultJson, "utf8");
-    }
-    return ok(ErrorCode.Success, {
-      artifact,
-      thinkResult,
-      resultJson: new TextVo(resultJson),
-    });
-  }
 
   async think(
     ctx: ImplementContextDto | ImplementStageContextDto,
@@ -141,11 +119,29 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
             !currentRemote.equals(prepared.expectedRemote)
           : currentRemote !== null && !currentRemote.equals(prepared.baseSha);
         if (remoteAdvanced) {
-          return this.persistEmptyOutput(
+          return persistEmptyImplementThinkOutput(
             prepared.baseSha,
             ThinkResultStatusVo.Success,
             [],
             artifactDir,
+          );
+        }
+      }
+      if (prepared.baseBranch) {
+        const preAgentCheck = inspectWorkspaceAgentConfigBeforeTools({
+          git: this.git,
+          guard: this.agentConfigGuard,
+          baseBranch: prepared.baseBranch,
+          cwd,
+          locale,
+        });
+        if (preAgentCheck.waitReason !== null) {
+          return persistEmptyImplementThinkOutput(
+            prepared.baseSha,
+            ThinkResultStatusVo.Failed,
+            [],
+            artifactDir,
+            preAgentCheck.waitReason,
           );
         }
       }
@@ -249,7 +245,7 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
       if (!this.git.hasUncommittedChanges({ cwd })) {
         if (agentErr !== null) throw agentErr;
         if (gateErr !== null) throw gateErr;
-        return this.persistEmptyOutput(
+        return persistEmptyImplementThinkOutput(
           prepared.baseSha,
           ThinkResultStatusVo.Wait,
           [{ name: new TextVo("quality-gates"), passed: new FlagVo(true) }],
@@ -288,6 +284,31 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
           checkerMaxTurns = decisionEnabled
             ? CLAUDE_MAX_TURNS_TOOLLESS
             : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER;
+        if (checkerTools !== CLAUDE_TOOLS_NONE) {
+          const preCheckerReason = prepared.baseBranch
+            ? inspectWorkspaceAgentConfigBeforeTools({
+                git: this.git,
+                guard: this.agentConfigGuard,
+                baseBranch: prepared.baseBranch,
+                cwd,
+                locale,
+              }).waitReason
+            : formatAgentConfigCheckWaitReason(
+                this.agentConfigGuard.evaluatePaths(
+                  artifact.changedFiles.map((f) => f.getValue()),
+                ),
+                locale,
+              );
+          if (preCheckerReason !== null) {
+            return persistEmptyImplementThinkOutput(
+              prepared.baseSha,
+              ThinkResultStatusVo.Failed,
+              [],
+              artifactDir,
+              preCheckerReason,
+            );
+          }
+        }
         // 再開時の先行コミットも検収対象にするため、ベースブランチ対比の累積差分を渡す。
         const implementedDiff = formatPromptDiff(
           prepared.baseBranch
@@ -321,36 +342,12 @@ export class ImplementThinkHandler implements IImplementThinkHandler {
               OUTPUT_LANGUAGE: config.language.getValue(),
             }),
           });
-          const hasAcceptancePayload =
-              typeof checkRaw === "object" &&
-              checkRaw !== null &&
-              ("verified_indices" in checkRaw ||
-                "unmet_required_indices" in checkRaw),
-            check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw)),
-            activeIndexSet = new Set(
-              activeUnchecked.map((i) => i.index.getValue()),
-            ),
-            explicitUnmet = check.unmetRequiredIndices
-              .map((n) => n.getValue())
-              .filter((idx) => activeIndexSet.has(idx)),
-            explicitUnmetSet = new Set(explicitUnmet),
-            rawVerified = check.verifiedIndices
-              .map((n) => n.getValue())
-              .filter(
-                (idx) => activeIndexSet.has(idx) && !explicitUnmetSet.has(idx),
-              ),
-            rawVerifiedSet = new Set(rawVerified),
-            unverifiedActive = hasAcceptancePayload
-              ? activeUnchecked
-                  .map((i) => i.index.getValue())
-                  .filter(
-                    (idx) =>
-                      !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
-                  )
-              : [];
-          verifiedIndices = rawVerified;
-          unmetIndices =
-            explicitUnmet.length > 0 ? explicitUnmet : unverifiedActive;
+          const resolved = resolveAcceptanceCheckIndices(
+            checkRaw,
+            activeUnchecked,
+          );
+          verifiedIndices = resolved.verifiedIndices;
+          unmetIndices = resolved.unmetIndices;
         } catch (e) {
           agentErr = e;
         }

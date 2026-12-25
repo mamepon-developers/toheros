@@ -16,6 +16,7 @@ import type {
   ParentProjectCompletionDecisionDto,
 } from "../interfaces/IParentAggregationLogic.ts";
 import type { ISyncLogic } from "../interfaces/ISyncLogic.ts";
+import { isCrossRepoOnlyParent } from "./CrossRepoParentClassification.ts";
 import { isGroupParentIssue } from "./GroupParentClassification.ts";
 
 @injectable()
@@ -66,6 +67,7 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
     hasParent = false,
     subIssueCount = 0,
     parentInDifferentRepository = false,
+    childrenOnlyInOtherRepositories,
   }: Parameters<
     IParentAggregationLogic["resolveTerminalStatus"]
   >[0]): KanbanStatus {
@@ -76,14 +78,28 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
       hasParent,
       subIssueCount,
       parentInDifferentRepository,
-    })
+    }) &&
+      !isCrossRepoOnlyParent({
+        currentStatus: this.kanbanLogic.resolveLatestStatus(
+          currentLabels,
+          issueEvents,
+        ),
+        body: issueBody,
+        childrenOnlyInOtherRepositories,
+      })
       ? KanbanStatus.Done
       : KanbanStatus.Release;
   }
   aggregateParentStatus(
     inp: Parameters<IParentAggregationLogic["aggregateParentStatus"]>[0],
   ): ParentStatusAggregationDto {
-    const { parentLabels, parentEvents = [], parentBody, subIssues } = inp,
+    const {
+        parentLabels,
+        parentEvents = [],
+        parentBody,
+        subIssues,
+        childrenOnlyInOtherRepositories = false,
+      } = inp,
       S = KanbanStatus,
       cur = this.kanbanLogic.resolveLatestStatus(parentLabels, parentEvents),
       grp = isGroupParentIssue(
@@ -92,7 +108,11 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
         parentEvents,
         parentBody,
       ),
-      term = Boolean(cur?.equals(S.Done) || (!grp && cur?.equals(S.Release))),
+      // 親の完了ステータスが `Done` になるのは、同一リポジトリに子を持つグループ親だけ。
+      doneTarget = grp && !childrenOnlyInOtherRepositories,
+      term = Boolean(
+        cur?.equals(S.Done) || (!doneTarget && cur?.equals(S.Release)),
+      ),
       prSt =
         cur && !cur.isGroup() && !cur.equals(S.InReview) && !term
           ? S.InReview
@@ -114,7 +134,8 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
       done = (s: KanbanStatus | null) => has(S.Release)(s) || has(S.Done)(s),
       rev = (s: KanbanStatus | null) => done(s) || has(S.InReview)(s);
     if (subs.some(has(S.Wait))) return res(S.Wait, "Wait.");
-    if (subs.every(done)) return res(grp ? S.Done : S.Release, "Completed.");
+    if (subs.every(done))
+      return res(doneTarget ? S.Done : S.Release, "Completed.");
     if (subs.every(rev)) return res(S.InReview, "InReview.");
     if (subs.some((s) => rev(s) || has(S.InProgress)(s)))
       return res(S.InProgress, "InProgress.");
@@ -126,6 +147,7 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
     parentEvents = [],
     parentBody,
     subIssues,
+    childrenOnlyInOtherRepositories,
   }: Parameters<
     IParentAggregationLogic["evaluateParentProjectCompletion"]
   >[0]): ParentProjectCompletionDecisionDto {
@@ -138,6 +160,7 @@ export class ParentAggregationLogic implements IParentAggregationLogic {
       parentEvents,
       parentBody,
       subIssues,
+      childrenOnlyInOtherRepositories,
     });
     if (!agg.currentStatus || agg.isTerminalParent.getValue())
       return {

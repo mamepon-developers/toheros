@@ -29,6 +29,8 @@ export interface SyncKanbanContextDto {
   readonly issueEvents?: readonly ClientIssueEventDto[];
   readonly hasParent?: boolean;
   readonly subIssueCount?: number;
+  /** 子 Issue がすべて別リポジトリにあるか（Close 時のみ判定。不明な場合は省略）。 */
+  readonly childrenOnlyInOtherRepositories?: boolean;
   readonly parentAdvanceContext?: AdvanceParentProjectContextDto | null;
   readonly defaultBranch?: BranchName;
   readonly loadDefaultBranch: (() => Promise<BranchName>) | null;

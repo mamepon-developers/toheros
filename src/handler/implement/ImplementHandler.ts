@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inject, injectable, optional } from "inversify";
 import { MAX_REVIEW_DIFF_CHARS } from "../../../core/entities/constants/index.ts";
+import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import type {
   ImplementPrepareDto,
   ImplementResultDto,
@@ -31,6 +32,7 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IBranchNamingLogic } from "../../logic/interfaces/IBranchNamingLogic.ts";
 import type { IFileBundleLogic } from "../../logic/interfaces/IFileBundleLogic.ts";
 import type { IRiskLogic } from "../../logic/interfaces/IRiskLogic.ts";
@@ -45,10 +47,17 @@ import type {
   IImplementThinkHandler,
   ImplementContextDto,
 } from "../interfaces/IImplementHandler.ts";
+import {
+  inspectWorkspaceAgentConfigBeforeTools,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 import { resolveTagBaseBranch } from "./TagBaseBranchResolver.ts";
 
 @injectable()
 export class ImplementHandler implements IImplementHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.BranchNamingLogic)
@@ -245,6 +254,34 @@ export class ImplementHandler implements IImplementHandler {
         this.git.checkoutBranch(baseBranch, workingBranch, "work", {
           cwd: ctx.cwd,
         });
+        const preCheck = inspectWorkspaceAgentConfigBeforeTools({
+          git: this.git,
+          guard: this.agentConfigGuard,
+          baseBranch,
+          cwd: ctx.cwd,
+          locale,
+        });
+        if (preCheck.waitReason !== null) {
+          return ok(ErrorCode.Success, {
+            outcome: ImplementPrepareOutcomeVo.EscalatedWait,
+            workingBranch,
+            baseBranch,
+            isProjectBranch: new FlagVo(baseDec.isProjectBranch),
+            lockKey: lockKeyVo,
+            baseSha: null,
+            expectedRemote: null,
+            resume,
+            resumeDiff: new TextVo(""),
+            currentIssueBody: issue.body,
+            pullRequestNumber: activePrNumber,
+            contextJson: new TextVo("{}"),
+            fileBundle: new TextVo(""),
+            parentIssueNumber: ctx.parentIssueNumber ?? null,
+            escalationReason: new TextVo(preCheck.waitReason),
+            escalationStatus: this.failureStatus(),
+            escalationWaitReason: new TextVo(WaitReasonCategory.GateRejected),
+          });
+        }
         resumeDiff = formatPromptDiff(
           this.git.diffAgainst(baseBranch, Number.POSITIVE_INFINITY, {
             cwd: ctx.cwd,

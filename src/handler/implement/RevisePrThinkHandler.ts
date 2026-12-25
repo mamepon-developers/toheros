@@ -1,5 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { inject, injectable } from "inversify";
+import { inject, injectable, optional } from "inversify";
 import {
   CLAUDE_DEFAULT_MODELS,
   CLAUDE_MAX_TURNS,
@@ -15,19 +14,14 @@ import {
   emptyRevisionSummary,
   filterRevisionReplies,
   type PatchArtifactDto,
-  parseAcceptanceCheckOutput,
   parseRevisionSummary,
   type RevisePrContextDto,
   type RevisePrPrepareDto,
   type RevisionSummaryDto,
-  serializePatchArtifact,
-  serializeRevisionSummary,
-  serializeThinkResult,
-  THINK_RESULT_SCHEMA_VERSION,
-  type ThinkResultDto,
   unwrapParsed,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -40,7 +34,6 @@ import {
   formatQualityGateFailure,
   type IShellExecutor,
   isExemptAcceptanceCriterion,
-  resolveRevisePrArtifactPaths,
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
@@ -53,6 +46,7 @@ import {
   ThinkResultStatusVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IExecutionProfileLogic } from "../../logic/interfaces/IExecutionProfileLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
@@ -63,6 +57,13 @@ import type {
   IRevisePrThinkHandler,
   RevisePrThinkFailHandler,
 } from "../interfaces/IRevisePrThinkHandler.ts";
+import {
+  inspectWorkspaceAgentConfigBeforeTools,
+  persistCompletedRevisePrThinkOutput,
+  persistEmptyRevisePrThinkOutput,
+  resolveAcceptanceCheckIndices,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 const toErrText = (e: unknown): string | null =>
   e === null ? null : e instanceof Error ? e.message : String(e);
@@ -70,6 +71,9 @@ const toErrText = (e: unknown): string | null =>
 /** RevisePrHandler.think() の実体。Claude による修正・品質ゲート・パッチ生成のみを担う。 */
 @injectable()
 export class RevisePrThinkHandler implements IRevisePrThinkHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.RevisionLogic)
@@ -80,6 +84,7 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     @inject(DI_TYPES.ShellExecutor) private readonly shell: IShellExecutor,
     @inject(DI_TYPES.GitWorkspace) private readonly git: IGitWorkspace,
     @inject(DI_TYPES.ExecutionProfileLogic)
+    @optional()
     private readonly executionProfileLogic?: IExecutionProfileLogic,
   ) {}
 
@@ -260,38 +265,21 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
     let gateErr: unknown = null;
     try {
       if (!prepared.expectedRemote)
-        throw new Error("prepare did not record the PR head SHA.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "prepare did not record the PR head SHA.",
+        );
       if (artifactDir) {
         const currentRemote = this.git.remoteBranchSha(
           ctx.pullRequest.headBranch,
           { cwd },
         );
         if (currentRemote && !currentRemote.equals(prepared.expectedRemote)) {
-          const emptyArtifact: PatchArtifactDto = {
-              baseSha: prepared.expectedRemote,
-              patch: new TextVo(""),
-              changedFiles: [],
-              modeChanges: [],
-            },
-            staleThinkResult: ThinkResultDto = {
-              schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-              status: ThinkResultStatusVo.Success,
-              qualityGates: [],
-              acceptanceCriteria: [],
-            },
-            paths = resolveRevisePrArtifactPaths(artifactDir);
-          mkdirSync(artifactDir, { recursive: true });
-          writeFileSync(
-            paths.patchPath,
-            serializePatchArtifact(emptyArtifact),
-            "utf8",
+          return persistEmptyRevisePrThinkOutput(
+            prepared.expectedRemote,
+            ThinkResultStatusVo.Success,
+            artifactDir,
           );
-          writeFileSync(
-            paths.thinkResultPath,
-            serializeThinkResult(staleThinkResult),
-            "utf8",
-          );
-          return ok(ErrorCode.Success, emptyArtifact);
         }
         this.shell.setupPackageManager(
           {
@@ -299,6 +287,27 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
             commands: ctx.config.commands,
           },
           { cwd },
+        );
+      }
+      const preReviserCheck = inspectWorkspaceAgentConfigBeforeTools({
+        git: this.git,
+        guard: this.agentConfigGuard,
+        baseBranch: ctx.pullRequest.baseBranch,
+        cwd,
+        locale: ctx.config.locale.getValue(),
+      });
+      if (preReviserCheck.waitReason !== null) {
+        if (artifactDir) {
+          return persistEmptyRevisePrThinkOutput(
+            prepared.expectedRemote,
+            ThinkResultStatusVo.Failed,
+            artifactDir,
+            preReviserCheck.waitReason,
+          );
+        }
+        throw new AppError(
+          ErrorCode.ValidationError,
+          preReviserCheck.waitReason,
         );
       }
       await this.runReviser(ctx, dec, prepared);
@@ -312,7 +321,8 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       }
       if (!this.git.hasUncommittedChanges({ cwd })) {
         if (gateErr !== null) throw gateErr;
-        throw new Error(
+        throw new AppError(
+          ErrorCode.ValidationError,
           "No code changes were produced to address the review feedback.",
         );
       }
@@ -356,13 +366,30 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
               : CLAUDE_TOOLS_JUDGE,
             checkerMaxTurns = decisionEnabled
               ? CLAUDE_MAX_TURNS_TOOLLESS
-              : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-            fullPrDiff = formatPromptDiff(
-              this.git.diffWorkingTreeAgainst(ctx.pullRequest.baseBranch, {
-                cwd,
-              }) || artifact.patch.getValue(),
-              MAX_REVIEW_DIFF_CHARS,
-            );
+              : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER;
+          if (checkerTools !== CLAUDE_TOOLS_NONE) {
+            const preCheckerCheck = inspectWorkspaceAgentConfigBeforeTools({
+              git: this.git,
+              guard: this.agentConfigGuard,
+              baseBranch: ctx.pullRequest.baseBranch,
+              cwd,
+              locale,
+            });
+            if (preCheckerCheck.waitReason !== null) {
+              return persistEmptyRevisePrThinkOutput(
+                prepared.expectedRemote,
+                ThinkResultStatusVo.Failed,
+                artifactDir,
+                preCheckerCheck.waitReason,
+              );
+            }
+          }
+          const fullPrDiff = formatPromptDiff(
+            this.git.diffWorkingTreeAgainst(ctx.pullRequest.baseBranch, {
+              cwd,
+            }) || artifact.patch.getValue(),
+            MAX_REVIEW_DIFF_CHARS,
+          );
           try {
             const checkRaw = await this.claudeRepo.runJson<unknown>({
               promptFileName: new TextVo("acceptance-checker.md"),
@@ -393,97 +420,37 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
                 OUTPUT_LANGUAGE: config.language.getValue(),
               }),
             });
-            const hasPayload =
-                typeof checkRaw === "object" &&
-                checkRaw !== null &&
-                ("verified_indices" in checkRaw ||
-                  "unmet_required_indices" in checkRaw),
-              check = unwrapParsed(parseAcceptanceCheckOutput(checkRaw)),
-              activeSet = new Set(
-                activeUnchecked.map((i) => i.index.getValue()),
-              ),
-              explicitUnmet = check.unmetRequiredIndices
-                .map((n) => n.getValue())
-                .filter((idx) => activeSet.has(idx)),
-              explicitUnmetSet = new Set(explicitUnmet),
-              rawVerified = check.verifiedIndices
-                .map((n) => n.getValue())
-                .filter(
-                  (idx) => activeSet.has(idx) && !explicitUnmetSet.has(idx),
-                ),
-              rawVerifiedSet = new Set(rawVerified);
-            verifiedIndices = rawVerified;
-            unmetIndices =
-              explicitUnmet.length > 0
-                ? explicitUnmet
-                : hasPayload
-                  ? activeUnchecked
-                      .map((i) => i.index.getValue())
-                      .filter(
-                        (idx) =>
-                          !rawVerifiedSet.has(idx) || explicitUnmetSet.has(idx),
-                      )
-                  : [];
+            const resolved = resolveAcceptanceCheckIndices(
+              checkRaw,
+              activeUnchecked,
+            );
+            verifiedIndices = resolved.verifiedIndices;
+            unmetIndices = resolved.unmetIndices;
           } catch (e) {
             agentErr = e;
           }
         }
         const revisionSummary =
-            gateErr === null && agentErr === null && unmetIndices.length === 0
-              ? await this.summarizeRevision(ctx, dec, patchSlice)
-              : null,
-          vSet = new Set(verifiedIndices),
-          uSet = new Set(unmetIndices),
-          thinkResult: ThinkResultDto = {
-            schemaVersion: new PositiveIntVo(THINK_RESULT_SCHEMA_VERSION),
-            status:
-              gateErr !== null || agentErr !== null
-                ? ThinkResultStatusVo.Failed
-                : unmetIndices.length > 0
-                  ? ThinkResultStatusVo.Wait
-                  : ThinkResultStatusVo.Success,
-            qualityGates: [
-              {
-                name: new TextVo("quality-gates"),
-                passed: new FlagVo(gateErr === null),
-              },
-            ],
-            acceptanceCriteria: unchecked.map((i) => {
-              const idx = i.index.getValue();
-              return {
-                criterion: i.text,
-                satisfied: new FlagVo(
-                  exemptSet.has(idx) || (vSet.has(idx) && !uSet.has(idx)),
-                ),
-              };
-            }),
-          },
-          paths = resolveRevisePrArtifactPaths(artifactDir);
-        mkdirSync(artifactDir, { recursive: true });
-        writeFileSync(
-          paths.patchPath,
-          serializePatchArtifact(artifact, {
-            verifiedChecklistIndices: verifiedIndices,
-            unmetRequiredIndices: unmetIndices,
-            revisionSummary: revisionSummary
-              ? serializeRevisionSummary(revisionSummary)
-              : null,
-            qualityGateErrorMessage: toErrText(gateErr),
-            agentErrorMessage: toErrText(agentErr),
-          }),
-          "utf8",
-        );
-        writeFileSync(
-          paths.thinkResultPath,
-          serializeThinkResult(thinkResult),
-          "utf8",
-        );
+          gateErr === null && agentErr === null && unmetIndices.length === 0
+            ? await this.summarizeRevision(ctx, dec, patchSlice)
+            : null;
+        persistCompletedRevisePrThinkOutput({
+          artifact,
+          artifactDir,
+          unchecked,
+          exemptSet,
+          verifiedIndices,
+          unmetIndices,
+          revisionSummary,
+          qualityGateErrorMessage: toErrText(gateErr),
+          agentErrorMessage: toErrText(agentErr),
+        });
       }
       return ok(ErrorCode.Success, artifact);
     } catch (err) {
       if (artifactDir) {
         return fail(
-          ErrorCode.ExternalServiceError,
+          err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
           err instanceof Error ? err.message : String(err),
         );
       }
