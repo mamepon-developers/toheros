@@ -249,6 +249,7 @@ function buildExecutionContainer(opts: {
       modeChanges: [],
     }),
     diffAgainst: () => makeTestPatch("src/a.ts"),
+    diffWorkingTreeAgainst: () => makeTestPatch("src/a.ts"),
     changedFiles: () => ["src/a.ts"],
     changedFilesInLastCommit: () => ["src/a.ts"],
     diffLastCommit: () => makeTestPatch("src/a.ts"),

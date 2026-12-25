@@ -364,6 +364,7 @@ async function runRevisePipeline(opts: PipelineOptions) {
           checkoutCommit: () => {},
           remoteBranchSha: () => CommitSha.of(HEAD_SHA),
           diffAgainst: () => samplePatchText,
+          diffWorkingTreeAgainst: () => samplePatchText,
           changedFiles: () => ["src/calc.ts"],
           fetchBase: () => {},
           diffLastCommit: () => samplePatchText,

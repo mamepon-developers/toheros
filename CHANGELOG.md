@@ -16,6 +16,16 @@
 
 呼び出し側の更新: 不要
 
+## [5.0.1] - 2026-12-25
+
+破壊的変更: なし
+
+呼び出し側の更新: 不要
+
+### Fixed
+
+- 検収・監査など PR 全体を対象とするプロンプト向け `git diff` の上限を 80,000 文字へ引き上げるとともに、先頭への全変更ファイル一覧付与と優先度順（実装・設定コード → テスト → ドキュメント）の格納、および作業ツリーを含むベースブランチからの累積差分取得への統一を実装 (#1382, #1383)
+
 ## [5.0.0] - 2026-12-24
 
 破壊的変更: あり
@@ -837,7 +847,8 @@
 - 未信頼の入力・シークレット露出・ガードレール迂回への対策 (#434)
 - トークンの権限限定、デプロイ用シークレットの保護、エンジン参照の固定 (#435)
 
-[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/mamepon-developers/toheros/compare/v5.0.1...HEAD
+[5.0.1]: https://github.com/mamepon-developers/toheros/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/mamepon-developers/toheros/compare/v4.6.1...v5.0.0
 [4.6.1]: https://github.com/mamepon-developers/toheros/compare/v4.6.0...v4.6.1
 [4.6.0]: https://github.com/mamepon-developers/toheros/compare/v4.5.0...v4.6.0

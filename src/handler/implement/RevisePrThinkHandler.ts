@@ -8,6 +8,8 @@ import {
   CLAUDE_TOOLS_JUDGE,
   CLAUDE_TOOLS_NONE,
   getMessages,
+  MAX_COMMIT_DIFF_CHARS,
+  MAX_REVIEW_DIFF_CHARS,
 } from "../../../core/entities/constants/index.ts";
 import {
   emptyRevisionSummary,
@@ -34,6 +36,7 @@ import {
 import {
   buildPrClaudeUsageContext,
   extractUncheckedChecklistItems,
+  formatPromptDiff,
   formatQualityGateFailure,
   type IShellExecutor,
   isExemptAcceptanceCriterion,
@@ -154,7 +157,12 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
         ITERATION: dec.iteration,
         MAX_ITERATIONS: dec.maxIterations,
         REVIEW_FEEDBACK_MARKDOWN: dec.feedbackMarkdown,
-        CURRENT_PR_DIFF: this.git.diffAgainst(pr.baseBranch, 35_000, { cwd }),
+        CURRENT_PR_DIFF: formatPromptDiff(
+          this.git.diffAgainst(pr.baseBranch, Number.POSITIVE_INFINITY, {
+            cwd,
+          }),
+          MAX_REVIEW_DIFF_CHARS,
+        ),
         REPO_CONFIG_JSON: this.configLogic.buildPromptRepoConfigJson(config),
         CMD_LINT: config.commands.lint.getValue(),
         CMD_TYPECHECK: config.commands.typecheck.getValue(),
@@ -311,7 +319,10 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
       if (gateErr !== null && !artifactDir) throw gateErr;
       const artifact = this.git.exportPatch(prepared.expectedRemote, { cwd });
       if (artifactDir) {
-        const patchSlice = artifact.patch.getValue().slice(0, 35_000),
+        const patchSlice = formatPromptDiff(
+            artifact.patch.getValue(),
+            MAX_COMMIT_DIFF_CHARS,
+          ),
           linkedIssue = ctx.linkedIssue,
           issueBodyStr = linkedIssue?.body.getValue() ?? "",
           unchecked = linkedIssue
@@ -346,10 +357,12 @@ export class RevisePrThinkHandler implements IRevisePrThinkHandler {
             checkerMaxTurns = decisionEnabled
               ? CLAUDE_MAX_TURNS_TOOLLESS
               : CLAUDE_MAX_TURNS.ACCEPTANCE_CHECKER,
-            fullPrDiff =
-              this.git.diffAgainst(ctx.pullRequest.baseBranch, 35_000, {
+            fullPrDiff = formatPromptDiff(
+              this.git.diffWorkingTreeAgainst(ctx.pullRequest.baseBranch, {
                 cwd,
-              }) || patchSlice;
+              }) || artifact.patch.getValue(),
+              MAX_REVIEW_DIFF_CHARS,
+            );
           try {
             const checkRaw = await this.claudeRepo.runJson<unknown>({
               promptFileName: new TextVo("acceptance-checker.md"),

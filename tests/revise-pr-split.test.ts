@@ -175,6 +175,7 @@ function build(
     {
       ...git,
       diffAgainst: () => "",
+      diffWorkingTreeAgainst: () => "",
       changedFilesInLastCommit: () => [],
       diffLastCommit: () => "",
     } as never,

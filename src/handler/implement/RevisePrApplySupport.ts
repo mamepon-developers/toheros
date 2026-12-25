@@ -4,6 +4,7 @@ import {
   formatUnmetAcceptanceComment,
   getMessages,
   LABEL_STATUS_WAIT,
+  MAX_COMMIT_DIFF_CHARS,
 } from "../../../core/entities/constants/index.ts";
 import { WaitReasonCategory } from "../../../core/entities/constants/WaitReasonConst.ts";
 import {
@@ -21,6 +22,7 @@ import {
 import {
   applyVerifiedChecklistItems,
   extractUncheckedChecklistItems,
+  formatPromptDiff,
   formatQualityGateFailure,
 } from "../../../core/entities/utility/index.ts";
 import {
@@ -384,7 +386,10 @@ export class RevisePrApplySupport implements IRevisePrApplySupport {
         : await this.thinkHandler.summarizeRevision(
             ctx,
             dec,
-            this.git.diffLastCommit(35_000, { cwd }),
+            formatPromptDiff(
+              this.git.diffLastCommit(Number.POSITIVE_INFINITY, { cwd }),
+              MAX_COMMIT_DIFF_CHARS,
+            ),
           ));
     await this.prPresenter
       .postComment(

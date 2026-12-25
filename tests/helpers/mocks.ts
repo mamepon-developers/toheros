@@ -298,6 +298,10 @@ export function createMockGitWorkspace(
     diffAgainst: unmockedSync("IGitWorkspace", "diffAgainst"),
     changedFiles: unmockedSync("IGitWorkspace", "changedFiles"),
     fetchBase: unmockedSync("IGitWorkspace", "fetchBase"),
+    diffWorkingTreeAgainst: unmockedSync(
+      "IGitWorkspace",
+      "diffWorkingTreeAgainst",
+    ),
     diffLastCommit: unmockedSync("IGitWorkspace", "diffLastCommit"),
     changedFilesInLastCommit: unmockedSync(
       "IGitWorkspace",

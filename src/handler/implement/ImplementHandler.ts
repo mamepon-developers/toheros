@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inject, injectable, optional } from "inversify";
+import { MAX_REVIEW_DIFF_CHARS } from "../../../core/entities/constants/index.ts";
 import type {
   ImplementPrepareDto,
   ImplementResultDto,
@@ -13,6 +14,7 @@ import {
   ok,
 } from "../../../core/entities/errors/index.ts";
 import {
+  formatPromptDiff,
   resolveImplementArtifactPaths,
   toLabelNameList,
   toOptionalTextVo,
@@ -243,7 +245,12 @@ export class ImplementHandler implements IImplementHandler {
         this.git.checkoutBranch(baseBranch, workingBranch, "work", {
           cwd: ctx.cwd,
         });
-        resumeDiff = this.git.diffAgainst(baseBranch, 35_000, { cwd: ctx.cwd });
+        resumeDiff = formatPromptDiff(
+          this.git.diffAgainst(baseBranch, Number.POSITIVE_INFINITY, {
+            cwd: ctx.cwd,
+          }),
+          MAX_REVIEW_DIFF_CHARS,
+        );
       } else {
         this.git.checkoutBranch(baseBranch, workingBranch, "base", {
           cwd: ctx.cwd,
