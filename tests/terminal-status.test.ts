@@ -118,7 +118,7 @@ const closeStatus = (
     })
     .status?.getValue();
 
-describe("親子関係の種類に応じた完了ステータス (#1379)", () => {
+describe("親子関係の種類に応じた完了ステータス", () => {
   it("同一リポジトリに子を持つ ProjectGroup / TaskGroup は Done", async () => {
     for (const group of [
       vo.KanbanStatus.ProjectGroup,
@@ -309,7 +309,7 @@ describe("親子関係の種類に応じた完了ステータス (#1379)", () =>
   });
 });
 
-describe("SyncKanbanContextLoader の子 Issue 所属判定 (#1379)", () => {
+describe("SyncKanbanContextLoader の子 Issue 所属判定", () => {
   const load = async (
     eventAction: string,
     subRepositories: vo.RepositorySlug[],
