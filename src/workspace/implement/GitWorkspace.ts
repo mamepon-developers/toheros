@@ -3,6 +3,7 @@ import type {
   PatchArtifactDto,
   PatchModeChangeDto,
 } from "../../../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../../../core/entities/errors/index.ts";
 import {
   type IShellExecutor,
   shellQuote,
@@ -140,7 +141,11 @@ export class GitWorkspace implements IGitWorkspace {
     options?: GitWorkspaceOptions,
   ): void {
     const sha = commit.getValue();
-    if (!commit.isValid()) throw new Error(`Invalid commit SHA: ${sha}`);
+    if (!commit.isValid())
+      throw new AppError(
+        ErrorCode.ValidationError,
+        `Invalid commit SHA: ${sha}`,
+      );
     const branchVal = branch instanceof BranchName ? branch.getValue() : branch;
     const cmd = branchVal
       ? `git checkout -B ${shellQuote(branchVal)} ${shellQuote(sha)}`
@@ -171,7 +176,11 @@ export class GitWorkspace implements IGitWorkspace {
     options?: GitWorkspaceOptions,
   ): PatchArtifactDto {
     const baseSha = base.getValue();
-    if (!base.isValid()) throw new Error(`Invalid base commit SHA: ${baseSha}`);
+    if (!base.isValid())
+      throw new AppError(
+        ErrorCode.ValidationError,
+        `Invalid base commit SHA: ${baseSha}`,
+      );
     const cwd = cwdOf(options);
     const q = shellQuote(baseSha);
     // 新規（未追跡）ファイルも差分に含めるため intent-to-add を行う。
@@ -198,11 +207,18 @@ export class GitWorkspace implements IGitWorkspace {
     options?: GitWorkspaceInspectionOptions,
   ): string[] {
     const baseVal = base.getValue().trim();
-    if (!baseVal) throw new Error("Invalid base branch name.");
+    if (!baseVal)
+      throw new AppError(
+        ErrorCode.ValidationError,
+        "Invalid base branch name.",
+      );
     let headRef = "HEAD";
     if (options?.head !== undefined && options.head !== null) {
       if (!options.head.isValid()) {
-        throw new Error(`Invalid head commit SHA: ${options.head.getValue()}`);
+        throw new AppError(
+          ErrorCode.ValidationError,
+          `Invalid head commit SHA: ${options.head.getValue()}`,
+        );
       }
       headRef = options.head.getValue();
     }
