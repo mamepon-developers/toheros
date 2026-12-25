@@ -9,6 +9,7 @@ import {
   SPEC_GENERATED_MARKER,
 } from "../core/entities/constants/index.ts";
 import {
+  type ClaudeInvocationRequestDto,
   type IssueContextDto,
   parseProjectSyncOutput,
 } from "../core/entities/dto/index.ts";
@@ -34,6 +35,7 @@ function buildSyncHarness(opts: {
   initialSubIssues?: IssueContextDto[];
   claudeResponses: readonly unknown[];
   language?: string;
+  humanComments?: readonly string[];
 }) {
   const c = createContainer({});
   const state = {
@@ -41,6 +43,7 @@ function buildSyncHarness(opts: {
     parentLabels: [...(opts.parentLabels ?? [LABEL_STATUS_SYNC])],
     subIssues: [...(opts.initialSubIssues ?? [])],
     claudeCalls: 0,
+    requests: [] as ClaudeInvocationRequestDto[],
     seq: 900,
   };
   const createdIssues: Array<{
@@ -200,7 +203,8 @@ function buildSyncHarness(opts: {
   });
   c.rebind(DI_TYPES.ClaudeRepository).toConstantValue({
     extractJson: <T>(s: string) => JSON.parse(s) as T,
-    runJson: async <T>() => {
+    runJson: async <T>(request: ClaudeInvocationRequestDto) => {
+      state.requests.push(request);
       const idx = Math.min(
         state.claudeCalls,
         Math.max(0, opts.claudeResponses.length - 1),
@@ -252,6 +256,10 @@ function buildSyncHarness(opts: {
         defaultBranch: new vo.BranchName("main"),
         config: cfg,
         triggerLabel,
+        issueComments: (opts.humanComments ?? []).map((body, i) => ({
+          id: new vo.CountVo(i + 1),
+          body: new vo.BodyVo(body),
+        })),
         existingSubIssueCount: state.subIssues.length,
         existingSubIssues: [...state.subIssues],
         reloadParentBody: async () => state.parentBody,
@@ -357,7 +365,7 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
 
   it("同一 Repo に対する複数要素や未登録 Repo が応答に含まれても、登録済み子 Repo ごとに 1 つの Issue に集約し未登録 Repo へは発行しない", async () => {
     const h = buildSyncHarness({
-      children: [CHILD_A],
+      children: [CHILD_A, CHILD_B],
       parentLabels: ["AI", LABEL_STATUS_SYNC],
       claudeResponses: [
         {
@@ -383,6 +391,7 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
               overview: "要件パート2",
               acceptance_criteria: "- [ ] 観点2",
             },
+            { target_repository: CHILD_B, title: "feat: child-b" },
             {
               target_repository: "unregistered-org/unknown-repo",
               title: "feat: 未登録 Repo 宛て",
@@ -409,8 +418,10 @@ describe("Issue #1286: status:sync で影響のある子 Repo へ 1Repo1Issue �
     const res = await h.run();
     assert.ok(res.success && res.data);
     assert.equal(res.data.outcome.getValue(), "decomposed");
-    assert.equal(h.createdIssues.length, 1);
-    assert.equal(h.createdIssues[0]?.repo, CHILD_A);
+    assert.deepEqual(
+      h.createdIssues.map((i) => i.repo),
+      [CHILD_A, CHILD_B],
+    );
     assert.ok(h.createdIssues[0]?.body.includes("要件パート1"));
     assert.ok(h.createdIssues[0]?.body.includes("要件パート2"));
     assert.ok(h.createdIssues[0]?.body.includes("- [ ] 観点1"));
@@ -668,7 +679,7 @@ describe("Issue #1347: status:sync の子 Issue 本文に親のリスク評価�
         assert.equal(label.impact, "Low");
         assert.equal(label.severity, "Medium");
       }
-      assert.equal(h.state.claudeCalls, 1);
+      assert.equal(h.state.claudeCalls, 2);
     });
   }
 
@@ -703,5 +714,173 @@ describe("Issue #1347: status:sync の子 Issue 本文に親のリスク評価�
       assert.ok(body.includes("| Initial Impact | Initial Severity |"));
       assert.ok(body.includes("Review and edit the specification"));
     }
+  });
+});
+
+describe("Issue #1387: 起票先が 1 つの場合は親 Issue の内容をそのまま起票する", () => {
+  const PARENT_BODY =
+    "<!-- ai-spec-generated -->\n## 概要\n\n`<!-- ai-sync-parent: ... -->` を維持する。\n\n## 詳細\n\n- 項目";
+  const COPIED =
+    "## 概要\n\n`<!-- ai-sync-parent: ... -->` を維持する。\n\n## 詳細\n\n- 項目";
+  const LABELS = [
+    LABEL_STATUS_SYNC,
+    "impact:medium",
+    "severity:high",
+    "version:major",
+  ];
+  const impact = (...repos: string[]) => ({
+    needs_human_decision: false,
+    sync_summary: "判定結果",
+    targets: repos.map((repo) => ({
+      target_repository: repo,
+      title: `feat: ${repo}`,
+    })),
+  });
+  const supplement = { supplement: "- 上限は 10 件" };
+  const models = (requests: readonly ClaudeInvocationRequestDto[]) =>
+    requests.map((r) => [
+      r.promptFileName?.getValue() ?? "inline",
+      r.model?.getValue(),
+    ]);
+  const assertVerbatim = (
+    h: ReturnType<typeof buildSyncHarness>,
+    repo: string,
+  ): string => {
+    assert.equal(h.createdIssues.length, 1);
+    const [created] = h.createdIssues;
+    assert.equal(created?.repo, repo);
+    assert.equal(created?.title, "project: sync feature across child repos");
+    assert.deepEqual(created?.labels, []);
+    const body = created?.body ?? "";
+    assert.ok(body.startsWith(`<!-- ai-sync-parent: ${PARENT_REPO}#17 -->`));
+    assert.ok(body.includes(`\n\n${COPIED}\n\n## 親 Issue\n\n`));
+    assert.equal(body.includes(SPEC_GENERATED_MARKER), false);
+    return body;
+  };
+
+  it("登録 1 件・コメントなしは LLM を呼ばず、本文と親の評価を引き継いで 1 件だけ起票し、再実行しても増えない", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A],
+      parentLabels: LABELS,
+      initialParentBody: PARENT_BODY,
+      claudeResponses: [],
+    });
+    const first = await h.run();
+    assert.ok(first.success && first.data);
+    assert.equal(first.data.outcome.getValue(), "decomposed");
+    const body = assertVerbatim(h, CHILD_A);
+    assert.ok(body.includes("| **Medium** | **High** |"));
+    assert.equal(body.includes("## 補足"), false);
+    const child = h.syncedLabels.find((l) => l.repo === CHILD_A);
+    assert.deepEqual(
+      [child?.status, child?.impact, child?.severity],
+      ["backlog", "Medium", "High"],
+    );
+    assert.deepEqual(h.syncedVersions, [
+      { repo: CHILD_A, num: 901, bump: "major" },
+    ]);
+    assert.equal(h.linkedSubIssues[0]?.childRepository, CHILD_A);
+    assert.ok(
+      h.state.parentBody.includes(`<!-- ai-sync-child: ${CHILD_A}#901 -->`),
+    );
+
+    const second = await h.run();
+    assert.ok(second.success && second.data);
+    assert.equal(second.data.outcome.getValue(), "skipped");
+    assert.equal(h.createdIssues.length, 1);
+    assert.equal(h.state.claudeCalls, 0);
+  });
+
+  it("本文に評価表があれば表示を重ねず、親に評価がなければ子にラベル値を付けない", async () => {
+    const table =
+      "| 初期 Impact | 初期 Severity |\n| :---: | :---: |\n| **Low** | **Low** |";
+    const withTable = buildSyncHarness({
+      children: [CHILD_A],
+      initialParentBody: table,
+      claudeResponses: [],
+    });
+    await withTable.run();
+    const body = withTable.createdIssues[0]?.body ?? "";
+    assert.equal(body.split("| **Low** | **Low** |").length, 2);
+
+    const bare = buildSyncHarness({
+      children: [CHILD_A],
+      claudeResponses: [],
+    });
+    await bare.run();
+    const child = bare.syncedLabels.find((l) => l.repo === CHILD_A);
+    assert.deepEqual([child?.impact, child?.severity], [undefined, undefined]);
+    assert.deepEqual(bare.syncedVersions, []);
+  });
+
+  it("登録 1 件でコメントがあれば Haiku で整理した内容だけを「補足」に追記する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A],
+      initialParentBody: PARENT_BODY,
+      humanComments: ["上限は 10 件にしてください"],
+      claudeResponses: [supplement],
+    });
+    await h.run();
+
+    assert.deepEqual(models(h.state.requests), [["inline", "haiku"]]);
+    const body = assertVerbatim(h, CHILD_A);
+    assert.ok(body.endsWith("## 補足\n\n- 上限は 10 件"));
+  });
+
+  it("登録 2 件以上で影響先が 1 つなら Haiku の判定だけで本文をそのまま起票する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B],
+      initialParentBody: PARENT_BODY,
+      claudeResponses: [impact(CHILD_B)],
+    });
+    await h.run();
+
+    assert.deepEqual(models(h.state.requests), [["inline", "haiku"]]);
+    assertVerbatim(h, CHILD_B);
+    assert.ok(h.state.parentBody.includes("判定結果"));
+  });
+
+  it("影響先が複数なら projectDecomposer へ本文維持ルールを渡して分割し、補足を追記する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B],
+      humanComments: ["上限は 10 件にしてください"],
+      claudeResponses: [
+        impact(CHILD_A, CHILD_B),
+        impact(CHILD_A, CHILD_B),
+        supplement,
+      ],
+    });
+    await h.run();
+
+    assert.deepEqual(models(h.state.requests), [
+      ["inline", "haiku"],
+      ["project-sync.md", "sonnet"],
+      ["inline", "haiku"],
+    ]);
+    assert.match(
+      h.state.requests[1]?.variables?.toPlain().HUMAN_COMMENTS ?? "",
+      /上限は 10 件[\s\S]*本文の維持ルール/,
+    );
+    assert.equal(h.createdIssues.length, 2);
+    for (const { body } of h.createdIssues) {
+      assert.ok(body.endsWith("## 補足\n\n- 上限は 10 件"));
+    }
+  });
+
+  it("判断不能（needs_human_decision）なら起票せず Wait へ退避する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B],
+      claudeResponses: [
+        { needs_human_decision: true, decision_reason: "対象が不明" },
+      ],
+    });
+    const res = await h.run();
+
+    assert.ok(res.success && res.data);
+    assert.equal(res.data.outcome.getValue(), "escalated_wait");
+    assert.equal(h.createdIssues.length, 0);
+    assert.equal(h.state.claudeCalls, 1);
+    assert.match(h.comments[0] ?? "", /対象が不明/);
+    assert.ok(h.syncedLabels.some((l) => l.status === "wait"));
   });
 });

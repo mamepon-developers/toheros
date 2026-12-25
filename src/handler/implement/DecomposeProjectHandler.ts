@@ -104,7 +104,6 @@ export class DecomposeProjectHandler implements IDecomposeProjectHandler {
         {
           configLogic: this.configLogic,
           syncLogic: this.syncLogic,
-          decompositionLogic: this.decompositionLogic,
           kanbanLogic: this.kanbanLogic,
           claudeRepo: this.claudeRepo,
           issuePresenter: this.issuePresenter,
