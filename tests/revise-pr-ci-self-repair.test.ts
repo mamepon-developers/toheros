@@ -366,6 +366,7 @@ async function runRevisePipeline(opts: PipelineOptions) {
           diffAgainst: () => samplePatchText,
           diffWorkingTreeAgainst: () => samplePatchText,
           changedFiles: () => ["src/calc.ts"],
+          listChangedAndWorkingTreeFiles: () => ["src/calc.ts"],
           fetchBase: () => {},
           diffLastCommit: () => samplePatchText,
           changedFilesInLastCommit: () => ["src/calc.ts"],

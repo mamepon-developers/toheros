@@ -445,6 +445,7 @@ function buildEndToEndHarness(opts?: {
     diffAgainst: () => combinedPatch,
     diffWorkingTreeAgainst: () => combinedPatch,
     changedFiles: () => opts?.branchAllChangedFiles ?? allPatchFiles,
+    listChangedAndWorkingTreeFiles: () => opts?.branchAllChangedFiles ?? [],
     fetchBase: () => {},
     diffLastCommit: () => combinedPatch,
     changedFilesInLastCommit: () =>

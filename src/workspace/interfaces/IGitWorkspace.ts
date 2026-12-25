@@ -7,6 +7,13 @@ import type {
 
 export type GitWorkspaceOptions = { readonly cwd?: TextVo | string };
 
+export type GitWorkspaceInspectionOptions = GitWorkspaceOptions & {
+  /** コミット済み差分の比較対象 ref（省略時は `HEAD`）。rebase 開始前後の元 PR head SHA 指定などに使用する。 */
+  readonly head?: CommitSha | null;
+  /** 作業ツリー（`git status --porcelain -z --ignored -uall`）の絞り込み pathspec 一覧。 */
+  readonly statusPathspecs?: readonly string[];
+};
+
 /**
  * Prepare / Think 用の Git 読み取り・作業ツリー操作。
  * commit / push / rebase などの書き込み系操作は含まない（IGitPublisher の責務）。
@@ -60,4 +67,13 @@ export interface IGitWorkspace {
   ): CommitSha | null;
   /** 作業ツリーの `base` からの差分（binary / full-index）をパッチ成果物として出力する。 */
   exportPatch(base: CommitSha, options?: GitWorkspaceOptions): PatchArtifactDto;
+  /**
+   * `origin/<base>...HEAD`（`head` 指定時は `origin/<base>...<head>`）のコミット済み変更パス一覧（`--no-renames`）と、
+   * 作業ツリーの未コミット・未追跡・gitignore 対象パス一覧を収集して返す。
+   * `origin/<base>` が未取得の場合は `fetchBase` を試み、取得・判定不能時は例外を送出する。
+   */
+  listChangedAndWorkingTreeFiles(
+    base: BranchName,
+    options?: GitWorkspaceInspectionOptions,
+  ): string[];
 }

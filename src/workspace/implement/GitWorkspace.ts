@@ -6,6 +6,7 @@ import type {
 import {
   type IShellExecutor,
   shellQuote,
+  unquoteGitPath,
 } from "../../../core/entities/utility/index.ts";
 import {
   BranchName,
@@ -14,6 +15,7 @@ import {
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
 import type {
+  GitWorkspaceInspectionOptions,
   GitWorkspaceOptions,
   IGitWorkspace,
 } from "../interfaces/IGitWorkspace.ts";
@@ -190,6 +192,97 @@ export class GitWorkspace implements IGitWorkspace {
       modeChanges,
     };
   }
+
+  listChangedAndWorkingTreeFiles(
+    base: BranchName,
+    options?: GitWorkspaceInspectionOptions,
+  ): string[] {
+    const baseVal = base.getValue().trim();
+    if (!baseVal) throw new Error("Invalid base branch name.");
+    let headRef = "HEAD";
+    if (options?.head !== undefined && options.head !== null) {
+      if (!options.head.isValid()) {
+        throw new Error(`Invalid head commit SHA: ${options.head.getValue()}`);
+      }
+      headRef = options.head.getValue();
+    }
+    const cwd = cwdOf(options);
+    if (this.remoteBranchSha(base, options) === null) {
+      this.fetchBase(base, options);
+    }
+    const diffRaw = this.shell.capture(
+      `git diff --name-only --no-renames -z ${shellQuote(`origin/${baseVal}...${headRef}`)}`,
+      { cwd, trim: false },
+    );
+    const specs = options?.statusPathspecs ?? [];
+    const specSuffix =
+      specs.length > 0
+        ? ` -- ${specs.map((s) => shellQuote(s)).join(" ")}`
+        : "";
+    const statusRaw = this.shell.capture(
+      `git status --porcelain -z --ignored -uall${specSuffix}`,
+      { cwd, trim: false },
+    );
+    const paths = new Set<string>();
+    const diffParts = diffRaw.includes("\0")
+      ? diffRaw.split("\0")
+      : diffRaw.split("\n");
+    for (const part of diffParts) {
+      const cleaned = unquoteGitPath(part.trim());
+      if (cleaned) paths.add(cleaned);
+    }
+    for (const p of parsePorcelainPaths(statusRaw)) {
+      if (p) paths.add(p);
+    }
+    return [...paths];
+  }
+}
+
+function parsePorcelainPaths(statusRaw: string): string[] {
+  const out: string[] = [];
+  if (statusRaw.includes("\0")) {
+    const tokens = statusRaw.split("\0");
+    for (let i = 0; i < tokens.length; i += 1) {
+      const entry = tokens[i] ?? "";
+      if (!entry) continue;
+      const m =
+        /^(?:\?\?|!!|[MADRCUT?! ]{2}) (.+)$/.exec(entry) ??
+        /^(?:\?\?|!!|[MADRCUT?!]{1,2})\s+(.+)$/.exec(entry);
+      if (!m) continue;
+      const status = entry.slice(0, 2);
+      if (m[1]) out.push(unquoteGitPath(m[1]));
+      if (
+        status[0] === "R" ||
+        status[0] === "C" ||
+        status[1] === "R" ||
+        status[1] === "C"
+      ) {
+        const orig = tokens[i + 1] ?? "";
+        if (orig) out.push(unquoteGitPath(orig));
+        i += 1;
+      }
+    }
+    return out;
+  }
+  for (const rawLine of statusRaw.split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const m = /^(?:\?\?|!!|[MADRCUT?!]{1,2})\s+(.+)$/.exec(trimmed);
+    if (!m?.[1]) continue;
+    const rest = m[1];
+    const statusHead = trimmed.split(/\s+/)[0] ?? "";
+    if (
+      (statusHead.includes("R") || statusHead.includes("C")) &&
+      rest.includes(" -> ")
+    ) {
+      const arrow = rest.indexOf(" -> ");
+      out.push(unquoteGitPath(rest.slice(0, arrow)));
+      out.push(unquoteGitPath(rest.slice(arrow + 4)));
+    } else {
+      out.push(unquoteGitPath(rest));
+    }
+  }
+  return out;
 }
 
 /** `git diff --raw -z` 出力（`:old new oldSha newSha status\0path\0`）を解析する。 */
