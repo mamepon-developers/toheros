@@ -125,7 +125,21 @@ export class SyncKanbanContextLoader
         diffRepo = markerCross !== null;
       }
     }
-    const parentInDifferentRepository = new FlagVo(diffRepo);
+    const parentInDifferentRepository = new FlagVo(diffRepo),
+      subIssueCount = raw.subIssueCount?.getValue() ?? 0;
+    // Close 時の完了ステータス判定（Done / Release）には、子 Issue の所属リポジトリが要る。
+    let childrenOnlyInOtherRepositories: boolean | undefined;
+    if (eventAction.trim().toLowerCase() === "closed" && subIssueCount > 0) {
+      try {
+        const { subIssues } = await this.parentLoader.fetchHierarchy(repo, num);
+        if (subIssues.length > 0)
+          childrenOnlyInOtherRepositories = subIssues.every(
+            (s) => !s.repository.equals(repo),
+          );
+      } catch {
+        // 取得できない場合は本文の同期マーカーによる推定に任せる。
+      }
+    }
     const prApi = this.prApi,
       issueApi = this.issueApi;
     return {
@@ -135,7 +149,10 @@ export class SyncKanbanContextLoader
       triggerLabel,
       issueEvents: events,
       hasParent: hasConfirmedParent,
-      subIssueCount: raw.subIssueCount?.getValue() ?? 0,
+      subIssueCount,
+      ...(childrenOnlyInOtherRepositories !== undefined
+        ? { childrenOnlyInOtherRepositories }
+        : {}),
       loadDefaultBranch: () => this.configSource.resolveDefaultBranch(repo, ev),
       checkLinkedPullRequestMerged: prApi
         ? (target) =>

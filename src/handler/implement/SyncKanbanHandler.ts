@@ -93,6 +93,7 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
           parentInDifferentRepository:
             item.issue.parentInDifferentRepository?.getValue() ?? false,
           linkedPullRequestMerged: true,
+          issueBody: item.issue.body,
         });
         if (!itemIntent.shouldSync || !itemIntent.status) continue;
         this.stateTransition.assertValidTransition(
@@ -124,6 +125,8 @@ export class SyncKanbanHandler implements ISyncKanbanHandler {
         ctx.issue.parentInDifferentRepository?.getValue() ??
         false,
       linkedPullRequestMerged,
+      issueBody: latest.body,
+      childrenOnlyInOtherRepositories: ctx.childrenOnlyInOtherRepositories,
     });
     if (!intent.shouldSync) {
       await syncPullRequestLinkOnIssue(

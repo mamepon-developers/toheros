@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+破壊的変更: あり
+
+- 完了時の到達ステータスを親子関係の種類に応じて統一しました。子 Issue が別リポジトリにしかない親 Issue（`status:sync` 等）の完了先を `Done`（`status:done`）から `Release`（`status:release`）へ変更しています。同一リポジトリ内に子 Issue を持つ `ProjectGroup` / `TaskGroup` は従来どおり `Done`、子 Issue・単体 Issue は `Release` です。 (#1379)
+- 移行手順: `status:done` や `Done` 列を条件にした自動化がある場合は、上記の親 Issue について `status:release` / `Release` 列も対象にしてください。すでに `Done` のアイテムは書き換えません。 (#1379)
+
+呼び出し側の更新: 不要
+
 ## [5.0.0] - 2026-12-24
 
 破壊的変更: あり

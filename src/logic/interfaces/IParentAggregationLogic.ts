@@ -33,12 +33,14 @@ export interface IParentAggregationLogic {
     readonly hasParent?: boolean;
     readonly subIssueCount?: number;
     readonly parentInDifferentRepository?: boolean;
+    readonly childrenOnlyInOtherRepositories?: boolean;
   }): KanbanStatus;
   aggregateParentStatus(input: {
     readonly parentLabels: readonly LabelName[];
     readonly parentEvents?: readonly ClientIssueEventDto[];
     readonly parentBody?: BodyVo | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
+    readonly childrenOnlyInOtherRepositories?: boolean;
   }): ParentStatusAggregationDto;
   evaluateParentProjectCompletion(input: {
     readonly parentState: ItemStateVo;
@@ -46,6 +48,7 @@ export interface IParentAggregationLogic {
     readonly parentEvents?: readonly ClientIssueEventDto[];
     readonly parentBody?: BodyVo | null;
     readonly subIssues: readonly SubIssueSummaryInputDto[];
+    readonly childrenOnlyInOtherRepositories?: boolean;
   }): ParentProjectCompletionDecisionDto;
   evaluateProjectIntegrationAction(input: {
     readonly projectBranchExists: boolean;

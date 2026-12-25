@@ -16,7 +16,7 @@ import {
   KANBAN_BOARD_STATUS_SYNC_COLOR,
   LABEL_COLORS,
   LABEL_DESCRIPTIONS,
-  LABEL_STATUS_DONE,
+  LABEL_STATUS_RELEASE,
   LABEL_STATUS_SYNC,
   PROJECT_SYNCED_MARKER,
 } from "../core/entities/constants/index.ts";
@@ -166,7 +166,7 @@ describe("status:sync カンバン Status（青系統固定）同期と board.st
       currentLabels: [new LabelName("status:sync")],
     });
     assert.equal(manualCloseIntent.shouldSync, true);
-    assert.ok(manualCloseIntent.status?.equals(KanbanStatus.Done));
+    assert.ok(manualCloseIntent.status?.equals(KanbanStatus.Release));
   });
 
   it("KanbanPresenter + GitHubProjectBoardApi は status:sync 同期時にボード上の Status 選択肢が無いか青以外なら BLUE で自動作成・補正して同期する", async () => {
@@ -657,7 +657,7 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
     };
   }
 
-  it("起票された全ての子リポジトリ Issue が closed になった時点で、親 Issue を Done (status:done) に同期して自動クローズする", async () => {
+  it("起票された全ての子リポジトリ Issue が closed になった時点で、親 Issue を Release (status:release) に同期して自動クローズする", async () => {
     const subA = makeIssue({
       repository: CHILD_REPO_A,
       number: 101,
@@ -693,9 +693,9 @@ describe("status:sync 子リポジトリ Issue 全クローズ時の親 Issue �
       PARENT_REPO.getValue(),
     );
     assert.equal(syncedLabels[0]?.issueNumber.getValue(), 17);
-    assert.ok(syncedLabels[0]?.status?.equals(KanbanStatus.Done));
+    assert.ok(syncedLabels[0]?.status?.equals(KanbanStatus.Release));
     assert.equal(
-      LABEL_STATUS_DONE,
+      LABEL_STATUS_RELEASE,
       `status:${syncedLabels[0]?.status?.getValue()}`,
     );
 
