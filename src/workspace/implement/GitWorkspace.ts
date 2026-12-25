@@ -60,6 +60,18 @@ export class GitWorkspace implements IGitWorkspace {
       .slice(0, maxBytes);
   }
 
+  diffWorkingTreeAgainst(
+    base: BranchName,
+    options?: GitWorkspaceOptions,
+  ): string {
+    const cwd = cwdOf(options);
+    this.shell.run("git add -N .", { cwd });
+    return this.shell.capture(
+      `git diff --merge-base ${shellQuote(`origin/${base.getValue()}`)}`,
+      { cwd, trim: false },
+    );
+  }
+
   changedFiles(base: BranchName, options?: GitWorkspaceOptions): string[] {
     return this.shell
       .capture(
