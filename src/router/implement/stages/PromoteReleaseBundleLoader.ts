@@ -21,12 +21,7 @@ import {
   serializePromoteReleaseBundle,
 } from "./PromoteReleaseBundleSerializer.ts";
 
-type ParentExt = {
-  readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
-  readonly loadCrossRepoParentTarget?: () => Promise<dto.CrossRepoParentTargetDto | null>;
-};
 type Ctx = PromoteReleaseContextDto & PromoteReleaseReloadableContext;
-type Rec = Record<string, unknown>;
 type RawLinked = {
   issueNumber?: number;
   state?: string;
@@ -72,21 +67,23 @@ export class PromoteReleaseBundleLoader
     if (!dir) throw new Error(`STAGE_ARTIFACT_DIR is required for ${stage}.`);
     return dir;
   }
-  private readBundle(
-    artifactDir: string,
-    withParent: boolean,
-  ): dto.PromoteReleaseThinkStageInputDto {
+  private readBundle(artifactDir: string, withParent: boolean) {
     const paths = resolvePromoteReleaseArtifactPaths(artifactDir);
     if (!existsSync(paths.contextPath))
       throw new Error(
         `Missing promote-release context artifact: ${paths.contextPath}`,
       );
-    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Rec,
+    const raw = JSON.parse(readFileSync(paths.contextPath, "utf8")) as Record<
+        string,
+        unknown
+      >,
       repo = new vo.RepositorySlug(
         String(raw.repository || this.cfg.repo().getValue()),
       ),
       prNum = new vo.PullRequestNumber(Number(raw.prNumber)),
-      config = this.configLogic.normalizeConfig((raw.config ?? {}) as Rec),
+      config = this.configLogic.normalizeConfig(
+        (raw.config ?? {}) as Record<string, unknown>,
+      ),
       defaultBranch = new vo.BranchName(String(raw.defaultBranch || "main")),
       prBody = str(raw.prBody),
       rl = raw.linkedIssue as RawLinked,
@@ -108,8 +105,10 @@ export class PromoteReleaseBundleLoader
         ),
       issNum = linkedIssue?.issueNumber;
     const context: dto.PromoteReleaseStageContextDto &
-      PromoteReleaseReloadableContext &
-      ParentExt = {
+      PromoteReleaseReloadableContext & {
+        readonly loadParentAdvanceContext?: () => Promise<dto.AdvanceParentProjectContextDto | null>;
+        readonly loadCrossRepoParentTarget?: () => Promise<dto.CrossRepoParentTargetDto | null>;
+      } = {
       pullRequest: {
         repository: repo,
         pullRequestNumber: prNum,
@@ -176,7 +175,11 @@ export class PromoteReleaseBundleLoader
       parsed = this.ar.read(paths.patchPath, paths.thinkResultPath);
     if (!parsed.ok) return fail(parsed.reason);
     return {
-      context: { ...context, thinkResult: parsed.thinkResult },
+      context: {
+        ...context,
+        thinkResult: parsed.thinkResult,
+        agentErrorMessage: parsed.agentErrorMessage,
+      },
       prepared,
       patch: parsed.artifact,
     };

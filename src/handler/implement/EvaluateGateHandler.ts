@@ -23,6 +23,7 @@ import {
   formatPromptDiff,
   formatQualityGateFailure,
   type IShellExecutor,
+  maskCiSecrets,
   withoutTestCommand,
 } from "../../../core/entities/utility/index.ts";
 import {
@@ -36,6 +37,7 @@ import {
   VersionBumpVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IDiffGuardrailLogic } from "../../logic/interfaces/IDiffGuardrailLogic.ts";
 import type { IEvaluateGateThinkResultLogic } from "../../logic/interfaces/IEvaluateGateThinkResultLogic.ts";
 import type { IKanbanLogic } from "../../logic/interfaces/IKanbanLogic.ts";
@@ -51,14 +53,23 @@ import type {
   EvaluateGateReloadableContext,
   IEvaluateGateHandler,
 } from "../interfaces/IEvaluateGateHandler.ts";
+import {
+  formatAgentConfigCheckWaitReason,
+  inspectWorkspaceAgentConfigBeforeTools,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
   applyEvaluateGateVerdict,
+  buildAgentConfigBlockedGateThinkResult,
   postEvaluateGateWaitComment,
 } from "./EvaluateGateApplySupport.ts";
 
 @injectable()
 export class EvaluateGateHandler implements IEvaluateGateHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.RiskLogic) private readonly riskLogic: IRiskLogic,
     @inject(DI_TYPES.DiffGuardrailLogic)
@@ -199,26 +210,69 @@ export class EvaluateGateHandler implements IEvaluateGateHandler {
         qualityGate: passedGate,
         verdict: new EvaluateGateVerdictVo("approve"),
       });
+    const aiChecksDisabled =
+        config.guardrails.gate2.checkRiskMatrix.getValue() === false &&
+        config.guardrails.gate2.checkSpecAlignment.getValue() === false,
+      judgeUsesTools =
+        !aiChecksDisabled && !config.guardrails.decision.enabled.getValue();
     let numstat = ctx.numstatOutput?.getValue(),
       rawDiff = ctx.rawDiffOutput?.getValue();
     if (numstat === undefined || rawDiff === undefined) {
-      this.git.fetchBase(pr.baseBranch, { cwd });
-      numstat = numstat ?? this.git.numstatAgainst(pr.baseBranch, { cwd });
-      rawDiff =
-        rawDiff ??
-        this.git.diffAgainst(pr.baseBranch, Number.POSITIVE_INFINITY, {
-          cwd,
+      try {
+        this.git.fetchBase(pr.baseBranch, { cwd });
+        numstat = numstat ?? this.git.numstatAgainst(pr.baseBranch, { cwd });
+        rawDiff =
+          rawDiff ??
+          this.git.diffAgainst(pr.baseBranch, Number.POSITIVE_INFINITY, {
+            cwd,
+          });
+      } catch (diffErr) {
+        if (!judgeUsesTools) throw diffErr;
+        const failCheck = this.agentConfigGuard.buildInspectionFailure(
+            maskCiSecrets(
+              diffErr instanceof Error ? diffErr.message : String(diffErr),
+            ),
+          ),
+          waitReason =
+            formatAgentConfigCheckWaitReason(failCheck, locale) ??
+            "Agent config diff inspection failed.";
+        return buildAgentConfigBlockedGateThinkResult({
+          prNumber: pr.pullRequestNumber,
+          headSha: pr.headSha,
+          guardrailResult: null,
+          check: failCheck,
+          waitReason,
         });
+      }
     }
     const guardrailResult = this.diffGuardrailLogic.evaluate({
         numstatOutput: numstat,
         rawDiffOutput: rawDiff,
         guardrails: config.guardrails,
       }),
-      hardViolation = guardrailResult.passed.getValue() === false,
-      aiChecksDisabled =
-        config.guardrails.gate2.checkRiskMatrix.getValue() === false &&
-        config.guardrails.gate2.checkSpecAlignment.getValue() === false;
+      hardViolation = guardrailResult.passed.getValue() === false;
+    if (judgeUsesTools) {
+      const preJudgeCheck = inspectWorkspaceAgentConfigBeforeTools({
+        git: this.git,
+        guard: this.agentConfigGuard,
+        baseBranch: pr.baseBranch,
+        cwd,
+        extraPaths: [
+          ...this.agentConfigGuard.extractNumstatPaths(numstat),
+          ...this.agentConfigGuard.extractDiffPaths(rawDiff),
+        ],
+        locale,
+      });
+      if (preJudgeCheck.waitReason !== null) {
+        return buildAgentConfigBlockedGateThinkResult({
+          prNumber: pr.pullRequestNumber,
+          headSha: pr.headSha,
+          guardrailResult,
+          check: preJudgeCheck.check,
+          waitReason: preJudgeCheck.waitReason,
+        });
+      }
+    }
     const aiJudgeRaw =
       hardViolation || aiChecksDisabled
         ? null

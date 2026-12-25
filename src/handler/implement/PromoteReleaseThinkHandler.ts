@@ -40,6 +40,7 @@ import {
   TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
@@ -53,6 +54,11 @@ import type {
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
 import type { IPromoteReleaseThinkHandler } from "../interfaces/IPromoteReleaseThinkHandler.ts";
+import {
+  inspectWorkspaceAgentConfigBeforeTools,
+  persistBlockedPromoteReleaseThinkOutput,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -60,6 +66,9 @@ const optStr = (v?: TextVo | string): string | undefined =>
 /** PromoteReleaseHandler の think 段階（競合解消パッチ生成）と stale 判定ヘルパー。 */
 @injectable()
 export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.ReleasePromotionLogic)
@@ -132,6 +141,25 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
         { cwd },
       );
       if (!rebaseClean || conflicted.length > 0) {
+        const preAgentCheck = inspectWorkspaceAgentConfigBeforeTools({
+          git: this.workspace,
+          guard: this.agentConfigGuard,
+          baseBranch: pr.baseBranch,
+          cwd,
+          head: prepared.expectedRemote,
+          locale: config.locale.getValue(),
+        });
+        if (preAgentCheck.waitReason !== null) {
+          this.support.abortRebase(ctx);
+          if (artifactDir) {
+            return persistBlockedPromoteReleaseThinkOutput(
+              prepared.baseSha,
+              preAgentCheck.waitReason,
+              artifactDir,
+            );
+          }
+          throw new Error(preAgentCheck.waitReason);
+        }
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("conflict-resolver.md"),
           allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
