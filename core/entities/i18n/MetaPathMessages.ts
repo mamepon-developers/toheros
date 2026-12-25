@@ -178,3 +178,55 @@ export function formatDecideStoppedWaitReason(
   const trimmed = reason.trim();
   return trimmed ? `${header}\n\n${trimmed}` : header;
 }
+
+export const AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX = "agent-config-tool-guard:";
+
+export function buildAgentConfigToolGuardMarker(detailKey: string): string {
+  return buildMetaPathWaitMarker(
+    `${AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX}${detailKey}`,
+  );
+}
+
+export function isAgentConfigToolGuardReason(
+  text: string | null | undefined,
+): boolean {
+  return String(text ?? "").includes(
+    `${META_PATH_WAIT_MARKER_PREFIX}${AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX}`,
+  );
+}
+
+export function formatAgentConfigDiffToolBlockedWaitReason(input: {
+  readonly paths: readonly string[];
+  readonly marker?: string;
+  readonly locale?: SupportedLocale;
+}): string {
+  const isJa = (input.locale ?? DEFAULT_LOCALE) === "ja",
+    marker =
+      input.marker ??
+      buildAgentConfigToolGuardMarker(`diff:${input.paths.join(",")}`),
+    list = input.paths.map((p) => `- \`${p}\``).join("\n"),
+    msg = isJa
+      ? "ベースブランチとの間または作業ツリーに Claude Code の実行設定・指示ファイル（`.claude/**`・`CLAUDE.md`・`.mcp.json`）の差分が検出されたため、hooks 実行や指示注入を防ぐためツール付きの AI 実行を行わず `Wait` に移行しました。"
+      : "Detected differences in Claude Code configuration or instruction files (`.claude/**`, `CLAUDE.md`, `.mcp.json`) against the base branch or in the working tree; skipped tool-enabled AI execution to prevent hook execution or prompt injection and moved to `Wait`.";
+  return `${marker}\n\n${msg}\n\n${list}`;
+}
+
+export function formatAgentConfigInspectionFailedWaitReason(input: {
+  readonly errorDetail?: string | null;
+  readonly marker?: string;
+  readonly locale?: SupportedLocale;
+}): string {
+  const isJa = (input.locale ?? DEFAULT_LOCALE) === "ja",
+    marker =
+      input.marker ?? buildAgentConfigToolGuardMarker("inspection-failed"),
+    detail = String(input.errorDetail ?? "")
+      .replace(/`/g, "'")
+      .trim()
+      .slice(0, 300),
+    msg = isJa
+      ? "ベースブランチとの間で Claude Code の実行設定・指示ファイル（`.claude/**`・`CLAUDE.md`・`.mcp.json`）の差分を判定できなかったため、安全側に倒してツール付きの AI 実行を行わず `Wait` に移行しました。"
+      : "Could not verify differences in Claude Code configuration or instruction files (`.claude/**`, `CLAUDE.md`, `.mcp.json`) against the base branch; skipped tool-enabled AI execution (fail-closed) and moved to `Wait`.";
+  return detail
+    ? `${marker}\n\n${msg}\n\n\`${detail}\``
+    : `${marker}\n\n${msg}`;
+}

@@ -6,6 +6,16 @@ export {
   isAcceptanceCriteriaSatisfied,
   isExemptAcceptanceCriterion,
 } from "./AcceptanceChecklist.ts";
+export {
+  AGENT_CONFIG_STATUS_PATHSPECS,
+  buildAgentConfigInspectionFailure,
+  evaluateAgentConfigPaths,
+  extractAgentGuardDiffPaths,
+  extractAgentGuardNumstatPaths,
+  filterAgentConfigFilePaths,
+  isAgentConfigFilePath,
+  unquoteGitPath,
+} from "./AgentConfigPaths.ts";
 export type { TruncatedCiFailureText } from "./CiFailureSummary.ts";
 export {
   CI_FAILURE_PER_RUN_MAX_CHARS,

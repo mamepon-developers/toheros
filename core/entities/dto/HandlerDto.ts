@@ -142,6 +142,7 @@ export interface PromoteReleaseStageContextDto {
   readonly cwd?: TextVo;
   readonly artifactDir?: TextVo;
   readonly thinkResult?: Nullable<ThinkResultDto>;
+  readonly agentErrorMessage?: Nullable<TextVo>;
 }
 
 /** AutoMergeGate3Handler の実行結果。 */

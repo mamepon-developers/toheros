@@ -16,7 +16,11 @@ import {
 } from "./Locale.ts";
 import type { MessageCatalog } from "./MessageCatalog.ts";
 import {
+  AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX,
+  buildAgentConfigToolGuardMarker,
   buildMetaPathWaitMarker,
+  formatAgentConfigDiffToolBlockedWaitReason,
+  formatAgentConfigInspectionFailedWaitReason,
   formatBlockedExecutionPathsWaitReason,
   formatDecideStoppedWaitReason,
   formatEmptyThinkDiffWaitReason,
@@ -25,6 +29,7 @@ import {
   formatMetaPathPushFailedWaitReason,
   formatSecretDetectedWaitReason,
   hasActiveDuplicateWaitMarker,
+  isAgentConfigToolGuardReason,
   type MetaPathViolationSource,
   upsertMetaPathNoticeInBody,
 } from "./MetaPathMessages.ts";
@@ -54,6 +59,8 @@ import {
 } from "./SyncMessages.ts";
 
 export {
+  AGENT_CONFIG_TOOL_GUARD_KEY_PREFIX,
+  buildAgentConfigToolGuardMarker,
   buildMetaPathWaitMarker,
   buildSyncChildMarker,
   buildSyncedParentSection,
@@ -63,6 +70,8 @@ export {
   deMessages,
   enMessages,
   esMessages,
+  formatAgentConfigDiffToolBlockedWaitReason,
+  formatAgentConfigInspectionFailedWaitReason,
   formatBlockedExecutionPathsWaitReason,
   formatDecideStoppedWaitReason,
   formatEmptyThinkDiffWaitReason,
@@ -75,6 +84,7 @@ export {
   getParentSplitMessages,
   getSyncMessages,
   hasActiveDuplicateWaitMarker,
+  isAgentConfigToolGuardReason,
   isSupportedLocale,
   jaMessages,
   koMessages,
