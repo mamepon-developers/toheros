@@ -827,17 +827,38 @@ describe("Issue #1387: 起票先が 1 つの場合は親 Issue の内容をそ�
     assert.ok(body.endsWith("## 補足\n\n- 上限は 10 件"));
   });
 
-  it("登録 2 件以上で影響先が 1 つなら Haiku の判定だけで本文をそのまま起票する", async () => {
+  it("登録 2 件以上で影響先が 1 つなら Haiku の判定だけで本文をそのまま起票し、再実行しても重複作成しない", async () => {
     const h = buildSyncHarness({
       children: [CHILD_A, CHILD_B],
       initialParentBody: PARENT_BODY,
-      claudeResponses: [impact(CHILD_B)],
+      claudeResponses: [impact(CHILD_B), impact(CHILD_B)],
     });
     await h.run();
 
     assert.deepEqual(models(h.state.requests), [["inline", "haiku"]]);
     assertVerbatim(h, CHILD_B);
     assert.ok(h.state.parentBody.includes("判定結果"));
+
+    const second = await h.run();
+    assert.ok(second.success && second.data);
+    assert.equal(second.data.outcome.getValue(), "skipped");
+    assert.equal(h.createdIssues.length, 1);
+  });
+
+  it("登録 2 件以上で影響先が 0 件なら起票せず Wait へ退避する", async () => {
+    const h = buildSyncHarness({
+      children: [CHILD_A, CHILD_B],
+      claudeResponses: [
+        { needs_human_decision: false, sync_summary: "対象なし", targets: [] },
+      ],
+    });
+    const res = await h.run();
+
+    assert.ok(res.success && res.data);
+    assert.equal(res.data.outcome.getValue(), "escalated_wait");
+    assert.equal(h.createdIssues.length, 0);
+    assert.match(h.comments[0] ?? "", /対象なし/);
+    assert.ok(h.syncedLabels.some((l) => l.status === "wait"));
   });
 
   it("影響先が複数なら projectDecomposer へ本文維持ルールを渡して分割し、補足を追記する", async () => {

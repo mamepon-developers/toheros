@@ -37,7 +37,6 @@ import type {
 } from "../../../core/entities/vo/index.ts";
 import {
   DecomposeProjectOutcomeVo,
-  KanbanStatus,
   PositiveIntVo,
   RepositorySlug,
   TemplateVariablesVo,
@@ -58,7 +57,6 @@ import type { IClaudeRepository } from "../../repository/interfaces/IClaudeRepos
 import type { DecomposeProjectContextDto } from "../interfaces/IDecomposeProjectHandler.ts";
 import { configuredBoardOption } from "./configuredBoardOption.ts";
 import {
-  buildSplitPreservationRules,
   determineSyncImpact,
   summarizeSyncSupplement,
 } from "./DecomposeProjectSyncAi.ts";
@@ -174,6 +172,7 @@ export async function executeProjectSync(
     triggerLabelVo = toOptionalLabelName(ctx.triggerLabel),
     waitStatus =
       deps.stateTransition.resolveFailureStatus("project-decomposer"),
+    backlogStatus = deps.stateTransition.resolveTargetStatus("spec-writer"),
     eligibility = deps.syncLogic.evaluateSyncEligibility({
       issueState: issue.state,
       currentLabels: issue.labels,
@@ -361,7 +360,7 @@ export async function executeProjectSync(
         oidcConfig: config.anthropic?.oidc,
         variables: TemplateVariablesVo.fromPlain({
           ...variables,
-          HUMAN_COMMENTS: `${humanComments}\n\n${buildSplitPreservationRules(impacted)}`,
+          HUMAN_COMMENTS: `${humanComments}\n\n${syncMsg.splitPreservationRules(impacted)}`,
           OUTPUT_LANGUAGE: config.language.getValue(),
         }),
       });
@@ -508,7 +507,7 @@ export async function executeProjectSync(
         repository: target,
         issueNumber: child.issueNumber,
         ...configuredBoardOption(childBoard),
-        status: KanbanStatus.Backlog,
+        status: backlogStatus,
         impact: item.impact,
         severity: item.severity,
       });

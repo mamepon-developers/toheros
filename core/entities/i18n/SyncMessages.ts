@@ -11,6 +11,7 @@ export interface SyncLocaleMessages {
   readonly syncedIssuesHeading: string;
   readonly parentIssueHeading: string;
   readonly supplementHeading: string;
+  readonly splitPreservationRules: (repositories: readonly string[]) => string;
   readonly emptyChildrenWaitReason: string;
   readonly noImpactedReposWaitReason: (detail?: string) => string;
   readonly needsDecisionWaitReason: (reason?: string) => string;
@@ -27,6 +28,8 @@ const JA_SYNC: SyncLocaleMessages = {
   syncedIssuesHeading: "## 同期発行された子 Issue（Synced Child Issues）",
   parentIssueHeading: "## 親 Issue",
   supplementHeading: "## 補足",
+  splitPreservationRules: (repositories): string =>
+    `## 本文の維持ルール（必須）\n影響対象の子リポジトリは ${repositories.join(", ")} です。\n各 \`overview\` は親 Issue 本文を要約・言い換えせず、記述・表現・構成をなるべく維持したまま、そのリポジトリに関係する仕様だけを抜き出して分割してください。`,
   emptyChildrenWaitReason:
     "`repositories.children` が未設定または空のため、`status:sync` による子リポジトリへの Issue 発行対象がありません。\n\n`.github/toheros.config.json` の `repositories.children` を設定したうえで、再度 `status:sync` ラベルを付与してください。",
   noImpactedReposWaitReason: (detail): string =>
@@ -45,6 +48,8 @@ const EN_SYNC: SyncLocaleMessages = {
   syncedIssuesHeading: "## Synced Child Issues",
   parentIssueHeading: "## Parent Issue",
   supplementHeading: "## Supplementary Notes",
+  splitPreservationRules: (repositories): string =>
+    `## Body Preservation Rules (Required)\nImpacted child repositories: ${repositories.join(", ")}.\nFor each \`overview\`, do not summarize or paraphrase the parent Issue body; preserve its wording and structure as much as possible while extracting only the specifications relevant to that repository.`,
   emptyChildrenWaitReason:
     "`repositories.children` is unset or empty, so there are no child repositories to emit issues to for `status:sync`.\n\nPlease configure `repositories.children` in `.github/toheros.config.json` and re-apply the `status:sync` label.",
   noImpactedReposWaitReason: (detail): string =>
