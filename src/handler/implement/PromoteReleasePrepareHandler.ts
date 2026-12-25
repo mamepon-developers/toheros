@@ -32,6 +32,7 @@ import {
   TextVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IPullRequestPresenter } from "../../presenter/interfaces/IPullRequestPresenter.ts";
 import type { IOidcAuthProvider } from "../../repository/interfaces/IOidcAuthProvider.ts";
@@ -46,12 +47,19 @@ import type {
   AnyPromoteContext,
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
+import {
+  inspectWorkspaceAgentConfigBeforeTools,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 /** PromoteReleaseHandler の prepare 段階（昇格判定・直接マージ・rebase 試行と競合判定）。 */
 @injectable()
 export class PromoteReleasePrepareHandler
   implements IPromoteReleasePrepareHandler
 {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ReleasePromotionLogic)
     private readonly releasePromotionLogic: IReleasePromotionLogic,
@@ -205,6 +213,24 @@ export class PromoteReleasePrepareHandler
       }
       let conflicted: string[] = [];
       if (!rebaseClean) {
+        const preCheck = inspectWorkspaceAgentConfigBeforeTools({
+          git: this.workspace,
+          guard: this.agentConfigGuard,
+          baseBranch: pr.baseBranch,
+          cwd: ctx.cwd,
+          head: expectedRemote,
+          locale,
+        });
+        if (preCheck.waitReason !== null) {
+          this.support.abortRebase(ctx);
+          return this.support.hold(
+            ctx,
+            this.support.withDirectError(base, preCheck.waitReason),
+            readOnly,
+            this.escalate,
+            { directMergeError: new TextVo(directMergeError) },
+          );
+        }
         conflicted = this.workspace.conflictedFiles({ cwd: ctx.cwd });
         const allow = this.releasePromotionLogic.canAttemptAiConflictResolution(
           {

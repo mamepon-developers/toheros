@@ -1,7 +1,39 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const jaMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading: "### ⚠️ Meta Path 変更の検出（人間レビュー待ち）",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `${ruleLabel} に一致する変更が検出されたため、本 Pull Request を **Draft** とし、\`${discussionLabel}\` ラベルを付与して \`${aiLabel}\` ラベルを外しました。人間の承認・レビュー完了まで自動マージや自動処理は行われません。`,
+  metaPathNoticePathsHeading: "**該当パス・違反内容**:",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Gate 2 の meta path（${ruleLabel}）変更を検出したため、Draft PR #${pullRequestNumber} を作成（または変換）して \`Wait\` に移行しました。Issue と PR に \`${discussionLabel}\` ラベルを付与し、人間の確認が完了するまで自動処理を停止しています。`,
+  metaPathMatchedPathsHeading: "**該当パス**:",
+  metaPathBlockedExecutionPathsReason:
+    "CI やビルドの実行内容を定義する保護パス（実行定義ファイル）の変更が含まれているため、ブランチへの push および Pull Request の作成を行わず `Wait` に移行しました。",
+  metaPathSecretDetectedReason:
+    "追加行に秘密情報（秘密鍵ヘッダーまたはトークン形式）の混入が検出されたため、ブランチへの push および Pull Request の作成を行わず `Wait` に移行しました（検出値そのものは記載していません）。",
+  metaPathPushFailedReason:
+    "meta path を含むブランチの push に失敗したため（権限不足またはブランチ保護等）、Pull Request を作成せず `Wait` に移行しました。",
+  metaPathEmptyThinkDiffReason:
+    "Think ステージまで実行しましたが生成された差分が空のため、Pull Request を作成せず `Wait` に移行しました。",
+  metaPathDecideStoppedHeader:
+    "**Decide ステージで停止しました**（後続の実装および Pull Request 作成は行っていません）。",
+  agentConfigDiffToolBlockedReason:
+    "ベースブランチとの間または作業ツリーに Claude Code の実行設定・指示ファイル（`.claude/**`・`CLAUDE.md`・`.mcp.json`）の差分が検出されたため、hooks 実行や指示注入を防ぐためツール付きの AI 実行を行わず `Wait` に移行しました。",
+  agentConfigInspectionFailedReason:
+    "ベースブランチとの間で Claude Code の実行設定・指示ファイル（`.claude/**`・`CLAUDE.md`・`.mcp.json`）の差分を判定できなかったため、安全側に倒してツール付きの AI 実行を行わず `Wait` に移行しました。",
+};
 
 export const jaMessages: MessageCatalog = {
+  ...jaMetaPathMessages,
   none: "(なし)",
   noBody: "(本文なし)",
   unlimited: "上限なし",

@@ -1,12 +1,29 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { MESSAGES } from "../core/entities/constants/index.ts";
 import {
+  buildMetaPathWaitMarker,
   enMessages,
+  enMetaPathMessages,
+  formatAgentConfigDiffToolBlockedWaitReason,
+  formatAgentConfigInspectionFailedWaitReason,
+  formatBlockedExecutionPathsWaitReason,
+  formatDecideStoppedWaitReason,
+  formatEmptyThinkDiffWaitReason,
+  formatMetaPathDraftWaitReason,
+  formatMetaPathNoticeBlock,
+  formatMetaPathPushFailedWaitReason,
+  formatSecretDetectedWaitReason,
   getMessages,
+  getMetaPathMessages,
   isSupportedLocale,
   jaMessages,
+  jaMetaPathMessages,
   localeToLanguageName,
+  META_PATH_LOCALE_MESSAGES,
   parseLocaleAlias,
   resolveLocale,
   SUPPORTED_LOCALES,
@@ -156,5 +173,97 @@ describe("9 ロケールの解決と別名の正規化 (#341)", () => {
     );
     assert.equal(MESSAGES.ja, jaMessages);
     assert.equal(MESSAGES.en, enMessages);
+  });
+
+  it("MetaPathMessages が 9 ロケールすべての messages 定数を返し未登録ロケールは en へ代替する", () => {
+    assert.deepEqual(
+      Object.keys(META_PATH_LOCALE_MESSAGES).sort(),
+      [...SUPPORTED_LOCALES].sort(),
+    );
+    assert.equal(getMetaPathMessages(), jaMetaPathMessages);
+    assert.equal(getMetaPathMessages("ja"), jaMetaPathMessages);
+    assert.equal(getMetaPathMessages("en"), enMetaPathMessages);
+    assert.equal(
+      getMetaPathMessages("it" as SupportedLocale),
+      enMetaPathMessages,
+    );
+
+    const marker = buildMetaPathWaitMarker("test-key");
+    const renderAll = (locale: SupportedLocale): readonly string[] => [
+      formatMetaPathNoticeBlock({
+        source: "protectedGlobs",
+        entries: ["prompts/implement.md"],
+        aiLabel: "ai",
+        locale,
+      }),
+      formatMetaPathDraftWaitReason({
+        source: "riskFloors",
+        entries: ["core/entities/i18n/MetaPathMessages.ts"],
+        pullRequestNumber: 42,
+        marker,
+        locale,
+      }),
+      formatBlockedExecutionPathsWaitReason({
+        paths: [".github/workflows/ci.yml"],
+        marker,
+        locale,
+      }),
+      formatSecretDetectedWaitReason({
+        findings: [{ filePath: ".env", kind: "token" }],
+        marker,
+        locale,
+      }),
+      formatMetaPathPushFailedWaitReason({
+        entries: ["prompts/implement.md"],
+        errorDetail: "permission denied",
+        marker,
+        locale,
+      }),
+      formatEmptyThinkDiffWaitReason(marker, locale),
+      formatDecideStoppedWaitReason("manual confirmation needed", locale),
+      formatAgentConfigDiffToolBlockedWaitReason({
+        paths: [".claude/settings.json"],
+        marker,
+        locale,
+      }),
+      formatAgentConfigInspectionFailedWaitReason({
+        errorDetail: "git diff failed",
+        marker,
+        locale,
+      }),
+    ];
+
+    const enRendered = renderAll("en");
+    for (const locale of SUPPORTED_LOCALES) {
+      const catalog = getMetaPathMessages(locale);
+      assert.ok(catalog);
+      const rendered = renderAll(locale);
+      for (let i = 0; i < rendered.length; i++) {
+        assert.ok(rendered[i] && rendered[i].trim().length > 0);
+        if (locale !== "en") {
+          assert.notEqual(
+            rendered[i],
+            enRendered[i],
+            `expected ${locale} formatter #${i} to be localized (differ from en)`,
+          );
+        }
+      }
+    }
+
+    assert.deepEqual(renderAll("it" as SupportedLocale), enRendered);
+  });
+
+  it("MetaPathMessages.ts 本体に直書きの日本語メッセージが残っておらず messages 配下へ切り出されている", () => {
+    const rootDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+    const metaPathFile = join(
+      rootDir,
+      "core",
+      "entities",
+      "i18n",
+      "MetaPathMessages.ts",
+    );
+    const source = readFileSync(metaPathFile, "utf8");
+    assert.match(source, /from "\.\/messages\/metaPath\.ts"/);
+    assert.doesNotMatch(source, /[\u3040-\u30ff\u4e00-\u9faf]/);
   });
 });

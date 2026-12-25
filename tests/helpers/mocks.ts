@@ -297,6 +297,8 @@ export function createMockGitWorkspace(
     checkoutBranch: unmockedSync("IGitWorkspace", "checkoutBranch"),
     diffAgainst: unmockedSync("IGitWorkspace", "diffAgainst"),
     changedFiles: unmockedSync("IGitWorkspace", "changedFiles"),
+    listChangedAndWorkingTreeFiles: (base, opts) =>
+      overrides.changedFiles ? overrides.changedFiles(base, opts) : [],
     fetchBase: unmockedSync("IGitWorkspace", "fetchBase"),
     diffWorkingTreeAgainst: unmockedSync(
       "IGitWorkspace",

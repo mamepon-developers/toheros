@@ -251,6 +251,7 @@ function buildExecutionContainer(opts: {
     diffAgainst: () => makeTestPatch("src/a.ts"),
     diffWorkingTreeAgainst: () => makeTestPatch("src/a.ts"),
     changedFiles: () => ["src/a.ts"],
+    listChangedAndWorkingTreeFiles: () => ["src/a.ts"],
     changedFilesInLastCommit: () => ["src/a.ts"],
     diffLastCommit: () => makeTestPatch("src/a.ts"),
     numstatAgainst: () => "1\t0\tsrc/a.ts",

@@ -1,7 +1,39 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const koMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading: "### ⚠️ Meta Path 변경 감지 (사람의 리뷰 대기 중)",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `${ruleLabel}과(와) 일치하는 변경이 감지되어 이 Pull Request를 **Draft**로 유지하고 \`${discussionLabel}\` 라벨을 부착한 뒤 \`${aiLabel}\` 라벨을 제거했습니다. 사람의 리뷰와 승인이 완료될 때까지 자동 병합 및 자동 처리는 일시 중지됩니다.`,
+  metaPathNoticePathsHeading: "**일치하는 경로 및 위반 세부 정보**:",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Gate 2에서 meta path(${ruleLabel}) 변경이 감지되어 Draft PR #${pullRequestNumber}을(를) 생성(또는 전환)하고 \`${discussionLabel}\` 라벨을 부착한 뒤 \`Wait\`로 이동했습니다.`,
+  metaPathMatchedPathsHeading: "**일치하는 경로**:",
+  metaPathBlockedExecutionPathsReason:
+    "CI 또는 빌드 실행 내용을 정의하는 보호 경로(실행 정의 파일) 변경이 포함되어 있어 브랜치 푸시 및 Pull Request 생성을 건너뛰고 `Wait`로 이동했습니다.",
+  metaPathSecretDetectedReason:
+    "추가된 줄에서 비밀 정보(개인 키 헤더 또는 토큰 패턴)가 감지되어 브랜치 푸시 및 Pull Request 생성을 건너뛰고 `Wait`로 이동했습니다(감지된 값은 생략됨).",
+  metaPathPushFailedReason:
+    "meta path 변경이 포함된 브랜치 푸시에 실패하여(토큰 권한 부족 또는 브랜치 보호 등) Pull Request 생성을 건너뛰고 `Wait`로 이동했습니다.",
+  metaPathEmptyThinkDiffReason:
+    "Think 단계까지 실행했으나 생성된 코드 변경(diff)이 비어 있어 Pull Request 생성을 건너뛰고 `Wait`로 이동했습니다.",
+  metaPathDecideStoppedHeader:
+    "**Decide 단계에서 중단되었습니다** (후속 구현 및 Pull Request 생성은 수행하지 않았습니다).",
+  agentConfigDiffToolBlockedReason:
+    "베이스 브랜치 대비 또는 작업 트리에서 Claude Code 실행 설정·지시 파일(`.claude/**`·`CLAUDE.md`·`.mcp.json`)의 변경이 감지되어, hooks 실행이나 프롬프트 인젝션을 방지하기 위해 도구가 활성화된 AI 실행을 건너뛰고 `Wait`로 이동했습니다.",
+  agentConfigInspectionFailedReason:
+    "베이스 브랜치 대비 Claude Code 실행 설정·지시 파일(`.claude/**`·`CLAUDE.md`·`.mcp.json`)의 변경 여부를 확인할 수 없어, 안전 측(fail-closed)으로 도구가 활성화된 AI 실행을 건너뛰고 `Wait`로 이동했습니다.",
+};
 
 export const koMessages: MessageCatalog = {
+  ...koMetaPathMessages,
   none: "(없음)",
   noBody: "(본문 없음)",
   unlimited: "무제한",

@@ -43,7 +43,7 @@ import { GitHubPullRequestApi } from "./client/implement/GitHubPullRequestApi.ts
 import { GitHubPullRequestLabelApi } from "./client/implement/GitHubPullRequestLabelApi.ts";
 import { GitHubRepositoryFileApi } from "./client/implement/GitHubRepositoryFileApi.ts";
 import { GitHubWorkflowDispatchApi } from "./client/implement/GitHubWorkflowDispatchApi.ts";
-import { DI_TYPES } from "./DITypes.ts";
+import { AGENT_CONFIG_GUARD_LOGIC_TOKEN, DI_TYPES } from "./DITypes.ts";
 import { AdvanceParentProjectHandler } from "./handler/implement/AdvanceParentProjectHandler.ts";
 import { AutoMergeGate3Handler } from "./handler/implement/AutoMergeGate3Handler.ts";
 import { DecomposeProjectHandler } from "./handler/implement/DecomposeProjectHandler.ts";
@@ -70,6 +70,7 @@ import { TokenScopeHandler } from "./handler/implement/TokenScopeHandler.ts";
 import { TranslateReadmeHandler } from "./handler/implement/TranslateReadmeHandler.ts";
 import { WriteSpecHandler } from "./handler/implement/WriteSpecHandler.ts";
 import type { ITranslateReadmeHandler } from "./handler/interfaces/ITranslateReadmeHandler.ts";
+import { AgentConfigGuardLogic } from "./logic/implement/AgentConfigGuardLogic.ts";
 import { BranchLogic } from "./logic/implement/BranchLogic.ts";
 import { BranchNamingLogic } from "./logic/implement/BranchNamingLogic.ts";
 import { CacheLogic } from "./logic/implement/CacheLogic.ts";
@@ -291,6 +292,7 @@ export function buildBaseContainer(
     [DI_TYPES.WorkflowPinLogic, WorkflowPinLogic],
     [DI_TYPES.ConfigLogic, ConfigLogic],
     [DI_TYPES.DiffGuardrailLogic, DiffGuardrailLogic],
+    [AGENT_CONFIG_GUARD_LOGIC_TOKEN, AgentConfigGuardLogic],
     [DI_TYPES.ExecutionProfileLogic, ExecutionProfileLogic],
     [DI_TYPES.FileBundleLogic, FileBundleLogic],
     [DI_TYPES.KanbanLogic, KanbanLogic],

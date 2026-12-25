@@ -1,7 +1,41 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const frMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading:
+    "### ⚠️ Modifications de Meta Path détectées (en attente de revue humaine)",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `Des modifications correspondant à ${ruleLabel} ont été détectées. Cette Pull Request est maintenue en **Draft** avec le label \`${discussionLabel}\` attaché et le label \`${aiLabel}\` retiré. La fusion et le traitement automatiques restent suspendus jusqu'à la revue et l'approbation humaines.`,
+  metaPathNoticePathsHeading:
+    "**Chemins correspondants et détails de la violation** :",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Modifications de meta path (${ruleLabel}) détectées dans la Gate 2 ; Draft PR #${pullRequestNumber} ouverte/convertie, label \`${discussionLabel}\` attaché et statut déplacé vers \`Wait\`.`,
+  metaPathMatchedPathsHeading: "**Chemins correspondants** :",
+  metaPathBlockedExecutionPathsReason:
+    "Le push de la branche et la création de la Pull Request ont été ignorés car les modifications incluent des fichiers de définition d'exécution CI/build ; déplacé vers `Wait`.",
+  metaPathSecretDetectedReason:
+    "Le push de la branche et la création de la Pull Request ont été ignorés car un secret potentiel (en-tête de clé privée ou motif de jeton) a été détecté dans les lignes ajoutées (valeurs omises).",
+  metaPathPushFailedReason:
+    "Échec du push de la branche contenant des modifications de meta path (autorisations de jeton insuffisantes ou protection de branche) ; création de la Pull Request ignorée et statut déplacé vers `Wait`.",
+  metaPathEmptyThinkDiffReason:
+    "L'étape Think a été atteinte, mais aucune modification de code (diff vide) n'a été produite ; création de la Pull Request ignorée et statut déplacé vers `Wait`.",
+  metaPathDecideStoppedHeader:
+    "**Arrêté à l'étape Decide** (l'implémentation suivante et la création de la Pull Request ont été ignorées).",
+  agentConfigDiffToolBlockedReason:
+    "Des différences dans les fichiers de configuration ou d'instructions Claude Code (`.claude/**`, `CLAUDE.md`, `.mcp.json`) par rapport à la branche de base ou dans l'arbre de travail ont été détectées ; exécution IA avec outils ignorée afin d'empêcher l'exécution de hooks ou l'injection d'instructions, et statut déplacé vers `Wait`.",
+  agentConfigInspectionFailedReason:
+    "Impossible de vérifier les différences dans les fichiers de configuration ou d'instructions Claude Code (`.claude/**`, `CLAUDE.md`, `.mcp.json`) par rapport à la branche de base ; exécution IA avec outils ignorée par sécurité (fail-closed) et statut déplacé vers `Wait`.",
+};
 
 export const frMessages: MessageCatalog = {
+  ...frMetaPathMessages,
   none: "(aucun)",
   noBody: "(aucun contenu)",
   unlimited: "illimité",

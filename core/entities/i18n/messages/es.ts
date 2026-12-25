@@ -1,7 +1,41 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const esMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading:
+    "### ⚠️ Cambios en Meta Path detectados (en espera de revisión humana)",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `Se detectaron cambios que coinciden con ${ruleLabel}. Este Pull Request se ha mantenido como **Draft** con la etiqueta \`${discussionLabel}\` asignada y la etiqueta \`${aiLabel}\` eliminada. La fusión y el procesamiento automáticos permanecen en pausa hasta la revisión y aprobación humanas.`,
+  metaPathNoticePathsHeading:
+    "**Rutas coincidentes y detalles de la infracción**:",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Se detectaron cambios de meta path (${ruleLabel}) en Gate 2; se abrió/convirtió el Draft PR #${pullRequestNumber}, se asignó \`${discussionLabel}\` y se movió a \`Wait\`.`,
+  metaPathMatchedPathsHeading: "**Rutas coincidentes**:",
+  metaPathBlockedExecutionPathsReason:
+    "Se omitieron el push de la rama y la creación del Pull Request porque los cambios incluyen archivos de definición de ejecución de CI/compilación; se movió a `Wait`.",
+  metaPathSecretDetectedReason:
+    "Se omitieron el push de la rama y la creación del Pull Request porque se detectó posible material secreto (encabezado de clave privada o patrón de token) en las líneas añadidas (valores omitidos).",
+  metaPathPushFailedReason:
+    "Error al hacer push de la rama con cambios de meta path (permisos insuficientes del token o protección de rama); se omitió la creación del Pull Request y se movió a `Wait`.",
+  metaPathEmptyThinkDiffReason:
+    "Se alcanzó la etapa Think, pero no se produjeron cambios de código (diff vacío); se omitió la creación del Pull Request y se movió a `Wait`.",
+  metaPathDecideStoppedHeader:
+    "**Detenido en la etapa Decide** (se omitieron la implementación posterior y la creación del Pull Request).",
+  agentConfigDiffToolBlockedReason:
+    "Se detectaron diferencias en archivos de configuración o instrucciones de Claude Code (`.claude/**`, `CLAUDE.md`, `.mcp.json`) respecto a la rama base o en el árbol de trabajo; se omitió la ejecución de IA con herramientas para evitar la ejecución de hooks o la inyección de instrucciones y se movió a `Wait`.",
+  agentConfigInspectionFailedReason:
+    "No se pudieron verificar las diferencias en archivos de configuración o instrucciones de Claude Code (`.claude/**`, `CLAUDE.md`, `.mcp.json`) respecto a la rama base; se omitió la ejecución de IA con herramientas por seguridad (fail-closed) y se movió a `Wait`.",
+};
 
 export const esMessages: MessageCatalog = {
+  ...esMetaPathMessages,
   none: "(ninguno)",
   noBody: "(sin cuerpo)",
   unlimited: "ilimitado",

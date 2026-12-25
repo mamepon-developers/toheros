@@ -17,6 +17,7 @@ import {
   type ThinkResultDto,
 } from "../../../core/entities/dto/index.ts";
 import {
+  AppError,
   ErrorCode,
   fail,
   type LogicResult,
@@ -40,6 +41,7 @@ import {
   TransitionEventVo,
 } from "../../../core/entities/vo/index.ts";
 import { DI_TYPES } from "../../DITypes.ts";
+import type { IAgentConfigGuardLogic } from "../../logic/interfaces/IAgentConfigGuardLogic.ts";
 import type { IConfigLogic } from "../../logic/interfaces/IConfigLogic.ts";
 import type { IReleasePromotionLogic } from "../../logic/interfaces/IReleasePromotionLogic.ts";
 import type { IStateTransitionLogic } from "../../logic/interfaces/IStateTransitionLogic.ts";
@@ -53,6 +55,11 @@ import type {
   IPromoteReleaseSupport,
 } from "../interfaces/IPromoteReleaseSupport.ts";
 import type { IPromoteReleaseThinkHandler } from "../interfaces/IPromoteReleaseThinkHandler.ts";
+import {
+  inspectWorkspaceAgentConfigBeforeTools,
+  persistBlockedPromoteReleaseThinkOutput,
+  resolveAgentConfigGuardLogic,
+} from "./agentConfigWorkspaceGuard.ts";
 
 const optStr = (v?: TextVo | string): string | undefined =>
   v instanceof TextVo ? v.getValue() : v;
@@ -60,6 +67,9 @@ const optStr = (v?: TextVo | string): string | undefined =>
 /** PromoteReleaseHandler の think 段階（競合解消パッチ生成）と stale 判定ヘルパー。 */
 @injectable()
 export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
+  private readonly agentConfigGuard: IAgentConfigGuardLogic =
+    resolveAgentConfigGuardLogic();
+
   constructor(
     @inject(DI_TYPES.ConfigLogic) private readonly configLogic: IConfigLogic,
     @inject(DI_TYPES.ReleasePromotionLogic)
@@ -98,11 +108,17 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
     const { pullRequest: pr, linkedIssue, config } = ctx;
     try {
       if (!prepared.baseSha)
-        throw new Error("prepare did not record base SHA.");
+        throw new AppError(
+          ErrorCode.ValidationError,
+          "prepare did not record base SHA.",
+        );
       let conflicted = prepared.conflictedFiles.map((f) => f.getValue());
       if (artifactDir) {
         if (!prepared.expectedRemote)
-          throw new Error("prepare did not record PR head SHA.");
+          throw new AppError(
+            ErrorCode.ValidationError,
+            "prepare did not record PR head SHA.",
+          );
         const author = this.support.commitAuthorOf(ctx);
         this.shell.run(
           `git config user.name ${shellQuote(author.name.getValue())} && git config user.email ${shellQuote(author.email.getValue())}`,
@@ -132,6 +148,28 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
         { cwd },
       );
       if (!rebaseClean || conflicted.length > 0) {
+        const preAgentCheck = inspectWorkspaceAgentConfigBeforeTools({
+          git: this.workspace,
+          guard: this.agentConfigGuard,
+          baseBranch: pr.baseBranch,
+          cwd,
+          head: prepared.expectedRemote,
+          locale: config.locale.getValue(),
+        });
+        if (preAgentCheck.waitReason !== null) {
+          this.support.abortRebase(ctx);
+          if (artifactDir) {
+            return persistBlockedPromoteReleaseThinkOutput(
+              prepared.baseSha,
+              preAgentCheck.waitReason,
+              artifactDir,
+            );
+          }
+          throw new AppError(
+            ErrorCode.ValidationError,
+            preAgentCheck.waitReason,
+          );
+        }
         await this.claudeRepo.runAgent({
           promptFileName: new TextVo("conflict-resolver.md"),
           allowedTools: new TextVo(CLAUDE_TOOLS_AGENT_WRITE),
@@ -165,7 +203,10 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
           if (
             this.releasePromotionLogic.hasUnresolvedConflictMarkers(readFn(f))
           )
-            throw new Error(`Unresolved conflict markers in "${f}".`);
+            throw new AppError(
+              ErrorCode.Conflict,
+              `Unresolved conflict markers in "${f}".`,
+            );
       }
       if (artifactDir) {
         this.shell.runQualityGates(config.commands, { cwd });
@@ -202,7 +243,7 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
       this.support.abortRebase(ctx);
       if (artifactDir) {
         return fail(
-          ErrorCode.ExternalServiceError,
+          err instanceof AppError ? err.code : ErrorCode.ExternalServiceError,
           err instanceof Error ? err.message : String(err),
         );
       }
@@ -227,7 +268,10 @@ export class PromoteReleaseThinkHandler implements IPromoteReleaseThinkHandler {
     if (latest.linkedIssue) {
       if (!latest.linkedIssue.state.equals(ItemStateVo.Open)) return true;
       if (!this.stateTransition) {
-        throw new Error("IStateTransitionLogic is required.");
+        throw new AppError(
+          ErrorCode.InternalError,
+          "IStateTransitionLogic is required.",
+        );
       }
       if (
         !this.stateTransition.isAllowedFromStatus(

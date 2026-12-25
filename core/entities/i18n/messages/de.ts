@@ -1,7 +1,40 @@
 import { formatCiFailureDetail } from "../ciFailureDetail.ts";
-import type { MessageCatalog } from "../MessageCatalog.ts";
+import type {
+  MessageCatalog,
+  MetaPathMessageCatalog,
+} from "../MessageCatalog.ts";
+
+export const deMetaPathMessages: MetaPathMessageCatalog = {
+  metaPathNoticeHeading:
+    "### ⚠️ Meta-Path-Änderungen erkannt (menschliches Review erforderlich)",
+  metaPathNoticeBody: (ruleLabel, discussionLabel, aiLabel): string =>
+    `Es wurden Änderungen erkannt, die auf ${ruleLabel} zutreffen. Dieser Pull Request bleibt als **Draft** bestehen; das Label \`${discussionLabel}\` wurde gesetzt und das Label \`${aiLabel}\` entfernt. Automatisches Mergen und automatische Verarbeitung bleiben bis zum menschlichen Review und zur Freigabe pausiert.`,
+  metaPathNoticePathsHeading: "**Betroffene Pfade & Verstoßdetails**:",
+  metaPathDraftWaitIntro: (
+    ruleLabel,
+    pullRequestNumber,
+    discussionLabel,
+  ): string =>
+    `Meta-Path-Änderungen (${ruleLabel}) in Gate 2 erkannt; Draft PR #${pullRequestNumber} erstellt/umgewandelt, \`${discussionLabel}\` gesetzt und nach \`Wait\` verschoben.`,
+  metaPathMatchedPathsHeading: "**Betroffene Pfade**:",
+  metaPathBlockedExecutionPathsReason:
+    "Branch-Push und Erstellung des Pull Requests wurden übersprungen, da die Änderungen CI-/Build-Ausführungsdefinitionsdateien umfassen; nach `Wait` verschoben.",
+  metaPathSecretDetectedReason:
+    "Branch-Push und Erstellung des Pull Requests wurden übersprungen, da in hinzugefügten Zeilen potenzielles Geheimnismaterial (Private-Key-Header oder Token-Muster) erkannt wurde (Werte ausgelassen).",
+  metaPathPushFailedReason:
+    "Push des Branches mit Meta-Path-Änderungen fehlgeschlagen (unzureichende Token-Berechtigungen oder Branch-Schutz); Erstellung des Pull Requests übersprungen und nach `Wait` verschoben.",
+  metaPathEmptyThinkDiffReason:
+    "Die Think-Phase wurde erreicht, es wurden jedoch keine Codeänderungen (leerer Diff) erzeugt; Erstellung des Pull Requests übersprungen und nach `Wait` verschoben.",
+  metaPathDecideStoppedHeader:
+    "**In der Decide-Phase angehalten** (nachfolgende Implementierung und Erstellung des Pull Requests wurden übersprungen).",
+  agentConfigDiffToolBlockedReason:
+    "Unterschiede in Claude-Code-Konfigurations- oder Anweisungsdateien (`.claude/**`, `CLAUDE.md`, `.mcp.json`) gegenüber dem Basis-Branch oder im Arbeitsbaum erkannt; KI-Ausführung mit Tools zur Verhinderung von Hook-Ausführung oder Prompt-Injection übersprungen und nach `Wait` verschoben.",
+  agentConfigInspectionFailedReason:
+    "Unterschiede in Claude-Code-Konfigurations- oder Anweisungsdateien (`.claude/**`, `CLAUDE.md`, `.mcp.json`) gegenüber dem Basis-Branch konnten nicht geprüft werden; KI-Ausführung mit Tools sicherheitshalber (fail-closed) übersprungen und nach `Wait` verschoben.",
+};
 
 export const deMessages: MessageCatalog = {
+  ...deMetaPathMessages,
   none: "(keine)",
   noBody: "(kein Inhalt)",
   unlimited: "unbegrenzt",
