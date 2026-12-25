@@ -24,6 +24,7 @@ import {
   THINK_RESULT_SCHEMA_VERSION,
   type ThinkResultDto,
 } from "../core/entities/dto/index.ts";
+import { AppError, ErrorCode } from "../core/entities/errors/index.ts";
 import {
   resolveRevisePrArtifactPaths,
   ShellExecutor,
@@ -1407,6 +1408,34 @@ describe("Issue #1385: Claude Code 設定ファイル群の実行定義扱いと
       assert.equal(clean.verdict, "approve");
       assert.equal(clean.judgeCalls, 1);
       assert.equal(clean.prComments.length, 0);
+    });
+
+    it("GitWorkspace および各ハンドラの検証・ガード拒否例外が core の AppError / ErrorCode を使用して伝播する", () => {
+      const container = createContainer({});
+      container
+        .rebind(DI_TYPES.ShellExecutor)
+        .toConstantValue(
+          new ShellExecutor({ runFn: () => {}, captureFn: () => "" }),
+        );
+      const workspace = container.get<IGitWorkspace>(DI_TYPES.GitWorkspace);
+
+      assert.throws(
+        () => workspace.listChangedAndWorkingTreeFiles(new BranchName("   ")),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === ErrorCode.ValidationError &&
+          /Invalid base branch name/.test(err.message),
+      );
+      assert.throws(
+        () =>
+          workspace.listChangedAndWorkingTreeFiles(new BranchName("develop"), {
+            head: CommitSha.of("not-a-sha"),
+          }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === ErrorCode.ValidationError &&
+          /Invalid head commit SHA/.test(err.message),
+      );
     });
   });
 });
